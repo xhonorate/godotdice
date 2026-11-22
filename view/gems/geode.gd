@@ -181,7 +181,7 @@ func build(kind: String, shelf_geode: Dictionary, inputs: Array, made: Dictionar
 	_column = column
 	var titles: Dictionary = {"geode": geode_name(geode), "contract": "The contract", "twin": "Two of a kind"}
 	var subtitles: Dictionary = {"geode": "Strike it. Three blows open it.", "contract": "Five stones go in; one comes out.",
-		"twin": "Two stones go into the fire. The heavier comes out, and maybe a little more."}
+		"twin": "Two stones go into the fire. One comes out, with the best of both."}
 	_title = DeepUi.title(column, str(opts.get("title", titles.get(mode, "The contract"))), 32 if DeepUi.phone else 40, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_CENTER)
 	_title.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	_title.add_theme_constant_override("outline_size", 10)

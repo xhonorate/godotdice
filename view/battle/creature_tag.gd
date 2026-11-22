@@ -751,10 +751,16 @@ func roll(event: Dictionary) -> void:
 	grow.tween_property(view, "scale", Vector2.ONE * float(entry.grown_scale), 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_landing = create_tween()
 	if view.suspense:
-		## Rising clacks on scaled time, so the fight's speed cannot pull them apart.
+		## Rising clacks on scaled time, so the fight's speed cannot pull them apart. The die is
+		## held by a weak reference: the tag's dice can be laid out again under a throw, and a
+		## lambda holding a freed one printed "Lambda capture was freed" (November 20, 2026).
+		var view_ref: WeakRef = weakref(view)
 		for step in range(5):
 			var pitch: float = 0.8 + float(step) * 0.14
-			_landing.tween_callback(func() -> void: DeepAudio.from(view, "die_tumble", {"pitch": pitch, "volume": 0.3 + pitch * 0.15, "gap": 0.0}))
+			_landing.tween_callback(func() -> void:
+				var clacking: Node = view_ref.get_ref() as Node
+				if clacking != null:
+					DeepAudio.from(clacking, "die_tumble", {"pitch": pitch, "volume": 0.3 + pitch * 0.15, "gap": 0.0}))
 			_landing.tween_interval(spin / 5.0)
 	else:
 		_landing.tween_interval(spin)
@@ -851,8 +857,11 @@ func _shrink(index: int) -> void:
 	var tween := create_tween()
 	tween.tween_property(view, "scale", Vector2.ONE * float(entry.rest_scale), 0.25).set_trans(Tween.TRANS_SINE)
 	## Back in, it is rendered at its resting size again (unless it was thrown again meanwhile).
+	## Held by a weak reference, as the clacks are (November 20, 2026).
+	var view_ref: WeakRef = weakref(view)
 	tween.tween_callback(func() -> void:
-		if is_instance_valid(view) and bool(entry.get("big", false)) and view.scale.x <= float(entry.rest_scale) + 0.01:
+		var back: DiceView = view_ref.get_ref() as DiceView
+		if back != null and bool(entry.get("big", false)) and back.scale.x <= float(entry.rest_scale) + 0.01:
 			_fit_view(entry, false))
 	entry.shrink = tween
 
@@ -953,6 +962,19 @@ const CHIP_ROOM: float = 24.0
 func standing_height() -> float:
 	## The tag and the room for a row of chips under it.
 	return size.y + CHIP_ROOM
+
+func reach_rect() -> Rect2:
+	## All of the tag on the screen, in global coordinates: the panel and the room for its chips
+	## (or a second row hanging past it), the dice over its left end, the block chip over its
+	## corner and the pill over a die while one shows. What floats, counts and titles keep clear
+	## of (P7, November 21, 2026).
+	var out := Rect2(global_position, Vector2(size.x, maxf(standing_height(), size.y + 3.0 + chips_height())))
+	for part in [_dice, _block, _result]:
+		if part is Control and (part as Control).visible:
+			for piece in ([part] if part != _dice else (part as Control).get_children()):
+				if piece is Control and (piece as Control).visible and (piece as Control).size.x > 0.0:
+					out = out.merge((piece as Control).get_global_rect())
+	return out
 
 ## How long a fading tag holds at the least, and how long at the most it waits for its bar to
 ## run empty before it goes anyway (a bar that was never shown the blow would hold it for ever).

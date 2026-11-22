@@ -61,8 +61,6 @@ static func _stones(home: Control, holder: Control) -> void:
 		if home.region_holder("vault_lamp") != null:
 			home.redraw(["vault_lamp"])
 	if str(settings.layout) == "list":
-		if kept.is_empty():
-			DeepUi.label(holder, "No kept stone matches.", 14, DeepUi.DIM)
 		StoneBrowser.table(home, holder, kept, {"context": "vault", "picked": home._vault_pick, "on_pick": func(stone: Dictionary) -> void:
 			var was: String = home._vault_pick
 			home._vault_pick = str(stone.get("skill", ""))
@@ -71,6 +69,10 @@ static func _stones(home: Control, holder: Control) -> void:
 			## The lamp drawn again, and only the two rows whose ring moved restyled.
 			if not home.redraw(["vault_lamp"]) or not StoneBrowser.repick(home.region_holder("vault_stones"), was, home._vault_pick):
 				home._render()})
+		## No match is said where the stones would be, under the column headings: over them it
+		## pushed them 16 pixels down (November 20, 2026).
+		if kept.is_empty():
+			DeepUi.label(holder, "No kept stone matches.", 14, DeepUi.DIM)
 		return
 	## A flow, not a fixed grid: as many tiles a row as the scroller has room for.
 	var grid := HFlowContainer.new()
@@ -107,17 +109,37 @@ static func _head(home: Control, content: VBoxContainer, tray: Array) -> void:
 				home._vault_view = view
 				home._render(), 14)
 			if view == "unappraised":
-				HomeParts.pin(b, tray.size(), home.PIP_ACT)
+				b.name = "VaultUnappraised"
+				var pip: Control = HomeParts.pin(b, tray.size(), home.PIP_ACT)
+				if pip != null:
+					pip.name = "VaultTrayPip"
 	DeepUi.spacer(head)
 	var owned: int = home.profile.get("vault", {}).size()
 	var total: int = DeepProfile.known_skills(home.profile).size()
-	DeepUi.label(head, "%d of %d gems owned" % [owned, total], 14, DeepUi.MUTED)
+	DeepUi.label(head, "%d of %d gems owned" % [owned, total], 14, DeepUi.MUTED).name = "VaultOwned"
 	var meter := DeepUi.bar(head, 8.0, DeepUi.ACCENT, Color(DeepUi.LINE, 0.6))
+	meter.name = "VaultOwnedMeter"
 	meter.custom_minimum_size = Vector2(140, 8)
 	meter.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	meter.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	meter.set_values(float(owned) / float(maxi(1, total)))
 	home.enter(head)
+
+static func recount(home: Control) -> void:
+	## The head's count, meter and tray pip told again where they stand, without a redraw: a haul
+	## settled on the Unappraised view left "13 of 105 gems owned" and a tray pip of 1 beside a
+	## report of 14 and an empty tray (November 20, 2026).
+	var owned: int = home.profile.get("vault", {}).size()
+	var total: int = DeepProfile.known_skills(home.profile).size()
+	var label: Node = home.find_child("VaultOwned", true, false)
+	if label is Label:
+		(label as Label).text = ("%d of %d owned" if DeepUi.phone else "%d of %d gems owned") % [owned, total]
+	var meter: Node = home.find_child("VaultOwnedMeter", true, false)
+	if meter != null and meter.has_method("set_values"):
+		meter.call("set_values", float(owned) / float(maxi(1, total)))
+	var pip: Node = home.find_child("VaultTrayPip", true, false)
+	if pip != null and home.profile.get("tray", []).is_empty():
+		pip.queue_free()
 
 static func _fill(home: Control, grid: HFlowContainer, entries: Array, from: int, per_frame: int) -> void:
 	## The grid `per_frame` tiles at a time, a frame apart, so opening the tab never stalls.
@@ -252,8 +274,11 @@ static func _lamp(home: Control, side: VBoxContainer) -> void:
 		return
 	var lamp := DeepUi.card(side, Color(DeepUi.tier_color(str(DeepStone.grade(shown).tier)), 0.5), 14)
 	lamp.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var box := DeepUi.vbox(lamp, 8)
-	var stage := HomeParts.Showcase.new(shown, 190)
+	## A little closer and a little smaller under the lamp (6 apart, a 170 stage; were 8 and 190):
+	## a stone with long words (Mist) ran the page 19 pixels past the smallest window
+	## (November 20, 2026).
+	var box := DeepUi.vbox(lamp, 6)
+	var stage := HomeParts.Showcase.new(shown, 170)
 	box.add_child(stage)
 	_favorite_star(home, stage, str(shown.get("skill", "")))
 	StoneCard.build(box, shown, {"picture": false, "provenance": true, "text_width": 360})

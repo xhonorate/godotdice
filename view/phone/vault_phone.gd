@@ -55,11 +55,14 @@ static func _head(home: Control, content: VBoxContainer, tray: Array) -> void:
 				home._render(), 12)
 			b.custom_minimum_size.y = DeepUi.pt(32)
 			if view == "unappraised":
-				HomeParts.pin(b, tray.size(), home.PIP_ACT)
+				var pip: Control = HomeParts.pin(b, tray.size(), home.PIP_ACT)
+				if pip != null:
+					pip.name = "VaultTrayPip"
 	DeepUi.spacer(head)
 	var owned: int = home.profile.get("vault", {}).size()
 	var total: int = DeepProfile.known_skills(home.profile).size()
-	DeepUi.label(head, "%d of %d owned" % [owned, total], 11, DeepUi.MUTED)
+	## Named for VaultPage.recount, which tells it again once a haul is settled.
+	DeepUi.label(head, "%d of %d owned" % [owned, total], 11, DeepUi.MUTED).name = "VaultOwned"
 
 static func _stones(home: Control, holder: Control) -> void:
 	## The kept stones, and the places of the ones not kept yet, five to a row.
@@ -102,6 +105,8 @@ static func _tile(home: Control, grid: GridContainer, entry: Dictionary) -> void
 					home.touch())
 	else:
 		tile = _ghost(grid, key, str(DeepContent.skill(key).get("color", "WHITE")), str(entry.state) == "seen")
+	## A long name at 11 points or on two lines, not cut (November 20, 2026).
+	HomeParts.phone_caption(tile)
 	tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if DeepProfile.favorites(home.profile).has(key):
 		home.tile_mark(tile, "star", DeepUi.ACCENT_HI, "A favorite")

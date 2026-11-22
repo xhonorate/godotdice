@@ -447,6 +447,7 @@ static func apply(action: Dictionary, player: Dictionary, payload: Dictionary, r
 			for stone in racked:
 				stone.appraised = true
 				stone.inclusions_revealed = true
+				last_in_bag(player, stone)
 				read.append(stone.duplicate(true))
 			out.changed.append_array(read)
 			out.revealed = read.duplicate(true)
@@ -716,6 +717,7 @@ static func apply(action: Dictionary, player: Dictionary, payload: Dictionary, r
 				return _refuse("choose a raw stone")
 			stone.appraised = true
 			stone.inclusions_revealed = true
+			last_in_bag(player, stone)
 			out.changed.append(stone.duplicate(true))
 			out.message = "Through the loupe, it's a %s." % DeepStone.name(stone)
 		"tumble":
@@ -933,8 +935,11 @@ static func apply(action: Dictionary, player: Dictionary, payload: Dictionary, r
 			out.message = "You pick up the loose stones."
 		"heal":
 			var gained: int = int(ceil(float(player.get("max_hp", 0)) * float(action.get("pct", 25)) / 100.0))
-			player.hp = mini(int(player.get("max_hp", 0)), int(player.get("hp", 0)) + gained)
-			out.message = "You recover %d HP." % gained
+			var before: int = int(player.get("hp", 0))
+			player.hp = mini(int(player.get("max_hp", 0)), before + gained)
+			## What was really healed: at full health it said "You recover 20 HP" and healed none.
+			var healed: int = int(player.hp) - before
+			out.message = ("You recover %d HP." % healed) if healed > 0 else "You rest, but you were already whole."
 		"ore":
 			## A flat amount, or one that grows with the depth: what is left lying about down
 			## here is worth more the further it is from anywhere that would sell it.
@@ -1150,9 +1155,18 @@ static func _chisel_done(out: Dictionary, player: Dictionary, cuts: Array, broke
 	## line for every cut.
 	var said: Array = []
 	out.faces = {}
+	## Cuts on one face one after another are one change: "the 1 is now a 5", not four lines
+	## that read as four faces cut (November 20, 2026).
+	var runs: Array = []
 	for cut in cuts:
 		out.faces[str(cut.get("die_id", ""))] = int(cut.get("face", 0))
-		said.append("the %s is now a %s" % [_face_words(cut.get("from", {})), _face_words(cut.get("to", {}))])
+		var last: Dictionary = runs.back() if not runs.is_empty() else {}
+		if not last.is_empty() and str(last.die) == str(cut.get("die_id", "")) and int(last.face) == int(cut.get("face", -1)):
+			last.to = cut.get("to", {})
+		else:
+			runs.append({"die": str(cut.get("die_id", "")), "face": int(cut.get("face", -1)), "from": cut.get("from", {}), "to": cut.get("to", {})})
+	for run_of in runs:
+		said.append("the %s is now a %s" % [_face_words(run_of.from), _face_words(run_of.to)])
 	for die_id in out.faces:
 		var die: Dictionary = find_die(player, str(die_id))
 		if not die.is_empty():
@@ -1352,7 +1366,7 @@ static func well_prize(rng: RandomNumberGenerator, rung: int, player: Dictionary
 			stone.inclusions_revealed = false
 			player.haul.append(stone)
 			out.made.append(stone)
-			out.message = "Something comes back up: %s, still in its rock." % DeepStone.raw_name(stone).to_lower()
+			out.message = "Something comes back up: %s, still in its rock." % a_or_an(DeepStone.raw_name(stone).to_lower())
 		"gem":
 			var read: Dictionary = DeepForge.roll_stone(rng, mine, depth, int(entry.get("bonus", 0)), where)
 			read.appraised = true
@@ -1429,6 +1443,22 @@ static func found_words(stone: Dictionary) -> String:
 		words = "%s %s%s" % [size, graded, str(DeepStone.skill_of(stone).get("name", stone.get("skill", "stone")))]
 	words = a_or_an(words)
 	return words.left(1).to_upper() + words.substr(1)
+
+static func last_in_bag(player: Dictionary, stone: Dictionary) -> void:
+	## A stone read down the mine goes to the end of the bag: it is the newest find there, and
+	## the twin rule (DeepDescent.check_twins: the later of two is the newcomer) must name it the
+	## new one. A raw stone carried a while and read at a bench was "Held", and "Keep the new
+	## one" threw it away for the older twin (November 20, 2026).
+	var haul: Array = player.get("haul", [])
+	var at: int = -1
+	for i in range(haul.size()):
+		if haul[i] is Dictionary and str(haul[i].get("id", "")) == str(stone.get("id", "")):
+			at = i
+			break
+	if at >= 0 and at < haul.size() - 1:
+		var moved: Variant = haul[at]
+		haul.remove_at(at)
+		haul.append(moved)
 
 static func a_or_an(words: String) -> String:
 	## "a Spall", "an Ember".

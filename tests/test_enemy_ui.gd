@@ -36,6 +36,7 @@ func _run() -> void:
 	await _phases()
 	await _screen()
 	await _events()
+	await _forecast_marks()
 	viewport.free()
 	Engine.time_scale = 1.0
 	print("Enemy UI: %d assertions, %d failures" % [checks, failures.size()])
@@ -92,6 +93,35 @@ func play(battle: Control, f: Dictionary, watch: Callable = Callable()) -> Array
 			watch.call(event)
 		battle.show_state(f.state, 1)
 	return events
+
+func _forecast_marks() -> void:
+	## P11 (November 21, 2026): a lit socket's figure is the gem's own work (Tithe's pyrite, not
+	## its Silk's block), and a gem whose blow a Mirror would send back (its target, or one its
+	## splash reaches) wears the Mirror's mark on its socket while the hand is planned.
+	var Screen: GDScript = load("res://view/battle/battle_screen.gd")
+	var tithe: Array = Screen._main_badge({"skill": "TITHE", "effects": [{"kind": "block", "amount": 2}, {"kind": "gold", "amount": 13}]})
+	check(str(tithe[0]) == "+13" and Color(tithe[1]) == DeepUi.ORE, "Tithe's figure is its pyrite, not its inclusion's block: %s" % str(tithe))
+	var cleave: Array = Screen._main_badge({"skill": "CLEAVE", "effects": [{"kind": "damage", "amount": 36, "raw": 36}, {"kind": "block", "amount": 2}]})
+	check(str(cleave[0]) == "36", "Cleave's figure is still its damage: %s" % str(cleave))
+	var f: Dictionary = fight(["CAVE_TICK", "QUARTZ_GOLEM"], 1)
+	var unit: Dictionary = f.state.players[0]
+	unit.rail[0] = DeepStone.make("CLEAVE", 9, 2, 2, [], {}, "p_cleave")
+	for k in range(unit.hand.size()):
+		unit.hand[k].value = 6 if k < 2 else k
+	unit.target = "e0"
+	f.state.enemies[1].mirror = 1
+	var battle: Control = load("res://view/battle/battle_screen.gd").new()
+	viewport.add_child(battle)
+	battle.local_id = "p"
+	battle.show_state(f.state, 1, DeepBattle.forecast(f.state, "p"))
+	await process_frame
+	var mirror: Dictionary = battle._mirror_on(0)
+	check(not mirror.is_empty() and str(mirror.foe.get("id", "")) == "e1" and int(mirror.back) > 0, "Cleave's splash onto a Mirror is seen in the forecast: %s" % str(mirror))
+	var slot: Control = battle._local_page.socket_cards[0].get_node_or_null("Slot")
+	var mark: Control = slot.get_node_or_null("Mark") if slot != null else null
+	check(mark != null and str(mark.get_meta("key", "")).contains("Mirror"), "its socket wears the Mirror's mark")
+	check(battle._mirror_on(1).is_empty(), "a gem whose blows meet no Mirror wears none")
+	battle.free()
 
 func screen_for(f: Dictionary) -> Control:
 	var battle: Control = load("res://view/battle/battle_screen.gd").new()

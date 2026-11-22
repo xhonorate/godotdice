@@ -22,6 +22,9 @@ extends Control
 
 signal chosen(mine_key: String)
 signal hazard_chosen(tier: int)
+## A press the map will not take, with why: a guest's on a mine or a tier, which the host picks
+## (November 20, 2026: it did nothing and said nothing).
+signal refused(why: String)
 
 const Biomes = preload("res://view/battle/biomes.gd")
 const GemIcons = preload("res://view/gems/gem_icons.gd")
@@ -120,10 +123,14 @@ func _gui_input(event: InputEvent) -> void:
 		if pip >= 0:
 			if _pickable(pip) and pip != hazard:
 				hazard_chosen.emit(pip)
+			elif not can_pick_hazard and pip != hazard:
+				refused.emit("The host picks the Hazard tier.")
 			return
 		var over: String = _band_at(event.position)
 		if _choosable(over):
 			chosen.emit(over)
+		elif not can_choose and not daily and over != selected and bool(records.get(over, {}).get("unlocked", false)):
+			refused.emit("The host picks the mine.")
 
 func _pip_at(at: Vector2) -> int:
 	for pip in _pips:

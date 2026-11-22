@@ -28,11 +28,18 @@ extends RefCounted
 ##               so every gem is played and not only the ones the bot likes), the rest are the
 ##               ones the rail gains most by.
 ##   the mine    fights when healthy, elites when very healthy, rock when it is cheap, the stall
-##               to read raw stones and buy what the rail gains by, rest when hurt. Dice are
-##               worked only by the spoils, and only when the rail plays better for it.
+##               to read raw stones and buy what the rail gains by, rest when hurt.
+##   the dice    the one thing it plans for (`dice_goal`): the finished dice its rail would play
+##               best with, every die cut to one number (a run of numbers for a straight, one
+##               number for a set, each die's top for a high rail), weighed by playing them, and
+##               chosen by what they gain a cut. The smithy, the carver, the vat and every card
+##               that works a die are taken toward it (`dice_bench`): the chisel cuts toward the
+##               goal until it breaks, a die is filed or hammered, stamped, etched or dipped when
+##               what it plays now and how near it brings the goal beat leaving it. The tunnels
+##               lead to a bench more often the more the goal is worth. Off with `dice_work: false`.
 ##
-## It looks one turn ahead and no further: it does not plan a fight, hoard for a Warden or
-## build toward a combination it has not been dealt. It is a decent player, not a perfect one,
+## It looks one turn ahead and no further: it does not plan a fight or hoard for a Warden, and
+## the dice goal is the only combination it builds toward. It is a decent player, not a perfect one,
 ## and it is the same player for every delver, stone and gem, which is what lets one be read
 ## against another.
 
@@ -66,6 +73,20 @@ const BUFF_WORTH: Dictionary = {"regeneration": 1.5, "spikes": 0.4, "ward": 5.0,
 const HEX_WORTH: Dictionary = {"curse": 2.0, "marked": 2.0, "dulled": 2.0, "clouded": 2.5, "festering": 1.0, "scorched": 1.0}
 ## A creature made too tough to fall, so a rail weighed against it shows everything it has.
 const ARENA_HEALTH: int = 40
+## The work a die bench or a card does to a die (`DeepOddities.apply` kinds).
+const DICE_WORK: Array = ["upsize", "downsize", "pattern", "material", "reset", "etch", "chisel", "raise_face", "lower_face", "temper"]
+## A dice goal is chosen by what it gains a cut, as if every goal cost this many cuts more
+## (so a near goal is not chased for a crumb), and only when it gains this share of the rail's worth.
+const GOAL_OVERHEAD: float = 6.0
+## What filing a die one size smaller is reckoned at, in the chisel's cuts: a smithy visit,
+## about what a carver visit cuts (the plain chisel makes 2.4 on the average).
+const FILE_COST: float = 2.5
+const GOAL_LEAST: float = 0.04
+## The highest number a goal cuts a die to: sets of 1 to this, straights topping out at it.
+const GOAL_MOST: int = 10
+## A piece of dice work is done when it is worth this share of the rail (what it plays now and
+## the part of the goal it brings).
+const DICE_TAKE: float = 0.01
 
 var job: Dictionary = {}
 var state: Dictionary = {}
@@ -98,6 +119,18 @@ var kit_notes: Dictionary = {}
 var prof: Dictionary = {}
 ## Who is asking for a rail to be weighed, for the profile.
 var why: String = ""
+## How many mines one job plays in a row (`through`), the floors all of them come to, and the
+## mine the caches were made in.
+var through: int = 1
+var cache_mine: String = ""
+## The dice: whether the bot works them at all, the goal it is cutting toward (by value_key),
+## the goal a chisel in hand is following, and what it did: {rooms, cuts, work: {kind: n},
+## goals: {what it was cutting toward when it worked them: n}, fixed_at: [the floor the first,
+## second, ... die became one number], locked_at, lock}.
+var dice_work: bool = true
+var goal_cache: Dictionary = {}
+var chisel_goal: Dictionary = {}
+var dice_log: Dictionary = {}
 
 func clock(name: String, since: int) -> void:
 	if not prof.has(name):
@@ -255,7 +288,20 @@ func play(the_job: Dictionary) -> Dictionary:
 	state = DeepDescent.new_run(config)
 	var mine: Dictionary = DeepContent.mine(str(state.mine))
 	goal_wardens = int(job.get("rift_wardens", 2))
-	goal_depth = int(mine.get("depth", 0)) if not bool(mine.get("endless", false)) else goal_wardens * maxi(1, int(mine.get("warden_every", 8)))
+	dice_work = bool(job.get("dice_work", true))
+	dice_log = {"rooms": 0, "cuts": 0, "work": {}, "goals": {}, "fixed_at": [], "locked_at": -1, "lock": {}}
+	cache_mine = str(state.mine)
+	## A job may go on through the mines below (`through`), the way a run does after a boss:
+	## the floors of every one of them are the way to go. An endless mine ends the chain.
+	through = maxi(1, int(job.get("through", 1)))
+	goal_depth = 0
+	var chain: Dictionary = mine
+	for index in range(through):
+		goal_depth += int(chain.get("depth", 0)) if not bool(chain.get("endless", false)) else goal_wardens * maxi(1, int(chain.get("warden_every", 8)))
+		if bool(chain.get("endless", false)) or str(chain.get("next", "")).is_empty() or index == through - 1:
+			through = index + 1
+			break
+		chain = DeepContent.mine(str(chain.next))
 	row = {"id": str(job.get("id", "")), "c": str(job.get("character", "")), "w": str(job.get("birthstone", "")), "mine": str(state.mine), "seed": int(job.get("seed", 0)),
 		"hazard": int(job.get("hazard", 0)), "goal": goal_depth, "kit": [], "plant": str(kit_notes.get("plant", "")), "spare": kit_notes.get("left", []), "fights": [], "outcome": ""}
 	for stone in DeepStone.rail_stones(state.players[0]):
@@ -282,9 +328,11 @@ func won() -> bool:
 	if str(state.phase) == "hoard":
 		return false
 	var mine: Dictionary = DeepContent.mine(str(state.mine))
+	var done: int = state.get("mines_done", []).size()
 	if bool(mine.get("endless", false)):
 		return state.records.wardens.size() >= goal_wardens
-	return bool(state.records.boss) or not state.get("mines_done", []).is_empty()
+	## With `through`, the last mine's boss; once pushed into the mine past it, that too.
+	return (bool(state.records.boss) and done >= through - 1) or done >= through
 
 func finished() -> bool:
 	return str(state.phase) == "over" or won()
@@ -298,8 +346,18 @@ func summary(actions: int, ms: int) -> Dictionary:
 		row.outcome = "conquered" if won() else (str(state.outcome) if str(state.phase) == "over" else "limit")
 	var depth: int = int(state.depth)
 	row.depth = depth
-	## How far down it got, as a share of the way to the boss: the floors it left behind it.
-	row.progress = 1.0 if str(row.outcome) == "conquered" else snappedf(clampf(float(maxi(0, depth - 1)) / float(maxi(1, goal_depth)), 0.0, 0.99), 0.001)
+	## How far down it got, as a share of the way to the boss: the floors it left behind it
+	## (in every mine it went through, with `through`).
+	var below: int = int(state.get("carried", 0)) + depth
+	row.progress = 1.0 if str(row.outcome) == "conquered" else snappedf(clampf(float(maxi(0, below - 1)) / float(maxi(1, goal_depth)), 0.0, 0.99), 0.001)
+	if through > 1:
+		row.through = through
+		row.mines = state.get("mines_done", []).map(func(m: Dictionary) -> String: return str(m.mine)) + [str(state.mine)]
+		row.floors = below
+	note_dice(unit)
+	dice_log.fixed = int(rig_of(unit.dice).fixed)
+	dice_log.faces = unit.dice.map(func(d: Dictionary) -> Array: return d.get("faces", []).map(func(f: Dictionary) -> int: return DeepDice.face_value(f)))
+	row.dice_work = dice_log
 	row.wardens = state.records.wardens.duplicate()
 	row.hp = int(unit.hp)
 	row.max_hp = int(unit.max_hp)
@@ -363,6 +421,13 @@ func act(kind: String, fields: Dictionary = {}) -> bool:
 
 func advance() -> void:
 	var unit: Dictionary = state.players[0]
+	if str(state.mine) != cache_mine:
+		## Pushed on into the mine below (`through`): its creatures weigh a rail anew.
+		cache_mine = str(state.mine)
+		value_cache.clear()
+		lean_cache.clear()
+		arenas.clear()
+		goal_cache.clear()
 	if not unit.get("twin", {}).is_empty():
 		settle_twin(unit)
 		return
@@ -702,7 +767,7 @@ func arena(unit: Dictionary) -> Dictionary:
 	## has. What comes back is {hall: the room (a fight with nobody in it yet), aim: the
 	## creature a rail is aimed at, real: {creature: the health it would really have}, gate:
 	## what the next Warden down is expected to throw in a turn}.
-	var mine: Dictionary = DeepContent.mine(mine_key)
+	var mine: Dictionary = DeepContent.mine(str(state.get("mine", mine_key)) if not state.is_empty() else mine_key)
 	var bottom: int = int(mine.get("depth", 0)) if int(mine.get("depth", 0)) > 0 else 2 * maxi(1, int(mine.get("warden_every", 8)))
 	var running: bool = not state.is_empty()
 	var at: int = clampi(int(state.get("depth", 0)) + 2, 1, bottom) if running else maxi(2, bottom / 3)
@@ -1443,7 +1508,7 @@ func open_fight(b: Dictionary) -> void:
 	var kind: String = str(state.chamber.get("kind", "fight"))
 	if kind == "warden" and DeepDescent.run_is_boss(state, int(state.depth)):
 		kind = "boss"
-	fight = {"d": int(state.depth), "k": kind, "foes": b.enemies.map(func(f: Dictionary) -> String: return str(f.key)), "by": {}, "turn": 0, "turns": 0, "ways": 0,
+	fight = {"d": int(state.depth), "m": str(state.mine), "k": kind, "foes": b.enemies.map(func(f: Dictionary) -> String: return str(f.key)), "by": {}, "turn": 0, "turns": 0, "ways": 0,
 		"hp0": int(me.hp), "max": int(me.max_hp), "taken0": int(tally.get("taken", 0)), "blocked0": int(tally.get("blocked", 0)), "damage0": int(tally.get("damage", 0)),
 		"over0": int(tally.get("overkill", 0)), "rerolls0": int(tally.get("rerolls", 0)), "coming": 0, "foe_turns": 0, "dot": 0, "ticks": 0, "venom": {}, "self_hurt": 0, "answered": 0, "birth": 0, "killer": "", "ring": [0, 0, 0, 0, 0, 0],
 		"rail": DeepStone.rail_stones(me).map(func(s: Dictionary) -> String: return str(s.skill)), "log": []}
@@ -1470,7 +1535,7 @@ func close_fight(b: Dictionary, outcome: String) -> void:
 		by[key][3] += int(foe.blocked)
 		by[key][4] += int(foe.turns)
 		by[key][5] += int(foe.hp)
-	var entry: Dictionary = {"d": int(fight.d), "k": str(fight.k), "foes": fight.foes, "won": outcome == "victory", "turns": int(fight.turns),
+	var entry: Dictionary = {"d": int(fight.d), "m": str(fight.m), "k": str(fight.k), "foes": fight.foes, "won": outcome == "victory", "turns": int(fight.turns),
 		"hp0": int(fight.hp0), "hp1": maxi(0, int(me.hp)), "max": int(fight.max), "taken": int(tally.get("taken", 0)) - int(fight.taken0),
 		"blocked": int(tally.get("blocked", 0)) - int(fight.blocked0), "dealt": int(tally.get("damage", 0)) - int(fight.damage0),
 		"over": int(tally.get("overkill", 0)) - int(fight.over0), "rr": int(tally.get("rerolls", 0)) - int(fight.rerolls0),
@@ -1671,6 +1736,17 @@ func vote(unit: Dictionary) -> void:
 	var best: Dictionary = {}
 	var best_worth: float = -1.0
 	var nodes: Dictionary = state.get("map", {}).get("nodes", {})
+	## A bench is worth going to by what the dice goal is worth: the carver cuts toward it, the
+	## smithy only files or stamps a die nearer, so it is worth half as much.
+	if dice_work:
+		for offer in state.offers:
+			if str(offer.kind) in ["smithy", "carver"]:
+				var goal: Dictionary = dice_goal(unit)
+				if not goal.is_empty():
+					var pull: float = 150.0 * minf(float(goal.gain), 0.4)
+					worth_of.carver = 14.0 + pull
+					worth_of.smithy = 14.0 + pull * 0.5
+				break
 	for offer in state.offers:
 		var node: Dictionary = nodes.get(str(offer.id), {})
 		var shown: bool = DeepDescent.revealed(state, node) if not node.is_empty() else not bool(offer.get("hidden", false))
@@ -1708,11 +1784,12 @@ func take_spoils(unit: Dictionary) -> void:
 			var card: Dictionary = cards[index]
 			if str(card.get("kind", "")) != "die":
 				continue
-			var worked: Dictionary = unit.duplicate(true)
-			for at in range(worked.dice.size()):
-				if str(worked.dice[at].get("id", "")) == str(card.get("die_id", "")):
-					worked.dice[at] = card.get("after", worked.dice[at]).duplicate(true)
-			var gain: float = gain_over(rail_value(worked), rail_value(unit))
+			var worked: Array = unit.dice.duplicate(true)
+			for at in range(worked.size()):
+				if str(worked[at].get("id", "")) == str(card.get("die_id", "")):
+					worked[at] = card.get("after", worked[at]).duplicate(true)
+			var goal: Dictionary = dice_goal(unit) if dice_work else {}
+			var gain: float = dice_score(unit, worked, rail_value(unit), goal)
 			if gain > best:
 				best = gain
 				pick = index
@@ -1720,8 +1797,11 @@ func take_spoils(unit: Dictionary) -> void:
 		bump(taken, str(cards[pick].stone.skill))
 	if pick >= 0:
 		bump(row, "spoils_" + str(cards[pick].get("kind", "")))
+	if pick >= 0 and str(cards[pick].get("kind", "")) == "die":
+		bump(dice_log.work, "spoils")
 	if not act("spoils", {"pick": pick}):
 		act("spoils", {"pick": - 1})
+	note_dice(unit)
 	bench_mark = ""
 
 func stone_gain(unit: Dictionary, stone: Dictionary) -> float:
@@ -1801,10 +1881,13 @@ func best_raw(raw: Array) -> Dictionary:
 	return best
 
 func card(unit: Dictionary) -> void:
-	## A card room. The bot takes what is plainly good (a rest, a read, loose chips) and leaves
-	## the gambles and the dice benches alone, so every delver's dice stay the ones they were made with.
+	## A card room. The bot takes what is plainly good (a rest, a read, loose chips), works its
+	## dice toward the goal where a card can (`dice_bench`), and leaves the gambles alone.
 	var key: String = str(state.chamber.get("oddity", ""))
 	var choices: Array = DeepDescent.room_choices(state, PID)
+	if dice_work and dice_bench(unit, choices):
+		bench_mark = ""
+		return
 	var raw: Array = raw_stones(unit)
 	var health: float = float(unit.hp) / float(maxi(1, int(unit.max_hp)))
 	var wanted: Array = []
@@ -1835,6 +1918,350 @@ func card(unit: Dictionary) -> void:
 		if act("oddity", {"choice": str(choice.id), "payload": {}}):
 			return
 	act("abandon")
+
+# --- the dice --------------------------------------------------------------------------------------
+
+static func cut_value(f: Dictionary) -> int:
+	## The number a chisel moves: a blank face is a 0 to raise.
+	return 0 if str(f.get("kind", "plain")) == "blank" else int(f.get("value", 0))
+
+static func die_cuts(die: Dictionary, target: int) -> int:
+	## The chisel's cuts that would leave every face of this die on `target`.
+	var cuts: int = 0
+	for f in die.get("faces", []):
+		cuts += absi(cut_value(f) - target)
+	return cuts
+
+static func goal_cuts(dice: Array, targets: Array) -> int:
+	if targets.size() != dice.size():
+		return 0
+	var cuts: int = 0
+	for index in range(dice.size()):
+		cuts += die_cuts(dice[index], int(targets[index]))
+	return cuts
+
+static func die_plan(die: Dictionary, target: int) -> Dictionary:
+	## The cheapest way to leave every face of this die on `target`: cut it as it is, or file it
+	## smaller first (a filed die keeps its lowest faces, so fewer are left to cut), each size
+	## filed reckoned at FILE_COST cuts. {cost, steps: sizes to file, cuts}.
+	var values: Array = die.get("faces", []).map(func(f: Dictionary) -> int: return cut_value(f))
+	values.sort()
+	var best: Dictionary = {"cost": float(die_cuts(die, target)), "steps": 0, "cuts": die_cuts(die, target)}
+	var at: int = DeepOddities.SIZES.find(str(die.get("shape", "")))
+	for steps in range(1, maxi(0, at) + 1):
+		var keep: int = mini(values.size(), DeepDice.size_of(str(DeepOddities.SIZES[at - steps])))
+		var cuts: int = 0
+		for index in range(keep):
+			cuts += absi(int(values[index]) - target)
+		var cost: float = float(cuts) + FILE_COST * float(steps)
+		if cost < float(best.cost):
+			best = {"cost": cost, "steps": steps, "cuts": cuts}
+	return best
+
+static func plan_cost(dice: Array, targets: Array) -> float:
+	## The work left to these dice's goal, filing and cutting, in cuts.
+	if targets.size() != dice.size():
+		return 0.0
+	var cost: float = 0.0
+	for index in range(dice.size()):
+		cost += float(die_plan(dice[index], int(targets[index])).cost)
+	return cost
+
+static func cut_to(dice: Array, targets: Array) -> Array:
+	## These dice with every face cut to its die's target: the goal finished.
+	var out: Array = dice.duplicate(true)
+	for index in range(out.size()):
+		var faces: Array = out[index].get("faces", [])
+		for at in range(faces.size()):
+			var kind: String = str(faces[at].get("kind", "plain"))
+			faces[at] = DeepDice.face(int(targets[index]), "plain" if kind == "blank" else kind)
+	return out
+
+static func rig_of(dice: Array) -> Dictionary:
+	## How fixed these dice are: how many show one number whatever they roll, and when all of
+	## them do, the hand they always throw (its longest run of numbers and its biggest set).
+	var values: Array = []
+	for die in dice:
+		var seen: Dictionary = {}
+		for f in die.get("faces", []):
+			seen[DeepDice.face_value(f)] = true
+		if seen.size() == 1:
+			values.append(int(seen.keys()[0]))
+	var out: Dictionary = {"fixed": values.size()}
+	if values.size() < dice.size() or values.is_empty():
+		return out
+	var counts: Dictionary = {}
+	for v in values:
+		counts[v] = int(counts.get(v, 0)) + 1
+	var distinct: Array = counts.keys()
+	distinct.sort()
+	var run: int = 1
+	var longest: int = 1
+	for index in range(1, distinct.size()):
+		run = run + 1 if int(distinct[index]) == int(distinct[index - 1]) + 1 else 1
+		longest = maxi(longest, run)
+	out.run = longest
+	out.group = counts.values().max()
+	return out
+
+static func die_index(unit: Dictionary, id: String) -> int:
+	for index in range(unit.get("dice", []).size()):
+		if str(unit.dice[index].get("id", "")) == id:
+			return index
+	return -1
+
+static func find_die(unit: Dictionary, id: String) -> Dictionary:
+	var at: int = die_index(unit, id)
+	return unit.dice[at] if at >= 0 else {}
+
+func with_dice(unit: Dictionary, dice: Array) -> Dictionary:
+	var out: Dictionary = unit.duplicate()
+	out.dice = dice
+	return out
+
+func dice_goal(unit: Dictionary) -> Dictionary:
+	## The finished dice this rail plays best with, by what they gain a cut: every die cut to
+	## one number. Tried: a set of each number from 1 to GOAL_MOST, a straight on each run of
+	## numbers (the dice that already roll lowest take the low end), and each die on its own top.
+	## Returns {name, targets (a number a die), gain (a share of the rail's worth now), cuts (the
+	## work to it, filing reckoned in: `plan_cost`)}, or {} when no goal is worth chasing.
+	var key: String = value_key(unit)
+	if goal_cache.has(key):
+		return goal_cache[key]
+	var t0: int = Time.get_ticks_usec()
+	var was: String = why
+	why = "dice_goal"
+	var dice: Array = unit.get("dice", [])
+	var count: int = dice.size()
+	var plans: Array = []
+	if count > 0:
+		for v in range(1, GOAL_MOST + 1):
+			var same: Array = []
+			same.resize(count)
+			same.fill(v)
+			plans.append(["set:%d" % v, same])
+		var order: Array = range(count)
+		var mean_of: Callable = func(die: Dictionary) -> float:
+			var faces: Array = die.get("faces", [])
+			var sum: float = 0.0
+			for f in faces:
+				sum += float(cut_value(f))
+			return sum / float(maxi(1, faces.size()))
+		order.sort_custom(func(a: int, b: int) -> bool: return mean_of.call(dice[a]) < mean_of.call(dice[b]) if mean_of.call(dice[a]) != mean_of.call(dice[b]) else a < b)
+		for low in range(1, GOAL_MOST - count + 2):
+			var run: Array = []
+			run.resize(count)
+			for rank in range(count):
+				run[order[rank]] = low + rank
+			plans.append(["straight:%d" % low, run])
+		plans.append(["top", dice.map(func(d: Dictionary) -> int: return maxi(1, DeepDice.top(d)))])
+	var now: float = rail_value(unit)
+	var best: Dictionary = {}
+	var best_score: float = 0.0
+	for plan in plans:
+		var cuts: float = plan_cost(dice, plan[1])
+		if cuts <= 0.0:
+			continue
+		var gain: float = gain_over(rail_value(with_dice(unit, cut_to(dice, plan[1]))), now)
+		if gain < GOAL_LEAST:
+			continue
+		var score: float = gain / (cuts + GOAL_OVERHEAD)
+		if score > best_score:
+			best_score = score
+			best = {"name": str(plan[0]), "targets": plan[1], "gain": gain, "cuts": cuts}
+	why = was
+	if goal_cache.size() > 200:
+		goal_cache.clear()
+	goal_cache[key] = best
+	clock("dice_goal", t0)
+	return best
+
+func dice_score(unit: Dictionary, dice: Array, now: float, goal: Dictionary, light: bool = false) -> float:
+	## What these dice are worth over the unit's own, as a share of the rail: what the rail plays
+	## with them, and the part of the goal's gain they bring (the cuts they save of its cuts).
+	var score: float = gain_over(rail_value(with_dice(unit, dice), light), now)
+	if not goal.is_empty() and float(goal.cuts) > 0.0:
+		var left: float = plan_cost(dice, goal.targets)
+		score += float(goal.gain) * (float(goal.cuts) - left) / float(goal.cuts)
+	return score
+
+func next_cut(dice: Array, targets: Array) -> Dictionary:
+	## The chisel's next cut toward the goal: on the die nearest done (a finished die is a sure
+	## number sooner), the face nearest its target. A die the goal would rather file smaller
+	## first is cut only when no other is left (a filed die loses its highest faces, cut or not).
+	## {die_id, face, way}, or {} when it is done.
+	var pick: int = -1
+	var least: float = INF
+	for index in range(mini(dice.size(), targets.size())):
+		var left: int = die_cuts(dice[index], int(targets[index]))
+		if left <= 0:
+			continue
+		var rank: float = float(left) + (1000.0 if int(die_plan(dice[index], int(targets[index])).steps) > 0 else 0.0)
+		if rank < least:
+			least = rank
+			pick = index
+	if pick < 0:
+		return {}
+	var target: int = int(targets[pick])
+	var faces: Array = dice[pick].get("faces", [])
+	var face: int = -1
+	for at in range(faces.size()):
+		var off: int = absi(cut_value(faces[at]) - target)
+		if off > 0 and (face < 0 or off < absi(cut_value(faces[face]) - target)):
+			face = at
+	return {"die_id": str(dice[pick].id), "face": face, "way": 1 if cut_value(faces[face]) < target else -1}
+
+static func chisel_expected(action: Dictionary) -> float:
+	## How many cuts this chisel makes before it breaks, on the average.
+	var expected: float = 0.0
+	var holding: float = 1.0
+	for cut in range(DeepOddities.chisel_most(action)):
+		expected += holding
+		holding *= 1.0 - DeepOddities.chisel_odds(action, cut) / 100.0
+	return expected
+
+func work_options(unit: Dictionary, choice: Dictionary, goal: Dictionary) -> Array:
+	## Every way of doing this piece of work to the dice, as [payload, dice after]: played on a
+	## copy of the player, never the run. A gamble (a blind dip, a pattern rolled after) is not one.
+	var action: Dictionary = choice.get("action", {})
+	if bool(action.get("random", false)):
+		return []
+	var needs: String = str(choice.get("needs", ""))
+	var payloads: Array = []
+	match needs:
+		"":
+			payloads.append({})
+		"die":
+			for die in unit.dice:
+				payloads.append({"die_id": str(die.id)})
+		"die_face":
+			## Each different face of each die once; an etching only on the faces worth one (the
+			## die's top, and the goal's number for it).
+			for index in range(unit.dice.size()):
+				var die: Dictionary = unit.dice[index]
+				var seen: Dictionary = {}
+				var faces: Array = die.get("faces", [])
+				for at in range(faces.size()):
+					var mark: String = "%d%s" % [cut_value(faces[at]), str(faces[at].get("kind", "plain"))]
+					if seen.has(mark):
+						continue
+					seen[mark] = true
+					if str(action.get("kind", "")) == "etch":
+						var v: int = cut_value(faces[at])
+						if v != DeepDice.top(die) and (goal.is_empty() or v != int(goal.targets[index])):
+							continue
+					payloads.append({"die_id": str(die.id), "face": at})
+		"die_faces":
+			## A voucher's few faces: as many as it cuts, each a step toward the goal its way.
+			if goal.is_empty():
+				return []
+			var raising: bool = str(action.get("kind", "")) == "raise_face"
+			var picks: Array = []
+			for index in range(unit.dice.size()):
+				var faces: Array = unit.dice[index].get("faces", [])
+				for at in range(faces.size()):
+					var off: int = int(goal.targets[index]) - cut_value(faces[at])
+					if (off > 0 and raising) or (off < 0 and not raising):
+						picks.append({"die_id": str(unit.dice[index].id), "face": at})
+					if picks.size() >= maxi(1, int(action.get("faces", 1))):
+						break
+				if picks.size() >= maxi(1, int(action.get("faces", 1))):
+					break
+			if picks.is_empty():
+				return []
+			payloads.append({"picks": picks})
+		_:
+			return []
+	var out: Array = []
+	var scratch := RandomNumberGenerator.new()
+	var ctx: Dictionary = {"mine": DeepDescent.mine_of(state), "depth": int(state.depth), "run": str(state.run_id), "party": 1, "offer": state.chamber.get("offer", {}), "tries": {}}
+	for payload in payloads:
+		var copy: Dictionary = unit.duplicate(true)
+		scratch.seed = 7
+		var result: Dictionary = DeepOddities.apply(action, copy, payload, scratch, ctx)
+		if bool(result.get("ok", false)):
+			out.append([payload, copy.dice])
+	return out
+
+func dice_bench(unit: Dictionary, choices: Array) -> bool:
+	## A card that works dice: the chisel cuts toward the goal while it holds; any other piece of
+	## work is weighed on every die it could be done to and done where it is worth it most. True
+	## when it acted.
+	var holding: Dictionary = state.chamber.get("tries", {}).get(PID, {})
+	if bool(holding.get("chisel", false)):
+		var cut: Dictionary = next_cut(unit.dice, chisel_goal.get("targets", []))
+		if not cut.is_empty() and act("oddity", {"choice": str(holding.choice), "payload": cut}):
+			dice_log.cuts += 1
+			note_dice(unit)
+			return true
+		if act("oddity", {"choice": str(holding.choice), "payload": {"done": true}}):
+			note_dice(unit)
+			return true
+		return false
+	var working: Array = choices.filter(func(c: Dictionary) -> bool: return str(c.get("action", {}).get("kind", "")) in DICE_WORK)
+	if working.is_empty():
+		return false
+	why = "dice"
+	var t0: int = Time.get_ticks_usec()
+	var goal: Dictionary = dice_goal(unit)
+	var now: float = rail_value(unit)
+	var now_light: float = rail_value(unit, true)
+	var best: Dictionary = {}
+	var best_score: float = DICE_TAKE
+	for choice in working:
+		var action: Dictionary = choice.get("action", {})
+		if str(action.kind) == "chisel":
+			## Worth the cuts it is expected to make, each a cut of the goal's: a far goal makes
+			## any one visit's share small, so the chisel is taken whenever it cuts toward one and
+			## nothing on the card does more.
+			if goal.is_empty():
+				continue
+			var cut: Dictionary = next_cut(unit.dice, goal.targets)
+			if cut.is_empty():
+				continue
+			var score: float = float(goal.gain) * minf(chisel_expected(action), float(goal.cuts)) / float(goal.cuts)
+			## A cut on a die that is still to be filed is mostly lost to the file.
+			if int(die_plan(find_die(unit, str(cut.die_id)), int(goal.targets[die_index(unit, str(cut.die_id))])).steps) > 0:
+				score *= 0.25
+			if score > 0.0 and (best.is_empty() or score > best_score):
+				best_score = score
+				best = {"choice": str(choice.id), "payload": cut, "kind": "chisel"}
+			continue
+		## Sifted on a quick look, then the best few weighed in full.
+		var options: Array = work_options(unit, choice, goal)
+		var sifted: Array = []
+		for option in options:
+			sifted.append([dice_score(unit, option[1], now_light, goal, true), option])
+		sifted.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) > float(b[0]))
+		for entry in sifted.slice(0, 3):
+			var score: float = dice_score(unit, entry[1][1], now, goal)
+			if score > best_score:
+				best_score = score
+				best = {"choice": str(choice.id), "payload": entry[1][0], "kind": str(action.kind)}
+	clock("dice_bench", t0)
+	if best.is_empty():
+		return false
+	if not act("oddity", {"choice": str(best.choice), "payload": best.payload}):
+		return false
+	dice_log.rooms += 1
+	bump(dice_log.work, str(best.kind))
+	bump(dice_log.goals, str(goal.get("name", "none")).get_slice(":", 0))
+	if str(best.kind) == "chisel":
+		chisel_goal = goal
+		dice_log.cuts += 1
+	note_dice(unit)
+	return true
+
+func note_dice(unit: Dictionary) -> void:
+	## The floor (counted down through every mine of the run) the dice first had so many fixed,
+	## and first threw the same hand every time.
+	var rig: Dictionary = rig_of(unit.get("dice", []))
+	var floor_at: int = int(state.get("carried", 0)) + int(state.get("depth", 0))
+	while dice_log.fixed_at.size() < int(rig.fixed):
+		dice_log.fixed_at.append(floor_at)
+	if rig.has("run") and int(dice_log.locked_at) < 0:
+		dice_log.locked_at = floor_at
+		dice_log.lock = {"run": int(rig.run), "group": int(rig.group)}
 
 func landing(unit: Dictionary) -> void:
 	if bench(unit):

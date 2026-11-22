@@ -25,7 +25,7 @@ import { makeRng } from './rng.js';
 import { CEILING, I, satAdd, satMul, satFloor, satMulDiv, satScale } from './numbers.js';
 import { rerollIds } from './simulate.js';
 
-export const HAND_KINDS = ['raise_low', 'raise_high', 'set_match', 'flip_low', 'flip_high', 'phantom_high', 'phantom_low', 'graft_pairs'];
+export const HAND_KINDS = ['raise_low', 'raise_high', 'set_match', 'flip_low', 'flip_high', 'phantom_high', 'phantom_low', 'graft_pairs', 'phantom_step'];
 // What a Cleanse clears, a stack at a time in this order (then Dread, then bound dice), and what
 // a Combo Breaker sheds whole; and what stops a creature acting, which a Combo Breaker turns away.
 export const CLEANSED = ['poison', 'burn', 'stun', 'curse', 'marked', 'dulled', 'clouded', 'festering', 'scorched'];
@@ -1052,6 +1052,38 @@ function fireMortars(state, rng) {
 	return null;
 }
 
+// A Terrace's phantom (battle.gd step_phantom): a die of its own showing one above the highest
+// value in the hand, phantoms included (a wild reads as its top), or one below the lowest
+// (wilds left out, nothing under 1), the size of the die it steps from, a size up while the
+// value will not fit. null when there is nothing to step from.
+export function stepPhantom(hand, down, id) {
+	let from = null;
+	let at = 0;
+	for (const roll of hand) {
+		const faceKind = roll.kind || 'plain';
+		if (faceKind === 'blank' || (down && faceKind === 'wild')) continue;
+		const value = faceKind === 'wild' ? I(roll.top ?? roll.value) : I(roll.value);
+		if (!from || (down ? value < at : value > at)) { from = roll; at = value; }
+	}
+	if (!from) return null;
+	const value = down ? at - 1 : at + 1;
+	if (value < 1) return null;
+	let shape = from.shape || 'D6';
+	if (value > I(from.top ?? Dice.SHAPES[shape] ?? 6)) {
+		let tier = Math.max(0, Dice.TIERS.indexOf(shape));
+		while ((Dice.SHAPES[Dice.TIERS[tier]] ?? 6) < value && tier < Dice.TIERS.length - 1) tier++;
+		shape = Dice.TIERS[tier];
+	}
+	const die = Dice.make(shape, id);
+	const faces = die.faces || [];
+	let face = -1;
+	for (let index = 0; index < faces.length; index++) {
+		if (Dice.faceValue(faces[index]) === value) { face = index; break; }
+	}
+	return { die_id: id, shape, material: '', value, face, kind: 'plain', top: Math.max(Dice.top(die), value), held: false, rerolls: 0,
+		locked: false, explosions: 0, climbed: false, shattered: false, phantom: true, source_id: '' };
+}
+
 // White gems change the hand every gem after them reads.
 export function mutateHand(unit, effect) {
 	const hand = unit.hand;
@@ -1115,9 +1147,21 @@ export function mutateHand(unit, effect) {
 			}
 			break;
 		}
+		case 'phantom_step':
+			// A Terrace: a phantom one above the highest value showing (`dir: down`, one below
+			// the lowest). One a go, so a heavy stone's goes climb a stair.
+			for (let i = 0; i < amount; i++) {
+				const ghost = stepPhantom(hand, effect.dir === 'down', `${unit.id ?? 'p'}_step${hand.length}`);
+				if (!ghost) break;
+				hand.push(ghost);
+				changed.push(ghost.die_id);
+			}
+			break;
 	}
 	touchHand(unit);
-	return { kind, amount, dice: changed };
+	const did = { kind, amount, dice: changed };
+	if (kind === 'phantom_step') did.dir = effect.dir || 'up';
+	return did;
 }
 
 function voidCopy(unit, source) {

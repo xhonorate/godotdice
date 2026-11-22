@@ -153,6 +153,8 @@ func play(now: int, broke: bool) -> void:
 		_land(now, broke)
 		return
 	_playing = true
+	## Found by the workshop's Escape, which lands a reveal before it leaves the page.
+	add_to_group(&"rework_playing")
 	_holder.pivot_offset = _holder.size * 0.5
 	pivot_offset = size * 0.5
 	var oven: bool = kind == "clarity"
@@ -260,11 +262,18 @@ func _cool() -> void:
 		_flash = v
 		_heat_glow.queue_redraw(), _flash, 0.0, 0.85).set_ease(Tween.EASE_OUT)
 
+func skip_now() -> void:
+	## Lands at once, as a click on the ladder does.
+	if _playing and not _done:
+		skip(_now, _broke)
+
 func _land(now: int, broke: bool) -> void:
 	if _done:
 		return
 	_done = true
 	_playing = false
+	if is_in_group(&"rework_playing"):
+		remove_from_group(&"rework_playing")
 	if broke:
 		_light(-1)
 		_picture.visible = false

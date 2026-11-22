@@ -84,12 +84,12 @@ static func _loadout_head(home: Control, content: VBoxContainer, key: String) ->
 	var left_slot := DeepUi.hbox(row, 0)
 	left_slot.custom_minimum_size.x = 210
 	left_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	## The way back is the key a way back is everywhere (DeepUi.way_out, November 9, 2026).
-	var back := DeepUi.way_out("Delvers", func() -> void:
-		home._roster_view = "dossier"
-		home._bench_socket = -1
+	## The way back is the key a way back is everywhere (DeepUi.way_out, November 9, 2026), and
+	## it goes back where the page was opened from (`sockets_way`, November 20, 2026).
+	var way: Array = home.sockets_way()
+	var back := DeepUi.way_out(str(way[0]), func() -> void:
 		_pick_order = {}
-		home._render(), true, "Back to the delvers (Esc)", "person")
+		home.sockets_back(), true, str(way[1]), str(way[2]))
 	back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	left_slot.add_child(back)
 	var center_slot := CenterContainer.new()
@@ -263,7 +263,16 @@ static func _sockets_view(home: Control, content: VBoxContainer, character_key: 
 	var price: int = DeepEconomy.socket_price(home.profile, character_key)
 	DeepUi.label(rail_head, "%d of %d set%s" % [filled, rail_cap, "" if price < 0 else "; locked sockets are filled in the mine until bought"], 13, DeepUi.GOOD if filled >= rail_cap else DeepUi.MUTED)
 	DeepUi.gap(rail_head, 10)
-	DeepUi.label(rail_head, "Drag a stone onto a socket, or click a socket then a stone." if home._bench_socket < 0 else "Choose a stone for socket %d." % (home._bench_socket + 1), 13, DeepUi.MUTED if home._bench_socket < 0 else DeepUi.ACCENT)
+	## Travelling light or heavy: what the count does to the luck of every stone found, why,
+	## and how to lose it (S3), beside the count it comes from. A line of its own under the
+	## sockets ran the page 17 to 26 pixels past the smallest window (November 20, 2026); the
+	## how-to it stands in for went to the picker's own line.
+	var luck: Dictionary = DescendPage.luck_said(filled)
+	if not luck.is_empty():
+		var light := DeepUi.stat(rail_head, "gem", "%s · %s" % [str(luck.word), str(luck.get("why_long", luck.why))], DeepUi.GOOD if DeepDescent.loadout_luck(filled) > 0.0 else DeepUi.BAD, 13, str(luck.tip))
+		light.name = "LuckWhy"
+	else:
+		DeepUi.label(rail_head, _sockets_how(home), 13, DeepUi.MUTED if home._bench_socket < 0 else DeepUi.ACCENT)
 	var fill := DeepUi.icon_button(rail_head, "spark", "Fill empty sockets", func() -> void: fill_empty(home, character_key), 13, DeepUi.ACCENT)
 	fill.tooltip_text = "Puts the best-graded stone that fits into each empty socket."
 	fill.disabled = filled >= rail_cap or home.profile.get("vault", {}).is_empty()
@@ -279,13 +288,6 @@ static func _sockets_view(home: Control, content: VBoxContainer, character_key: 
 	var birth_tile := HomeParts.BirthstoneCard.new(rail_row, character_key, 150.0, false, DeepProfile.worn_birthstone(home.profile, character_key), true)
 	home.enter(birth_tile, 0.05 + 0.04 * sockets.size())
 	HomeParts.swap_tile(home, birth_tile, character_key)
-	## Travelling light or heavy: what the count does to the luck of every stone found, why,
-	## and how to lose it (S3), under the sockets it is counted from.
-	var luck: Dictionary = DescendPage.luck_said(filled)
-	if not luck.is_empty():
-		var light := DeepUi.stat(rail_box, "gem", "%s · %s" % [str(luck.word), str(luck.why)], DeepUi.GOOD if DeepDescent.loadout_luck(filled) > 0.0 else DeepUi.BAD, 13, str(luck.tip))
-		light.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		light.name = "LuckWhy"
 	## The vault to set from, through the stone browser.
 	var tray_card := DeepUi.card(content, DeepUi.LINE, 14)
 	tray_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -350,15 +352,26 @@ static func _sockets_view(home: Control, content: VBoxContainer, character_key: 
 				var target: int = home._bench_socket if home._bench_socket >= 0 and fits else _empty_fit(home, character_key, chosen_key)
 				if target >= 0:
 					home.set_socket(character_key, target, chosen_key, "dice_lock")
+				else:
+					## Said, not swallowed: a greyed stone double-clicked did nothing (November 20, 2026).
+					home.refuse_at(tile, set_refusal(home, character_key, chosen_key))
 			elif not event.pressed and fits and home._bench_socket >= 0:
 				_set_at_msec = Time.get_ticks_msec()
 				home.set_socket(character_key, home._bench_socket, chosen_key, "dice_lock"))
 		if fits and home._bench_socket >= 0:
 			tile.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 			DeepUi.juice(tile, 1.06)
+	## The how-to, here when the luck line has its place by the count.
+	if not luck.is_empty():
+		DeepUi.gap(pager_row, 6)
+		DeepUi.label(pager_row, _sockets_how(home), 12, DeepUi.MUTED if home._bench_socket < 0 else DeepUi.ACCENT)
 	DeepUi.spacer(pager_row)
 	DeepUi.label(pager_row, "Double-click a stone to set it · hold Shift to compare", 12, DeepUi.DIM)
 	home.enter(tray_card, 0.1)
+
+static func _sockets_how(home: Control) -> String:
+	## What to do on the sockets page: how a stone is set, or which socket the next one goes in.
+	return "Drag a stone onto a socket, or click a socket then a stone." if home._bench_socket < 0 else "Choose a stone for socket %d." % (home._bench_socket + 1)
 
 static func pick_order(home: Control, character_key: String, stones: Array) -> Array:
 	## The picker's stones in the order to lay them out: those that fit the picked socket first,
@@ -446,6 +459,37 @@ static func pick_plate(home: Control, character_key: String, stone: Dictionary, 
 		var how: String = ("Click to set it in socket %d" % (target + 1)) if home._bench_socket >= 0 and fits else "Double-click to set"
 		Plates.footer(box, how + " · Right-click · everything")
 	return box
+
+static func socket_refusal(home: Control, character_key: String, index: int, here: String) -> Callable:
+	## Why a stone dragged onto a socket is not set there (another color, a second opal), for
+	## `home.wire` to say out loud; "" for what is not a stone of the vault (November 20, 2026).
+	return func(incoming: Dictionary) -> String:
+		var skill: String = str(incoming.get("skill", ""))
+		if str(incoming.get("kind", "")) != "loadout_stone" or skill == here:
+			return ""
+		return DeepProfile.rail_refusal(home.profile, character_key, index, skill)
+
+static func set_refusal(home: Control, character_key: String, skill: String) -> String:
+	## Why a press on a picker's stone set nothing: the picked socket's own reason, or with none
+	## picked, that no open, empty socket takes it (November 20, 2026).
+	var why: String = pick_refusal(home, character_key, skill)
+	if not why.is_empty():
+		return why
+	var record: Dictionary = home.profile.characters.get(character_key, {})
+	var shows: Array = []
+	var reasons: Array = []
+	var sockets: Array = DeepContent.character(character_key).get("sockets", [])
+	for index in range(sockets.size()):
+		if DeepProfile.fillable_socket(home.profile, character_key, index) and home.rail_skill(record, index).is_empty():
+			shows.append(DeepContent.socket_name(str(sockets[index])).to_lower())
+			reasons.append(DeepProfile.rail_refusal(home.profile, character_key, index, skill))
+	if reasons.is_empty():
+		return "every open socket is full: pick one to change its stone"
+	## One empty socket says its own reason, as its plate does; several, the colors they show.
+	var other: Array = reasons.filter(func(r: Variant) -> bool: return not str(r).begins_with("that socket shows"))
+	if reasons.size() == 1 or not other.is_empty():
+		return str(reasons[0]) if other.is_empty() else str(other[0])
+	return "no empty socket shows this stone's color: they show %s" % ", ".join(shows)
 
 static func _empty_fit(home: Control, character_key: String, skill: String) -> int:
 	## The first open, empty socket a stone fits, or -1.
@@ -551,7 +595,7 @@ static func _socket_slot(home: Control, parent: Node, index: int, socket_color: 
 			return str(incoming.get("kind", "")) == "loadout_stone" and skill != here and DeepProfile.rail_refusal(home.profile, character_key, socket_index, skill).is_empty(),
 		func(incoming: Dictionary) -> void:
 			home.set_socket.call_deferred(character_key, socket_index, str(incoming.skill), "dice_lock"),
-		ring)
+		ring, socket_refusal(home, character_key, socket_index, here))
 	card.gui_input.connect(func(event: InputEvent) -> void:
 		if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 			home._bench_socket = -1 if home._bench_socket == socket_index else socket_index

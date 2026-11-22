@@ -174,6 +174,13 @@ var _hp_cost: int = 0
 ## Stones drawn but not yet shown: a gem the Hollow made Void is on the rail before the rite
 ## that put it there has finished, and stays out of sight until it lands.
 var _veiled: Dictionary = {}
+## Players shown away though the run still seats them, by id: a guest whose host's game has
+## gone sees the host's tab wear the mark a dropped player's tab wears (the descent screen sets
+## it, `set_party_state`; November 21, 2026).
+var away: Dictionary = {}
+## Who has the menu open, by id: their tab wears a small gear (`menu_mark`; the owner approved
+## it, November 21, 2026).
+var in_menu: Dictionary = {}
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -323,6 +330,7 @@ func _sync_tabs() -> void:
 		tab.update(unit, Roster.unit_named(unit), seat, mine, seat_status(unit), 0, EffectChips.for_run(unit), true)
 		tab.portrait.wear_unit(unit)
 		tab.portrait.mood = Roster.resting_mood(unit)
+		menu_mark(tab, in_menu.has(id))
 		if mine:
 			_tab_bar.move_child(tab, 0)
 	for id in _tabs.keys():
@@ -330,6 +338,56 @@ func _sync_tabs() -> void:
 			if is_instance_valid(_tabs[id]):
 				_tabs[id].queue_free()
 			_tabs.erase(id)
+
+func set_party_state(away_ids: Dictionary, menu_ids: Dictionary) -> void:
+	## Who is shown away and who has the menu open, by id (November 21, 2026): the tabs say it
+	## at once, without waiting for the run to move.
+	away = away_ids
+	in_menu = menu_ids
+	_sync_tabs()
+
+## What a seat tab's plate adds while that player has the menu open, and while the host's game
+## has gone (on the fight's tabs, whose own mark the fight sets).
+const MENU_WORDS: String = "In the menu"
+const AWAY_WORDS: String = "The host's game has gone. The run waits until they reopen it."
+
+static func menu_mark(tab: Control, on: bool) -> void:
+	## A small gear on a seat tab while that player has the menu open (the owner approved it,
+	## November 21, 2026: a tick or an hourglass never said someone was sitting in the menu). The
+	## fight's tabs are the same tabs (BattleScreen.SeatTab), so the descent screen marks those
+	## with this too.
+	tab_mark(tab, "MenuMark", "gear", DeepUi.INFO, MENU_WORDS, on)
+
+static func tab_mark(tab: Control, key: String, glyph: String, tone: Color, words: String, on: bool) -> void:
+	## A small mark of the descent screen's own on a seat tab (`key` names it): it stands in the
+	## tab's row just before the tab's own mark, and the tab's plate says `words`. A tab redrawn
+	## keeps it; it comes off only when asked (November 21, 2026).
+	var face: Variant = tab.get("face")
+	if not face is Control or (face as Control).get_child_count() == 0:
+		return
+	var row: Node = (face as Control).get_child(0)
+	var mark: Node = row.get_node_or_null(key)
+	var plate: String = (face as Control).tooltip_text
+	if not on:
+		if mark != null:
+			row.remove_child(mark)
+			mark.queue_free()
+		if plate.contains("\n" + words):
+			(face as Control).tooltip_text = plate.replace("\n" + words, "")
+		return
+	if mark == null:
+		var drawn := DeepUi.icon(row, glyph, DeepUi.pt(12) if DeepUi.phone else 16.0, tone)
+		drawn.name = key
+		drawn.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		drawn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		## Before the tab's own mark, which is the row's last.
+		row.move_child(drawn, maxi(0, row.get_child_count() - 2))
+		if not DeepUi.headless() and drawn.is_inside_tree():
+			DeepUi.pulse(drawn, 1.5, 0.35)
+	if not plate.is_empty() and not plate.contains(words):
+		var lines: PackedStringArray = plate.split("\n")
+		lines.insert(mini(1, lines.size()), words)
+		(face as Control).tooltip_text = "\n".join(lines)
 
 func _trades_with(id: String) -> bool:
 	## At a landing another player's tab is where a trade with them starts.
@@ -350,6 +408,10 @@ func _look_at(id: String) -> void:
 func seat_status(unit: Dictionary) -> Array:
 	## What a player is doing in the room the party stands in, as the one mark on their tab:
 	## [glyph, tone, words]. Someone who is down has no mark: their whole tab is greyed.
+	## The host's game gone, as a guest sees it: the host's tab wears the mark of a dropped line,
+	## whatever else it would say (November 21, 2026).
+	if away.has(str(unit.get("id", ""))):
+		return ["wifi", DeepUi.DIM, AWAY_WORDS]
 	if bool(unit.get("downed", false)):
 		return ["", DeepUi.DIM, "Down until the next landing"]
 	## The tab's plate says what being away means here, not only the word.

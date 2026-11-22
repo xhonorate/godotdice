@@ -373,6 +373,18 @@ static func _temporary_offers(state: Dictionary, unit: Dictionary, rng: RandomNu
 		for color in colors:
 			var of_color: Array = _unoffered(pool, offered, str(color))
 			if of_color.is_empty():
+				## The color has run dry (six Gold sockets want eighteen cards from a mine's seven
+				## Gold skills): another color the socket shows if it has one left, or else a skill
+				## of any color that no socket has been offered yet, which sits there unlit, so every
+				## socket can be filled and no card strands another (the owner approved, November
+				## 21, 2026). Only once every color has run dry does a skill offered elsewhere come
+				## round again, and the guard and Leave it empty (`temporary_refusal`,
+				## `temporary_all_refused`) see the draft through.
+				for lit in shown:
+					of_color.append_array(_unoffered(pool, offered, str(lit)))
+				if of_color.is_empty():
+					of_color = _unoffered_any(pool, offered)
+			if of_color.is_empty():
 				of_color = pool.filter(func(k: String) -> bool: return str(DeepContent.skill(k).get("color", "")) == str(color))
 			var stone: Dictionary = _temporary_stone(state, unit, mine, depth, rng, of_color if not of_color.is_empty() else pool, picks + offered)
 			picks.append(stone)
@@ -384,6 +396,10 @@ static func _unoffered(pool: Array, offered: Array, color: String) -> Array:
 	## The pool's skills of one color that no socket has been offered yet.
 	return pool.filter(func(k: String) -> bool:
 		return str(DeepContent.skill(k).get("color", "")) == color and not offered.any(func(s: Dictionary) -> bool: return str(s.get("skill", "")) == k))
+
+static func _unoffered_any(pool: Array, offered: Array) -> Array:
+	## The pool's skills of any color that no socket has been offered yet (November 21, 2026).
+	return pool.filter(func(k: String) -> bool: return not offered.any(func(s: Dictionary) -> bool: return str(s.get("skill", "")) == k))
 
 static func _temporary_stone(state: Dictionary, unit: Dictionary, mine: Dictionary, depth: int, rng: RandomNumberGenerator, pool: Array, beside: Array) -> Dictionary:
 	## One temporary stone, of a skill the others offered for its socket are not, if the
@@ -419,8 +435,21 @@ static func _temporary_stone(state: Dictionary, unit: Dictionary, mine: Dictiona
 	return stone
 
 static func temporary_left(unit: Dictionary) -> int:
-	## How many of a player's empty sockets still wait for their temporary stone.
-	return unit.get("temps", []).filter(func(o: Dictionary) -> bool: return int(o.get("chosen", -1)) < 0).size()
+	## How many of a player's empty sockets still wait for their temporary stone (one left
+	## empty because the rail refused all its cards waits no more).
+	return unit.get("temps", []).filter(func(o: Dictionary) -> bool: return _temp_open(o)).size()
+
+static func _temp_open(offer: Dictionary) -> bool:
+	return int(offer.get("chosen", -1)) < 0 and not bool(offer.get("left_empty", false))
+
+static func temporary_all_refused(unit: Dictionary, index: int) -> bool:
+	## Whether the rail refuses every card offered for this socket (each a skill it holds):
+	## then it may be left empty, the one way on (November 20, 2026). A colour that runs dry
+	## (six Gold sockets, a mine's seven Gold skills) can deal a socket three such cards.
+	for candidate in unit.get("temps", []):
+		if int(candidate.get("index", -1)) == index and _temp_open(candidate):
+			return (candidate.get("picks", []) as Array).all(func(card: Dictionary) -> bool: return not rail_duplicate(unit, card, index).is_empty())
+	return false
 
 static func _set_temporary(unit: Dictionary, offer: Dictionary, pick: int) -> Dictionary:
 	var stone: Dictionary = offer.picks[pick].duplicate(true)
@@ -438,15 +467,68 @@ static func _take_temporary(state: Dictionary, unit: Dictionary, index: int, pic
 			offer = candidate
 	if offer.is_empty():
 		return _refuse("that socket takes no temporary stone")
-	if int(offer.get("chosen", -1)) >= 0:
+	if not _temp_open(offer):
 		return _refuse("that socket has its temporary stone")
+	if pick == -1:
+		if not temporary_all_refused(unit, index):
+			return _refuse("one of its stones can still go in that socket")
+		offer.left_empty = true
+		return {"ok": true, "event": _event(state, "temporary", {"unit": unit.id, "index": index, "stone": {}, "left": temporary_left(unit)})}
 	if pick < 0 or pick >= offer.get("picks", []).size():
 		return _refuse("no such stone")
 	var twin: String = rail_duplicate(unit, offer.picks[pick], index)
 	if not twin.is_empty():
 		return _refuse(twin)
+	var blocked: String = temporary_refusal(unit, index, pick)
+	if not blocked.is_empty():
+		return _refuse(blocked)
 	var stone: Dictionary = _set_temporary(unit, offer, pick)
 	return {"ok": true, "event": _event(state, "temporary", {"unit": unit.id, "index": index, "stone": stone.duplicate(true), "left": temporary_left(unit)})}
+
+static func temporary_refusal(unit: Dictionary, index: int, pick: int) -> String:
+	## A rail of many sockets of one color is offered the same few skills more than once, and a
+	## pick that took the last skill some later socket could use left that socket with three
+	## cards it refuses and no way back (a Daily Draft for Florin's six Gold sockets, November
+	## 20, 2026). Such a pick is refused, with the socket it would strand named, while another
+	## order still fills every socket. "" when the pick is fine.
+	var offer: Dictionary = {}
+	for candidate in unit.get("temps", []):
+		if int(candidate.get("index", -1)) == index:
+			offer = candidate
+	if offer.is_empty() or pick < 0 or pick >= offer.get("picks", []).size():
+		return ""
+	var held: Array = DeepStone.rail_stones(unit).map(func(s: Dictionary) -> String: return str(s.get("skill", "")))
+	var open: Array = unit.get("temps", []).filter(func(o: Dictionary) -> bool: return _temp_open(o) and int(o.get("index", -1)) != index)
+	var taking: String = str(offer.picks[pick].get("skill", ""))
+	if _draft_way(open, held + [taking]):
+		return ""
+	var whole: Array = unit.get("temps", []).filter(func(o: Dictionary) -> bool: return _temp_open(o))
+	if not _draft_way(whole, held):
+		return ""
+	var stuck: int = _draft_stuck(open, held + [taking])
+	if stuck >= 0:
+		return "take that and socket %d is left with nothing it can hold: pick another" % (stuck + 1)
+	return "take that and a later socket is left with nothing it can hold: pick another"
+
+static func _draft_way(offers: Array, held: Array) -> bool:
+	## Whether every one of these sockets can still be given one of its cards, no skill twice
+	## and none the rail holds. Seven sockets of three cards at most: a plain search is quick.
+	if offers.is_empty():
+		return true
+	for card in offers[0].get("picks", []):
+		var skill: String = str(card.get("skill", ""))
+		if held.has(skill):
+			continue
+		if _draft_way(offers.slice(1), held + [skill]):
+			return true
+	return false
+
+static func _draft_stuck(offers: Array, held: Array) -> int:
+	## The first socket left with no card it could hold, for the refusal to name.
+	for offer in offers:
+		if (offer.get("picks", []) as Array).all(func(card: Dictionary) -> bool: return held.has(str(card.get("skill", "")))):
+			return int(offer.get("index", -1))
+	return -1
 
 # --- dice reworked for a deeper start ------------------------------------------------------
 ##
@@ -2979,6 +3061,7 @@ static func _appraise(state: Dictionary, unit: Dictionary, stone_id: String) -> 
 	DeepBattle.tally_add(unit, "spent", cost)
 	state.chamber.appraisals[str(unit.id)] = int(state.chamber.appraisals.get(str(unit.id), 0)) + 1
 	_reveal(stone)
+	DeepOddities.last_in_bag(unit, stone)
 	return {"ok": true, "event": _event(state, "appraised", {"unit": unit.id, "stone": stone.duplicate(true), "method": "ore", "paid": cost,
 		"next": appraise_cost(state, str(unit.id))})}
 
@@ -3285,24 +3368,23 @@ static func _has_respites(state: Dictionary) -> bool:
 static func needs_respite(state: Dictionary, unit: Dictionary) -> bool:
 	## No Bench forbids resting, but never requires spending a stone or pyrite to leave.
 	## A daily rail is fragile, so an empty bag and purse may offer no respite at all.
-	## A landing where none of the three would do anything waives it (review card M2,
-	## November 2026): see `respite_waived`.
+	## A landing where neither rest nor appraisal would do anything waives it (review card M2,
+	## November 2026; the well no longer keeps it owed, November 21, 2026): see `respite_waived`.
 	return _has_respites(state) and str(unit.get("respite", "")).is_empty() and not has_mod(state, "NO_BENCH") and not respite_waived(state, unit)
 
 static func respite_waived(state: Dictionary, unit: Dictionary) -> bool:
-	## Nothing a respite could do for this player: no health to heal, no raw stone in the bag to
-	## read, and nothing in the bag the well would take. The pyrite the well also takes does not
-	## count: a coin down a well is not a reason to keep the cage shut on someone.
+	## Nothing a respite is needed for: no health to heal and no raw stone in the bag to read.
+	## The well is never a reason to keep the cage shut on someone: what it takes (a stone or a
+	## coin) is the player's to throw if they like, so a whole player with nothing to read has
+	## the respite counted as taken and is not waited on (the owner approved, November 21, 2026;
+	## until then a stone the well would take kept it owed, so leaving cost a stone or pyrite).
+	## The well stays open to them meanwhile, as on a No Bench day.
 	if rest_amount(unit, state) > 0 and not has_mod(state, "NIGHT_TERRORS"):
 		return false
 	if has_mod(state, "NIGHT_TERRORS") and int(unit.get("hp", 0)) < int(unit.get("max_hp", 0)):
 		return false
 	for stone in unit.get("haul", []):
-		if not stone is Dictionary:
-			continue
-		if not bool(stone.get("appraised", false)) and not DeepStone.is_geode(stone):
-			return false
-		if can_wish(stone, unit):
+		if stone is Dictionary and not bool(stone.get("appraised", false)) and not DeepStone.is_geode(stone):
 			return false
 	return true
 
@@ -3375,6 +3457,7 @@ static func _respite(state: Dictionary, unit: Dictionary, choice: String, stone_
 			if stone.is_empty():
 				return _refuse("choose a raw stone from your haul")
 			_reveal(stone)
+			DeepOddities.last_in_bag(unit, stone)
 			fields.stone = stone.duplicate(true)
 			fields.message = "You appraise the stone under the lift's lamp."
 		"wish":

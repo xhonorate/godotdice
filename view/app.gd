@@ -81,9 +81,16 @@ func _ready() -> void:
 	DeepAudio.start(self, settings)
 	DeepMusic.start(self, settings)
 	profile = saves.load_profile()
+	## A save that was there but could not be read (damaged with no good backup, or written by a
+	## newer version) is kept under a name of its own before a new profile is written over it.
+	var kept_aside: String = saves.keep_aside("profile.json") if profile.is_empty() and saves.profile_unreadable else ""
+	if not profile.is_empty() and DeepProfile.repair(profile):
+		saves.save_profile(profile)
 	if profile.is_empty():
 		profile = DeepProfile.new_profile(str(settings.get("player_name", DeepProfile.DEFAULT_NAME)))
 		saves.save_profile(profile)
+		if not kept_aside.is_empty():
+			toast.call_deferred("Your save could not be read, so a new profile was started. The old one is kept as %s." % kept_aside, DeepUi.BAD)
 	elif profile.has("settings") or not profile.has("characters"):
 		## A profile from before characters: its settings become characters, its vault stays.
 		profile = DeepProfile.migrate(profile)
@@ -100,8 +107,11 @@ func _ready() -> void:
 	add_child(session)
 	session.lobby_changed.connect(func(lobby: Dictionary) -> void:
 		_announce_finds(lobby)
+		_send_party_marks()
 		_refresh_home(true))
 	session.status_changed.connect(func(_status: String) -> void:
+		## First, so the menu's word on the party below already knows a retry is under way.
+		_sync_host_lost()
 		_fetch_steam_avatar()
 		_refresh_home())
 	session.run_started.connect(_on_run_started)
@@ -166,6 +176,12 @@ func _ready() -> void:
 	session.run_event.connect(func(event: Dictionary) -> void:
 		if menu.is_open() and str(event.get("kind", "")) == "presence":
 			menu.reshow(_menu_context()))
+	## A guest whose host is gone mid-run is shown it and the way out in the menu, not only
+	## told by a toast that fades: the room's buttons answer nothing until the host is back,
+	## and a guest who missed the toast was stranded (November 20, 2026).
+	session.status_changed.connect(func(status: String) -> void:
+		if status == "lost" and not session.is_host and session.in_run() and descent.visible and not menu.is_open():
+			open_menu.call_deferred())
 	add_child(menu)
 	_apply_settings(true)
 	_toasts = VBoxContainer.new()
@@ -181,12 +197,15 @@ func _ready() -> void:
 	var checkpoint: Dictionary = saves.load_checkpoint()
 	if bool(checkpoint.get("ok", false)):
 		session.resume_run(checkpoint.run, checkpoint.lobby)
-		## The run is saved at a tunnel, a landing and the door of every room, so say so: a room
-		## under way starts over from its door, with the same creatures and the same dice.
-		## A frame later, so it stands over the run and not under its dock.
-		toast.call_deferred("Picked up where the expedition was saved. A room you were in starts over from its door.", DeepUi.MUTED, "lift")
+		## The run is saved at a tunnel, a landing, the door of every room and the start of every
+		## turn of a fight (November 21, 2026), so say so: a fight picks up at the start of the
+		## turn it was left in, any other room starts over from its door, with the same creatures
+		## and the same dice. A frame later, so it stands over the run and not under its dock.
+		toast.call_deferred("Picked up where the expedition was saved. A fight goes on from the start of the turn you left it in; any other room starts over from its door.", DeepUi.MUTED, "lift")
 	else:
 		_refresh_home()
+		if not str(checkpoint.get("set_aside", "")).is_empty():
+			toast.call_deferred("The saved expedition could not be read and was set aside (%s)." % str(checkpoint.set_aside), DeepUi.BAD)
 	_prewarm.call_deferred()
 	## Started by Steam to answer a friend's invitation.
 	var invited_to: String = SteamMessagesTransport.launch_lobby(OS.get_cmdline_args() + OS.get_cmdline_user_args())
@@ -447,6 +466,11 @@ func _on_run_started(state: Dictionary) -> void:
 			descent.show_state(session.run)
 	home.visible = false
 	descent.visible = true
+	## The run's screen starts from the party as it stands: who is in the menu, and whether the
+	## host is there at all (a run picked up again after the host came back).
+	_marks_sent = {}
+	_send_party_marks()
+	_sync_host_lost()
 	for entry in said:
 		toast.call_deferred(entry[0], entry[1], entry[2])
 	## A guest's run is noted with the way back to it, so a game that closes under them can
@@ -755,6 +779,7 @@ func open_menu() -> void:
 	## Alone, the dig waits for you; with a party it cannot.
 	if bool(context.in_run) and bool(context.solo):
 		session.paused = true
+	_flag_menu(true)
 
 func _menu_context() -> Dictionary:
 	var in_run: bool = session.in_run() and descent.visible
@@ -763,6 +788,12 @@ func _menu_context() -> Dictionary:
 		"player_name": str(profile.get("name", DeepProfile.DEFAULT_NAME)),
 		## A daily dig keeps nothing, so the menu's abandon words differ.
 		"daily": not session.run.get("daily", {}).is_empty()}
+	## A guest whose host's game has gone: the run is waiting on a line that is not there.
+	## `host_retry`: the host's address is being tried again every few seconds, and the guest
+	## drops straight back into the seat when the run reopens (November 21, 2026).
+	if in_run and not session.is_host and session.status == "lost":
+		context.host_lost = true
+		context.host_retry = session.retrying()
 	## The host of a run with a party in it: who is away, and how they get back to it.
 	if in_run and session.is_host and session.run.get("players", []).size() > 1:
 		context.party = {"status": session.status, "invite_code": session.invite_code, "away": session.away(),
@@ -782,6 +813,70 @@ func _reopen(kind: String) -> void:
 func _menu_closed() -> void:
 	session.paused = false
 	saves.save_settings(settings)
+	_flag_menu(false)
+
+## Whether this lapidary has told the party it is in the menu; see `_flag_menu`.
+var _menu_flagged: bool = false
+## The marks last handed to the run's screen; see `_send_party_marks`.
+var _marks_sent: Dictionary = {}
+
+func _flag_menu(open: bool) -> void:
+	## In a party run the rest of the party sees who is sitting in the menu (a gear on their seat
+	## tab, and in the line saying who the party waits on), so nobody wonders what the party is
+	## waiting for (the owner approved, November 21, 2026). Said to the lobby only: the run is
+	## not touched. Said again when the menu closes, whether or not the run is still on.
+	var wanted: bool = open and session.in_run() and session.in_party() and session.run.get("players", []).size() > 1
+	if wanted == _menu_flagged:
+		return
+	_menu_flagged = wanted
+	session.update_member({"in_menu": wanted})
+
+func _send_party_marks() -> void:
+	## Who in the run's party is in the menu, handed to the run's screen whenever the lobby
+	## changes during a run: {player_id: {"in_menu": bool}} (the co-op contract, November 21,
+	## 2026). Someone away is not in a menu: their tab already says they are gone.
+	if descent == null or not session.in_run() or not descent.has_method("set_party_marks"):
+		return
+	var marks: Dictionary = {}
+	var members: Dictionary = session.lobby.get("members", {})
+	for unit in session.run.get("players", []):
+		var id: String = str(unit.get("id", ""))
+		var record: Variant = members.get(id, {})
+		var seated: Dictionary = record if record is Dictionary else {}
+		marks[id] = {"in_menu": bool(seated.get("in_menu", false)) and bool(seated.get("connected", true))}
+	if marks == _marks_sent:
+		return
+	_marks_sent = marks
+	descent.call("set_party_marks", marks)
+
+## Whether the run's screen was last told the host is gone; see `_sync_host_lost`.
+var _host_lost_shown: bool = false
+
+func _sync_host_lost() -> void:
+	## A guest whose host's game went in the middle of a run: the run's screen marks the host's
+	## tab away and greys the room (`descent.set_host_lost`), and the session tries the host's
+	## address again every few seconds, dropping the guest straight back into the seat when the
+	## run reopens; all of it undone once they are back in, or out of the run (the owner
+	## approved, November 21, 2026). Called on every change of the line's status.
+	if descent == null or session == null:
+		return
+	var lost: bool = not session.is_host and session.in_run() and session.status == "lost"
+	if lost and not session.retrying():
+		session.retry_host(_joined, member())
+	elif not lost:
+		session.stop_retrying()
+	if lost == _host_lost_shown:
+		return
+	var back: bool = _host_lost_shown and session.in_run() and session.status == "joined"
+	_host_lost_shown = lost
+	if descent.has_method("set_host_lost"):
+		descent.call("set_host_lost", lost)
+	if back:
+		toast("The host reopened the run: you are back in your seat.", DeepUi.GOOD, "party")
+		## The host forgot the menu this lapidary was in when the line dropped: said again.
+		if menu.is_open():
+			_menu_flagged = false
+			_flag_menu(true)
 
 func _apply_settings(starting: bool = false) -> void:
 	## Take up the settings: at start, and whenever the menu changes one.

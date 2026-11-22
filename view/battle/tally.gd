@@ -85,8 +85,12 @@ var tick: String = "tally_tick"
 ## The skill alone, for the step its own formula adds (a Crush's five times its set).
 var skill: String = ""
 ## Where the plate stands against its anchor: "above" a socket, "left" of an ally's card,
-## "right" of a creature's nameplate (or left of it, if the screen ends first).
+## "right" of a creature's nameplate (or left of it, if the screen ends first), or "lane": over
+## a creature's tag, above every tag it would cover (`avoid`), else beside it where it covers
+## none (P7, November 21, 2026).
 var placement: String = "above"
+## () -> Array of Rect2 (global): what a "lane" count keeps clear of, the creatures' tags.
+var avoid: Callable = Callable()
 ## Smaller type, for a count that is not the reader's own.
 var compact: bool = false
 var volume: float = 1.0
@@ -437,6 +441,8 @@ func _place() -> void:
 			at = Vector2(rect.end.x + 12.0, rect.get_center().y - wanted.y * 0.5)
 			if at.x + wanted.x > screen.size.x - 8.0:
 				at.x = rect.position.x - wanted.x - 12.0
+		"lane":
+			at = _lane_spot(rect, wanted, screen)
 		_:
 			at = Vector2(rect.get_center().x - wanted.x * 0.5, rect.position.y - wanted.y - 10.0)
 			var lowest: float = float(ceiling.call()) if ceiling.is_valid() else INF
@@ -444,6 +450,36 @@ func _place() -> void:
 	at.x = clampf(at.x, 8.0, maxf(8.0, screen.size.x - wanted.x - 8.0))
 	at.y = clampf(at.y, 8.0, maxf(8.0, screen.size.y - wanted.y - 8.0))
 	global_position = at
+
+func _lane_spot(rect: Rect2, wanted: Vector2, screen: Rect2) -> Vector2:
+	## A creature's count over its own tag, raised over every tag it would cover; with no room
+	## for that under the top of the screen, beside its tag on whichever side covers no tag,
+	## else under its tag. The tags were covered by counts laid to their right (P7).
+	var blocks: Array = avoid.call() if avoid.is_valid() else []
+	var clear := func(spot: Vector2) -> bool:
+		var box := Rect2(spot, wanted).grow(4.0)
+		return blocks.all(func(r: Variant) -> bool: return not (r is Rect2 and (r as Rect2).intersects(box)))
+	var over := Vector2(clampf(rect.get_center().x - wanted.x * 0.5, 8.0, maxf(8.0, screen.size.x - wanted.x - 8.0)), rect.position.y - wanted.y - 10.0)
+	for _try in range(4):
+		var box := Rect2(over, wanted).grow(4.0)
+		var top: float = over.y
+		for r in blocks:
+			if r is Rect2 and (r as Rect2).intersects(box):
+				top = minf(top, (r as Rect2).position.y - wanted.y - 8.0)
+		if is_equal_approx(top, over.y):
+			break
+		over.y = top
+	if over.y >= 8.0:
+		return over
+	var middle: float = rect.get_center().y - wanted.y * 0.5
+	for side in [Vector2(rect.end.x + 12.0, middle), Vector2(rect.position.x - wanted.x - 12.0, middle)]:
+		if side.x >= 8.0 and side.x + wanted.x <= screen.size.x - 8.0 and clear.call(side):
+			return side
+	var below: float = rect.end.y + 8.0
+	for r in blocks:
+		if r is Rect2 and (r as Rect2).has_point(rect.get_center()):
+			below = maxf(below, (r as Rect2).end.y + 8.0)
+	return Vector2(over.x, below)
 
 ## The most dice a count hops one by one; past it the rest go as one figure (`_gathered`).
 const SHOWN_DICE: int = 16

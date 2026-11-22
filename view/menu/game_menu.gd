@@ -24,7 +24,7 @@ const COUNTS: Array = [["Full", 1.0], ["Quick", 0.5], ["Off", 0.0]]
 const TEXT_SIZES: Array = [["Standard", 0.0], ["Large", 1.0]]
 ## How to play on the phone: what a finger does, in place of the keys (board sys-touch).
 const TOUCHES: Array = [
-	["Tap", "Does what a click does: pick a die to reroll, take a way on, an offer or a stone"],
+	["Tap", "Picks a die to reroll, takes a way on, an offer or a stone"],
 	["Hold", "Anything's card: a stone, a die, a creature, a mark, where a tunnel leads. Details on the card opens the close look. While a turn plays out, it runs fast as long as you hold"],
 	["Drag", "A stone into a socket, a die to a new place; turns a model in the close look"],
 	["Swipe", "Sideways across a workshop page turns its tabs: Expedition and Daily dig, the Market's, You's"],
@@ -295,6 +295,8 @@ func _page_main() -> void:
 	DeepUi.label(_body, where, 14, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	if in_run and bool(context.get("host", true)) and context.has("party"):
 		_party_card(context.party)
+	if bool(context.get("host_lost", false)):
+		_host_lost_card()
 	var list := DeepUi.vbox(_body, 10)
 	list.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	list.custom_minimum_size = Vector2(340, 0)
@@ -342,6 +344,8 @@ func _page_main_phone() -> void:
 	DeepUi.label(_body, where, 11, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	if in_run and bool(context.get("host", true)) and context.has("party"):
 		_party_card(context.party)
+	if bool(context.get("host_lost", false)):
+		_host_lost_card()
 	var list := DeepUi.vbox(_body, int(DeepUi.pt(6)))
 	var resume := DeepUi.primary(list, "play", "Resume", close, 14)
 	DeepUi.voice(resume, "ui_confirm")
@@ -392,6 +396,25 @@ func _gold(b: Button, on: bool) -> void:
 	b.add_theme_stylebox_override("pressed", pressed)
 	for key in inked:
 		b.add_theme_color_override(key, DeepUi.INK)
+
+func _host_lost_card() -> void:
+	## A guest's host has gone (their game closed or the line dropped): nothing in the room
+	## answers until they reopen the run, and Leave the party is the way home (November 20, 2026).
+	var card := DeepUi.card(_body, Color(DeepUi.BAD, 0.5), 12)
+	card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if not DeepUi.phone else Control.SIZE_FILL
+	card.custom_minimum_size.x = 0.0 if DeepUi.phone else 460.0
+	var box := DeepUi.vbox(card, 6)
+	_wrap_stat(DeepUi.stat(box, "party", "The host's game has gone.", DeepUi.BAD, 12 if DeepUi.phone else 13))
+	## The phone's menu has room for one short line under it before the safe foot.
+	## While the guest's game tries the host again (`host_retry`, every 5 seconds, November 21,
+	## 2026), it says so: the seat is taken back by itself when the host reopens.
+	var retrying: bool = bool(context.get("host_retry", false))
+	var said: String = "Leave the party to go home; your stones and seat are kept."
+	if DeepUi.phone and retrying:
+		said = "Trying again every 5 seconds. Leave the party to go home."
+	elif not DeepUi.phone:
+		said = "Nothing here moves until they reopen the run. Their game is tried again every 5 seconds, and you go straight back into your seat when it opens. Leave the party to go home now: your stones and seat are kept for you." if retrying else "Nothing here moves until they reopen the run; then rejoin it from your workshop. Leave the party to go home now: your stones and seat are kept for you."
+	DeepUi.wrap(box, said, 12 if DeepUi.phone else 13, DeepUi.PAPER)
 
 func _party_card(party: Dictionary) -> void:
 	## A run with a party in it, as its host sees it from here: who is away, and the line they
@@ -455,14 +478,15 @@ func _abandon_text() -> String:
 func _quit_text() -> String:
 	if bool(context.get("in_run", false)):
 		if bool(context.get("host", true)):
-			return "The expedition is saved at the last tunnel or landing, and picks up from there next time."
+			## Saved as it goes since November 21, 2026: a fight at the start of each turn.
+			return "The expedition is saved as it goes (a fight at the start of each turn), and picks up from there next time."
 		return "You will drop out of the party."
 	return "Everything in the workshop is saved."
 
 func _invite_text() -> String:
 	var text: String = "You leave this expedition for theirs. " + _quit_text()
 	if bool(context.get("host", true)) and not bool(context.get("solo", true)):
-		text += "\n\nYour party waits at the last landing until you reopen it."
+		text += "\n\nYour party waits where the run was last saved until you reopen it."
 	return text
 
 func _page_confirm(glyph: String, title: String, text: String, verb: String, tone: Color, act: Callable) -> void:

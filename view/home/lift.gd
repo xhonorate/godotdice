@@ -4,9 +4,15 @@ extends Control
 ## shaft opens onto wherever it stopped. The screens behind have already changed when it
 ## starts; the ride only covers the change, and a click cuts it short.
 
-## The whole ride, and when it starts opening onto the screen behind, in seconds.
-const RIDE: float = 1.25
-const OPEN_AT: float = 0.8
+## The whole ride, and when it starts opening onto the screen behind, in seconds: a third
+## quicker than it was (1.25 and 0.8; the owner approved it, November 21, 2026).
+const RIDE: float = 0.85
+const OPEN_AT: float = 0.55
+## How far the ride's clock may lag the real one. It steps at most a frame's worth at a time
+## (`_process`), so a long frame while the screen behind is built does not make the strata
+## jump; but on a machine building in many long frames that stretched a 1.25 s ride to 8 or
+## 10 (the playtest, November 20, 2026). Past this lag it catches up.
+const LAG_MOST: float = 0.35
 ## How many strata pass the cage over the ride.
 const PASSES: float = 5.0
 
@@ -16,6 +22,8 @@ var place: String = ""
 ## The mine the cage stops at; empty for the workshop at the top.
 var stop: String = ""
 var _clock: float = 0.0
+## Real time since the ride began.
+var _real: float = 0.0
 var _strata: Array = []
 var _sparks: Array = []
 ## Each band's facets, cut once: see `_stratum`.
@@ -51,10 +59,18 @@ func _gui_input(event: InputEvent) -> void:
 		_clock = maxf(_clock, OPEN_AT)
 		accept_event()
 
+func _input(event: InputEvent) -> void:
+	## Space cuts it short as a click does, and is spent on the cage while it is closed, not on
+	## the screen behind it (the haul's table takes Space for Crack all).
+	if _clock < OPEN_AT and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE:
+		_clock = OPEN_AT
+		get_viewport().set_input_as_handled()
+
 func _process(delta: float) -> void:
 	## A frame at most: the screen behind is built while the cage is up, and that one long frame
-	## made the strata jump.
-	_clock += minf(delta, 1.0 / 30.0)
+	## made the strata jump. Never more than LAG_MOST behind the real clock, though.
+	_real += delta
+	_clock = maxf(_clock + minf(delta, 1.0 / 30.0), _real - LAG_MOST)
 	if _clock >= RIDE:
 		queue_free()
 		return

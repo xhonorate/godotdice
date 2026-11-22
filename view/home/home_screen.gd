@@ -102,6 +102,10 @@ var _roster_view: String = "dossier"
 var _bench_socket: int = -1
 ## A stone the Vault's "Socket it" sent to the sockets: first in the picker, marked.
 var _socket_ready: String = ""
+## The tab the sockets page was opened from when it was not Delvers (a socket clicked on
+## Descend, "Socket it" in the Vault or the Market): its Back key and Escape go back there, not
+## to a Delvers dossier the player never saw (November 20, 2026).
+var _sockets_from: String = ""
 ## Delvers: which of a delver's three Birthstones the dossier is reading, and whose they are
 ## (`birth_read`); the one whose unlock waits on its second press; and whether the swap at the
 ## rail's Birthstone tile is open.
@@ -145,6 +149,8 @@ var _showcase_of: String = ""
 var _address: LineEdit
 var _lobby_field: LineEdit
 var _seed: LineEdit
+## The seed as last typed, for when its field is not on show (`typed_seed`, November 20, 2026).
+var _seed_typed: String = ""
 ## The page each long list is turned to, by list.
 var _pages: Dictionary = {}
 ## Every drop target on the loadout, so a drag can light the ones that would take it.
@@ -562,6 +568,7 @@ func _reset_views(tab_name: String) -> void:
 			_roster_pick = ""
 			_bench_socket = -1
 			_birth_of = ""
+			_sockets_from = ""
 		"vault":
 			_vault_view = "collection"
 		"market":
@@ -765,6 +772,13 @@ func _step_back() -> bool:
 		_render()
 		return true
 	if tab == "market" and _market_view != "main":
+		## The Wheel turning or the Oven firing lands first: Escape mid-fire left the counter
+		## with the result never seen, a shatter among them (November 20, 2026).
+		var playing: Array = get_tree().get_nodes_in_group(&"rework_playing")
+		if not playing.is_empty():
+			for reveal in playing:
+				reveal.call("skip_now")
+			return true
 		_market_view = "main"
 		_render()
 		return true
@@ -775,19 +789,36 @@ func _step_back() -> bool:
 		_render()
 		return true
 	if tab == "delvers" and _roster_view != "dossier":
-		_roster_view = "dossier"
-		_bench_socket = -1
-		_render()
+		sockets_back()
 		return true
 	if tab == "profile":
 		open("descend")
 		return true
 	return false
 
+func typed_seed() -> String:
+	## What is typed in the seed field, or what was typed in it last when the field is not on show
+	## (the Daily dig's page has none, the phone's seed panel is shut): Expedition, Daily and back
+	## wiped it (November 20, 2026).
+	if _seed != null and is_instance_valid(_seed):
+		return _seed.text
+	return _seed_typed
+
+func keep_seed(field: LineEdit) -> void:
+	## A seed field just made: what it says is remembered as it is typed (`typed_seed`).
+	_seed_typed = field.text
+	field.text_changed.connect(func(text: String) -> void: _seed_typed = text)
+
 func seed_value() -> int:
 	## The seed typed in Descend, or one sent from a past run while the phone's seed panel is shut.
-	if _seed != null and is_instance_valid(_seed) and _seed.text.is_valid_int():
-		return int(_seed.text)
+	var typed: String = typed_seed()
+	if typed.is_valid_int():
+		return int(typed)
+	## Words are a seed too: "HARDEN7" dug the same mine every time it was typed, where it had
+	## counted as blank and dealt a new run each time (November 20, 2026). Never 0, which is
+	## "a new one".
+	if not typed.strip_edges().is_empty():
+		return maxi(1, absi(typed.strip_edges().to_upper().hash()) % 2147483647)
 	var sent: String = str(get_meta("seed_next", ""))
 	if has_meta("seed_next"):
 		remove_meta("seed_next")
@@ -799,6 +830,7 @@ func dig_seed(run: Dictionary) -> void:
 	if seed == 0:
 		return
 	set_meta("seed_next", str(seed))
+	_seed_typed = str(seed)
 	if _seed != null and is_instance_valid(_seed):
 		_seed.text = str(seed)
 	var daily: bool = bool(run.get("daily", false))
@@ -902,6 +934,8 @@ func step_character(direction: int) -> void:
 func edit_loadout(character_key: String, socket: int = -1, ready_skill: String = "") -> void:
 	## Opens a delver's sockets. Editing a delver's loadout makes them the one going down.
 	## `ready_skill`: a stone sent from the Vault, shown first in the picker on its first page.
+	if _roster_view != "sockets" or tab != "delvers":
+		_sockets_from = "" if tab == "delvers" else tab
 	_roster_pick = character_key
 	_roster_view = "sockets"
 	_bench_socket = socket
@@ -919,6 +953,27 @@ func edit_loadout(character_key: String, socket: int = -1, ready_skill: String =
 		profile_changed.emit()
 		return
 	open("delvers", true)
+
+func sockets_way() -> Array:
+	## The sockets page's way back, as [label, tip, glyph]: the tab it was opened from, or the
+	## Delvers dossier (November 20, 2026).
+	for entry in TABS:
+		if str(entry[0]) == _sockets_from and _sockets_from != "delvers":
+			return [str(entry[1]), "Back to %s (Esc)" % str(entry[1]), str(entry[2])]
+	return ["Delvers", "Back to the delvers (Esc)", "person"]
+
+func sockets_back() -> void:
+	## Out of a delver's sockets, by the Back key or Escape: to the tab they were opened from
+	## (Descend, the Vault, the Market), or to the Delvers dossier (November 20, 2026).
+	_roster_view = "dossier"
+	_bench_socket = -1
+	var from: String = _sockets_from
+	_sockets_from = ""
+	if from.is_empty() or from == tab:
+		_render()
+	else:
+		## The page it was opened from as it was left (the Vault's collection, not its tray).
+		open(from, true)
 
 func touch() -> void:
 	## A small change the player made by looking (a new stone seen, the Market opened): saved,
@@ -1017,6 +1072,21 @@ func cheer_at(control: Control, text: String, color: Color, _glyph: String = "")
 	DeepUi.burst(self, at, color, 26, 220.0, 0.7, 6.0)
 	var label := DeepUi.float_text(self, at, text, color, 20, -40.0, 1.5)
 	label.z_index = 40
+
+func refuse_at(control: Control, why: String) -> void:
+	## A press the workshop will not take, told why: the control shakes and the reason is said in
+	## the game's toast, where a silent refusal left the player guessing (November 20, 2026). `why`
+	## may be a rule's lowercase fragment ("that socket shows gold, not this stone's color").
+	if not _headless and control != null and is_instance_valid(control) and control.is_inside_tree():
+		DeepUi.shake(control, 4.0, 0.2)
+	var shell: Node = get_parent()
+	while shell != null and not shell.has_method("toast"):
+		shell = shell.get_parent()
+	if shell != null and not why.is_empty():
+		## The toast brings its own sound.
+		shell.call("toast", why, DeepUi.BAD, "cross_out")
+	else:
+		DeepAudio.play("ui_deny", {"volume": 0.7})
 
 func cheer(text: String, color: Color, glyph: String = "chest") -> void:
 	## Said over the Vault tab once the page has been rebuilt.
@@ -1238,9 +1308,12 @@ func kit_socket(parent: Node, socket_color: String, stone: Dictionary, edge: flo
 	thumb.mouse_filter = Control.MOUSE_FILTER_PASS
 	return slot
 
-func wire(control: Control, data: Dictionary, preview: Callable, accepts: Callable, drop: Callable, ring: Control = null) -> void:
+func wire(control: Control, data: Dictionary, preview: Callable, accepts: Callable, drop: Callable, ring: Control = null, why: Callable = Callable()) -> void:
 	## Make a control something that can be dragged (when `data` is given) and something that
-	## can be dropped on (when `accepts` is given), the way the run's bench does.
+	## can be dropped on (when `accepts` is given), the way the run's bench does. `why`, handed
+	## what is dragged, says why it is not taken ("" for nothing to say): such a drop lands and
+	## is refused out loud (`refuse_at`), where it was silently let fall (November 20, 2026).
+	## What lights as a drag starts is still only what `accepts`.
 	var drag_func: Callable = Callable()
 	if not data.is_empty():
 		drag_func = func(_at: Vector2) -> Variant:
@@ -1252,8 +1325,13 @@ func wire(control: Control, data: Dictionary, preview: Callable, accepts: Callab
 	var can_func: Callable = Callable()
 	var drop_func: Callable = Callable()
 	if accepts.is_valid():
-		can_func = func(_at: Vector2, incoming: Variant) -> bool: return incoming is Dictionary and bool(accepts.call(incoming))
-		drop_func = func(_at: Vector2, incoming: Variant) -> void: drop.call(incoming)
+		var refusal := func(incoming: Variant) -> String: return str(why.call(incoming)) if why.is_valid() and incoming is Dictionary else ""
+		can_func = func(_at: Vector2, incoming: Variant) -> bool: return incoming is Dictionary and (bool(accepts.call(incoming)) or not refusal.call(incoming).is_empty())
+		drop_func = func(_at: Vector2, incoming: Variant) -> void:
+			if bool(accepts.call(incoming)):
+				drop.call(incoming)
+			else:
+				refuse_at(control, refusal.call(incoming))
 		_targets.append({"node": control, "accepts": accepts, "ring": ring})
 	control.set_drag_forwarding(drag_func, can_func, drop_func)
 

@@ -155,7 +155,10 @@ static func held(control: Control) -> bool:
 	return bool(control.get_meta("tip_held", false))
 
 static func _touch() -> bool:
-	return DisplayServer.is_touchscreen_available()
+	## The phone layout is held to a finger's rules wherever it runs (a desk window started with
+	## `--phone` too, where holds were dead: no hover, and no touch screen to start a hold), as
+	## creature_look, home_parts, the inspector and the kit already ask (November 20, 2026).
+	return DeepUi.phone or DisplayServer.is_touchscreen_available()
 
 static func _long_press(control: Control) -> void:
 	## Starts the wait; the plate comes up if the finger is still down on the thing after it.
@@ -165,31 +168,33 @@ static func _long_press(control: Control) -> void:
 	_press_id = id
 	if not control.is_inside_tree():
 		return
-	## A tap often frees the control (its screen closes) before the wait is up. Nothing is
-	## called on it until is_instance_valid says it is still there: a release export does not
-	## check for freed objects and crashes instead.
+	## A tap often frees the control (its screen closes) before the wait is up. It is held by a
+	## weak reference: a lambda that captured it outright printed "Lambda capture was freed"
+	## every time (November 20, 2026), and a release export does not check for freed objects.
+	var held_ref: WeakRef = weakref(control)
 	control.get_tree().create_timer(LONG_PRESS).timeout.connect(func() -> void:
-		if token != _press_token or _press_id != id or not is_instance_valid(control) or not control.is_visible_in_tree():
+		var pressed: Control = held_ref.get_ref() as Control
+		if token != _press_token or _press_id != id or pressed == null or not pressed.is_visible_in_tree():
 			return
-		var action: Callable = control.get_meta("tip_hold", Callable())
+		var action: Callable = pressed.get_meta("tip_hold", Callable())
 		if DeepUi.phone:
 			_press_id = 0
-			if open_sheet(control):
-				control.set_meta("tip_held", true)
+			if open_sheet(pressed):
+				pressed.set_meta("tip_held", true)
 				return
 			if action.is_valid():
 				var said: Variant = action.call()
 				if not (said is bool and not said):
-					control.set_meta("tip_held", true)
+					pressed.set_meta("tip_held", true)
 			return
 		if action.is_valid():
 			var answer: Variant = action.call()
 			if not (answer is bool and not answer):
 				_press_id = 0
-				control.set_meta("tip_held", true)
+				pressed.set_meta("tip_held", true)
 				hide_now()
 				return
-		_show(control))
+		_show(pressed))
 
 static func refresh(control: Control) -> void:
 	## A control whose plate is up has something new to say: it is built again in place.

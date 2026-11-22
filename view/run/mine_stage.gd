@@ -930,12 +930,15 @@ func ride_lift(done: Callable) -> void:
 	var front: Vector3 = cage.global_position + Vector3(2.6, EYE + 0.1, 0.4)
 	var from: Vector3 = camera.home_position
 	var path: Curve3D = _smooth([from, from.lerp(front, 0.5) + Vector3(0, 0.05, 0), front, inside])
-	_travel = {"kind": "stroll", "path": path, "length": path.get_baked_length(), "seconds": 2.2, "t": 0.0, "look_from": camera.home_look,
+	## A third quicker than it was, and a click, a tap or Space lands on its end (`skip_end`;
+	## the owner approved it, November 21, 2026: "slightly faster and allow skipping").
+	_travel = {"kind": "stroll", "path": path, "length": path.get_baked_length(), "seconds": 1.5, "t": 0.0, "look_from": camera.home_look,
 		"look_end": inside + Vector3(4.0, -0.4, 1.5), "to": "home", "last": 0.0}
 	_at = "moving"
-	camera.settle(0.5)
+	camera.settle(0.4)
 	var tween := create_tween()
-	tween.tween_interval(2.35)
+	_end_tween = tween
+	tween.tween_interval(1.6)
 	tween.tween_callback(func() -> void:
 		DeepAudio.play("lift", {"volume": 0.9})
 		camera.add_trauma(0.15))
@@ -946,10 +949,11 @@ func ride_lift(done: Callable) -> void:
 			cage.position.y = lift_by
 			camera.home_position = inside + Vector3(0, lift_by, 0)
 			camera.home_look = inside + Vector3(4.0, -0.4 + lift_by * 0.6, 1.5).lerp(inside + Vector3(0.2, lift_by + 5.0, 0.0), t * t)
-			camera.bob = 0.0, 0.0, 1.0, 3.2)
-	tween.parallel().tween_property(screen_fx, "flash", 0.9, 3.0).set_delay(1.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			camera.bob = 0.0, 0.0, 1.0, 2.15)
+	tween.parallel().tween_property(screen_fx, "flash", 0.9, 2.0).set_delay(0.65).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tween.tween_callback(func() -> void:
 		screen_fx.flash_color = Color("fff0d0")
+		_end_tween = null
 		if done.is_valid():
 			done.call())
 
@@ -961,15 +965,36 @@ func darken(done: Callable) -> void:
 		return
 	close_ways()
 	clear_picks()
+	## A third quicker than it was (2.2 s), and skippable (`skip_end`; November 21, 2026).
 	var tween := create_tween().set_parallel(true)
-	tween.tween_property(screen_fx, "desaturate", 0.9, 2.0)
-	tween.tween_property(screen_fx, "vignette", 0.95, 2.0)
+	_end_tween = tween
+	tween.tween_property(screen_fx, "desaturate", 0.9, 1.35)
+	tween.tween_property(screen_fx, "vignette", 0.95, 1.35)
 	if env != null:
-		tween.tween_property(env, "ambient_light_energy", 0.05, 2.2)
-		tween.tween_property(env, "tonemap_exposure", 0.45, 2.2)
+		tween.tween_property(env, "ambient_light_energy", 0.05, 1.5)
+		tween.tween_property(env, "tonemap_exposure", 0.45, 1.5)
 	tween.chain().tween_callback(func() -> void:
+		_end_tween = null
 		if done.is_valid():
 			done.call())
+
+## The run's closing shot while it plays (`ride_lift`, `darken`): `skip_end` lands on its end.
+var _end_tween: Tween = null
+
+func ending() -> bool:
+	return _end_tween != null and _end_tween.is_valid()
+
+func skip_end() -> void:
+	## A click, a tap or Space over the closing shot: it lands on its last frame at once, the
+	## cage at the top and the light up (or the room dark), and calls what it was to call at its
+	## end, once (November 21, 2026).
+	if not ending():
+		return
+	_stop_travel()
+	var tween: Tween = _end_tween
+	tween.custom_step(60.0)
+	if tween.is_valid():
+		tween.kill()
 
 # --- the hoard -----------------------------------------------------------------------------------
 

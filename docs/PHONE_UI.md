@@ -67,6 +67,15 @@ Everything phone-only is gated on `DeepUi.phone`. The desktop's code paths are u
 - A toast too long for a line wraps inside the screen (`DeepUi.cap_row`, `toast_width`: 560 points, 820 pixels on the desk). The well's answer: its headline 22 to 30 points and wrapped, its words 13 points in 480.
 - Tapping off: the phone's chart, the bag across the right and the "With whom?" plate go when the room is tapped (`_press_pick("")`), each opened again from where it opened; the close look's grade count and comparison go on a tap anywhere, before the sheet does; a sheet whose buttons are a choice the game waits on (a conquered mine's two ways out) no longer goes on a tap outside, Escape or a right-click, and Enter takes its first choice (`Inspector._holds_choice`, the desk's too). Everything else already went on a tap outside (the card, the close look, the party's panel, the side panels, the menu, the bench, the riders' popout, the creature's die window) or holds a choice the game waits on and stays (the appraisal, the Geode, the ask, the twin, a find).
 
+**The hardening round (November 20, 2026).** From agent playtests on the phone form (build/harden/):
+- Holds follow the phone layout wherever it runs (`Tips._touch` asks `DeepUi.phone` as well as a touch screen), so a `--phone` window on the desk holds as a phone does; the hold's timer keeps the control by a weak reference.
+- In a party the run strip shows each player's face and a short health bar, no name (the seat tabs over the dock carry the names): two players ran the bag and the gear off the right edge.
+- The temporary stones page (a Daily Draft) has a one-line header and no socket strip on the phone (the dock's rail shows the sockets); shut cards' reasons share one line and Leave it empty stands on the socket line.
+- Station cards (the lift's) sit left of an open bag; the ask sheet centres between the safe left edge and the bag; the stall's Scales and Lens cards wrap at the stall card's width.
+- Fight floors: the ledger's pager and die tabs are drawn 28 points, the die window's Bestiary key is a key, fizzle/Full words are about 14 points; the fight's floats and sparks wait under an open sheet (the bench, the die window).
+- The Wheel's, the Oven's and the contract's odds name every part at 11 points (`HomeParts.odds_bar`); "It could become" is a list of marks and names, held for odds (28 points tall). Tile names drop to 11 points, then two lines (`HomeParts.phone_caption`).
+- A guest whose host's game has gone gets the menu opened on it, with Leave the party; the phone's card is one short line so the menu keeps above the safe foot.
+
 ## Working on it
 
 - **Both layouts in one change.** Every UI change is made on the desktop and the phone together (CLAUDE.md). A new screen gets its phone layout drawn first on the review page, or says it still needs one.

@@ -211,12 +211,12 @@ static func _sockets(home: Control, content: VBoxContainer, character_key: Strin
 		if home.rail_skill(record, index) != "":
 			filled += 1
 	var head := DeepUi.hbox(content, int(DeepUi.pt(8)))
-	## The way back is the key a way back is everywhere (DeepUi.way_out, November 9, 2026).
-	var back := DeepUi.way_out("Delvers", func() -> void:
-		home._roster_view = "dossier"
-		home._bench_socket = -1
+	## The way back is the key a way back is everywhere (DeepUi.way_out, November 9, 2026), and
+	## it goes back where the page was opened from (`sockets_way`, November 20, 2026).
+	var way: Array = home.sockets_way()
+	var back := DeepUi.way_out(str(way[0]), func() -> void:
 		DelversPage._pick_order = {}
-		home._render(), true, "", "person")
+		home.sockets_back(), true, "", str(way[2]))
 	back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(back)
 	DeepUi.spacer(head)
@@ -286,6 +286,8 @@ static func _sockets(home: Control, content: VBoxContainer, character_key: Strin
 			in_rail = in_rail or home.rail_skill(record, index) == chosen_key
 		var fits: bool = DelversPage.pick_refusal(home, character_key, chosen_key).is_empty()
 		var tile := StoneCard.tile(grid, stone, DeepUi.pt(44))
+		## A long name at 11 points or on two lines, not cut (November 20, 2026).
+		HomeParts.phone_caption(tile)
 		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tile.modulate = Color(1, 1, 1, 1.0 if fits else 0.3)
 		if in_rail:
@@ -299,13 +301,19 @@ static func _sockets(home: Control, content: VBoxContainer, character_key: Strin
 		home.wire(tile, {"kind": "loadout_stone", "skill": chosen_key, "from_socket": -1}, func() -> Control: return Thumbs.GemThumb.new(shown_stone, DeepUi.pt(40)), Callable(), Callable())
 		## A tap sets it: in the picked socket, or, with none picked, the first empty one it fits.
 		tile.gui_input.connect(func(event: InputEvent) -> void:
+			if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+				tile.set_meta("press_at", event.global_position)
 			if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT or event.pressed or Tips.held(tile):
 				return
 			if thumb is Control and is_instance_valid(thumb) and Tips.held(thumb):
 				return
 			var target: int = home._bench_socket if home._bench_socket >= 0 and fits else DelversPage._empty_fit(home, character_key, chosen_key)
 			if target >= 0:
-				home.set_socket(character_key, target, chosen_key, "dice_lock"))
+				home.set_socket(character_key, target, chosen_key, "dice_lock")
+			elif event.global_position.distance_to(tile.get_meta("press_at", event.global_position)) <= Tips.HOLD_SLIP:
+				## Said, not swallowed: a greyed stone tapped did nothing (November 20, 2026). Not
+				## the lift that ends a scroll of the list.
+				home.refuse_at(tile, DelversPage.set_refusal(home, character_key, chosen_key)))
 
 static func _socket_tile(home: Control, parent: Node, index: int, socket_color: String, stone: Dictionary, character_key: String) -> void:
 	## One socket: its ring, the stone's name and trigger; tapped, it is the socket the next
@@ -399,7 +407,7 @@ static func _socket_tile(home: Control, parent: Node, index: int, socket_color: 
 			return str(incoming.get("kind", "")) == "loadout_stone" and skill != here and DeepProfile.rail_refusal(home.profile, character_key, socket_index, skill).is_empty(),
 		func(incoming: Dictionary) -> void:
 			home.set_socket.call_deferred(character_key, socket_index, str(incoming.skill), "dice_lock"),
-		ring)
+		ring, DelversPage.socket_refusal(home, character_key, socket_index, here))
 	card.gui_input.connect(func(event: InputEvent) -> void:
 		if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not Tips.held(card):
 			home._bench_socket = -1 if home._bench_socket == socket_index else socket_index

@@ -15,6 +15,7 @@ func _init() -> void:
 	DeepSaveStore.override_directory = "user://test_dice_looks"
 	_looks()
 	await _blood_layers()
+	_totals()
 	print("Dice looks: %d assertions, %d failures" % [checks, failures.size()])
 	for failure in failures:
 		printerr("FAIL: " + str(failure))
@@ -75,6 +76,31 @@ func _blood_layers() -> void:
 	await process_frame
 	check(not is_instance_valid(blood), "a die freed mid-effect takes its layer with it")
 	ruby.queue_free()
+
+func _totals() -> void:
+	## P5 (November 21, 2026): a die whose count is not the number on the face it lies on keeps
+	## that face and wears the count in a gold capsule; a plain roll and a Tally face wear none.
+	var faces: Array = []
+	for i in range(6):
+		faces.append({"value": i + 1, "kind": "exploding" if i == 5 else "plain"})
+	var die: Dictionary = {"id": "x", "shape": "D6", "faces": faces}
+	var view := DiceView.new()
+	view.live = false
+	view.size = Vector2(100, 100)
+	root.add_child(view)
+	view.configure(die, {"die_id": "x", "face": 5, "value": 9, "kind": "exploding", "base": 6, "chain": [{"face": 2, "value": 3}]}, false, false, Color.WHITE)
+	check(view.total_shown() == 9, "a 6 that went off onto a 3 wears its count, 9 (%d)" % view.total_shown())
+	view.configure(die, {"die_id": "x", "face": 3, "value": 4, "kind": "plain", "rerolls": 1}, false, false, Color.WHITE)
+	check(view.total_shown() == -1, "a plain 4 wears none")
+	var doubled: Dictionary = die.duplicate(true)
+	doubled.faces[2].kind = "doubled"
+	view.configure(doubled, {"die_id": "x", "face": 2, "value": 6, "kind": "doubled", "rerolls": 2}, false, false, Color.WHITE)
+	check(view.total_shown() == 6, "a Doubled 3 wears 6 (%d)" % view.total_shown())
+	var tally: Dictionary = die.duplicate(true)
+	tally.faces[1].kind = "tally"
+	view.configure(tally, {"die_id": "x", "face": 1, "value": 5, "kind": "tally", "rerolls": 3}, false, false, Color.WHITE)
+	check(view.total_shown() == -1, "a Tally face, recut to its count, wears none")
+	view.free()
 
 func check(condition: bool, message: String) -> void:
 	checks += 1

@@ -3569,6 +3569,37 @@
         ]
       }
     },
+    "TERRACE": {
+      "name": "Terrace",
+      "color": "WHITE",
+      "rarity": "COMMON",
+      "tags": ["distinct", "hand", "straight"],
+      "text": "Add a phantom die one above your highest die.",
+      "trigger": {
+        "kind": "distinct",
+        "ladder": [5, 4, 3, 2, 1]
+      },
+      "effects": [
+        {
+          "kind": "phantom_step",
+          "dir": "up",
+          "target": "self",
+          "amount": 1
+        }
+      ],
+      "flawless": {
+        "text": "Also add one a step below your lowest die.",
+        "effects": [
+          {
+            "kind": "phantom_step",
+            "dir": "down",
+            "target": "self",
+            "amount": 1,
+            "scale": "none"
+          }
+        ]
+      }
+    },
     "SPECTRUM": {
       "name": "Spectrum",
       "color": "WHITE",
@@ -12845,7 +12876,7 @@
       "tier": 1,
       "key": "QUARRY",
       "palette": "c9a26b",
-      "text": "Old galleries under the workshop, worked out long ago. The creatures here are simple, and the stones are small.",
+      "text": "The workshop's oldest galleries, long since dug out. What lives there now is easy to kill, and the stones are small.",
       "depth": 16,
       "warden_depths": [8, 12],
       "wardens": ["THE_FOREMAN", "THE_REGENT"],
@@ -12907,7 +12938,8 @@
         "SEDIMENT",
         "PLACER",
         "GILDING",
-        "CALTROP"
+        "CALTROP",
+        "TERRACE"
       ],
       "inclusions": [],
       "dice": ["D4", "D6", "D8", "D10", "D12", "D20"],
@@ -12975,7 +13007,7 @@
       "tier": 2,
       "key": "SEEPS",
       "palette": "4fb3a9",
-      "text": "Water finds every crack down here. The flooded drifts are full of things that drown, drag and wear you down slowly.",
+      "text": "The lower drifts flooded long ago. Things in the water drag your dice down and wear at you a little every turn.",
       "depth": 20,
       "warden_depths": [8, 16],
       "wardens": ["THE_LOCKKEEPER", "THE_DROWNED_CHOIR"],
@@ -13074,7 +13106,7 @@
       "tier": 3,
       "key": "GLASS_VEINS",
       "palette": "9b8cff",
-      "text": "Crystal caves that punish straights, rerolls and single-color rails.",
+      "text": "The walls are crystal and they cut. Lean on straights, rerolls or a one-color rail and the creatures make you pay.",
       "depth": 24,
       "warden_depths": [8, 16],
       "wardens": ["THE_GLAZIER", "THE_KALEIDOSCOPE"],
@@ -13171,7 +13203,7 @@
       "tier": 4,
       "key": "WARRENS",
       "palette": "8fbf5a",
-      "text": "Fungus and roots. Healing comes hard down here and a few things can shed their poison, but nothing is immune to it.",
+      "text": "Roots and fungus have taken these tunnels. Healing is scarce, and a few things shake off poison, but none are immune.",
       "depth": 24,
       "warden_depths": [8, 16],
       "wardens": ["THE_GARDENER", "THE_SPORE_MOTHER"],
@@ -13271,7 +13303,7 @@
       "tier": 5,
       "key": "FURNACE",
       "palette": "ef7b3f",
-      "text": "Lava and slag. Creatures set you burning through the turn, ignore your block, and shrink and blank your dice.",
+      "text": "The rock glows, and what lives in it hits straight through block. You will burn, and your dice will shrink or go blank.",
       "depth": 28,
       "warden_depths": [12, 20],
       "wardens": ["THE_SMELTER", "THE_ANVIL_KNIGHT"],
@@ -13371,7 +13403,7 @@
       "tier": 6,
       "key": "GEODE",
       "palette": "d8a6ef",
-      "text": "Crystal and gold. Creatures steal pyrite and gems, and some limit how much one hit can take off them.",
+      "text": "The inside of one huge geode, lined with gold. Its creatures steal pyrite and gems, and some cap what one hit can do.",
       "depth": 32,
       "warden_depths": [12, 24],
       "wardens": ["THE_ASSAYER", "THE_COLLECTOR"],
@@ -13471,7 +13503,7 @@
       "tier": 7,
       "key": "RIFT",
       "palette": "8b7dff",
-      "text": "Below the Geode the rock stops making sense, and it does not end. Its creatures slow your Resonance, cap big hits, punish long chains and unmake your dice.",
+      "text": "Under the Hollow the tunnels stop making sense, and nobody has reached the bottom. Its creatures slow Resonance, cap big hits, punish long chains and unmake dice.",
       "depth": 0,
       "warden_depths": [],
       "wardens": [

@@ -303,7 +303,7 @@ func turn_page(to: int) -> void:
 func _fill_head() -> void:
 	DeepUi.clear(_head)
 	var size: int = 12 if DeepUi.phone else 15
-	DeepUi.section(_head, "bag", ("The haul · %d" if DeepUi.phone else "The haul · %d stones") % stones.size(), DeepUi.ACCENT, size).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	DeepUi.section(_head, "bag", ("The haul · %d" % stones.size()) if DeepUi.phone else "The haul · %s" % DeepUi.plural(stones.size(), "stone"), DeepUi.ACCENT, size).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	if not DeepUi.phone:
 		var chips := DeepUi.hbox(_head, 6)
 		for entry in _head_counts():
@@ -992,6 +992,8 @@ func settle() -> void:
 	if holding:
 		profile().haul_report = done
 	home.touch()
+	if not holding:
+		load("res://view/home/vault_page.gd").recount(home)
 	phase = "settling"
 	if _instant:
 		phase = "report"
@@ -1290,18 +1292,23 @@ func _report_gold(parent: Control, width: float) -> void:
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var box := DeepUi.vbox(card, int(DeepUi.pt(1)) if phone else 6)
 	DeepUi.section(box, "coins", "The gold", DeepUi.ACCENT, 11 if phone else 15)
-	DeepUi.label(box, "The haul is worth", 11 if phone else 14, DeepUi.MUTED)
-	var worth: int = int(report.get("worth", 0))
-	var big := DeepUi.title(box, DeepUi.number(worth), 26 if phone else 56, DeepUi.ACCENT_HI)
-	big.add_theme_font_override("font", DeepUi.bold_font())
-	if not _instant and worth > 0:
-		big.text = "0"
-		_say_worth(0)
-		var count := big.create_tween()
-		count.tween_interval(0.35)
-		count.tween_method(func(v: float) -> void:
-			big.text = DeepUi.number(int(round(v)))
-			_say_worth(int(round(v))), 0.0, float(worth), 1.2).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	## First what the purse gained, then what the haul is worth: the worth in big gold digits read
+	## as gold earned when everything was kept and the purse never moved (November 20, 2026).
+	var gained: int = int(report.get("purse_to", 0)) - int(report.get("purse_from", 0))
+	var sold_any: bool = not report.get("sold", []).is_empty() or not report.get("turned", []).is_empty()
+	if gained == 0:
+		DeepUi.wrap(box, "No gold: everything kept" if not sold_any else "No gold: the fees took it", 13 if phone else 26, DeepUi.PAPER,
+			HORIZONTAL_ALIGNMENT_LEFT, 0.0).add_theme_font_override("font", DeepUi.bold_font())
+	else:
+		DeepUi.label(box, "Into the purse" if gained > 0 else "Out of the purse", 11 if phone else 14, DeepUi.MUTED)
+		var big := DeepUi.title(box, "%s%s gold" % ["+" if gained > 0 else "−", DeepUi.number(absi(gained))], 22 if phone else 48, DeepUi.ACCENT_HI if gained > 0 else DeepUi.BAD)
+		big.add_theme_font_override("font", DeepUi.bold_font())
+		if not _instant and gained > 0:
+			big.text = "+0 gold"
+			var count := big.create_tween()
+			count.tween_interval(0.35)
+			count.tween_method(func(v: float) -> void: big.text = "+%s gold" % DeepUi.number(int(round(v))), 0.0, float(gained), 1.2).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	DeepUi.label(box, "The haul is worth %s" % DeepUi.number(int(report.get("worth", 0))), 11 if phone else 15, DeepUi.MUTED)
 	var lines: Array = []
 	var kept_worth: int = 0
 	for entry in report.get("kept", []):
@@ -1331,11 +1338,6 @@ func _report_gold(parent: Control, width: float) -> void:
 	DeepUi.label(purse, "Purse", 11 if phone else 15, DeepUi.MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var sum := DeepUi.label(purse, "%s → %s" % [DeepUi.number(int(report.get("purse_from", 0))), DeepUi.number(int(report.get("purse_to", 0)))] if not phone else DeepUi.number(int(report.get("purse_to", 0))), 11 if phone else 16, DeepUi.PAPER)
 	sum.add_theme_font_override("font", DeepUi.bold_font())
-
-func _say_worth(value: int) -> void:
-	## The header's worth, in step with the gold card's count.
-	if _report_line != null and is_instance_valid(_report_line):
-		_report_line.text = _report_said + "%s gold" % DeepUi.number(value)
 
 func _report_foot(kept: Array, best: Dictionary) -> void:
 	var phone: bool = DeepUi.phone

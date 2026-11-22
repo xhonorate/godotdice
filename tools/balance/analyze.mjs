@@ -242,14 +242,14 @@ export function analyze(rows, pack, opts = {}) {
 				b.fights += 1; b.stood += v[0]; b.acts += v[1]; b.hurt += v[2]; b.blocked += v[3]; b.turns += v[4]; b.hp += v[5];
 				b.hurtPct += v[2] / Math.max(1, f.max);
 				b.depthSum += f.d;
-				bump(b.mines, r.mine);
+				bump(b.mines, f.m || r.mine);
 				if (!f.won) b.lost += 1;
 			}
 			if (!f.won && f.killer && beast[f.killer]) beast[f.killer].kills += 1;
 			if (f.k === 'warden' || f.k === 'boss') {
 				const lead = f.foes.find((k) => (pack.creatures[k] || {}).warden) || f.foes[0];
-				const id = `${r.mine}|${lead}|${f.k}`;
-				const w = wardenFights[id] || (wardenFights[id] = { mine: r.mine, key: lead, name: creatureName(lead), kind: f.k, n: 0, won: 0, turns: 0, hurt: 0, back: 0, depth: 0, hp0: 0, byDelver: {} });
+				const id = `${f.m || r.mine}|${lead}|${f.k}`;
+				const w = wardenFights[id] || (wardenFights[id] = { mine: f.m || r.mine, key: lead, name: creatureName(lead), kind: f.k, n: 0, won: 0, turns: 0, hurt: 0, back: 0, depth: 0, hp0: 0, byDelver: {} });
 				w.n += 1; w.won += f.won ? 1 : 0; w.turns += f.turns; w.hurt += f.taken / Math.max(1, f.max); w.back += (f.back || 0) / Math.max(1, f.max); w.depth += f.d; w.hp0 += f.hp0 / Math.max(1, f.max);
 				const d = w.byDelver[r.c] || (w.byDelver[r.c] = [0, 0]);
 				d[0] += 1; d[1] += f.won ? 1 : 0;
@@ -278,8 +278,44 @@ export function analyze(rows, pack, opts = {}) {
 		depth: round(w.depth / w.n, 0), hp0: round(w.hp0 / w.n), byDelver: Object.fromEntries(Object.entries(w.byDelver).map(([c, [n, v]]) => [c, [n, round(v / n)]])) }))
 		.sort((a, b) => mineOrder.indexOf(a.mine) - mineOrder.indexOf(b.mine) || a.depth - b.depth);
 
+	// --- dice -------------------------------------------------------------------------------------
+	// What the bot made of its dice at the benches (bot.gd `dice_goal`): how often it worked them,
+	// how many it left showing one number whatever they roll, and the floor (counted down through
+	// every mine of a --through run) its dice first threw the same hand every time.
+	const worked = ok.filter((r) => r.dice_work);
+	let dice = null;
+	if (worked.length) {
+		const work = {};
+		const goals = {};
+		for (const r of worked) for (const [k, n] of Object.entries(r.dice_work.work || {})) bump(work, k, n);
+		for (const r of worked) for (const [k, n] of Object.entries(r.dice_work.goals || {})) bump(goals, k, n);
+		const locked = worked.filter((r) => r.dice_work.locked_at >= 0);
+		const fixed = {};
+		for (const r of worked) bump(fixed, r.dice_work.fixed || 0);
+		// The floor the first, second, ... die became one number, over the runs that got that far.
+		const fixedAt = [];
+		for (let k = 0; k < 8; k++) {
+			const of = worked.map((r) => (r.dice_work.fixed_at || [])[k]).filter(Number.isFinite);
+			if (!of.length) break;
+			fixedAt.push({ dice: k + 1, runs: of.length, floor: median(of) });
+		}
+		const lockKinds = {};
+		for (const r of locked) bump(lockKinds, r.dice_work.lock.run >= 5 ? 'straight of 5' : r.dice_work.lock.run >= 4 ? 'straight of 4' : r.dice_work.lock.group >= 5 ? 'five of a kind' : r.dice_work.lock.group >= 4 ? 'four of a kind' : 'other');
+		const byMine = {};
+		for (const mine of mineOrder) {
+			const of = worked.filter((r) => r.mine === mine);
+			if (!of.length) continue;
+			const lockedOf = of.filter((r) => r.dice_work.locked_at >= 0);
+			byMine[mine] = { runs: of.length, rooms: round(mean(of.map((r) => r.dice_work.rooms)), 2), cuts: round(mean(of.map((r) => r.dice_work.cuts)), 1), fixed: round(mean(of.map((r) => r.dice_work.fixed || 0)), 2),
+				locked: round(lockedOf.length / of.length), lockedClear: lockedOf.length ? round(mean(lockedOf.map(won))) : null, otherClear: lockedOf.length < of.length ? round(mean(of.filter((r) => r.dice_work.locked_at < 0).map(won))) : null };
+		}
+		dice = { goals, runs: worked.length, rooms: round(mean(worked.map((r) => r.dice_work.rooms)), 2), cuts: round(mean(worked.map((r) => r.dice_work.cuts)), 1), work, fixed, fixedAt,
+			locked: round(locked.length / worked.length), lockedAt: locked.length ? median(locked.map((r) => r.dice_work.locked_at)) : null, lockKinds, byMine,
+			through: Math.max(1, ...worked.map((r) => r.through || 1)) };
+	}
+
 	const names = { delvers: Object.fromEntries(delverOrder.map((c) => [c, pack.characters[c].name || c])), mines: Object.fromEntries(mineOrder.map((m) => [m, pack.mines[m].name || m])) };
-	const summary = { created: new Date().toISOString(), meta: opts.meta || {}, runs: ok.length, gemRuns: every.length - ok.length, broken, heavy: LIMITS.heavy, mines, delvers, stones, gems, creatures, wardens, names };
+	const summary = { created: new Date().toISOString(), meta: opts.meta || {}, runs: ok.length, gemRuns: every.length - ok.length, broken, heavy: LIMITS.heavy, mines, delvers, stones, gems, creatures, wardens, dice, names };
 	summary.flags = flags(summary);
 	return summary;
 }
@@ -440,6 +476,19 @@ export function render(s, moved = null) {
 		say(`${pad(m.name, 16)}${lead(m.runs, 6)}${lead(pct(m.clear), 7)}${lead(pct(m.progress), 10)}${lead(num(m.fights), 8)}  ${pad(`${num(m.stones, 1)} × ${kitWords(m.kit)}`, 28)} ${d.fight || 0} / ${d.elite || 0} / ${d.warden || 0} / ${d.boss || 0} · ${m.killers.slice(0, 4).map((k) => `${k.name} ${k.n}`).join(', ')}${was('mines', m.key, 'clear')}`);
 	}
 	say();
+	if (s.dice) {
+		const d = s.dice;
+		say('## Dice');
+		say(`what the bot made of its dice at the smithy, the carver, the vat and the cards that work a die${d.through > 1 ? ` (runs played on through up to ${d.through} mines)` : ''}. fixed: dice that show one number whatever they roll. locked: every die fixed, so every throw is the same hand.`);
+		say(`work a run: ${num(d.rooms, 2)} benches, ${num(d.cuts, 1)} chisel cuts · ${Object.entries(d.work).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}`);
+		say(`cutting toward: ${Object.entries(d.goals || {}).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ') || 'nothing'} (bench visits; set: every die one number, straight: a run of numbers, top: each die its highest)`);
+		say(`dice fixed at the end: ${Object.entries(d.fixed).sort((a, b) => a[0] - b[0]).map(([k, n]) => `${k}: ${n}`).join(' · ')}`);
+		if (d.fixedAt.length) say(`the floor the dice became fixed (middle run): ${d.fixedAt.map((f) => `${f.dice} ${f.dice > 1 ? 'dice' : 'die'} at ${num(f.floor, 0)} (${f.runs} runs)`).join(' · ')}`);
+		say(`locked: ${pct(d.locked, 1)} of runs${d.lockedAt !== null ? `, at floor ${num(d.lockedAt, 0)} in the middle one` : ''}${Object.keys(d.lockKinds).length ? ` · ${Object.entries(d.lockKinds).map(([k, n]) => `${k} ${n}`).join(', ')}` : ''}`);
+		say(`${pad('mine', 16)}${lead('runs', 6)}${lead('benches', 9)}${lead('cuts', 7)}${lead('fixed', 7)}${lead('locked', 8)}${lead('clear locked', 14)}${lead('clear not', 11)}`);
+		for (const [mine, m] of Object.entries(d.byMine)) say(`${pad(s.names.mines[mine], 16)}${lead(m.runs, 6)}${lead(num(m.rooms, 2), 9)}${lead(num(m.cuts, 1), 7)}${lead(num(m.fixed, 2), 7)}${lead(pct(m.locked, 1), 8)}${lead(pct(m.lockedClear), 14)}${lead(pct(m.otherClear), 11)}`);
+		say();
+	}
 	say('## Wardens and bosses');
 	say('health lost: what the fight cost, as a share of a full health bar (healing counts, so it can pass 100%). thrown back: the part of that sent back for blows dealt.');
 	say(`${pad('mine', 16)}${pad('', 7)}${pad('creature', 22)}${lead('depth', 6)}${lead('met', 6)}${lead('beaten', 8)}${lead('turns', 7)}${lead('health lost', 13)}${lead('thrown back', 13)}  beaten, delver by delver`);

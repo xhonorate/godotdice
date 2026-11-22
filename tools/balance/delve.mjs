@@ -6,7 +6,7 @@
 //        [--stones first|all|RAMPART,RENOWN] [--kit auto|lean|standard|rich|peak|0..7] [--hazard N]
 //        [--workers N] [--seed 1] [--plant SKILL] [--carat N] [--cut N] [--clarity N] [--sockets N]
 //        [--vault N] [--opal-pct N] [--plant-pct N] [--rift-wardens N] [--pack <file>] [--trace]
-//        [--gem-seeds N]
+//        [--gem-seeds N] [--through N] [--no-dice-work]
 //   node tools/balance/delve.mjs gems [name] [--seeds 120]
 //   node tools/balance/delve.mjs report [name]
 //   node tools/balance/delve.mjs fights [name] [--foe THE_REGENT] [--lost] [--limit 5]
@@ -39,6 +39,12 @@
 // rung is played there, and says so. --carat, --cut, --clarity, --sockets and --vault set one
 // number by hand. --plant sets one skill on every rail (a what-if on one gem); --pack plays a
 // changed copy of the content pack.
+//
+// --through N plays each job on through the N mines from the one it starts in, the way a run
+// goes down after a boss, dice, rail and purse carried (an endless mine ends the chain): the
+// way to see what a run makes of its dice by the deep mines. Its progress is over every floor
+// of them. --no-dice-work keeps the bot away from the smithy, the carver, the vat and every
+// card that works a die (it is how the runs before November 20, 2026 were played).
 
 import { spawn, execFileSync } from 'node:child_process';
 import { createWriteStream, existsSync, readdirSync } from 'node:fs';
@@ -72,7 +78,7 @@ const GEM_TAG = 'g.';
 const GEM_SEEDS_FROM = 100000;
 
 const args = process.argv.slice(2);
-const valued = new Set(['seeds', 'mines', 'delvers', 'stones', 'kit', 'hazard', 'workers', 'seed', 'plant', 'carat', 'cut', 'clarity', 'sockets', 'vault', 'opal-pct', 'plant-pct', 'rift-wardens', 'pack', 'target', 'gem-seeds', 'foe', 'limit']);
+const valued = new Set(['seeds', 'mines', 'delvers', 'stones', 'kit', 'hazard', 'workers', 'seed', 'plant', 'carat', 'cut', 'clarity', 'sockets', 'vault', 'opal-pct', 'plant-pct', 'rift-wardens', 'pack', 'target', 'gem-seeds', 'foe', 'limit', 'through']);
 const option = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
 const number = (name, fallback) => (option(name) === undefined ? fallback : Number(option(name)));
 const flag = (name) => args.includes(`--${name}`);
@@ -164,6 +170,8 @@ function jobsFor(kits, { stones = String(option('stones') || 'all'), seeds = Mat
 					for (const [key, opt] of [['sockets', 'sockets'], ['vault', 'vault'], ['opal_pct', 'opal-pct'], ['plant_pct', 'plant-pct'], ['rift_wardens', 'rift-wardens']]) if (option(opt) !== undefined) job[key] = number(opt);
 					if (option('plant')) job.plant = String(option('plant')).toUpperCase();
 					if (flag('trace')) job.trace = true;
+					if (option('through') !== undefined) job.through = number('through') | 0;
+					if (flag('no-dice-work')) job.dice_work = false;
 					jobs.push(job);
 				}
 			}

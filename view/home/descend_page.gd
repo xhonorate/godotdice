@@ -11,6 +11,7 @@ const GemIcons = preload("res://view/gems/gem_icons.gd")
 const Thumbs = preload("res://view/gems/thumbs.gd")
 const GemMesh = preload("res://view/gems/gem_mesh.gd")
 const Plates = preload("res://view/ui/plates.gd")
+const Tips = preload("res://view/ui/tips.gd")
 
 const DAILY_KIND_WORDS: Dictionary = {"rail": "Rail rule", "hazard": "Hazard", "blessing": "Blessing", "twist": "Twist"}
 const SIDE_WIDTH: float = 450.0
@@ -40,6 +41,8 @@ static func build(home: Control, content: VBoxContainer) -> void:
 	map.hazard_chosen.connect(func(picked: int) -> void:
 		DeepAudio.play("ui_confirm", {"volume": 0.7})
 		home.hazard_chosen.emit(picked))
+	## A guest's press on a mine is told the host picks it (November 20, 2026); the map holds still.
+	map.refused.connect(func(why: String) -> void: home.refuse_at(null, why))
 	home.enter(map)
 	## The day's seam stands its cards a little closer (10, not 12): with the K4 par lines it
 	## runs nearly to the foot of the screen (November 16, 2026).
@@ -285,7 +288,9 @@ static func luck_key(parent: Node, stones: int, size: int = 11, short: bool = fa
 	return key
 
 static func luck_said(stones: int) -> Dictionary:
-	## Travelling light or heavy, said with its cause and its cure (S3, November 13, 2026):
+	## Travelling light or heavy, said with its cause and its cure (S3, November 13, 2026). The
+	## line leaves the luck itself to the "Travelling light · +2 luck" beside it: with a pixel more
+	## between words it no longer fit the Descend column in one line (November 21, 2026).
 	## {short: "Travelling heavy · -2 luck", why: "4 stones loaded (3 travel light): -2 luck.
 	## Take one out to lose it.", tip: the same, longer}. {} for a loadout of three.
 	var luck: float = DeepDescent.loadout_luck(stones)
@@ -297,10 +302,12 @@ static func luck_said(stones: int) -> Dictionary:
 	if luck < 0.0:
 		var over: int = stones - base
 		return {"short": "Travelling heavy · %+d luck" % int(luck), "word": "Travelling heavy",
-			"why": "%s (%d travel light): %+d luck. Take %s out to lose it." % [loaded_words, base, int(luck), "one" if over == 1 else str(over)],
+			"why": "%s (%d travel light). Take %s out to lose it." % [loaded_words, base, "one" if over == 1 else str(over)],
+			"why_long": "%s (%d travel light): %+d luck. Take %s out to lose it." % [loaded_words, base, int(luck), "one" if over == 1 else str(over)],
 			"tip": "%s, and %d travel light: every stone the mine gives you rolls %d luck worse, %d for each stone over %d. Take %s out to lose it." % [loaded_words, base, -int(luck), per, base, "one" if over == 1 else str(over)]}
 	return {"short": "Travelling light · %+d luck" % int(luck), "word": "Travelling light",
-		"why": "%s (%d is even): %+d luck, %d for each socket left empty." % [loaded_words, base, int(luck), per],
+		"why": "%s (%d is even): %d luck for each socket left empty." % [loaded_words, base, per],
+		"why_long": "%s (%d is even): %+d luck, %d for each socket left empty." % [loaded_words, base, int(luck), per],
 		"tip": "%s, and %d is even: every stone the mine gives you rolls %d luck better, %d for each socket left empty." % [loaded_words, base, int(luck), per]}
 
 static func _daily_tone(kind: String) -> Color:
@@ -614,17 +621,21 @@ static func _go(home: Control, box: VBoxContainer) -> void:
 	_insurance_toggle(home, seed_row, insured)
 	DeepUi.gap(seed_row, 4)
 	DeepUi.label(seed_row, "Seed", 12, DeepUi.DIM)
-	var typed: String = home._seed.text if home._seed != null and is_instance_valid(home._seed) else ""
+	## Kept across the Daily dig's page, which has no field (`typed_seed`, November 20, 2026).
+	var typed: String = home.typed_seed()
 	## A seed sent from a past run (K5) is typed in for the player.
 	if home.has_meta("seed_next"):
 		typed = str(home.get_meta("seed_next"))
 		home.remove_meta("seed_next")
 	home._seed = LineEdit.new()
+	## A number or a word (a word is hashed to a seed, HomeScreen.seed_value); long enough for either.
+	home._seed.max_length = 32
 	home._seed.placeholder_text = "blank for a new one"
 	home._seed.text = typed
 	home._seed.custom_minimum_size = Vector2(120, 0)
 	home._seed.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	seed_row.add_child(home._seed)
+	home.keep_seed(home._seed)
 
 static func _empty_rail(home: Control, box: VBoxContainer) -> void:
 	## Every socket the delver has open is empty: their rail would do nothing down there.
@@ -691,14 +702,26 @@ static func _insurance_toggle(home: Control, parent: Node, insured: bool) -> But
 	## Insurance on the haul, remembered from one run to the next until turned off.
 	var price: int = DeepEconomy.insurance(home.chosen_mine())
 	var cover := DeepUi.icon_button(parent, "check" if insured else "split_shield", "Insured" if insured else "Insure",
-		func() -> void: home.set_insured(not insured), 13, DeepUi.GOOD if insured else DeepUi.MUTED)
+		Callable(), 13, DeepUi.GOOD if insured else DeepUi.MUTED)
+	## A held finger reads what it covers (or why it is greyed) on the kit's plate, and the lift
+	## that ends the hold is not a tap: the phone toggled it with no word of what it covers
+	## (November 20, 2026).
+	cover.pressed.connect(func() -> void:
+		if not Tips.held(cover):
+			home.set_insured(not insured))
+	Tips.hold(cover, Callable())
 	cover.tooltip_text = "Insurance: if the dig is lost, every salvage die is thrown twice and the better throw kept. Paid at the shaft head, every run, until you turn it off."
 	if insured:
 		DeepUi.selected_style(cover, DeepUi.GOOD)
 	elif int(home.profile.get("gold", 0)) < DeepEconomy.departure(home.chosen_mine(), true):
 		cover.disabled = true
-		## Added to what insurance does, not in place of it: the price alone explains nothing.
-		cover.tooltip_text += "\nYou have %d gold: the fare down and the insurance together cost %d." % [int(home.profile.get("gold", 0)), DeepEconomy.departure(home.chosen_mine(), true)]
+		## The reason first, as a greyed Unlock gives it, then what insurance does: the price alone
+		## explains nothing (November 20, 2026).
+		var gold: int = int(home.profile.get("gold", 0))
+		var fare: int = DeepEconomy.fare(home.chosen_mine())
+		var reason: String = ("You have %d gold. Insurance costs %d." % [gold, price]) if fare <= 0 \
+			else ("You have %d gold. The fare down and the insurance cost %d together." % [gold, DeepEconomy.departure(home.chosen_mine(), true)])
+		cover.tooltip_text = reason + "\n" + cover.tooltip_text
 	## Last: the price tag widens whatever look the button ends up with.
 	DeepUi.priced(cover, str(price))
 	return cover

@@ -464,6 +464,38 @@ func _ready() -> void:
 func warm_up() -> void:
 	stage.warm_up()
 	_warm_marks()
+	_warm_acts()
+
+func _warm_acts() -> void:
+	## The party's worn Birthstones' own pieces (birth_act.gd) are scripts of their own, and the
+	## first fight compiled them on the frame it opened (~220 ms each). `warm_up` runs as a run
+	## begins (`bind`, with the run's screen shown a moment after): once the run's screen has the
+	## party, their scripts are compiled on a worker thread instead, the reader's first
+	## (P13, November 21, 2026).
+	if _headless or not is_inside_tree():
+		return
+	var tree: SceneTree = get_tree()
+	for _try in range(12):
+		await tree.create_timer(0.25).timeout
+		if not is_instance_valid(self) or not is_inside_tree():
+			return
+		## The run is the run screen's, an ancestor of this one.
+		var host: Node = get_parent()
+		while host != null and not host.get("run") is Dictionary:
+			host = host.get_parent()
+		var run: Variant = host.get("run") if host != null else null
+		if not run is Dictionary or (run as Dictionary).get("players", []).is_empty():
+			continue
+		var stones: Array = []
+		for unit in (run as Dictionary).get("players", []):
+			if unit is Dictionary:
+				var worn: Dictionary = DeepStone.birthstone_for(unit)
+				if str(unit.get("id", "")) == local_id:
+					stones.push_front(worn)
+				else:
+					stones.append(worn)
+		BirthAct.warm(stones)
+		return
 
 ## Whether the creatures' face marks and the engraved die's drawing have been paid for.
 static var _marks_warmed: bool = false
@@ -947,6 +979,7 @@ func _build_page(page: Page) -> void:
 		_flip_button.custom_minimum_size = Vector2(0, BUTTONS_ROW)
 		_flip_button.tooltip_text = SHIFT_TIP
 		_flip_button.visible = false
+		_flip_button.gui_input.connect(_flip_pressed_greyed)
 		_lock_button = DeepUi.primary(buttons, "check", "Lock in", _toggle_lock, 16)
 		DeepUi.ledger_primary(_lock_button)
 		_lock_button.custom_minimum_size = Vector2(LOCK_WIDTH, BUTTONS_ROW)
@@ -1149,6 +1182,7 @@ func _forget_fight() -> void:
 		if is_instance_valid(_plates[id]):
 			_plates[id].queue_free()
 	_plates.clear()
+	_tags_from = Engine.get_process_frames() + 1
 	for id in _creatures.keys():
 		if is_instance_valid(_creatures[id]):
 			_creatures[id].queue_free()
@@ -1240,6 +1274,28 @@ func _sync_foes_pill() -> void:
 	elif bool(state.get("elite", false)):
 		foe_label.text = "Elite · " + foe_label.text
 
+## The process frame from which a fight's creature tags and ledger are built, and whether the
+## frame after the opening one has been asked to build them (`_tags_wait`).
+var _tags_from: int = 0
+var _tags_asked: bool = false
+
+func _tags_wait() -> bool:
+	## A fight's creature tags and its ledger are built the frame after it opens, not in the one
+	## that builds the dock, the room's creatures and the forecast: that one frame was the first
+	## fight's freeze (P13, November 21, 2026). A tag stands hidden until it is placed anyway.
+	if _headless or Engine.get_process_frames() >= _tags_from or not is_inside_tree():
+		return false
+	if not _tags_asked:
+		_tags_asked = true
+		get_tree().process_frame.connect(_late_tags, CONNECT_ONE_SHOT)
+	return true
+
+func _late_tags() -> void:
+	_tags_asked = false
+	if not state.is_empty():
+		_sync_plates()
+		_sync_enemy_panel()
+
 func _sync() -> void:
 	if state.is_empty():
 		return
@@ -1258,8 +1314,9 @@ func _sync() -> void:
 	_sync_fight_pills()
 	_sync_pages(planning)
 	_sync_tabs()
-	_sync_plates()
-	_sync_enemy_panel()
+	if not _tags_wait():
+		_sync_plates()
+		_sync_enemy_panel()
 	var locked: bool = bool(unit.get("locked", false))
 	var downed: bool = bool(unit.get("downed", false))
 	var rerolls: int = int(unit.get("rerolls", 0))
@@ -1327,8 +1384,11 @@ func _sync() -> void:
 		var waiting: Array = state.get("players", []).filter(func(p: Dictionary) -> bool: return not bool(p.get("locked", false)) and not bool(p.get("downed", false)))
 		_hint.text = "Waiting for %s" % ", ".join(waiting.map(func(p: Dictionary) -> String: return str(p.name))) if not waiting.is_empty() else "Everyone is in."
 	else:
-		## Only what the dock cannot say otherwise: no instructions, no key hints.
-		if flips > 0 and not shift_refusal.is_empty():
+		## Only what the dock cannot say otherwise: no instructions, no key hints. A word a
+		## press asked for (`_note_hint`) holds the line for its moment first.
+		if Time.get_ticks_msec() < _hint_note_until:
+			_hint.text = _hint_note
+		elif flips > 0 and not shift_refusal.is_empty():
 			_hint.text = "That die has no face of the other parity to turn to"
 		elif rerolls <= 0 and flips > 0:
 			_hint.text = DeepUi.touch_words("A turn over left: right-click a die")
@@ -2790,7 +2850,7 @@ func _sync_rail(unit: Dictionary, planning: bool) -> void:
 			## The figure: what the hand would land, read off the rail itself.
 			var fire: Label = _figure_of(card)
 			if fire != null:
-				var said: Array = Plates.badge(entry) if lit and planning else ["", DeepUi.PAPER]
+				var said: Array = _main_badge(entry) if lit and planning else ["", DeepUi.PAPER]
 				fire.visible = not str(said[0]).is_empty()
 				if fire.visible:
 					fire.text = str(said[0])
@@ -3091,6 +3151,49 @@ func _make_figure(card: Control, slot: Control) -> Label:
 	var placed: Control = card
 	fire.resized.connect(func() -> void: _place_figure(placed))
 	return fire
+
+## A creature's Mirror, as its chip draws it (effect_chips.gd).
+const MIRROR_TONE := Color("c8b8ff")
+
+static func _main_badge(entry: Dictionary) -> Array:
+	## The figure a lit socket wears is the gem's own work, not what an inclusion adds to it:
+	## Tithe's pyrite, not its Silk's +2 block (P11, the owner's call, November 21, 2026). The
+	## kinds of the gem's own effects, in its card's order, pick which figure of the forecast's
+	## is shown; anything they cannot name (a copy, a gem with no number) reads as before.
+	var said: Array = Plates.badge(entry)
+	if str(said[0]).begins_with("×"):
+		return said
+	var worn: String = str(entry.get("worn", ""))
+	var skill: Dictionary = DeepContent.skill(worn) if not worn.is_empty() and not DeepContent.skill(worn).is_empty() else DeepContent.skill(str(entry.get("skill", "")))
+	var effects: Array = entry.get("effects", [])
+	for own in skill.get("effects", []):
+		var kind: String = str(own.get("kind", "")) if own is Dictionary else ""
+		if kind.is_empty():
+			continue
+		var same: Array = effects.filter(func(effect: Variant) -> bool: return effect is Dictionary and str(effect.get("kind", "")) == kind)
+		var figure: Array = Plates.badge({"effects": same})
+		if not str(figure[0]).is_empty():
+			return figure
+	return said
+
+func _mirror_on(socket: int) -> Dictionary:
+	## The creature whose Mirror would send a blow of this socket's straight back, as the
+	## forecast plays the hand (its target, or one its splash lands on), and how hard: {"foe",
+	## "back"}, or {} for none. Only while the hand is planned (P11, November 21, 2026).
+	if str(state.get("phase", "")) != "planning":
+		return {}
+	for entry in forecast.get("sockets", []):
+		if int(entry.get("socket", -1)) != socket or not bool(entry.get("active", false)):
+			continue
+		for effect in entry.get("effects", []):
+			if not effect is Dictionary:
+				continue
+			for hit in [effect] + Array(effect.get("splash", [])):
+				if hit is Dictionary and hit.get("mirrored", null) is Dictionary:
+					var foe: Dictionary = DeepBattle.enemy(state, str(hit.get("target", "")))
+					if not foe.is_empty():
+						return {"foe": foe, "back": int((hit.mirrored as Dictionary).get("raw", 0))}
+	return {}
 
 func _figure_of(card: Control) -> Label:
 	if card == null:
@@ -4149,6 +4252,21 @@ func _die_plate(page: Page, owner_id: String, die_id: String, mine: bool) -> Con
 		if not opts.has("note_glyph"):
 			opts.note_glyph = "crown"
 			opts.note_tone = DeepUi.ACCENT
+	## An exploding face that went off adds itself up here: the die shows the last throw's face
+	## and wears the count in a gold capsule (P5, November 21, 2026).
+	var thrown: Array = roll.get("chain", []) if str(roll.get("kind", "plain")) == "exploding" else []
+	if not thrown.is_empty():
+		var parts: Array = [str(int(roll.get("base", 0)))]
+		var summed: int = int(roll.get("base", 0))
+		for extra in thrown:
+			parts.append(str(int(extra.get("value", 0))))
+			summed += int(extra.get("value", 0))
+		var counted: int = int(roll.get("value", summed))
+		var sum_line: String = ("It went off: %s = %d." if summed == counted else "It went off: %s, counted as %d.") % [" + ".join(parts), counted]
+		opts.note = sum_line if str(opts.get("note", "")).is_empty() else "%s %s" % [str(opts.note), sum_line]
+		if not opts.has("note_glyph"):
+			opts.note_glyph = "spark"
+			opts.note_tone = DeepUi.ACCENT
 	if mine:
 		var sleight: bool = str(unit.get("passive", {}).get("kind", "")) == "free_flip"
 		if DeepBattle.all_or_nothing(unit):
@@ -4665,7 +4783,72 @@ func _control_world(control: Control, distance: float = 1.8) -> Vector3:
 	var local: Vector2 = control.global_position + control.size * 0.5 - global_position
 	return _from_screen(local, distance)
 
+## While another screen lays a sheet over the fight (the bench, opened mid-turn), what the turn
+## throws up over the room is put away under it: its words stand at 50, sparks and pills at 60,
+## counts at 45 and the riders at 30, and all of them drew over the bench (z 15) and its dim
+## (playtest, November 20, 2026: "Bite" and a die over the bench on the phone). They are shown
+## again as the sheet goes; nothing new is thrown up while it is there.
+const SHEET_Z: int = 15
+var _covered: bool = false
+var _put_away: Array = []
+
+func _sheet_over() -> bool:
+	## A sheet over the fight: a visible control drawn after this screen (a later child of this
+	## screen's parent, or of any screen it is in) that stands over the whole of it and takes the
+	## pointer. The fight's own window on a creature's die is its own and is not one.
+	if not is_visible_in_tree():
+		return false
+	var mine: Rect2 = get_global_rect()
+	if mine.get_area() <= 1.0:
+		return false
+	var child: Node = self
+	var at: Node = get_parent()
+	while at != null:
+		var after: bool = false
+		for sibling in at.get_children():
+			if sibling == child:
+				after = true
+				continue
+			if not after or not sibling is Control:
+				continue
+			var sheet: Control = sibling
+			if not sheet.visible or sheet.mouse_filter != Control.MOUSE_FILTER_STOP:
+				continue
+			if sheet.get_global_rect().intersection(mine).get_area() >= mine.get_area() * 0.9:
+				return true
+		child = at
+		at = at.get_parent()
+	return false
+
+func _hold_under_sheet(covered: bool) -> void:
+	if covered:
+		## This screen's own pieces, and the riders laid out over the dock (z 30, in the HUD).
+		var pieces: Array = get_children()
+		if _riders_layer != null and is_instance_valid(_riders_layer):
+			pieces.append(_riders_layer)
+		for child in pieces:
+			if child == _die_window or not child is CanvasItem:
+				continue
+			var piece: CanvasItem = child
+			if piece.visible and piece.z_index >= SHEET_Z:
+				## A spray of sparks is a moment, and one hidden waits to play out until it is
+				## shown: it goes. Everything else is hidden and given back.
+				if piece is CPUParticles2D:
+					piece.queue_free()
+					continue
+				piece.visible = false
+				_put_away.append(weakref(piece))
+	elif _covered:
+		for held in _put_away:
+			var piece: CanvasItem = held.get_ref() as CanvasItem
+			if piece != null and not piece.is_queued_for_deletion():
+				piece.visible = true
+		_put_away.clear()
+	_covered = covered
+
 func _process(delta: float) -> void:
+	if not _headless:
+		_hold_under_sheet(_sheet_over())
 	if _hurry_held and (not _hurry_still_held() or str(state.get("phase", "")) != "resolving"):
 		_hurry_let_go()
 	## A title up in the room keeps clear of the creatures' plates while it is up: a plate that
@@ -5055,13 +5238,49 @@ func _shift_refusal() -> String:
 
 func _flip() -> void:
 	## Sleight, from its button or F: the one chosen die turns over.
-	if selected.size() != 1 or int(me().get("flips", 0)) <= 0 or bool(me().get("locked", false)):
+	if int(me().get("flips", 0)) <= 0 or bool(me().get("locked", false)):
+		return
+	if selected.size() != 1:
+		_flip_unpicked()
 		return
 	if not _shift_refusal().is_empty():
 		DeepAudio.play("ui_back", {"volume": 0.6})
 		return
 	_turn_die(str(selected[0]))
 	selected.clear()
+
+## A word for the hint line over the dice that a press asked for, held there a moment over
+## whatever the line would say: "Turn over" with no die picked did nothing and said nothing
+## (playtest, November 20, 2026).
+var _hint_note: String = ""
+var _hint_note_until: int = 0
+const HINT_NOTE_MS: int = 2400
+
+func _note_hint(words: String) -> void:
+	_hint_note = words
+	_hint_note_until = Time.get_ticks_msec() + HINT_NOTE_MS
+	if _hint == null or _headless:
+		return
+	_hint.text = words
+	DeepUi.pulse(_hint, 1.08, 0.3)
+	DeepAudio.play("ui_back", {"volume": 0.6})
+	_later_do(float(HINT_NOTE_MS) / 1000.0 + 0.05, func() -> void:
+		if not state.is_empty() and Time.get_ticks_msec() >= _hint_note_until:
+			_sync())
+
+func _flip_unpicked() -> void:
+	## Turn over pressed (its button, greyed, or F) with no die picked, or more than one.
+	if str(state.get("phase", "")) != "planning" or bool(me().get("locked", false)) or bool(me().get("downed", false)) or int(me().get("flips", 0)) <= 0:
+		return
+	_note_hint("Pick a die to turn over." if selected.is_empty() else "Pick just one die to turn over.")
+
+func _flip_pressed_greyed(event: InputEvent) -> void:
+	## The greyed button takes no press of its own: a click or tap on it while no single die is
+	## picked says what it wants instead of nothing.
+	var pressed: bool = (event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT) \
+		or (event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed)
+	if pressed and _flip_button.disabled and selected.size() != 1:
+		_flip_unpicked()
 
 func _turn_roll(id: String) -> Dictionary:
 	## The reader's own roll on that die, or {} (a phantom is not a die that turns).
@@ -5239,6 +5458,10 @@ func _toggle_lock() -> void:
 	if not locking and int(me().get("rerolls", 0)) <= 0 and int(me().get("flips", 0)) <= 0:
 		return
 	command.emit({"kind": "lock" if locking else "unlock"})
+	## What a plate said about the hand is done with once it is locked: Lock in's own plate
+	## stood over the dice the whole turn after a Space (November 20, 2026).
+	if locking:
+		Tips.hide_now()
 	DeepAudio.play("dice_lock" if locking else "ui_back", {"volume": 0.8})
 	if locking and not _headless:
 		DeepUi.pulse(_lock_button, 1.12, 0.3)
@@ -5455,7 +5678,7 @@ func perform(event: Dictionary) -> void:
 					var quiet_page: Page = _page_for(unit_id)
 					DeepAudio.play("gem_fizzle", {"volume": 0.6 if unit_id == local_id else 0.45})
 					if quiet_page.resonance_box != null and is_instance_valid(quiet_page.resonance_box):
-						_float_at(quiet_page.resonance_box, "Nothing fires", DeepUi.MUTED, 16)
+						_quiet_float(quiet_page.resonance_box, "Nothing fires", DeepUi.MUTED, 16)
 		"gem_fire":
 			_gem_fire(event)
 			_jagged_paid(event)
@@ -5686,7 +5909,7 @@ func _animate_tick(tick: Dictionary) -> void:
 		var creature: CrystalCreature = _creatures[target_id]
 		DeepAudio.play_at(global_position + _to_screen(creature.centre()), "poison" if hurt else "heal", {"volume": 0.5})
 		_fx.puff(creature.centre(), color, 10, 0.6, 1.0, 0.5, true)
-		_float_world(creature.centre(), ("−" if hurt else "+") + DeepUi.number(int(tick.get("amount", 0))), color, 22)
+		_damage_float(creature.centre(), ("−" if hurt else "+") + DeepUi.number(int(tick.get("amount", 0))), color, 22)
 		if hurt:
 			creature.hit(0.3)
 			creature.tick_flash(str(tick.get("kind", "")))
@@ -5706,7 +5929,7 @@ func _animate_tick(tick: Dictionary) -> void:
 			_rout(tick.get("routed", []))
 	elif target_id == local_id and not hurt and int(tick.get("amount", 0)) <= 0:
 		## Regrowth on a lapidary already whole.
-		_float_at(_hp_bar, "Full", DeepUi.MUTED, 15)
+		_quiet_float(_hp_bar, "Full", DeepUi.MUTED, 15)
 	elif target_id == local_id:
 		DeepAudio.play("poison" if hurt else "heal", {"volume": 0.6})
 		_float_at(_hp_bar, ("−" if hurt else "+") + DeepUi.number(int(tick.get("amount", 0))), color, 22)
@@ -5748,7 +5971,7 @@ func _birthstone_fire(event: Dictionary) -> void:
 	var anchor: Control = page.birthstone_card if shown else _tab_anchor(unit_id)
 	if not bool(event.get("fired", false)):
 		if anchor != null and shown:
-			_float_at(anchor, "fizzle", DeepUi.DIM, 13)
+			_quiet_float(anchor, "fizzle", DeepUi.DIM, 13)
 			anchor.modulate = Color(0.6, 0.6, 0.7, 1.0)
 			var tween := create_tween()
 			tween.tween_property(anchor, "modulate", Color.WHITE, 0.6)
@@ -6389,7 +6612,7 @@ func _gem_fire(event: Dictionary) -> void:
 		## Which gem threw the phantoms it made, for the row over the tray; they fly in from it.
 		var thrown: Array = []
 		for effect in event.get("effects", []):
-			if effect is Dictionary and str(effect.get("kind", "")) in ["phantom_roll", "phantom_high", "phantom_low"]:
+			if effect is Dictionary and str(effect.get("kind", "")) in ["phantom_roll", "phantom_high", "phantom_low", "phantom_step"]:
 				for id in effect.get("dice", []):
 					page.phantom_makers[str(id)] = {"socket": socket, "name": str(DeepContent.skill(str(event.get("skill", ""))).get("name", "a gem"))}
 					thrown.append(str(id))
@@ -6541,7 +6764,9 @@ func _count_creature(event: Dictionary) -> void:
 	plate.volume = 0.7
 	plate.rumbles = false
 	plate.compact = false
-	plate.placement = "right"
+	## In the lane over the tags, never on a neighbour's tag (P7, November 21, 2026).
+	plate.placement = "lane"
+	plate.avoid = _tag_rects_global
 	plate.mult_glyph = "depth"
 	plate.color = creature.tint if creature != null else DeepUi.BAD
 	plate.caption = str(event.get("move", ""))
@@ -6752,6 +6977,14 @@ func _die_anchor(die_id: String) -> Control:
 		return _dice_views[die_id]
 	return _tray_box
 
+func _held_control(held: WeakRef, fallback: Control = null) -> Control:
+	## A control a later beat holds by a weak reference: itself while it stands, else `fallback`
+	## (or null). A lambda that captured the control outright errored when it was freed first.
+	var still: Object = held.get_ref() if held != null else null
+	if still is Control and not (still as Control).is_queued_for_deletion():
+		return still as Control
+	return fallback if fallback != null and is_instance_valid(fallback) else null
+
 func _purse() -> Vector3:
 	## Where pyrite ends up: the near corner of the room, under the reader's own hand.
 	return _camera.global_position + (-_camera.global_transform.basis.z) * 1.4 + Vector3(0.8, -0.7, 0)
@@ -6772,6 +7005,10 @@ func _dice_dues(dues: Dictionary, die_ids: Array = []) -> void:
 	if dues.is_empty() or _headless:
 		return
 	var anchor: Control = _die_anchor(str(die_ids[0]) if not die_ids.is_empty() else "")
+	## The dice played over below are held by weak references: a die the tray lets go of before
+	## its beat comes round (a Glass die shattered, the tray laid out again) printed "Lambda
+	## capture was freed" when a lambda held it outright (November 20, 2026).
+	var anchor_ref: WeakRef = weakref(anchor)
 	var resonance: int = int(dues.get("resonance", 0))
 	if resonance > 0:
 		var tone: Color = DiceIcons.material_palette("crystal").get("body", DeepUi.RESONANCE)
@@ -6789,14 +7026,16 @@ func _dice_dues(dues: Dictionary, die_ids: Array = []) -> void:
 		_later_do(0.14, func() -> void:
 			DeepAudio.play("ore", {"volume": 0.6})
 			_fx.coins(_die_world(str(die_ids[0]) if not die_ids.is_empty() else ""), _purse(), 4 + mini(10, pyrite))
-			_float_at(anchor, "+%s pyrite" % DeepUi.number(pyrite), DeepUi.ORE, 18))
+			_float_at(_held_control(anchor_ref, _tray_box), "+%s pyrite" % DeepUi.number(pyrite), DeepUi.ORE, 18))
 	var blood: int = int(dues.get("hp", 0))
 	if blood > 0:
 		var gore: Color = DiceIcons.material_palette("blood").get("body", DeepUi.BAD)
 		_later_do(0.28, func() -> void:
 			DeepAudio.play("hit_light", {"volume": 0.5})
 			_float_at(_hp_bar, "-%d" % blood, gore, 20)
-			_burst(self, _center_of(anchor), gore, 14, 90.0, 0.5))
+			var bled_at: Control = _held_control(anchor_ref, _tray_box)
+			if bled_at != null:
+				_burst(self, _center_of(bled_at), gore, 14, 90.0, 0.5))
 		## Each Blood die that took it sends the blood to the reader's own health ring. These are
 		## only ever the reader's dues (a teammate's reroll plays nothing here), and a die
 		## whose page is not up plays nothing either (DiceView.blood_reroll).
@@ -6807,19 +7046,25 @@ func _dice_dues(dues: Dictionary, die_ids: Array = []) -> void:
 				bled.blood_reroll(ring.get_global_rect().get_center())
 	var beat: float = 0.42
 	for climb in dues.get("climbed", []):
-		var grown: Control = _die_anchor(str(climb.get("die", "")))
+		var grown_ref: WeakRef = weakref(_die_anchor(str(climb.get("die", ""))))
 		var shown: int = int(climb.get("value", 0))
 		_later_do(beat, func() -> void:
+			var grown: Control = _held_control(grown_ref, _tray_box)
+			if grown == null:
+				return
 			DeepAudio.from(grown, "tally", {"volume": 0.6})
 			_float_at(grown, "↑ %d" % shown, DiceIcons.face_kind_tint("tally"), 20)
 			DeepUi.pulse(grown, 1.22, 0.35)
 			_burst(self, _center_of(grown), DiceIcons.face_kind_tint("tally"), 12, 80.0, 0.5))
 		beat += 0.16
 	for broken in dues.get("shattered", []):
-		var lost: Control = _die_anchor(str(broken))
+		var lost_ref: WeakRef = weakref(_die_anchor(str(broken)))
 		var shards: Color = DiceIcons.material_palette("glass").get("body", DeepUi.PAPER)
 		_later_do(beat, func() -> void:
 			DeepAudio.play("die_break", {"volume": 0.85})
+			var lost: Control = _held_control(lost_ref, _tray_box)
+			if lost == null:
+				return
 			_float_at(lost, "Shattered", shards, 20)
 			_burst(self, _center_of(lost), shards, 26, 190.0, 0.7)
 			_screen_fx.blink(DeepUi.PAPER, 0.05))
@@ -6994,7 +7239,11 @@ func _animate_effects(effects: Array, origin: Vector3, color: Color, mine: bool,
 					at += DeepBattle.BOLT_GAP * pace * float(over)
 					## A Renown's kill takes a Trophy: said over the stone as the blow lands.
 					if hit.has("trophy") and anchor != null:
-						_later_do(at + 0.2, _float_at.bind(anchor, "+1 Trophy", color.lightened(0.35), 17))
+						var trophy_ref: WeakRef = weakref(anchor)
+						_later_do(at + 0.2, func() -> void:
+							var stone_at: Control = _held_control(trophy_ref)
+							if stone_at != null:
+								_float_at(stone_at, "+1 Trophy", color.lightened(0.35), 17))
 				at += DeepBattle.HIT_BREATH * pace
 				if not effect.get("poison_spread", []).is_empty():
 					_animate_effects(effect.poison_spread, origin, DeepUi.POISON, mine, anchor, 1.0, by)
@@ -7074,9 +7323,9 @@ func _animate_effects(effects: Array, origin: Vector3, color: Color, mine: bool,
 					if whole:
 						## Healing someone already whole: said quietly, not cheered as "+0".
 						if target_id == local_id:
-							_float_at(_hp_bar, "Full", DeepUi.MUTED, 15)
+							_quiet_float(_hp_bar, "Full", DeepUi.MUTED, 15)
 						elif _is_player(target_id):
-							_float_at(_vital_anchor(target_id), "Full", DeepUi.MUTED, 13)
+							_quiet_float(_vital_anchor(target_id), "Full", DeepUi.MUTED, 13)
 						return
 					DeepAudio.play("heal", {"volume": 0.55 + 0.35 * pour})
 					if target_id == local_id:
@@ -7110,9 +7359,9 @@ func _animate_effects(effects: Array, origin: Vector3, color: Color, mine: bool,
 				elif target_id == local_id and kind == "cleanse":
 					_fx.rise(_camera.global_position + (-_camera.global_transform.basis.z) * 2.6 + Vector3(0, -1.4, 0), Color.WHITE, 20, 1.2)
 				elif target_id == local_id:
-					_float_at(_effects, "Ward blocked" if bool(effect.get("warded", false)) else "%s +%s" % [kind.capitalize(), DeepUi.number(int(effect.amount))], color, 16)
+					_float_at(_effects, "Ward blocked" if bool(effect.get("warded", false)) else effect_float(kind, int(effect.amount)), color, 16)
 				elif _is_player(target_id):
-					_float_at(_tab_anchor(target_id), "Ward blocked" if bool(effect.get("warded", false)) else "%s +%s" % [kind.capitalize(), DeepUi.number(int(effect.amount))], color, 15)
+					_float_at(_tab_anchor(target_id), "Ward blocked" if bool(effect.get("warded", false)) else effect_float(kind, int(effect.amount)), color, 15)
 			"resonance":
 				## A Flawless White Seam's extra point flies up like any line that rings.
 				if int(effect.get("rang", 0)) > 0 and effect.has("ring_socket"):
@@ -7149,10 +7398,13 @@ func _animate_effects(effects: Array, origin: Vector3, color: Color, mine: bool,
 					var said: String = {"strength_guard": "Strength on Block", "mortar": "Mortar loaded", "poison_safe": "Poison is harmless", "envenom_thorns": "Thorns envenomed",
 						"gild_block": "Blocked blows pay", "carry_rerolls": "Rerolls carry"}.get(kind, "")
 					_float_at(anchor, said, FlawlessFx.tone(), 14)
-			"phantom_high", "phantom_low", "phantom_roll":
+			"phantom_high", "phantom_low", "phantom_roll", "phantom_step":
 				## The phantoms themselves fly into the row over the tray (`_sync_phantoms`).
 				if mine:
-					_float_at(_tray_box, kind.replace("_", " ").capitalize(), Color.WHITE, 15)
+					var said: String = kind.replace("_", " ").capitalize()
+					if kind == "phantom_step":
+						said = "One step down" if str(effect.get("dir", "up")) == "down" else "One step up"
+					_float_at(_tray_box, said, Color.WHITE, 15)
 			"raise_low", "raise_high", "set_match", "graft_pairs", "flip_low", "flip_high", "rethrow", "gild", "upgrade_faces", "ratchet":
 				if kind == "ratchet" and bool(effect.get("nothing", false)):
 					continue
@@ -7191,7 +7443,7 @@ func _animate_effects(effects: Array, origin: Vector3, color: Color, mine: bool,
 					_burst(self, _center_of(anchor), DeepUi.ORE, 40, 220.0, 0.9)
 			_:
 				if mine and anchor != null:
-					_float_at(anchor, kind.replace("_", " ").capitalize(), color.lightened(0.3), 13)
+					_float_at(anchor, effect_word(kind), color.lightened(0.3), 13)
 
 ## How much block raises a ward in the room for the reader: below DOME_SMALL none (the badge's
 ## jump and the arc's flare on the ring say it), a small one low in the view up to DOME_FULL,
@@ -7306,13 +7558,14 @@ func _impact(who: String, hit: Dictionary, color: Color, mine: bool, by: String 
 	if hit.has("mirrored"):
 		text = "Mirrored"
 		size = 22
-	## In the gem's own color for the rail on the dock (the reader's, or the one being followed).
+	## In the gem's own color for the rail on the dock (the reader's, or the one being followed),
+	## lit enough to read on any body (`_damage_tone`).
 	var watched: bool = mine or (not by.is_empty() and _is_shown(by))
 	var number: Label = null
 	if boundless:
 		_infinity_float(at + Vector3(0, 0.6, 0))
 	else:
-		number = _float_world(at + Vector3(0, 0.6, 0), text, color.lightened(0.35) if watched else DeepUi.PAPER, size)
+		number = _damage_float(at + Vector3(0, 0.6, 0), text, color.lightened(0.35) if watched else DeepUi.PAPER, size)
 	## A heavy blow's number lands with a jolt of its own.
 	if number != null and (ratio >= 0.25 or bool(hit.get("killed", false))):
 		DeepUi.shake(number, 9.0 + 9.0 * minf(ratio, 1.0), 0.32)
@@ -7395,6 +7648,23 @@ func _deathburst(hit: Dictionary, creature: CrystalCreature) -> void:
 			for effect in burst.get("effects", []):
 				_enemy_effect(effect, creature_ref.get_ref() as CrystalCreature if creature_ref != null else null))
 
+## The words a float says for an effect, in the names the cards use: the rules' keys were shown
+## as they are ("Die Steal 1" over a Bound creature, November 20, 2026).
+const EFFECT_WORDS: Dictionary = {"die_steal": "Bound", "dice_dread": "Dread", "remove_block": "Block broken", "max_hp": "Max health",
+	"max_hp_loss": "Max health", "die_lock": "Locked", "lock_die": "Locked", "hold_gem": "Held", "steal_gold": "Pyrite stolen",
+	"cloud_socket": "Clouded", "bury_socket": "Buried"}
+
+static func effect_word(kind: String) -> String:
+	return str(EFFECT_WORDS.get(kind, kind.replace("_", " ").capitalize()))
+
+static func effect_float(kind: String, amount: int) -> String:
+	## A status put on a lapidary, said as it lands: "Bound +1", "−5 max health", "−8 block".
+	if kind == "max_hp_loss":
+		return "−%s max health" % DeepUi.number(amount)
+	if kind == "remove_block":
+		return "−%s block" % DeepUi.number(amount)
+	return "%s +%s" % [effect_word(kind), DeepUi.number(amount)]
+
 func _afflict(who: String, effect: Dictionary, tone: Color) -> void:
 	var creature: CrystalCreature = _creature(who)
 	if creature == null or not is_instance_valid(creature):
@@ -7426,7 +7696,7 @@ func _afflict(who: String, effect: Dictionary, tone: Color) -> void:
 		_:
 			_fx.glow_burst(at, tone, 1.2)
 	var amount: int = int(effect.get("amount", 0))
-	var words: String = kind.replace("_", " ").capitalize()
+	var words: String = effect_word(kind)
 	if effect.get("immune", false):
 		words = "Immune"
 	elif effect.get("resisted", false):
@@ -7891,7 +8161,7 @@ func _gem_fizzle(event: Dictionary) -> void:
 	if mine:
 		DeepAudio.rumble(0.0, 0.18, 0.07)
 	_burst(self, _center_of(card), Color(0.5, 0.5, 0.55), 10, 60.0, 0.6, 6.0)
-	_float_at(card, "fizzle", DeepUi.DIM, 14)
+	_quiet_float(card, "fizzle", DeepUi.DIM, 14)
 	if int(event.get("healed", 0)) > 0:
 		_float_at(page.hp_bar, "+" + DeepUi.number(int(event.healed)), DeepUi.GOOD, 18)
 	_show_resonance(int(event.get("resonance", 0)), page)
@@ -8120,7 +8390,7 @@ func _enemy_effect(effect: Dictionary, creature: CrystalCreature) -> void:
 				DeepAudio.play({"poison": "poison", "stun": "stun", "curse": "curse", "remove_block": "block_break", "festering": "poison", "scorched": "block_break", "burn": "block_break"}.get(kind, "ui_deny"), {"volume": 0.7})
 				var tone: Color = {"poison": DeepUi.POISON, "stun": Color("ffe27a"), "remove_block": DeepUi.BLOCK, "curse": Color("c58bff"), "festering": DeepUi.POISON, "scorched": Color("ff8a3a"), "burn": Color("ff7a2a")}.get(kind, DeepUi.INFO)
 				_screen_fx.blink(tone, 0.12)
-				var said: String = kind.replace("_", " ").capitalize() + (" " + DeepUi.number(int(effect.get("amount", 0))) if int(effect.get("amount", 0)) > 0 and not kind in ["stun"] else "")
+				var said: String = effect_word(kind) + (" " + DeepUi.number(int(effect.get("amount", 0))) if int(effect.get("amount", 0)) > 0 and not kind in ["stun"] else "")
 				if kind == "remove_block":
 					said = "−%d block" % int(effect.get("removed", 0))
 				elif kind == "dice_dread":
@@ -8631,6 +8901,15 @@ func _sync_socket_marks(unit: Dictionary, socket: int, card: Control, stone: Var
 	elif not capper.is_empty():
 		var cap: int = DeepCreatures.trait_value(capper, "carat_cap", 0)
 		want = ["scales", DeepUi.ACCENT, "Capped at %d ct by %s" % [cap, str(capper.get("name", "the Assayer"))], "No gem counts for more than %d carats while it stands." % cap, str(capper.get("id", ""))]
+	elif stone is Dictionary:
+		## A Mirror held up where this gem's blow would land, its target's or one its splash
+		## reaches: the blow comes straight back, and the socket says so before the lock-in
+		## (P11, the owner's call, November 21, 2026). The Mirror chip's own mark and color.
+		var mirror: Dictionary = _mirror_on(socket)
+		if not mirror.is_empty():
+			var foe: Dictionary = mirror.foe
+			want = ["copy", MIRROR_TONE, "%s holds up a Mirror" % str(foe.get("name", "A creature")),
+				"This gem's blow on it comes straight back at you: %s damage." % DeepUi.number(int(mirror.back)), str(foe.get("id", ""))]
 	_mark_badge(slot, want, Vector2(-7, -7))
 	RailWarnings.countdown(slot, held_for, held_tone)
 	## A colour being drunk steps the stone back a little, short of a blocked one's grey; a gem
@@ -8657,9 +8936,12 @@ func _fog_arrives(unit_id: String, socket: int, fog: Control) -> void:
 	if creature == null or _fx == null:
 		(fog as Marks.FogBank).appear()
 		return
-	var puff: Control = fog
+	## Held by a weak reference: the rail may be laid out again (and the fog with it) while the
+	## puff is still in the air (November 20, 2026).
+	var puff_ref: WeakRef = weakref(fog)
 	_fx.projectile(creature.centre(), _origin_for(unit_id, socket), Color("dfe6ff"), 0.45, 0.22, func() -> void:
-		if is_instance_valid(puff):
+		var puff: Control = _held_control(puff_ref)
+		if puff != null:
 			(puff as Marks.FogBank).appear(), 0.6)
 
 func _sync_die_marks(holder: Control, view: DiceView, roll: Dictionary, unit: Dictionary) -> void:
@@ -9055,9 +9337,10 @@ func _dock_tell(effect: Dictionary, creature: CrystalCreature) -> void:
 					var picture: Control = _socket_cards[here].get_node_or_null("Slot/Gem")
 					if picture != null:
 						picture.modulate.a = 0.0
-						var shown: Control = picture
+						var shown_ref: WeakRef = weakref(picture)
 						_later_do(0.55, func() -> void:
-							if is_instance_valid(shown):
+							var shown: Control = _held_control(shown_ref)
+							if shown != null:
 								shown.modulate.a = 1.0)
 					Marks.fly(self, copy, _center_of(_socket_cards[there]), _center_of(_socket_cards[here]), 0.5, 1.0, 36.0 * (1.0 if k == 0 else -1.0))
 			if int(pair[0]) < _socket_cards.size() and int(pair[1]) < _socket_cards.size():
@@ -9536,11 +9819,11 @@ func _flourish_ok() -> bool:
 	return _flourish_count <= FLOURISH_MOST
 
 func _burst(parent: Control, at: Vector2, color: Color, amount: int = 16, speed: float = 160.0, seconds: float = 0.6, size: float = 5.0, z: int = 60) -> void:
-	if _flourish_ok():
+	if not _covered and _flourish_ok():
 		DeepUi.burst(parent, at, color, amount, speed, seconds, size, z)
 
 func _float_at(anchor: Control, text: String, color: Color, size: int = 18) -> void:
-	if anchor == null or not is_instance_valid(anchor) or _headless:
+	if anchor == null or not is_instance_valid(anchor) or _headless or _covered:
 		return
 	if not _flourish_ok():
 		return
@@ -9556,6 +9839,16 @@ func _float_at(anchor: Control, text: String, color: Color, size: int = 18) -> v
 		var half: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * 0.5 + 6.0
 		at.y = minf(at.y, _float_lane(global_position.x + at.x, half) - global_position.y - font.get_height(size))
 	DeepUi.float_text(self, _unstack(at, size), text, color, size)
+
+func _quiet_float(anchor: Control, text: String, tone: Color, size: int) -> void:
+	## A quiet word over a gem or a bar ("fizzle", "Full", "Nothing fires"). On the phone it is set
+	## in points, as the phone sets its text, and in grey rather than the dim it wears on the desk:
+	## at the desk's pixel size it drew at the floor, lowercase and dim, and read as 7 points
+	## (playtest, November 20, 2026).
+	if DeepUi.phone:
+		_float_at(anchor, text, DeepUi.MUTED if tone == DeepUi.DIM else tone, DeepUi.readable(size))
+	else:
+		_float_at(anchor, text, tone, size)
 
 func _in_float_lane(anchor: Control) -> bool:
 	## Whether a control is on the dock left of its dice, or on the party's tabs over it. The
@@ -9600,9 +9893,75 @@ func _float_lane(x: float, half: float) -> float:
 	return floor_y - 4.0
 
 func _float_world(point: Vector3, text: String, color: Color, size: int = 20) -> Label:
-	if _headless or _camera == null or _camera.is_position_behind(point):
+	if _headless or _covered or _camera == null or _camera.is_position_behind(point):
 		return null
-	return DeepUi.float_text(self, _unstack(_to_screen(point), size), text, color, size, 70.0, 1.1)
+	var lane: Vector2 = _over_tags(_to_screen(point), text, size)
+	return DeepUi.float_text(self, _unstack(lane, size), text, color, size, _float_rise, 1.1)
+
+func _tag_rects() -> Array:
+	## Every creature tag standing in the room, all of it (`Plate.reach_rect`), in this screen's
+	## own space.
+	return _tag_rects_global().map(func(rect: Rect2) -> Rect2: return Rect2(rect.position - global_position, rect.size))
+
+func _tag_rects_global() -> Array:
+	var out: Array = []
+	for id in _plates:
+		var node: Variant = _plates[id]
+		if node == null or not is_instance_valid(node) or not (node as Plate).visible or (node as Plate).fading:
+			continue
+		out.append((node as Plate).reach_rect())
+	return out
+
+## How far the float just placed by `_over_tags` may rise: the usual rise, or a short one for
+## a word put under a tag that has no room over it.
+var _float_rise: float = 70.0
+
+func _over_tags(at: Vector2, text: String, size: int) -> Vector2:
+	## A word or a number said in the room starts in the lane over the creatures' tags when it
+	## would land on one, or cross one in the first part of its rise: over the tag it would cover,
+	## where `_unstack` piles the next ones up over it rather than on it (P7, the owner's call,
+	## November 21, 2026). With no room over the tag, it starts under the tag and barely rises.
+	_float_rise = 70.0
+	var font: Font = DeepUi.title_font(size)
+	var half: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * 0.5 + 4.0
+	var tall: float = font.get_height(size)
+	var spot: Vector2 = at
+	for _try in range(4):
+		var path := Rect2(spot.x - half, spot.y - 30.0, half * 2.0, tall + 30.0)
+		var covered: Rect2 = Rect2()
+		for rect in _tag_rects():
+			if (rect as Rect2).intersects(path):
+				covered = rect if covered.size.x <= 0.0 else covered.merge(rect)
+		if covered.size.x <= 0.0:
+			return spot
+		spot.y = covered.position.y - tall - 6.0
+		if spot.y < 8.0:
+			_float_rise = 10.0
+			return Vector2(at.x, covered.end.y + 4.0)
+	return spot
+
+## How light a number on a creature is at the least (its fill's luminance): a dark gem's color on
+## a pink or violet body ("13" in the Hex's purple on the Glazier) all but vanished behind its own
+## dark outline (playtest, November 20, 2026).
+const DAMAGE_LIGHT: float = 0.7
+
+static func _damage_tone(tone: Color) -> Color:
+	## The color lit toward white until it reads over any body, its hue kept.
+	var lit: Color = Color(tone, 1.0)
+	for _step in range(6):
+		if lit.get_luminance() >= DAMAGE_LIGHT:
+			break
+		lit = lit.lightened(0.25)
+	return Color(lit, tone.a)
+
+func _damage_float(point: Vector3, text: String, tone: Color, size: int) -> Label:
+	## A number on a creature: a light fill in its color, and an outline thicker than a word's so
+	## it holds against the brightest body too.
+	var number: Label = _float_world(point, text, _damage_tone(tone), size)
+	if number != null:
+		number.add_theme_constant_override("outline_size", maxi(6, int(round(float(number.get_theme_font_size(&"font_size")) * 0.3))))
+		number.add_theme_color_override("font_outline_color", Color(0.02, 0.02, 0.05, 1.0))
+	return number
 
 ## Words and numbers said in the last moment, and where: a run of them at one spot (five
 ## blows of a Barrage, a hit and what block took off it) stack up instead of landing on top of
@@ -9656,13 +10015,11 @@ func _banner_top() -> float:
 	for _try in range(4):
 		var band := Rect2((size.x - want.x) * 0.5, top, want.x, want.y).grow(6.0)
 		var under: float = top
-		for id in _plates:
-			var node: Variant = _plates[id]
-			if not is_instance_valid(node) or not node is Plate or not (node as Plate).visible or (node as Plate).fading:
-				continue
-			var rect := Rect2((node as Plate).global_position - global_position, (node as Plate).size)
-			if rect.intersects(band):
-				under = maxf(under, rect.end.y + 10.0)
+		## All of each tag: its dice, its chips and the pill over a die as well as its panel (a
+		## lone tag's chips hid the banner's line and its die its title: P7, November 21, 2026).
+		for rect in _tag_rects():
+			if (rect as Rect2).intersects(band):
+				under = maxf(under, (rect as Rect2).end.y + 10.0)
 		if is_equal_approx(under, top):
 			break
 		top = under

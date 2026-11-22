@@ -404,8 +404,9 @@ func _phone_head_h() -> float:
 	return tall
 
 func _phone_strip_h() -> float:
-	## The strip of tabs and the parts key: a button's text and its margins.
-	return _label_h(DeepUi.text_face(DeepUi.readable(11)), DeepUi.readable(11)) + 4.0 + 4.0
+	## The strip of tabs and the parts key: a button's text and its margins, and never under a
+	## finger's least (`_tab`).
+	return maxf(_label_h(DeepUi.text_face(DeepUi.readable(11)), DeepUi.readable(11)) + 4.0 + 4.0, DeepUi.pt(DeepUi.FINGER_LEAST))
 
 func _phone_row_h(move: Dictionary, note: String) -> float:
 	## A move's row (`Look.line_row`): its name line (the mark, the name, the pips or a note),
@@ -477,7 +478,10 @@ func _tab(strip: HBoxContainer, words: String, lit_now: bool, to: int) -> Button
 		reset_size())
 	strip.add_child(button)
 	if DeepUi.phone:
+		## Drawn a finger's least tall, not only reaching that far: the parts key ("1/2 ›") stood
+		## 15 points tall and read as a caption, not a key (playtest, November 20, 2026).
 		var least: float = DeepUi.pt(DeepUi.FINGER_LEAST)
+		button.custom_minimum_size.y = least
 		var drawn: Vector2 = button.get_combined_minimum_size()
 		DeepUi.reach(button, Vector2(maxf(2.0, (least - drawn.x) * 0.5 + 1.0), maxf(0.0, (least - drawn.y) * 0.5 + 1.0)))
 	return button

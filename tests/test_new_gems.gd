@@ -293,6 +293,7 @@ func white() -> void:
 	fire(f, "SPECTRUM", [1, 2, 3, 4, 5], true)
 	check(int(f.foe.hp) == 1000 - 9, "Flawless Spectrum counts every gem: two Reds, twice the damage, swollen by Flawless")
 	invert()
+	terrace()
 
 func turn_around(f: Dictionary, did: Dictionary, carat: int = 1, flawless: bool = false) -> Dictionary:
 	## An Invert at socket 1 reading what the gem at socket 0 is said to have done.
@@ -434,6 +435,73 @@ func invert() -> void:
 	equip(f, "INVERT", 1)
 	rolls(f, [6, 6, 1, 2, 3])
 	check(not bool(DeepBattle.forecast(f.state, f.player.id).sockets[1].active), "and leaves it dark when the gem before it will not fire")
+
+func terrace() -> void:
+	## Terrace (November 19, 2026): a phantom die one above your highest die.
+	var f: Dictionary = setup()
+	check(fired(fire(f, "TERRACE", [1, 4, 5, 6, 6])) and f.player.hand.size() == 6, "Terrace: one phantom at 1 ct")
+	var ghost: Dictionary = f.player.hand[5]
+	check(bool(ghost.phantom) and int(ghost.value) == 7 and str(ghost.shape) == "D20" and str(ghost.source_id) == "", "it shows one above the highest die, the size of the die it steps from: %s" % str(ghost))
+	check(int(DeepHand.analyze(f.player.hand).straight.length) == 4, "and 4-5-6 becomes a straight of four")
+
+	f = setup()
+	fire(f, "TERRACE", [1, 4, 5, 6, 6], false, 13)
+	var shown: Array = f.player.hand.slice(5).map(func(r: Dictionary) -> int: return int(r.value))
+	check(shown == [7, 8], "13 ct: two goes, each one above the last: %s" % str(shown))
+	check(int(DeepHand.analyze(f.player.hand).straight.length) == 5, "a straight of five")
+
+	f = setup()
+	rolls(f, [1, 2, 3, 6, 6])
+	for roll in f.player.hand:
+		roll.shape = "D6"
+		roll.top = 6
+	equip(f, "TERRACE", 0)
+	DeepBattle.resolve_gem(f.state, f.player, 0, {}, f.rng.dice)
+	ghost = f.player.hand[5]
+	check(int(ghost.value) == 7 and str(ghost.shape) == "D8" and int(ghost.top) == 8, "a 7 above a d6 is a d8: %s" % str(ghost))
+
+	f = setup()
+	rolls(f, [1, 4, 5, 6, 6])
+	f.player.hand[0].kind = "wild"
+	equip(f, "TERRACE", 0)
+	DeepBattle.resolve_gem(f.state, f.player, 0, {}, f.rng.dice)
+	check(int(f.player.hand[5].value) == 21 and str(f.player.hand[5].shape) == "D24", "a wild reads as its top: a 21, a size up: %s" % str(f.player.hand[5]))
+
+	f = setup()
+	fire(f, "TERRACE", [3, 4, 5, 9, 11], true)
+	shown = f.player.hand.slice(5).map(func(r: Dictionary) -> int: return int(r.value))
+	check(shown == [12, 2], "Flawless: one above the highest, one below the lowest: %s" % str(shown))
+	check(int(DeepHand.analyze(f.player.hand).straight.length) == 4, "the 2 makes 2-3-4-5")
+	f = setup()
+	fire(f, "TERRACE", [3, 4, 5, 9, 11], true, 24)
+	shown = f.player.hand.slice(5).map(func(r: Dictionary) -> int: return int(r.value))
+	## Flawless swells the goes as it swells every number, so a heavy one climbs past four.
+	var climbs: bool = shown.size() >= 5 and int(shown.back()) == 2
+	for index in range(shown.size() - 1):
+		climbs = climbs and int(shown[index]) == 12 + index
+	check(climbs, "a heavy Flawless stone climbs several steps and goes down once: %s" % str(shown))
+	f = setup()
+	fire(f, "TERRACE", [1, 4, 5, 9, 11], true)
+	check(f.player.hand.size() == 6, "nothing under 1")
+
+	f = setup()
+	equip(f, "TERRACE", 0, false, 1, 0)
+	rolls(f, [1, 1, 2, 3, 4])
+	check(not fired(DeepBattle.resolve_gem(f.state, f.player, 0, {}, f.rng.dice)), "a Poor Terrace wants five different values")
+	f = setup()
+	equip(f, "TERRACE", 0, false, 1, 0)
+	rolls(f, [1, 5, 2, 3, 4])
+	check(fired(DeepBattle.resolve_gem(f.state, f.player, 0, {}, f.rng.dice)) and int(f.player.hand[5].value) == 6, "and fires on them")
+
+	## Barrage after it counts the phantoms in the straight.
+	f = setup()
+	equip(f, "TERRACE", 0, false, 13)
+	equip(f, "BARRAGE", 1)
+	rolls(f, [1, 4, 5, 6, 6])
+	DeepBattle.resolve_gem(f.state, f.player, 0, {}, f.rng.dice)
+	var before: int = int(f.foe.hp)
+	DeepBattle.resolve_gem(f.state, f.player, 1, {}, f.rng.dice)
+	check(before - int(f.foe.hp) == 5 * 6, "Barrage after a 13 ct Terrace hits five times: %d" % (before - int(f.foe.hp)))
 
 # --- Gold -----------------------------------------------------------------------------------------
 

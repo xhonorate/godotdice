@@ -314,25 +314,19 @@ static func display_font() -> Font:
 const SMALL_TITLE := 14
 
 static func caps_font() -> Font:
-	## The face for small titles and labels: Cinzel (shipped with the game, SIL Open Font
-	## License), bold, whose lowercase are small capitals, with a little air between them.
+	## The face for small titles and labels: Barlow Bold (shipped with the game, SIL Open Font
+	## License) with its small capitals on, so lowercase reads as small capitals, with a little
+	## air between them. No serif face is used anywhere (owner, November 19, 2026; was Cinzel).
 	if _caps == null:
 		var face := FontVariation.new()
-		var shipped: Variant = load("res://view/fonts/Cinzel.ttf") if ResourceLoader.exists("res://view/fonts/Cinzel.ttf") else null
-		if shipped is Font:
-			face.base_font = shipped
-			face.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 700}
-		else:
-			var system := SystemFont.new()
-			system.font_names = PackedStringArray(["Cinzel", "Trajan Pro", "Palatino Linotype", "Book Antiqua", "Georgia", "serif"])
-			system.font_weight = 700
-			face.base_font = system
+		face.base_font = bold_font()
+		face.opentype_features = {TextServerManager.get_primary_interface().name_to_tag("smcp"): 1}
 		face.spacing_glyph = 1
 		_caps = face
 	return _caps
 
 static func title_font(font_size: int) -> Font:
-	## The display face for a title of this size: Jaro, or Cinzel once it is label-sized.
+	## The display face for a title of this size: Jaro, or Barlow small capitals once it is label-sized.
 	return caps_font() if font_size <= SMALL_TITLE else display_font()
 
 static func cut_title(parent: Node, text: String, font_size: int) -> Control:
@@ -439,15 +433,23 @@ static func body_font() -> Font:
 	## License), a little narrow so long lines fit; the engine's own face if it is missing.
 	if _body == null:
 		var shipped: Variant = load("res://view/fonts/Barlow-Regular.ttf") if ResourceLoader.exists("res://view/fonts/Barlow-Regular.ttf") else null
-		_body = shipped if shipped is Font else ThemeDB.fallback_font
+		_body = _spaced(shipped if shipped is Font else ThemeDB.fallback_font)
 	return _body
+
+static func _spaced(face: Font) -> Font:
+	## One more pixel between words: Barlow's space is narrow, and before a "(" it read as none
+	## ("reroll(or click it)"). The owner approved it on the hardening page (P19, November 21, 2026).
+	var spaced := FontVariation.new()
+	spaced.base_font = face
+	spaced.spacing_space = 1
+	return spaced
 
 static func semibold_font() -> Font:
 	## Barlow SemiBold, the face small text is set in: Regular's strokes are thinner than a
 	## screen pixel once the window draws the game smaller, and break up into jagged bits.
 	if _semibold == null:
 		var shipped: Variant = load("res://view/fonts/Barlow-SemiBold.ttf") if ResourceLoader.exists("res://view/fonts/Barlow-SemiBold.ttf") else null
-		_semibold = shipped if shipped is Font else body_font()
+		_semibold = _spaced(shipped) if shipped is Font else body_font()
 	return _semibold
 
 static func bold_font() -> Font:
@@ -571,8 +573,9 @@ static func ledger_button(b: Button, fill: Color = SLATE_HI, line: Color = LEDGE
 	b.add_theme_stylebox_override("disabled", disabled)
 	b.add_theme_color_override("font_color", text)
 	b.add_theme_color_override("font_hover_color", Color.WHITE)
-	b.add_theme_color_override("font_disabled_color", Color(text, 0.4))
-	b.add_theme_color_override("icon_disabled_color", Color(text, 0.4))
+	## A disabled label reads at about 60% (owner, P10, November 21, 2026; it was 40%).
+	b.add_theme_color_override("font_disabled_color", Color(text, 0.62))
+	b.add_theme_color_override("icon_disabled_color", Color(text, 0.62))
 	b.add_theme_font_override("font", bold_font())
 	return b
 
@@ -593,8 +596,10 @@ static func ledger_primary(b: Button, tone: Color = ACCENT) -> Button:
 	b.add_theme_stylebox_override("disabled", disabled)
 	for key in ["font_color", "font_hover_color", "font_pressed_color", "icon_normal_color", "icon_hover_color", "icon_pressed_color"]:
 		b.add_theme_color_override(key, INK)
-	b.add_theme_color_override("font_disabled_color", Color(INK, 0.55))
-	b.add_theme_color_override("icon_disabled_color", Color(INK, 0.55))
+	## Disabled, the fill goes dark: its words go light, at about 60%, rather than ink on the
+	## dark fill, which could not be read (P10, November 21, 2026).
+	b.add_theme_color_override("font_disabled_color", Color(PAPER, 0.62))
+	b.add_theme_color_override("icon_disabled_color", Color(PAPER, 0.62))
 	b.add_theme_font_override("font", bold_font())
 	return b
 
@@ -659,11 +664,13 @@ static func theme(scale: float = 1.0) -> Theme:
 	t.set_color("font_color", "Button", PAPER)
 	t.set_color("font_hover_color", "Button", Color.WHITE)
 	t.set_color("font_pressed_color", "Button", INK)
-	t.set_color("font_disabled_color", "Button", DIM)
+	## About 60% of the normal text, not the dim slate that vanished on a dark button (P10,
+	## November 21, 2026).
+	t.set_color("font_disabled_color", "Button", MUTED)
 	t.set_color("icon_normal_color", "Button", PAPER)
 	t.set_color("icon_hover_color", "Button", Color.WHITE)
 	t.set_color("icon_pressed_color", "Button", INK)
-	t.set_color("icon_disabled_color", "Button", DIM)
+	t.set_color("icon_disabled_color", "Button", MUTED)
 	t.set_constant("h_separation", "Button", 8)
 	t.set_color("font_color", "Label", PAPER)
 	t.set_stylebox("normal", "LineEdit", flat(SLATE_LOW, LINE, 8, 9))
@@ -1416,8 +1423,10 @@ static func primary(parent: Node, glyph: String, text: String, callback: Callabl
 	b.add_theme_stylebox_override("disabled", disabled)
 	for key in ["font_color", "font_hover_color", "font_pressed_color", "icon_normal_color", "icon_hover_color", "icon_pressed_color"]:
 		b.add_theme_color_override(key, INK)
-	b.add_theme_color_override("font_disabled_color", Color(INK, 0.6))
-	b.add_theme_color_override("icon_disabled_color", Color(INK, 0.6))
+	## Disabled, the fill goes dark: light words at about 60%, not ink on it ("Ride up · 32",
+	## "Sign the contract" could not be read; P10, November 21, 2026).
+	b.add_theme_color_override("font_disabled_color", Color(PAPER, 0.62))
+	b.add_theme_color_override("icon_disabled_color", Color(PAPER, 0.62))
 	return b
 
 ## A button that sells something: its own fill, never the accent, so the coin on it reads.

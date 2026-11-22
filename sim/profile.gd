@@ -61,12 +61,45 @@ static func new_profile(name: String = DEFAULT_NAME) -> Dictionary:
 	unfresh(profile)
 	return profile
 
+static func repair(profile: Dictionary) -> bool:
+	## A damaged or hand-edited save: a field missing or of the wrong kind is put back the way a
+	## new profile has it, so one bad field never stops the game opening (a vault saved as a list
+	## threw on every frame, November 20, 2026). Lapidaries that are not a table are dropped for
+	## `migrate` to deal again. `warden_paid` is left to `upgrade`, which works it out from the
+	## Wardens beaten. True if anything was put back.
+	var changed: bool = false
+	## The stars that were once a "wanted" list are favorites: moved before an empty favorites
+	## list is put in, which would have stood in its way and lost them.
+	if profile.has("wanted"):
+		if not profile.get("favorites", null) is Array or (profile.favorites as Array).is_empty():
+			profile.favorites = profile.wanted if profile.wanted is Array else []
+		profile.erase("wanted")
+		changed = true
+	if profile.has("characters") and not profile.characters is Dictionary:
+		profile.erase("characters")
+		changed = true
+	var blank: Dictionary = {"id": "pf%08x" % randi(), "name": DEFAULT_NAME, "gold": 0, "vault": {}, "seen": [], "bowl": [],
+		"current_character": DeepContent.starter_character(), "mines": {}, "tray": [],
+		"records": {"runs": 0, "extractions": 0, "falls": 0, "conquests": 0, "stones_kept": 0, "commissions": 0, "best": {}}, "history": [], "next_id": 1,
+		"daily": {}, "weekly": {}, "favorites": [], "outfit": {"insure": false}, "conquest_paid": [], "charged_run": "", "bestiary": {}}
+	var numbers: Array = [TYPE_INT, TYPE_FLOAT]
+	for key in blank:
+		var have: Variant = profile.get(key, null)
+		var want: Variant = blank[key]
+		if have != null and (typeof(have) == typeof(want) or (typeof(have) in numbers and typeof(want) in numbers)):
+			continue
+		profile[key] = want.duplicate(true) if want is Dictionary or want is Array else want
+		changed = true
+		if key == "mines":
+			ensure_mines(profile)
+	return changed
+
 static func upgrade(profile: Dictionary) -> bool:
 	## A profile from before gold had uses at home (schema 2) gains what it is missing: the
 	## day's commissions, the outfit it last went down in, the mines whose first-conquest purse
 	## is paid (a mine already conquered counts as paid: that purse belongs to a first), and
 	## three open sockets for every lapidary. True if anything was added.
-	var changed: bool = false
+	var changed: bool = repair(profile)
 	## The stars in the vault were once a "wanted" list; they are favorites now.
 	if profile.has("wanted"):
 		if not profile.has("favorites"):

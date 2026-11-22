@@ -121,11 +121,38 @@ class LoupeTable extends Control:
 		draw_arc(centre, radius - 12.0, sweep, sweep + 0.5, 16, Color(1, 1, 1, 0.25), 3.0, true)
 
 
+static func odds_bar(parent: Node, parts: Array) -> Control:
+	## Shares as one bar (`OddsBar`). On the phone every part is named in a key under the bar, at
+	## the text floor and in as many rows as it takes: drawn under the bar the names were 6 points,
+	## and the narrow parts went unnamed (November 20, 2026).
+	var bar := OddsBar.new(parts)
+	if not DeepUi.phone:
+		parent.add_child(bar)
+		return bar
+	var box := DeepUi.vbox(parent, int(DeepUi.pt(2)))
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.named = false
+	bar.custom_minimum_size.y = OddsBar.BAR + 2.0
+	box.add_child(bar)
+	var key := HFlowContainer.new()
+	key.add_theme_constant_override("h_separation", int(DeepUi.pt(8)))
+	key.add_theme_constant_override("v_separation", 0)
+	key.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(key)
+	for part in parts:
+		if float(part.share) <= 0.0:
+			continue
+		var tint: Color = part.color if not bool(part.get("rainbow", false)) else DeepUi.OPAL_TONE
+		DeepUi.label(key, "%s %s" % [str(part.label), Geode.percent(float(part.share))], 11, tint.lightened(0.15))
+	return box
+
 class OddsBar extends Control:
 	## Shares as one bar: a segment each, in its own color, the larger ones named under the bar
 	## and every one named on hover. What a Geode prints its odds with, and a contract its colors.
 	var parts: Array = []
 	const BAR: float = 12.0
+	## False when a key under the bar names the parts instead (`odds_bar`, on the phone).
+	var named: bool = true
 
 	func _init(list: Array) -> void:
 		parts = list
@@ -171,6 +198,9 @@ class OddsBar extends Control:
 			var shine_to: float = minf(x + width, size.x - inset)
 			if shine_to > shine_from:
 				draw_line(Vector2(shine_from, 1), Vector2(shine_to, 1), Color(1, 1, 1, 0.22), 1.0)
+			if not named:
+				x += width
+				continue
 			## Named under the bar where it is wide enough to carry the words.
 			var words: String = "%s %s" % [str(part.label), Geode.percent(float(part.share))]
 			var measured: float = font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
@@ -565,6 +595,63 @@ static func gold_words(sum: int) -> String:
 		said = "," + digits.right(3) + said
 		digits = digits.left(digits.length() - 3)
 	return ("-" if sum < 0 else "") + digits + said
+
+static func phone_caption(tile: Control) -> void:
+	## A phone tile's name (its column's last label): at the text floor, 11 points, when it does
+	## not fit at its own size, and on two lines when it does not fit at 11 either, between its
+	## words or a long word broken with a hyphen: "Lucky Se…", "Prospec" and "Crosscu" were cut
+	## (November 20, 2026).
+	if not DeepUi.phone or tile == null or tile.get_child_count() == 0 or tile.get_child(0).get_child_count() == 0:
+		return
+	var column: Node = tile.get_child(0)
+	var label := column.get_child(column.get_child_count() - 1) as Label
+	if label == null or label.text.strip_edges().is_empty():
+		return
+	var font: Font = label.get_theme_font("font")
+	var width: float = label.custom_minimum_size.x
+	var text: String = label.text
+	if font == null or width <= 0.0 or font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.get_theme_font_size("font_size")).x <= width:
+		return
+	var px: int = DeepUi.readable(11)
+	DeepUi.set_text_size(label, 11)
+	var wide := func(words: String) -> float: return font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	if wide.call(text) <= width:
+		return
+	## The break: the space that leaves both lines narrowest, or in one long word the syllable
+	## nearest its middle (before a consonant, or a cluster like "st", that starts one), a hyphen
+	## after the first part.
+	var best: String = ""
+	var worst: float = INF
+	var lower: String = text.to_lower()
+	for at in range(2, text.length() - 2):
+		var spaced: bool = text[at] == " "
+		if not spaced and (text.find(" ") >= 0 or not _syllable_starts(lower, at)):
+			continue
+		var lines: String = (text.left(at) + "\n" + text.substr(at + 1)) if spaced else (text.left(at) + "-\n" + text.substr(at))
+		var reach: float = maxf(wide.call(lines.get_slice("\n", 0)), wide.call(lines.get_slice("\n", 1))) + (0.0 if spaced else absf(at - text.length() * 0.5) * 2.0)
+		if reach < worst:
+			worst = reach
+			best = lines
+	if best.is_empty():
+		return
+	label.text = best
+	label.clip_text = false
+	label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	label.custom_minimum_size.y = ceilf(label.get_line_height() * 2.0 + float(label.get_theme_constant("line_spacing")))
+
+## Consonants that start a syllable together, so a long word is never broken inside them.
+const SYLLABLE_CLUSTERS: Array = ["ph", "th", "ch", "sh", "wh", "bl", "br", "cl", "cr", "dr", "fl", "fr", "gl", "gr", "pl", "pr", "sl", "sp", "st", "tr", "spr", "str"]
+
+static func _syllable_starts(word: String, at: int) -> bool:
+	## Whether a syllable can start at `at` in a lowercase word: a lone consonant before a vowel,
+	## or a cluster before one, and not inside a cluster.
+	var vowels: String = "aeiouy"
+	if vowels.contains(word[at]) or (not vowels.contains(word[at - 1]) and SYLLABLE_CLUSTERS.has(word.substr(at - 1, 2))):
+		return false
+	var run: int = 1
+	while at + run < word.length() and not vowels.contains(word[at + run]):
+		run += 1
+	return at + run < word.length() and (run == 1 or SYLLABLE_CLUSTERS.has(word.substr(at, run)))
 
 static func birth_tone(stone: Dictionary) -> Color:
 	## The color a Birthstone's card, ring and name are drawn in: its own, or its second where

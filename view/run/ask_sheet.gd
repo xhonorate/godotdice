@@ -515,6 +515,13 @@ func _place() -> void:
 	## Centred in the room the bag leaves, when it is open on the right.
 	var across: float = maxf(want.x, size.x - side_width)
 	var x: float = (across - want.x) * 0.5
+	if DeepUi.phone:
+		## Centred between the left safe edge and the bag (or the right safe edge), never left
+		## of the safe edge: centred on the whole room left of the bag, a 420 point sheet started
+		## at 37 points and its words inside the 59 point edge (November 20, 2026).
+		var left: float = DeepUi.safe_left
+		var right: float = size.x - maxf(side_width, DeepUi.safe_right)
+		x = maxf(left, left + (right - left - want.x) * 0.5)
 	var key: Rect2 = _place_corner()
 	if key.size != Vector2.ZERO:
 		## A sheet that would stand against the corner key (the phone's, as wide as its room)
@@ -610,7 +617,9 @@ func _slot(parent: Control, slot: Dictionary, tone: Color) -> void:
 	capsule.custom_minimum_size.x = SLOT_EDGE + 24.0
 	capsule.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	column.add_child(capsule)
-	var named: String = _name_of(item, kind) if not item.is_empty() else "Click one below"
+	## Dice wait in the dock below; a stone may be on the rail below or in the bag's column at
+	## the side, which "Click one below" sent the eye away from (November 20, 2026).
+	var named: String = _name_of(item, kind) if not item.is_empty() else ("Click one below" if kind == "die" else "Click one of yours")
 	var name_label := DeepUi.label(capsule, named, 12, DeepUi.PAPER if not item.is_empty() else DeepUi.DIM, HORIZONTAL_ALIGNMENT_CENTER)
 	name_label.add_theme_font_override("font", DeepUi.bold_font())
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL

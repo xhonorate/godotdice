@@ -2626,6 +2626,22 @@ func _test_spoils_and_chart() -> void:
 	who.haul = [DeepForge.roll_stone(DeepRng.streams(4).stones, DeepContent.mine("QUARRY"), 3, 0, {}, "raw9")]
 	who.haul[0].appraised = false
 	check(DeepDescent.needs_respite(idle, who), "with a raw stone to read, it is owed")
+	## A read stone the well would take no longer keeps it owed (the owner, November 21, 2026):
+	## whole with nothing to read counts as taken, and the well stays open as a choice.
+	who.haul[0].appraised = true
+	check(DeepDescent.can_wish(who.haul[0], who) and DeepDescent.respite_waived(idle, who) and not DeepDescent.needs_respite(idle, who), "whole, nothing to read, a read stone the well would take: the respite counts as taken")
+	check(cmd(idle, "a", "respite", {"choice": "wish", "stone_id": "raw9"}).ok and str(who.respite) == "wish", "and the well still takes the stone if they throw it")
+	## In a party, a player whose respite counts as taken is not waited on.
+	var pair: Dictionary = DeepDescent.new_run(config(3321, false))
+	pair.depth = 4
+	DeepDescent._arrive_landing(pair, DeepDescent.streams_of(pair))
+	var whole: Dictionary = DeepDescent.player(pair, "a")
+	var hurt: Dictionary = DeepDescent.player(pair, "b")
+	whole.hp = int(whole.max_hp)
+	whole.haul = []
+	hurt.hp = int(hurt.max_hp) - 5
+	check(DeepDescent.camp_waiting(pair).map(func(p: Dictionary) -> String: return str(p.id)) == ["b"], "the party waits on the hurt player only")
+	check(cmd(pair, "b", "respite", {"choice": "rest"}).ok and DeepDescent.at_crossroads(pair), "and once they rest the party is at the crossroads, nobody throwing anything")
 
 
 func _test_stall_luck() -> void:

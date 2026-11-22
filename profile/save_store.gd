@@ -18,6 +18,9 @@ const DEFAULT_SETTINGS: Dictionary = {"master_volume": 0.8, "music_volume": 0.6,
 static var override_directory: String = ""
 
 var directory: String
+## A profile file was there but could not be used (damaged with no good backup, or written by
+## a newer version): `load_profile` gave nothing back, and the file must not be written over.
+var profile_unreadable: bool = false
 
 func _init(save_directory: String = "user://deepcut") -> void:
 	directory = override_directory if not override_directory.is_empty() else save_directory
@@ -67,6 +70,28 @@ func write(file_name: String, record: Dictionary) -> Dictionary:
 		return {"ok": false, "error": "could not replace the save; the previous one was kept"}
 	return {"ok": true}
 
+func keep_aside(file_name: String) -> String:
+	## A record that cannot be used is copied (with its backup) to a name of its own before the
+	## game writes a new one over it, so nothing a player had is ever thrown away unseen.
+	## Returns the name it was kept under, or "" if there was nothing to keep.
+	var stamp: String = Time.get_datetime_string_from_system(false).replace(":", "").replace("-", "").replace("T", "-")
+	var kept: String = ""
+	for suffix in ["", ".bak"]:
+		var path := directory.path_join(file_name + suffix)
+		if FileAccess.file_exists(path):
+			var aside: String = "%s.unread-%s%s" % [file_name, stamp, suffix]
+			if DirAccess.copy_absolute(ProjectSettings.globalize_path(path), ProjectSettings.globalize_path(directory.path_join(aside))) == OK and suffix.is_empty():
+				kept = aside
+	return kept
+
+static func _same_kind(value: Variant, like: Variant) -> bool:
+	## Whether a saved value can stand where the default does: numbers of either kind for a
+	## number, otherwise the same type.
+	var numbers: Array = [TYPE_INT, TYPE_FLOAT]
+	if typeof(like) in numbers:
+		return typeof(value) in numbers
+	return typeof(value) == typeof(like)
+
 func remove(file_name: String) -> void:
 	## The backup goes first: `read` falls back to it, so it must never outlive the record.
 	for suffix in [".bak", ".tmp", ""]:
@@ -81,7 +106,9 @@ func load_settings() -> Dictionary:
 	var saved := read("settings.json")
 	if saved.ok:
 		for key in DEFAULT_SETTINGS:
-			if saved.value.has(key):
+			## A value of the wrong kind (a hand edit, a damaged file) keeps the default: a speed of
+			## null stopped the game opening at all (November 20, 2026).
+			if saved.value.has(key) and _same_kind(saved.value[key], DEFAULT_SETTINGS[key]):
 				out[key] = saved.value[key]
 	return out
 
@@ -95,7 +122,10 @@ func save_settings(settings: Dictionary) -> Dictionary:
 func load_profile() -> Dictionary:
 	var saved := read("profile.json")
 	if saved.ok and saved.value.get("profile", null) is Dictionary and int(saved.value.get("schema", 0)) == SCHEMA:
+		profile_unreadable = false
 		return saved.value.profile
+	## Something was there and it was not a profile this version can use.
+	profile_unreadable = FileAccess.file_exists(directory.path_join("profile.json")) or FileAccess.file_exists(directory.path_join("profile.json.bak"))
 	return {}
 
 func save_profile(profile: Dictionary) -> Dictionary:
@@ -107,8 +137,26 @@ func save_checkpoint(run: Dictionary, lobby: Dictionary) -> Dictionary:
 func load_checkpoint() -> Dictionary:
 	var saved := read("run.json")
 	if saved.ok and saved.value.get("run", null) is Dictionary and int(saved.value.get("schema", 0)) == SCHEMA:
-		return {"ok": true, "run": saved.value.run, "lobby": saved.value.get("lobby", {}), "saved_at": str(saved.value.get("saved_at", ""))}
+		var lobby: Variant = saved.value.get("lobby", {})
+		if _whole_run(saved.value.run, lobby):
+			return {"ok": true, "run": saved.value.run, "lobby": lobby, "saved_at": str(saved.value.get("saved_at", ""))}
+		## A checkpoint missing what every run has (its phase, its players, the lobby's seats)
+		## half-loaded and threw errors every frame: it is kept aside and the workshop opens.
+		var kept: String = keep_aside("run.json")
+		clear_checkpoint()
+		return {"ok": false, "set_aside": kept}
 	return {"ok": false}
+
+static func _whole_run(run: Dictionary, lobby: Variant) -> bool:
+	## The least a saved run needs to be played on from.
+	if not run.get("phase", null) is String or str(run.phase).is_empty() or not run.get("run_id", null) is String:
+		return false
+	var players: Variant = run.get("players", null)
+	if not players is Array or (players as Array).is_empty() or not (players as Array).all(func(p: Variant) -> bool: return p is Dictionary):
+		return false
+	if not run.get("depth", 0) is float and not run.get("depth", 0) is int:
+		return false
+	return lobby is Dictionary and lobby.get("members", null) is Dictionary and lobby.get("order", null) is Array
 
 func clear_checkpoint() -> void:
 	remove("run.json")

@@ -266,7 +266,9 @@ func _test_birthstones_and_references() -> void:
 			var cost: bool = kind in DeepRules.HOSTILE and str(def.get("target", "")) == "self"
 			## A Flawless Stake's percent is flat by the owner's ruling (Nov 7 2026): its weight raises how much it may stake.
 			var staked: bool = def.has("all_in")
-			check(scale != "none" or def.has("from_result") or def.has("of_status") or exact or cost or staked or kind in DeepRules.ONE_SHOT_KINDS, "%s's %s answers to carat" % [str(key), kind])
+			## A Flawless Terrace's step down is once a turn, not once a go, by the owner's ruling (Nov 19 2026).
+			var stepped: bool = str(key) == "TERRACE" and kind == "phantom_step" and str(def.get("dir", "")) == "down"
+			check(scale != "none" or def.has("from_result") or def.has("of_status") or exact or cost or staked or stepped or kind in DeepRules.ONE_SHOT_KINDS, "%s's %s answers to carat" % [str(key), kind])
 			check(not def.has("cost") or scale in ["carat", "steps"] or staked, "%s's priced %s swells with carat, since it cannot proc" % [str(key), kind])
 
 func _test_grade_and_names() -> void:
@@ -679,7 +681,14 @@ func _test_echo(rng: RandomNumberGenerator, ctx: Dictionary) -> void:
 func _test_acid(rng: RandomNumberGenerator, ctx: Dictionary) -> void:
 	var p: Dictionary = {"haul": [stone("STRIKE", 3, 2, 3), stone("GUARD", 4, 1, 2), stone("VENOM", 2, 0, 3)], "rail": [], "hp": 40, "max_hp": 60}
 	var out: Dictionary = DeepOddities.apply({"kind": "acid_appraise", "most": 3, "hp": 6}, p, {"stone_ids": ["strike", "guard"]}, rng, ctx)
-	check(out.ok and bool(p.haul[0].appraised) and bool(p.haul[1].appraised) and not bool(p.haul[2].appraised),
+	## By name, not place: a stone read down the mine goes to the end of the bag (the newest find
+	## there, which the twin rule counts on).
+	var by_id := func(id: String) -> Dictionary:
+		for s in p.haul:
+			if str(s.get("id", "")) == id:
+				return s
+		return {}
+	check(out.ok and bool(by_id.call("strike").get("appraised", false)) and bool(by_id.call("guard").get("appraised", false)) and not bool(by_id.call("venom").get("appraised", false)),
 		"the racks read the stones set in them and no others")
 	check(int(p.hp) == 28 and out.revealed.size() == 2, "and the acid takes six health for each")
 	check(not DeepOddities.apply({"kind": "acid_appraise", "most": 3, "hp": 6}, p, {"stone_ids": []}, rng, ctx).ok, "an empty rack does nothing")

@@ -84,7 +84,7 @@ const BIRTH_LEAD: float = 0.25
 ## The effects whose number a tally counts out: one that swells with weight and lands as a
 ## figure. The first of them a gem fires is its headline.
 const TALLY_KINDS: Array = ["damage", "block", "heal", "poison", "gold", "spikes", "regeneration", "retain"]
-const HAND_KINDS: Array = ["raise_low", "raise_high", "set_match", "flip_low", "flip_high", "phantom_high", "phantom_low", "graft_pairs"]
+const HAND_KINDS: Array = ["raise_low", "raise_high", "set_match", "flip_low", "flip_high", "phantom_high", "phantom_low", "graft_pairs", "phantom_step"]
 const SELF_KINDS: Array = ["amplify_next", "cut_step_next", "grant_reroll", "retrigger_previous", "quality_bonus", "sparkle",
 	"coin_flip", "resonance", "replay_color", "replay_fizzled", "rank_buff", "repeat_next", "void_copy", "gem_rank", "upgrade_faces", "stake", "appraise", "ratchet", "both_parities",
 	"fire_neighbours", "force_after", "absorbed",
@@ -2516,9 +2516,58 @@ static func _mutate_hand(unit: Dictionary, effect: Dictionary) -> Dictionary:
 						ghost.erase("base")
 					hand.append(ghost)
 					changed.append(str(ghost.die_id))
+		"phantom_step":
+			## A Terrace: a phantom one above the highest value showing (`dir: down`, one below
+			## the lowest). One a go, so a heavy stone's goes climb a stair.
+			for _i in range(amount):
+				var ghost: Dictionary = step_phantom(hand, str(effect.get("dir", "up")) == "down", "%s_step%d" % [str(unit.get("id", "p")), hand.size()])
+				if ghost.is_empty():
+					break
+				hand.append(ghost)
+				changed.append(str(ghost.die_id))
 	## No copy of the hand rides along: the screens read the unit's own, and a copy per proc
 	## was the whole hand again for every phantom.
-	return {"kind": kind, "amount": amount, "dice": changed}
+	var did: Dictionary = {"kind": kind, "amount": amount, "dice": changed}
+	if kind == "phantom_step":
+		did.dir = str(effect.get("dir", "up"))
+	return did
+
+static func step_phantom(hand: Array, down: bool, id: String) -> Dictionary:
+	## A Terrace's phantom: a die of its own showing one above the highest value in the hand,
+	## phantoms included (a wild reads as its top), or one below the lowest (wilds left out,
+	## nothing under 1). It is the size of the die it steps from, a size up while the value
+	## will not fit. Empty when there is nothing to step from.
+	var from: Dictionary = {}
+	var at: int = 0
+	for roll in hand:
+		var face_kind: String = str(roll.get("kind", "plain"))
+		if face_kind == "blank" or (down and face_kind == "wild"):
+			continue
+		var value: int = int(roll.get("top", roll.get("value", 0))) if face_kind == "wild" else int(roll.get("value", 0))
+		if from.is_empty() or (value < at if down else value > at):
+			from = roll
+			at = value
+	if from.is_empty():
+		return {}
+	var value: int = at - 1 if down else at + 1
+	if value < 1:
+		return {}
+	var shape: String = str(from.get("shape", "D6"))
+	if value > int(from.get("top", DeepDice.size_of(shape))):
+		var tier: int = maxi(0, DeepDice.TIERS.find(shape))
+		while DeepDice.size_of(str(DeepDice.TIERS[tier])) < value and tier < DeepDice.TIERS.size() - 1:
+			tier += 1
+		shape = str(DeepDice.TIERS[tier])
+	var die: Dictionary = DeepDice.make(shape, id)
+	var face: int = -1
+	var faces: Array = die.get("faces", [])
+	for index in faces.size():
+		if DeepDice.face_value(faces[index]) == value:
+			face = index
+			break
+	return {"die_id": id, "shape": shape, "material": "", "value": value, "face": face, "kind": "plain",
+		"top": maxi(DeepDice.top(die), value), "held": false, "rerolls": 0, "locked": false, "explosions": 0,
+		"climbed": false, "shattered": false, "phantom": true, "source_id": ""}
 
 static func _extreme(rolls: Array, lowest: bool) -> Dictionary:
 	var found: Dictionary = {}

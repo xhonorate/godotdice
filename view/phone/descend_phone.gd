@@ -142,6 +142,11 @@ static func _mine_row(home: Control, parent: VBoxContainer, key: String, records
 			if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed and not Tips.held(row) and not Swipe.flicked():
 				DeepAudio.play("ui_confirm", {"volume": 0.7})
 				home.mine_chosen.emit(key))
+	elif open and not home.is_host and not chosen:
+		## A guest's tap on a mine is told the host picks it, not met with nothing (November 20, 2026).
+		row.gui_input.connect(func(event: InputEvent) -> void:
+			if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed and not Tips.held(row) and not Swipe.flicked():
+				home.refuse_at(null, "The host picks the mine."))
 
 class _Numeral extends Control:
 	## A mine's numeral in a ring of its color, as the cross-section draws it.
@@ -489,18 +494,22 @@ static func _seed_panel(home: Control) -> void:
 	var panel := _side_panel(home, "spark", "Seed", DeepUi.ACCENT)
 	var box: VBoxContainer = panel.get_meta("box")
 	DeepUi.wrap(box, "A seed of your own: the same mine, the same rooms and the same stones for anyone who goes down it. Leave it empty for a new one.", 12, DeepUi.MUTED)
-	var typed: String = home._seed.text if home._seed != null and is_instance_valid(home._seed) else ""
+	## Kept across a shut panel and the Daily dig's page (`typed_seed`, November 20, 2026).
+	var typed: String = home.typed_seed()
 	## A seed sent from a past run (K5) is typed in for the player.
 	if home.has_meta("seed_next"):
 		typed = str(home.get_meta("seed_next"))
 		home.remove_meta("seed_next")
 	home._seed = LineEdit.new()
+	## A number or a word (a word is hashed to a seed, HomeScreen.seed_value); long enough for either.
+	home._seed.max_length = 32
 	home._seed.placeholder_text = "blank for a new one"
 	home._seed.text = typed
 	home._seed.custom_minimum_size.y = DeepUi.pt(36)
 	home._seed.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
 	DeepUi.set_text_size(home._seed, 14)
 	box.add_child(home._seed)
+	home.keep_seed(home._seed)
 
 # --- the daily dig -----------------------------------------------------------------------------------
 

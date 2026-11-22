@@ -135,6 +135,12 @@ var _body: MeshInstance3D
 var _shell: MeshInstance3D
 var _glow: Control
 var _readout: Label
+## What a die counts for when that is not the number on the face it shows (an exploding 6
+## thrown again onto a 3 counts 9; a Doubled 3 counts 6): a gold capsule at its lower right
+## corner, the face left as it is drawn, so a hand reads by what it counts (P5, the owner's
+## option B, November 21, 2026).
+var _total: PanelContainer
+var _total_label: Label
 var _labels: Array[Label3D] = []
 ## An action die's engraved marks (two sprites a face, the shadow first), and whether this
 ## die is one: built in place of the numerals.
@@ -206,6 +212,7 @@ func _ready() -> void:
 	_readout.visible = false
 	_readout.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.05, 0.9))
 	_readout.add_theme_constant_override("outline_size", 8)
+	_build_total()
 	if headless():
 		return
 	var container := SubViewportContainer.new()
@@ -300,6 +307,8 @@ func _ready() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_VISIBILITY_CHANGED:
 		_follow_visibility()
+	elif what == NOTIFICATION_RESIZED:
+		_place_total()
 
 func _follow_visibility() -> void:
 	## A die nobody can see draws nothing: a fight keeps every player's tray built and shows
@@ -413,6 +422,7 @@ func configure(new_die: Dictionary, new_roll: Dictionary, is_selected: bool, is_
 	elif _spin_time > spin_seconds and is_instance_valid(_pivot):
 		_pivot.quaternion = _target
 	_sync_readout()
+	_sync_total()
 	if is_instance_valid(_glow):
 		_glow.queue_redraw()
 	_touch()
@@ -435,6 +445,64 @@ func _sync_readout() -> void:
 	_readout.add_theme_font_size_override("font_size", maxi(14, int(minf(size.x, size.y) * 0.42)))
 	_readout.modulate.a = 1.0 if _spin_time > spin_seconds else 0.0
 
+const TOTAL_GOLD := Color("f2c14e")
+const TOTAL_INK := Color("1c1406")
+
+func _build_total() -> void:
+	_total = PanelContainer.new()
+	_total.name = "Total"
+	_total.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_total.z_index = 2
+	_total.visible = false
+	var pad_x: int = int(round(DeepUi.pt(4))) if DeepUi.phone else 8
+	_total.add_theme_stylebox_override("panel", DeepUi.capsule(_total, TOTAL_GOLD, TOTAL_INK.lerp(TOTAL_GOLD, 0.3), 2, pad_x, 0))
+	_total_label = DeepUi.label(_total, "", 12 if DeepUi.phone else 20, TOTAL_INK, HORIZONTAL_ALIGNMENT_CENTER)
+	_total_label.add_theme_font_override("font", DeepUi.bold_font())
+	add_child(_total)
+	## A view told its roll before it joined the tree.
+	_sync_total()
+
+func total_shown() -> int:
+	## The count the gold capsule says, or -1 while it is not up.
+	return int(_total_label.text) if _total != null and is_instance_valid(_total) and _total.visible else -1
+
+func _total_value() -> int:
+	## What the capsule says, or -1 for none: the die's count when the face it lies on says
+	## another number. A Tally face is recut to its count and a blank shows none; a d24 and up
+	## writes its count over the solid already; a steered die and an action die carry none.
+	if roll.is_empty() or not roll.has("value") or interactive or _marked or _frames.is_empty():
+		return -1
+	if bool(roll.get("blanked", false)) or _kind_at(_face_index) in ["tally", "blank"]:
+		return -1
+	if is_instance_valid(_readout) and _readout.visible:
+		return -1
+	var value: int = _running if _running >= 0 else int(roll.get("value", 0))
+	return value if value != _value_at(_face_index) else -1
+
+func _sync_total() -> void:
+	if _total == null or not is_instance_valid(_total):
+		return
+	var value: int = _total_value()
+	_total.visible = value >= 0
+	if value < 0:
+		return
+	if _total_label.text != str(value):
+		_total_label.text = str(value)
+		## Desk pixels by the die's size; on the phone the text floor, in points.
+		DeepUi.set_text_size(_total_label, 12 if DeepUi.phone else clampi(int(minf(size.x, size.y) * 0.21), 14, 24))
+	_place_total()
+	## Never over a die still tumbling: the count would give the throw away before it lands.
+	_total.modulate.a = 1.0 if _spin_time > spin_seconds else 0.0
+
+func _place_total() -> void:
+	if _total == null or not is_instance_valid(_total) or not _total.visible:
+		return
+	var box: Vector2 = _total.get_combined_minimum_size()
+	_total.size = box
+	## Over the solid's lower right corner (the solid fills about the middle 60% of the view),
+	## clear of the numeral on its face.
+	_total.position = (size * 0.5 + size * Vector2(0.3, 0.27) - box * 0.5).round()
+
 func settle_immediately() -> void:
 	## Restored state already knows this face; do not replay a roll on reconnect.
 	_spin_time = spin_seconds + 1.0
@@ -445,6 +513,7 @@ func settle_immediately() -> void:
 		_pivot.quaternion = _target
 		_pivot.position = Vector3.ZERO
 		_pivot.scale = Vector3.ONE
+	_sync_total()
 	_touch()
 
 func enable_interaction() -> void:
@@ -455,6 +524,7 @@ func enable_interaction() -> void:
 	mouse_default_cursor_shape = Control.CURSOR_MOVE
 	_spin_time = 99.0
 	_sync_readout()
+	_sync_total()
 	_touch()
 
 func running_total() -> int:
@@ -1080,6 +1150,8 @@ func _process(delta: float) -> void:
 		## the roll away before it landed.
 		var want: float = 1.0 if _spin_time > spin_seconds else 0.0
 		_readout.modulate.a = move_toward(_readout.modulate.a, want, delta * 7.0)
+	if _total != null and _total.visible:
+		_total.modulate.a = move_toward(_total.modulate.a, 1.0 if _spin_time > spin_seconds else 0.0, delta * 7.0)
 	if _spin_time <= spin_seconds:
 		_spin_time += delta
 		var t := clampf(_spin_time / spin_seconds, 0.0, 1.0)
@@ -1096,6 +1168,7 @@ func _process(delta: float) -> void:
 			if _running >= 0:
 				chain_stepped.emit(_running)
 				_sync_readout()
+				_sync_total()
 				_chain_wait = 0.22
 	elif _running >= 0:
 		_throw_again(delta)
@@ -1131,6 +1204,7 @@ func _throw_again(delta: float) -> void:
 	if _chain.is_empty():
 		_running = -1
 		_chain_face = -1
+		_sync_total()
 		return
 	var next: Dictionary = _chain.pop_front()
 	_chain_face = clampi(int(next.get("face", 0)), 0, maxi(0, _frames.size() - 1))

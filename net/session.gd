@@ -92,6 +92,18 @@ const SNAPSHOT_RETRY_MS: int = 3000
 var _held: Dictionary = {}
 var _handed: Dictionary = {}
 const HELD_PER_PROFILE: int = 8
+## A guest whose host's game went in the middle of a run tries it again every RETRY_MS, on the
+## address it joined by, and takes its seat back (with its seat token) the moment the host
+## reopens the run (the owner approved, November 21, 2026; until then rejoining was by hand,
+## from the workshop). How it is reached ({kind: "lan", address, port}) and who says hello, or
+## {} while not trying. See `retry_host`.
+var _retry_to: Dictionary = {}
+var _retry_member: Dictionary = {}
+var _retry_next: int = 0
+const RETRY_MS: int = 5000
+## Tests hand in the line a retry opens (a loopback): `func(way: Dictionary) -> Node`. The game
+## opens ENet to the address.
+var retry_wire: Callable = Callable()
 
 func _ready() -> void:
 	_listen_for_invites()
@@ -261,6 +273,10 @@ func attach_transport(node: Node) -> void:
 				_set_status("local")
 				error.emit(message)
 				return
+			if retrying():
+				## A try at a host that is not back yet: the guest stays in the run, and the next
+				## try follows on the clock (November 21, 2026).
+				return
 			_set_status("lost")
 			removed.emit(message))
 
@@ -283,6 +299,7 @@ func _reset() -> void:
 	host_speed = 1.0
 	_handed = {}
 	invite_code = ""
+	stop_retrying()
 	_drop_transport()
 
 func _drop_transport() -> void:
@@ -310,7 +327,7 @@ func _add_member(id: String, member: Dictionary) -> void:
 		"ready": bool(said.get("ready", false)), "connected": true, "last_depth": int(said.get("last_depth", 0)), "last_outcome": str(said.get("last_outcome", "")),
 		"last_warden_unbeaten": bool(said.get("last_warden_unbeaten", false)), "gold": int(said.get("gold", 0)), "insured": bool(said.get("insured", false)), "sockets": int(said.get("sockets", DeepProfile.starting_rail_cap())),
 		"daily_state": str(said.get("daily_state", "locked")), "showcase": said.get("showcase", []),
-		"hazard_top": int(said.get("hazard_top", 0)), "hazard_open": said.get("hazard_open", []), "seen_rise": said.get("seen_rise", [])}
+		"hazard_top": int(said.get("hazard_top", 0)), "hazard_open": said.get("hazard_open", []), "seen_rise": said.get("seen_rise", []), "brought": said.get("brought", {})}
 	lobby.members[id] = record
 	if not lobby.order.has(id):
 		lobby.order.append(id)
@@ -441,7 +458,10 @@ static func clean_member_fields(fields: Dictionary) -> Dictionary:
 				if value is Array and value.size() <= 8 and value.all(func(d: Variant) -> bool:
 						return d is Dictionary and d.get("shape") is String and d.get("faces", []) is Array):
 					out.dice = value
-			"ready", "insured", "last_warden_unbeaten":
+			"ready", "insured", "last_warden_unbeaten", "in_menu":
+				## `in_menu`: whether a member is sitting in the menu during a party run, for the
+				## rest to see on their seat tab. Only the lobby hears it; the run is not touched
+				## (the owner approved, November 21, 2026).
 				if value is bool:
 					out[key] = value
 			"daily_state":
@@ -466,6 +486,16 @@ static func clean_member_fields(fields: Dictionary) -> Dictionary:
 			"last_depth", "gold", "sockets":
 				if (value is int or value is float) and is_finite(float(value)):
 					out[key] = maxi(0, int(value))
+			"brought":
+				## A member's best find from their last haul, for the party line ("Rue brought
+				## home an Exquisite Prism", review card E3). It was never let through, so the
+				## line never sounded (November 21, 2026). A known skill and short words only.
+				if value is Dictionary and (value.is_empty() or (value.get("skill") is String and DeepContent.section("skills").has(value.skill))):
+					var kept: Dictionary = {}
+					for field in ["run", "skill", "tier", "at"]:
+						if value.has(field) and (value[field] is String or value[field] is int or value[field] is float):
+							kept[field] = str(value[field]).left(64)
+					out.brought = kept
 	return out
 
 func choose_mine(mine_key: String) -> void:
@@ -651,8 +681,9 @@ func resume_run(saved_run: Dictionary, saved_lobby: Dictionary) -> void:
 	run = saved_run
 	lobby = saved_lobby
 	lobby.host = local_id
-	## A room picked up again was saved as it was walked into: it is not saved again mid-way.
-	_room_saved = _room_key()
+	## A room picked up again was saved as it was walked into, or at the start of a fight's
+	## turn: it is not saved again until the next turn begins (November 21, 2026).
+	_room_saved = _save_point()
 	## Every vote starts afresh: one kept from before the break named a way for a player who had
 	## not chosen it in this sitting, and the host's own sent the party down it the moment they
 	## were alone in the run (see `DeepDescent.forget_votes`).
@@ -660,6 +691,9 @@ func resume_run(saved_run: Dictionary, saved_lobby: Dictionary) -> void:
 	## Nobody else is on the line yet. Everyone but the host is away until they say hello, so
 	## a vote or a stake the checkpoint was waiting on them for goes ahead without them.
 	for id in lobby.get("members", {}).keys():
+		## Nobody is in a menu they had open when the run was saved (November 21, 2026).
+		if lobby.members[id] is Dictionary:
+			lobby.members[id].erase("in_menu")
 		if str(id) != local_id:
 			lobby.members[id].connected = false
 			DeepDescent.set_connected(run, str(id), false)
@@ -748,20 +782,38 @@ func _after_change() -> void:
 		run_ended.emit(results)
 	elif str(run.get("phase", "")) in ["landing", "tunnels"]:
 		_checkpoint()
-	elif str(run.get("phase", "")) == "chamber" and _room_key() != _room_saved:
-		## A room is saved once, as the party walks into it (review card M4, November 2026): a
-		## run picked up again walks back into the same room, the same creatures and the same
-		## dice, rather than to the crossroads with every way open again.
-		_room_saved = _room_key()
-		_checkpoint()
+	elif str(run.get("phase", "")) == "chamber":
+		## A room is saved as the party walks into it (review card M4, November 2026): a run
+		## picked up again walks back into the same room, the same creatures and the same dice,
+		## rather than to the crossroads with every way open again. A fight is saved again at
+		## the start of each turn, as planning begins, with health, rerolls and everything else
+		## as they stand, so a fight quit midway picks up at the start of that turn and not at
+		## the room's door with every blow taken back (the owner approved, November 21, 2026).
+		var point: String = _save_point()
+		if not point.is_empty() and point != _room_saved:
+			_room_saved = point
+			_checkpoint()
 
-## The room last saved as it was walked into (see `_after_change`).
+## The room, or the fight's turn, last saved (see `_after_change`).
 var _room_saved: String = ""
 
 func _room_key() -> String:
 	## One room of one run: its mine, its depth and how many fights the run has begun, which
 	## tells a Warden's hall from the landing above it.
 	return "%s|%s|%d|%d" % [str(run.get("run_id", "")), str(run.get("mine", "")), int(run.get("depth", 0)), int(run.get("records", {}).get("fights", 0))]
+
+func _save_point() -> String:
+	## Where a run in a room would be picked up again: the room's door, or in a fight the start
+	## of its turn. "" while a turn plays out or once the fight is over: those moments are not
+	## saved, and the run picks up at the start of the turn before (November 21, 2026).
+	var key: String = _room_key()
+	var room: Variant = run.get("chamber", {})
+	var fight: Variant = room.get("battle", null) if room is Dictionary else null
+	if fight is Dictionary:
+		if not DeepDescent.in_battle(run) or str(fight.get("phase", "")) != "planning":
+			return ""
+		key += "|turn %d" % int(fight.get("turn", 0))
+	return key
 
 func _hold_for_absent(results: Dictionary) -> void:
 	## Whoever dropped out and was not back for the end still went through the run with the
@@ -849,6 +901,66 @@ func effective_speed() -> float:
 func _process(delta: float) -> void:
 	SteamWire.pump()
 	tick(delta)
+	_retry_tick()
+
+# --- a host that went mid-run ----------------------------------------------------------------
+
+func retry_host(way: Dictionary, member: Dictionary) -> bool:
+	## Start trying the host's game again (November 21, 2026): only a guest in a run whose host
+	## has gone, and only over LAN, where the host reopens the run on the address the guest
+	## joined by. (A host reopening over Steam opens a new lobby, and its invitation is the way
+	## back.) The first try is RETRY_MS away; false when there is nothing to try.
+	if is_host or not in_run() or status != "lost" or str(way.get("kind", "")) != "lan" or str(way.get("address", "")).strip_edges().is_empty():
+		return false
+	if _retry_to.is_empty():
+		_retry_next = Time.get_ticks_msec() + RETRY_MS
+	_retry_to = way.duplicate()
+	_retry_member = member.duplicate(true)
+	return true
+
+func stop_retrying() -> void:
+	_retry_to = {}
+	_retry_member = {}
+
+func retrying() -> bool:
+	return not _retry_to.is_empty()
+
+func _retry_tick() -> void:
+	## On the wall's clock, not the fight's: a guest whose host went mid-turn may be showing a
+	## turn sped up when the line dropped.
+	if _retry_to.is_empty():
+		return
+	if is_host or not in_run() or status != "lost":
+		stop_retrying()
+		return
+	var now: int = Time.get_ticks_msec()
+	if now < _retry_next:
+		return
+	_retry_next = now + RETRY_MS
+	_retry_once()
+
+func _retry_once() -> void:
+	## One more try: a fresh line to the same address. The run and the seat are kept, and the
+	## seat token goes with the hello (`_on_connected`), so the host's `_away_seat` hands back
+	## the same seat. A try that finds nobody fails quietly (`attach_transport`), or is let go
+	## for the next one.
+	_pending_hello = _retry_member.duplicate(true)
+	var wire: Node = retry_wire.call(_retry_to) if retry_wire.is_valid() else null
+	if wire == null:
+		var enet: Node = Enet.new()
+		if enet.join(str(_retry_to.get("address", "")), int(_retry_to.get("port", DEFAULT_PORT))) != OK:
+			enet.queue_free()
+			return
+		wire = enet
+	attach_transport(wire)
+
+func _not_back(message: String) -> void:
+	## The host's game answered a retry, but not with this run (it is in the workshop now, or in
+	## another run, or on another build): the guest stops trying and goes home, told why.
+	stop_retrying()
+	if status != "lost":
+		_set_status("lost")
+	removed.emit(message)
 
 func _listening() -> bool:
 	## Whether anyone is seated at the other end of the wire to be sent a change. Alone, or
@@ -926,7 +1038,9 @@ func _on_peer_disconnected(peer_id: String) -> void:
 		## Another guest leaving is the host's business; only the host going is ours.
 		_set_status("lost")
 		if in_run():
-			error.emit("The host is gone. The run waits at its last landing for the host to reopen it.")
+			## The run waits where it was last saved (November 21, 2026: a fight's turn, a room's
+			## door, a tunnel or a landing), and the app tries the host again (`retry_host`).
+			error.emit("The host's game has gone. The run waits for them to reopen it.")
 		else:
 			removed.emit("The host closed the party.")
 
@@ -963,11 +1077,11 @@ func _on_packet(peer_id: String, bytes: PackedByteArray) -> void:
 			## refusing each other for as long as the line stayed up.
 			if str(packet.get("kind", "")) != "refused":
 				_send_peer(peer_id, {"kind": "refused", "error": "Your build (%s) does not match the host's (%s)." % [str(packet.get("version", "?")), VERSION]})
-		elif status not in ["lost", "local"]:
+		elif status not in ["lost", "local"] or retrying():
 			## A host on another build: nothing it sends can be mirrored, so say why and go home.
+			## A host reopened on another build answers a retry the same way (November 21, 2026).
 			var said: String = str(packet.get("error", "")) if str(packet.get("kind", "")) == "refused" else ""
-			_set_status("lost")
-			removed.emit(said if not said.is_empty() else "The host's build (%s) does not match yours (%s)." % [str(packet.get("version", "?")), VERSION])
+			_not_back(said if not said.is_empty() else "The host's build (%s) does not match yours (%s)." % [str(packet.get("version", "?")), VERSION])
 		return
 	if is_host:
 		_host_packet(peer_id, packet)
@@ -1005,6 +1119,9 @@ func _host_packet(peer_id: String, packet: Dictionary) -> void:
 				_add_member(player_id, member)
 			else:
 				lobby.members[player_id].connected = true
+				## Back on a new line, they are not sitting in a menu they left behind with the
+				## game that closed (November 21, 2026).
+				lobby.members[player_id].in_menu = false
 				if in_run():
 					## The rest of the party hears they are back before the line to them is
 					## opened, so the state the newcomer is handed already says so.
@@ -1047,6 +1164,17 @@ func _guest_packet(packet: Dictionary) -> void:
 	var kind: String = str(packet.get("kind", ""))
 	match kind:
 		"welcome":
+			if retrying():
+				## A retry answered: back in the seat if this is the run the guest was in. A host
+				## whose game came back without it (in the workshop, or another run) is not the
+				## party they were in: say goodbye and go home (November 21, 2026).
+				var back: Variant = packet.get("state", {})
+				var was: String = str(run.get("run_id", ""))
+				stop_retrying()
+				if not back is Dictionary or str((back as Dictionary).get("run_id", "")) != was:
+					_send_host({"kind": "leaving"})
+					_not_back("The host's game is open again, but not with your run.")
+					return
 			local_id = str(packet.get("player_id", ""))
 			lobby = _dict(packet, "lobby", lobby)
 			revision = _whole(packet.get("revision", 0))
@@ -1120,10 +1248,10 @@ func _guest_packet(packet: Dictionary) -> void:
 				_send_host({"kind": "claimed", "runs": arrived})
 		"refused":
 			var message: String = str(packet.get("error", "refused"))
-			if status == "connecting":
-				## The hello itself was turned away: there is no party here to wait in.
-				_set_status("lost")
-				removed.emit(message)
+			if status == "connecting" or retrying():
+				## The hello itself was turned away: there is no party here to wait in. A retry
+				## turned away (a host back in another run) goes home the same way.
+				_not_back(message)
 			else:
 				refused.emit(message)
 		"kicked":

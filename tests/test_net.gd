@@ -129,6 +129,8 @@ func _init() -> void:
 	_test_room_checkpoint()
 	_test_unready()
 	_test_fresh_votes()
+	_test_host_retry()
+	_test_in_menu()
 	print("Session: %d assertions, %d failures" % [checks, failures.size()])
 	for failure in failures:
 		printerr("FAIL: " + str(failure))
@@ -794,8 +796,9 @@ func _test_steam() -> void:
 
 func _test_room_checkpoint() -> void:
 	## A run quit in the middle of a room is picked up at that room's door (review card M4,
-	## November 2026): the checkpoint is written as the party walks in, not again mid-fight,
-	## and a resume brings back the same creatures and the same throw of the dice.
+	## November 2026), and a fight is saved again at the start of each of its turns (the owner,
+	## November 21, 2026): a resume brings back the same creatures, the same turn and the same
+	## throw of the dice, with health and rerolls as they stood when that turn began.
 	var store := DeepSaveStore.new()
 	store.remove("run.json")
 	var host := DeepSession.new()
@@ -815,20 +818,58 @@ func _test_room_checkpoint() -> void:
 	check(DeepDescent.in_battle(host.run), "the party walks into a fight")
 	var door: Dictionary = JSON.parse_string(JSON.stringify(host.run))
 	var saved: Dictionary = store.load_checkpoint()
-	check(bool(saved.get("ok", false)) and str(saved.run.phase) == "chamber" and saved.run.chamber.has("battle"), "the room is saved as the party walks in")
+	check(bool(saved.get("ok", false)) and str(saved.run.phase) == "chamber" and saved.run.chamber.has("battle") and int(saved.run.chamber.battle.get("turn", 0)) == 1,
+		"the room is saved as the party walks in, at the start of its first turn")
+	## The creatures are made to last, so the fight runs on into a second turn.
+	for foe in DeepDescent.battle(host.run).enemies:
+		foe.max_hp = 99999
+		foe.hp = 99999
+	var fighter := func() -> Dictionary: return DeepBattle.player(DeepDescent.battle(host.run), "p0")
+	## Rerolls the fight's creatures might take away are given back here, so a reroll can be spent.
+	var hand_of: Dictionary = fighter.call()
+	hand_of.rerolls = maxi(1, int(hand_of.get("rerolls", 0)))
+	var thrown: Array = DeepDice.rerollable(hand_of.hand)
+	host.send({"kind": "reroll", "dice": [thrown[0]] if not thrown.is_empty() else []})
+	check(int(fighter.call().get("rerolled", 0)) == 1, "a reroll is spent in the first turn")
+	check(same(store.load_checkpoint().run.get("seq", -1), door.get("seq", -2)), "and is not saved while that turn goes on")
 	host.send({"kind": "lock"})
-	drive(host, 6.0)
+	for _i in range(4000):
+		var now: Dictionary = DeepDescent.battle(host.run)
+		if now.is_empty() or (str(now.phase) == "planning" and int(now.turn) >= 2):
+			break
+		host.tick(0.05)
+	var b: Dictionary = DeepDescent.battle(host.run)
+	check(not b.is_empty() and str(b.phase) == "planning" and int(b.turn) == 2, "the fight runs on into its second turn (%s)" % str(b.get("phase", "over")))
+	var turn_start: Dictionary = JSON.parse_string(JSON.stringify(host.run))
 	var later: Dictionary = store.load_checkpoint()
-	check(bool(later.get("ok", false)) and same(later.run.chamber.get("battle", {}).get("turn", -1), door.chamber.battle.get("turn", -2)) and same(later.run.get("seq", -1), door.get("seq", -2)),
-		"and not again while the fight goes on")
+	check(bool(later.get("ok", false)) and int(later.run.get("chamber", {}).get("battle", {}).get("turn", 0)) == 2 and same(later.run.get("seq", -1), turn_start.get("seq", -2)),
+		"saved again as the second turn begins")
+	var then_fighter: Dictionary = DeepBattle.player(later.run.chamber.battle, "p0")
+	check(int(then_fighter.get("hp", -1)) == int(fighter.call().hp) and int(then_fighter.get("rerolls", -1)) == int(fighter.call().rerolls)
+		and int(DeepDescent.player(later.run, "p0").get("hp", -1)) == int(DeepDescent.player(host.run, "p0").hp),
+		"with health and rerolls as they stand: %d hp, %d rerolls" % [int(then_fighter.get("hp", -1)), int(then_fighter.get("rerolls", -1))])
+	check(same(DeepDescent.battle(later.run).get("enemies", []).map(func(e: Dictionary) -> int: return int(e.hp)), b.enemies.map(func(e: Dictionary) -> int: return int(e.hp))),
+		"and the creatures' wounds from the first turn kept")
+	## The second turn plays on: a reroll spent in it is not saved either.
+	hand_of = fighter.call()
+	hand_of.rerolls = maxi(1, int(hand_of.get("rerolls", 0)))
+	thrown = DeepDice.rerollable(hand_of.hand)
+	host.send({"kind": "reroll", "dice": [thrown[0]] if not thrown.is_empty() else []})
+	var mid_turn: Dictionary = store.load_checkpoint()
+	check(int(fighter.call().get("rerolled", 0)) == 1 and same(mid_turn.run.get("seq", -1), turn_start.get("seq", -2)), "and not again while that turn goes on")
 	var back := DeepSession.new()
 	root.add_child(back)
 	back.saves = store
 	back.start_local(member("Ada", "ARDOR"))
-	back.resume_run(later.run, later.lobby)
+	back.resume_run(mid_turn.run, mid_turn.lobby)
 	var names := func(state: Dictionary) -> Array: return DeepDescent.battle(state).get("enemies", []).map(func(e: Dictionary) -> String: return str(e.get("name", "")))
+	var back_fighter: Dictionary = DeepBattle.player(DeepDescent.battle(back.run), back.local_id)
+	var start_fighter: Dictionary = DeepBattle.player(DeepDescent.battle(turn_start), "p0")
 	check(DeepDescent.in_battle(back.run) and same(names.call(back.run), names.call(door)), "picked up again, it is the same fight: %s" % str(names.call(back.run)))
-	check(same(DeepBattle.player(DeepDescent.battle(back.run), back.local_id).get("hand", []), DeepBattle.player(DeepDescent.battle(door), "p0").get("hand", [])), "with the same dice thrown")
+	check(int(DeepDescent.battle(back.run).get("turn", 0)) == 2 and str(DeepDescent.battle(back.run).get("phase", "")) == "planning", "at the start of the turn it was quit in")
+	check(same(back_fighter.get("hand", []), start_fighter.get("hand", [])), "with the dice that turn threw, before the reroll")
+	check(int(back_fighter.get("hp", -1)) == int(start_fighter.get("hp", -2)) and int(back_fighter.get("rerolls", -1)) == int(start_fighter.get("rerolls", -2)) and int(back_fighter.get("rerolled", 0)) == 0,
+		"and health and rerolls as that turn began")
 	store.remove("run.json")
 	for session in [host, back]:
 		session.queue_free()
@@ -920,4 +961,142 @@ func _test_fresh_votes() -> void:
 	DeepDescent.forget_votes(landing)
 	check(landing.players.all(func(p: Dictionary) -> bool: return str(p.choice).is_empty() and str(p.via).is_empty()) and not landing.landing.has("lift_by"), "fresh votes: a landing's answers are asked again")
 	for session in pair + [host]:
+		session.queue_free()
+
+func _test_host_retry() -> void:
+	## A guest whose host's game goes in the middle of a run tries the host again every five
+	## seconds and drops straight back into its seat when the host reopens the run (the owner,
+	## November 21, 2026). A try that finds nobody changes nothing; a host back without the run
+	## sends the guest home; leaving the party stops the tries.
+	var first := DeepSession.new()
+	var guest := DeepSession.new()
+	root.add_child(first)
+	root.add_child(guest)
+	var first_wire := Loopback.new()
+	var guest_wire := Loopback.new()
+	_link(first_wire, guest_wire, "2")
+	first.start_local(member("Ada", "ARDOR"))
+	first.attach_transport(first_wire)
+	guest.is_host = false
+	guest.attach_transport(guest_wire)
+	var bo: Dictionary = member("Bo", "VESPER")
+	bo.id = "pfa11a11a1"
+	guest.hello(bo)
+	guest.update_member({"ready": true})
+	check(first.start_run(8080).ok and guest.in_run(), "retry: a party of two sets out")
+	var saved_run: Dictionary = JSON.parse_string(JSON.stringify(first.run))
+	var saved_lobby: Dictionary = JSON.parse_string(JSON.stringify(first.lobby))
+	## The host's game closes: the guest keeps the run and waits.
+	var statuses: Array = []
+	var removals: Array = []
+	guest.status_changed.connect(func(said: String) -> void: statuses.append(said))
+	guest.removed.connect(func(message: String) -> void: removals.append(message))
+	first_wire.other = null
+	guest._on_peer_disconnected("1")
+	check(guest.status == "lost" and guest.in_run() and removals.is_empty(), "retry: the guest keeps the run while the host is gone")
+	check(not guest.retry_host({"kind": "steam", "lobby": "109775240000000001"}, bo) and not guest.retrying(), "retry: a Steam party is not retried (the host's invitation is the way back)")
+	check(guest.retry_host({"kind": "lan", "address": "127.0.0.1", "port": DeepSession.DEFAULT_PORT}, bo) and guest.retrying(), "retry: over LAN the guest tries the host again")
+	check(guest._retry_next - Time.get_ticks_msec() > DeepSession.RETRY_MS - 1000, "retry: the first try is five seconds away")
+	## A try that finds nobody there: the run and the seat stay, and nothing more is said.
+	var wires: Array = []
+	guest.retry_wire = func(_way: Dictionary) -> Node:
+		var wire := Loopback.new()
+		wire.my_peer_id = "3"
+		wires.append(wire)
+		return wire
+	guest._retry_tick()
+	check(wires.is_empty(), "retry: nothing is tried before its time")
+	guest._retry_next = 0
+	guest._retry_tick()
+	check(wires.size() == 1 and guest.transport == wires[0], "retry: a try opens a fresh line")
+	wires[0].failed.emit("Could not connect to that host. Check its address and UDP port.")
+	check(guest.status == "lost" and guest.in_run() and guest.retrying() and removals.is_empty() and statuses == ["lost"],
+		"retry: a try that finds nobody leaves the guest waiting in the run, saying nothing more (%s)" % str(statuses))
+	guest._retry_tick()
+	check(wires.size() == 1, "retry: and the next try waits its five seconds")
+	## The host picks the run up again and opens a line: the next try takes the seat back.
+	var host := DeepSession.new()
+	root.add_child(host)
+	host.start_local(member("Ada", "ARDOR"))
+	host.resume_run(saved_run, saved_lobby)
+	var host_wire := Loopback.new()
+	host.attach_transport(host_wire)
+	var started: Array = []
+	guest.run_started.connect(func(state: Dictionary) -> void: started.append(state))
+	guest.retry_wire = func(_way: Dictionary) -> Node:
+		var wire := Loopback.new()
+		_link(host_wire, wire, "3")
+		wires.append(wire)
+		return wire
+	guest._retry_next = 0
+	guest._retry_tick()
+	wires.back().connected.emit()
+	check(guest.status == "joined" and guest.local_id == "p1" and not guest.retrying() and started.size() == 1 and same(guest.run, host.run),
+		"retry: the host back, the guest drops straight into seat p1 of the same run (%s, %s)" % [guest.status, guest.local_id])
+	check(host.away().is_empty() and bool(DeepDescent.player(host.run, "p1").connected), "retry: and the host has them back")
+	## Gone again; this time the host's game comes back to its workshop, without the run.
+	host_wire.other = null
+	guest._on_peer_disconnected("1")
+	check(guest.retry_host({"kind": "lan", "address": "127.0.0.1", "port": DeepSession.DEFAULT_PORT}, bo), "retry: lost again, trying again")
+	var workshop := DeepSession.new()
+	root.add_child(workshop)
+	workshop.start_local(member("Ada", "ARDOR"))
+	var shop_wire := Loopback.new()
+	workshop.attach_transport(shop_wire)
+	guest.retry_wire = func(_way: Dictionary) -> Node:
+		var wire := Loopback.new()
+		_link(shop_wire, wire, "4")
+		wires.append(wire)
+		return wire
+	guest._retry_next = 0
+	guest._retry_tick()
+	wires.back().connected.emit()
+	check(not guest.retrying() and removals.size() == 1 and str(removals[0]).contains("not with your run"), "retry: a host back without the run sends the guest home: %s" % str(removals))
+	check(workshop.lobby.order == ["p0"], "retry: having said goodbye rather than sat down in the workshop's lobby (%s)" % str(workshop.lobby.order))
+	## Leaving the party stops the tries.
+	var trying: bool = guest.retry_host({"kind": "lan", "address": "127.0.0.1", "port": DeepSession.DEFAULT_PORT}, bo)
+	guest.start_local(bo)
+	check(trying and not guest.retrying(), "retry: leaving the party stops the tries")
+	for session in [first, guest, host, workshop]:
+		session.queue_free()
+	for wire in [first_wire, guest_wire, host_wire, shop_wire] + wires:
+		if is_instance_valid(wire) and wire.get_parent() == null:
+			wire.free()
+
+func _test_in_menu() -> void:
+	## A member's "in the menu" flag (the owner, November 21, 2026): said in the middle of a party
+	## run, heard by the whole party through the lobby, and nothing in the run is touched.
+	var pair: Array = _pair()
+	var host: DeepSession = pair[0]
+	var guest: DeepSession = pair[1]
+	check(host.in_run() and guest.in_run(), "in menu: a party of two is underground")
+	var before: Dictionary = JSON.parse_string(JSON.stringify(host.run))
+	var revision: int = host.revision
+	guest.update_member({"in_menu": true})
+	check(bool(host.lobby.members.p1.get("in_menu", false)) and bool(guest.lobby.members.p1.get("in_menu", false)), "in menu: the guest's menu is heard by the host and comes back in the guest's lobby")
+	check(host.revision == revision and guest.revision == revision and same(host.run, before) and same(guest.run, before), "in menu: and the run is not touched")
+	host.update_member({"in_menu": true})
+	check(bool(guest.lobby.members.p0.get("in_menu", false)), "in menu: the host's menu is heard by the guest")
+	guest.update_member({"in_menu": "yes"})
+	check(bool(host.lobby.members.p1.get("in_menu", false)), "in menu: a flag that is not a yes or no is dropped")
+	guest.update_member({"in_menu": false})
+	check(not bool(host.lobby.members.p1.get("in_menu", true)) and not bool(guest.lobby.members.p1.get("in_menu", true)), "in menu: out of it again")
+	## A guest whose game closes with the menu open is not left marked in it when they come back.
+	guest.update_member({"in_menu": true})
+	var token: String = guest.seat_token
+	host.lobby.members.p1.profile = "pfd00dd00d"
+	host._on_peer_disconnected("2")
+	var back := DeepSession.new()
+	root.add_child(back)
+	var host_wire: Node = host.transport
+	var back_wire := Loopback.new()
+	_link(host_wire, back_wire, "3")
+	back.is_host = false
+	back.attach_transport(back_wire)
+	back.seat_token = token
+	var bo: Dictionary = member("Bo", "VESPER")
+	bo.id = "pfd00dd00d"
+	back.hello(bo)
+	check(back.local_id == "p1" and not bool(host.lobby.members.p1.get("in_menu", true)), "in menu: back on a new line, the seat is not marked in the menu (%s)" % back.local_id)
+	for session in pair + [back]:
 		session.queue_free()

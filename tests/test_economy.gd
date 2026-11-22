@@ -238,17 +238,40 @@ func _test_temporary() -> void:
 	var state: Dictionary = DeepDescent.new_run(daily_config_with([], "DRAFT", 11))
 	for who in ["a", "b"]:
 		var unit: Dictionary = DeepDescent.player(state, who)
-		var sockets: Array = DeepContent.character(str(unit.character)).sockets
 		check(state.phase == "grubstake" and unit.temps.size() == DeepStone.socket_count(unit), "a Draft day drafts a stone for every socket (%d)" % unit.temps.size())
-		for offer in unit.temps:
-			check(offer.picks.size() == 3 and int(offer.chosen) == -1, "three to choose from, none taken")
-			var socket: String = str(sockets[int(offer.index)]) if int(offer.index) < sockets.size() else DeepContent.SOCKET_RAINBOW
-			var colors: Array = offer.picks.map(func(s: Dictionary) -> String: return DeepStone.color(s))
-			if DeepContent.is_rainbow(socket):
-				check(colors[0] != colors[1] and colors[1] != colors[2] and colors[0] != colors[2], "a Rainbow socket is offered three colors: %s" % str(colors))
-			for pick in offer.picks:
-				check(bool(pick.temporary) and DeepStone.is_fragile(pick) and bool(pick.appraised) and DeepStone.fits(pick, socket), "each is read, fragile, and fits its socket")
-				check(not pick.inclusions.any(func(k: String) -> bool: return k == "VOID"), "and none is Void")
+		_check_draft_cards(state, unit, "seed 11")
+	## Many Draft days, every lapidary: each card a skill no other card is (so no pick can strand
+	## another socket), and every draft with a way through it that leaves no socket empty
+	## (November 21, 2026: a color that runs dry deals unlit cards of another color instead).
+	var dry_cards: int = 0
+	for day in range(1, 29, 3):
+		for seed_value in [3, 17, 41]:
+			var date: String = "2026-11-%02d" % day
+			var seats: Array = [{"id": "a", "name": "Ada"}, {"id": "b", "name": "Bo"}]
+			var plan: Dictionary = DeepEconomy.daily_plan(date)
+			var drafting: Dictionary = DeepEconomy.daily_config(date, seats, "draft%d" % seed_value)
+			drafting.seed = seed_value
+			var ruled: Dictionary = plan.duplicate(true)
+			ruled.rail = "DRAFT"
+			drafting.daily.rail = "DRAFT"
+			for seat in range(drafting.players.size()):
+				drafting.players[seat].rail = DeepEconomy.daily_rail(ruled, str(plan.lapidary), seat)
+				drafting.players[seat].bag = DeepEconomy.daily_bag(ruled, str(plan.lapidary), seat)
+			var drafted: Dictionary = DeepDescent.new_run(drafting)
+			for who in ["a", "b"]:
+				var unit: Dictionary = DeepDescent.player(drafted, who)
+				if unit.get("temps", []).is_empty():
+					continue
+				var where: String = "%s seed %d %s" % [date, seed_value, who]
+				dry_cards += _check_draft_cards(drafted, unit, where)
+				var held: Array = DeepStone.rail_stones(unit).map(func(st: Dictionary) -> String: return str(st.get("skill", "")))
+				var skills: Array = []
+				for offer in unit.temps:
+					for pick in offer.picks:
+						skills.append(str(pick.skill))
+				check(skills.all(func(k: String) -> bool: return skills.count(k) == 1 and not held.has(k)), "%s: no skill is dealt twice, nor one the rail holds" % where)
+				check(draft_plan(unit.temps, held).size() == unit.temps.size(), "%s: the draft has a way through it" % where)
+	check(dry_cards > 0, "some of those drafts run a color dry and are dealt cards of another color (%d)" % dry_cards)
 	var ada: Dictionary = DeepDescent.player(state, "a")
 	check(not cmd(state, "a", "stake", {"offer": state.grubstake.offers.a[0].id}).ok, "the stakes wait for the temporary stones")
 	var first: Dictionary = cmd(state, "a", "temporary", {"index": int(ada.temps[0].index), "pick": 0})
@@ -288,6 +311,34 @@ func _test_temporary() -> void:
 	var profile: Dictionary = DeepProfile.new_profile("Temps")
 	DeepProfile.apply_result(profile, DeepDescent.results(done), "a")
 	check(not profile.tray.any(func(s: Dictionary) -> bool: return bool(s.get("temporary", false))), "nothing temporary reaches the tray")
+
+func _check_draft_cards(state: Dictionary, unit: Dictionary, where: String) -> int:
+	## Each card of a fresh draft is read, fragile, never Void, and fits its socket, unless that
+	## socket's color had run dry when it was dealt (every skill of it in the mine already offered
+	## to an earlier card): then it is a skill of another color, sitting unlit (November 21, 2026).
+	## Returns how many such cards there were.
+	var sockets: Array = DeepContent.character(str(unit.character)).sockets
+	var held: Array = DeepStone.rail_stones(unit).map(func(st: Dictionary) -> String: return str(st.get("skill", "")))
+	var pool: Array = DeepForge.skill_pool(DeepDescent.mine_of(state)).filter(func(k: String) -> bool:
+		return str(DeepContent.skill(k).get("color", "")) != DeepContent.OPAL and not held.has(k))
+	var dealt: Array = []
+	var dry: int = 0
+	for offer in unit.temps:
+		check(offer.picks.size() == 3 and int(offer.chosen) == -1, "%s: three to choose from, none taken" % where)
+		var socket: String = str(sockets[int(offer.index)]) if int(offer.index) < sockets.size() else DeepContent.SOCKET_RAINBOW
+		var colors: Array = offer.picks.map(func(s: Dictionary) -> String: return DeepStone.color(s))
+		if DeepContent.is_rainbow(socket):
+			check(colors[0] != colors[1] and colors[1] != colors[2] and colors[0] != colors[2], "%s: a Rainbow socket is offered three colors: %s" % [where, str(colors)])
+		for pick in offer.picks:
+			check(bool(pick.temporary) and DeepStone.is_fragile(pick) and bool(pick.appraised), "%s: each is read and fragile" % where)
+			if not DeepStone.fits(pick, socket):
+				var ran_dry: bool = DeepContent.socket_colors(socket).any(func(c: Variant) -> bool:
+					return pool.all(func(k: String) -> bool: return str(DeepContent.skill(k).get("color", "")) != str(c) or dealt.has(k)))
+				check(ran_dry, "%s: %s does not fit socket %d (%s) though its color had not run dry" % [where, str(pick.skill), int(offer.index) + 1, socket])
+				dry += 1
+			check(not pick.inclusions.any(func(k: String) -> bool: return k == "VOID"), "%s: and none is Void" % where)
+			dealt.append(str(pick.skill))
+	return dry
 
 func draft_plan(offers: Array, held: Array) -> Array:
 	## One pick for each offer, no skill twice and none already held, or [] when there is none.

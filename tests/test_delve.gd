@@ -1,8 +1,8 @@
 extends SceneTree
 ## The balance runs' bot (tools/balance/bot.gd): that it plays a run to an end by the rules,
 ## that one job always plays the same run, that a delver's three stones choose from the same
-## vault, that what it writes down adds up, and that playing a hand out to weigh it never
-## touches the fight it is weighing.
+## vault, that what it writes down adds up, that playing a hand out to weigh it never
+## touches the fight it is weighing, and that it plans its dice and works them by the rules.
 
 const Bot: GDScript = preload("res://tools/balance/bot.gd")
 
@@ -14,6 +14,7 @@ func _init() -> void:
 	_test_same_job_same_run()
 	_test_kits()
 	_test_playout()
+	_test_dice()
 	print("Delve: %d assertions, %d failures" % [checks, failures.size()])
 	for failure in failures:
 		printerr("FAIL: " + str(failure))
@@ -134,3 +135,41 @@ func _test_playout() -> void:
 	after = bot.play_rail(b, b.players[0].hand, str(foe.id), 0)
 	check(int(after.players[0].hp) <= 0, "a 24-carat Strike into a mirror is the end of the thrower")
 	check(bot.turn_worth(b, after) < -bot.GRAVE * 0.5, "and is weighed as that")
+
+func _test_dice() -> void:
+	## The dice goal: what fixed dice are, what filing saves, which cut comes next, that a
+	## straight rail plans a straight, and that a job told to leave its dice alone does.
+	var bot: RefCounted = Bot.new()
+	var plain: Dictionary = DeepForge.die_from("D6", "d0")
+	check(int(bot.rig_of([plain]).fixed) == 0, "a plain d6 is not fixed")
+	var dice: Array = []
+	for value in [3, 4, 5, 6, 7]:
+		var die: Dictionary = DeepForge.die_from("D4", "f%d" % value)
+		for at in range(die.faces.size()):
+			die.faces[at] = DeepDice.face(value)
+		dice.append(die)
+	var rig: Dictionary = bot.rig_of(dice)
+	check(int(rig.fixed) == 5 and int(rig.run) == 5 and int(rig.group) == 1, "five dice of one number each, 3 to 7, always throw a straight of five (%s)" % str(rig))
+	## A d6 cut to all 1s: as it is, 15 cuts; filed two sizes to a d3 it keeps 1, 2 and 3 (3
+	## cuts and two files, 8 in all), one size more to a d2 is half a cut dearer.
+	var plan: Dictionary = bot.die_plan(plain, 1)
+	check(int(plan.steps) == 2 and int(plan.cuts) == 3 and is_equal_approx(float(plan.cost), 3.0 + 2.0 * bot.FILE_COST), "a d6 bound for all 1s is filed to a d3 first (%s)" % str(plan))
+	check(bot.die_plan(plain, 4).cost <= float(bot.die_cuts(plain, 4)), "filing is only planned when it saves work")
+	## The next cut is on the die nearest done, toward its number.
+	var two: Array = [DeepForge.die_from("D4", "a"), DeepForge.die_from("D4", "b")]
+	two[1].faces = [DeepDice.face(2), DeepDice.face(2), DeepDice.face(2), DeepDice.face(1)]
+	var cut: Dictionary = bot.next_cut(two, [2, 2])
+	check(str(cut.get("die_id", "")) == "b" and int(cut.face) == 3 and int(cut.way) == 1, "the chisel finishes the die nearest done first (%s)" % str(cut))
+	check(bot.next_cut([two[1].duplicate(true)], [2]).die_id == "b", "and a face off by one is cut")
+	two[1].faces[3] = DeepDice.face(2)
+	check(bot.next_cut([two[1]], [2]).is_empty(), "a die on its number has nothing left to cut")
+	## A rail of straight gems wants its dice cut to a run of numbers.
+	bot = Bot.new()
+	var config: Dictionary = bot.config_for(job("ARDOR", 5, {"kit": [["BARRAGE", 12, 4, 3], ["CRESCENDO", 12, 4, 3], ["AEGIS", 12, 4, 3]], "sockets": 3}))
+	bot.state = DeepDescent.new_run(config)
+	var goal: Dictionary = bot.dice_goal(bot.state.players[0])
+	check(str(goal.get("name", "")).begins_with("straight"), "a straight rail plans a straight (%s)" % str(goal))
+	check(float(goal.get("gain", 0.0)) > 0.0 and float(goal.get("cuts", 0.0)) > 0.0, "and says what it gains and costs")
+	## Told to leave its dice alone, it works none at a bench.
+	var row: Dictionary = played(job("CADENCE", 4, {"dice_work": false}))
+	check(int(row.dice_work.rooms) == 0 and int(row.dice_work.cuts) == 0, "a job with dice_work off never works a die at a bench")

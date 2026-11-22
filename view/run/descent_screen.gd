@@ -169,6 +169,10 @@ var _descend_via: int = -1
 ## The end of a run: the ride up (or the dark) first, then the summary.
 var _end_started: bool = false
 var _end_shown: bool = false
+## The words over the room while the lift goes up or the lights go out ("Riding the lift up"),
+## and the cover that keeps the summary's keys from a click until it has been drawn.
+var _end_title: Control = null
+var _end_cover: Control = null
 var _salvage_thrown: bool = false
 ## The pages of the salvage whose dice have been rolled on screen.
 var _salvage_rolled: Dictionary = {}
@@ -298,6 +302,17 @@ var _numbered: Array = []
 var _progress: Array = []
 ## The mines this run's conquests opened, as `conquered` heard them.
 var _opened: Array = []
+## A guest whose host's game has gone mid-run (app.gd calls `set_host_lost`): the host's tab
+## wears the away mark and the room is greyed under one line until the host is back, and the
+## shade that does it (November 21, 2026).
+var _host_lost: bool = false
+var _host_cover: Control = null
+## The party's marks as app.gd last sent them, {player_id: {"in_menu": bool}} (`set_party_marks`).
+var _party_marks: Dictionary = {}
+## The Grubstake page's line saying who the party waits on, refilled when a mark changes, and
+## (on the phone) the page's own line it stands in for while it says anything.
+var _page_wait: HBoxContainer = null
+var _page_sub: Label = null
 
 func _ready() -> void:
 	_headless = DisplayServer.get_name() == "headless"
@@ -437,6 +452,17 @@ func _ready() -> void:
 	_bench = BenchPanel.new()
 	_bench.command.connect(func(cmd: Dictionary) -> void: command.emit(cmd))
 	add_child(_bench)
+	## Over the room while a beat plays that a click, a tap or Space skips (`_skippable`).
+	_skip_catcher = Control.new()
+	_skip_catcher.name = "SkipBeat"
+	_skip_catcher.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_skip_catcher.mouse_filter = Control.MOUSE_FILTER_STOP
+	_skip_catcher.visible = false
+	_skip_catcher.gui_input.connect(func(event: InputEvent) -> void:
+		if (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT) or (event is InputEventScreenTouch and event.pressed):
+			_skip_catcher.accept_event()
+			_skip_beat())
+	add_child(_skip_catcher)
 	_toasts = VBoxContainer.new()
 	_toasts.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 28)
 	_toasts.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -470,6 +496,7 @@ func bind(player_id: String, forecast: Callable) -> void:
 	_conquest_item = {}
 	_end_started = false
 	_end_shown = false
+	_drop_end_title()
 	_over_tab = "run"
 	_over_seen = {}
 	_progress = []
@@ -498,6 +525,10 @@ func bind(player_id: String, forecast: Callable) -> void:
 	if _toss_panel != null and is_instance_valid(_toss_panel):
 		_toss_panel.queue_free()
 	_toss_panel = null
+	## A run sat down to afresh has its host and nobody in the menu (November 21, 2026).
+	_party_marks = {}
+	set_host_lost(false)
+	_sync_party_marks()
 	## The last run's room is forgotten too: a new run at the head it ended on (a dig abandoned
 	## at the shaft head) is built afresh, out of the dark and grey its fall left on the stage.
 	_stage.place = {}
@@ -515,6 +546,11 @@ func apply_quality() -> void:
 func apply_look() -> void:
 	_stage.apply_look()
 
+## How far left of the open bag column a strip count's float keeps (its drift is up to 18 either
+## way), and how much further left the pyrite's stands than the bag's (November 21, 2026).
+const FLOAT_CLEAR: float = 30.0
+const FLOAT_STEP: float = 64.0
+
 func _celebrate(which: String, text: String, color: Color, from: int = -1, to: int = -1) -> void:
 	## Deferred, and the strip may have been rebuilt since: the pill is looked up now. Its
 	## number ticks over from the old count to the new rather than jumping.
@@ -528,7 +564,17 @@ func _celebrate(which: String, text: String, color: Color, from: int = -1, to: i
 		value.create_tween().tween_method(func(v: float) -> void: value.text = str(int(round(v))), float(from), float(to), 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	DeepUi.pulse(pill, 1.3, 0.45)
 	var at: Vector2 = pill.global_position + Vector2(pill.size.x * 0.5, pill.size.y + 4.0) - global_position
-	var label := DeepUi.float_text(self, at, text, color, float_px(20), -34.0, 1.3)
+	var px: int = float_px(20)
+	## With the desk's bag column open its tab chips stand right under the pills, and a "-10"
+	## dropping there read as a chip's: it drops left of the column instead, into the room, the
+	## ore's left of the bag's as the pills stand (the owner approved it, November 21, 2026). Shut,
+	## as before. The phone's bag has its color dots under the pills, not its counts, and left of
+	## it stands the room's name: there it drops as it always did.
+	if not DeepUi.phone and _run_dock != null and _run_dock.visible and _run_dock.is_drawer_open():
+		var edge: float = _run_dock.global_position.x - global_position.x + _run_dock.size.x - _run_dock.column_width()
+		var wide: float = DeepUi.title_font(px).get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+		at.x = edge - FLOAT_CLEAR - wide * 0.5 - (FLOAT_STEP if which == "ore" else 0.0)
+	var label := DeepUi.float_text(self, at, text, color, px, -34.0, 1.3)
 	label.z_index = 30
 	DeepUi.burst(self, at, color, 14, 140.0, 0.5, 5.0)
 
@@ -690,6 +736,9 @@ func show_state(state: Dictionary) -> void:
 		_battle.show_state(battle, int(run.depth), forecast, {"mine": mine, "kind": str(run.chamber.get("kind", "fight")),
 			"exits": int(_stage.place.get("exits", 2)), "boss": DeepDescent.run_is_boss(run, int(run.depth)),
 			"fight": int(run.get("records", {}).get("fights", 0))})
+		## Its tabs wear the party's marks too: a gear on anyone in the menu (November 21, 2026).
+		if not _party_marks.is_empty() or _host_lost:
+			_mark_fight_tabs()
 		return
 	_battle.visible = false
 	## No fight here and none held on screen: the last one's creatures leave the room.
@@ -755,6 +804,7 @@ func show_state(state: Dictionary) -> void:
 		if not _end_started:
 			_end_started = true
 			_run_dock.set_drawer(false)
+			_show_end_title()
 			## The run is over: the chart folds away rather than lying over the summary.
 			if _chart_open:
 				_chart_open = false
@@ -839,8 +889,9 @@ func _release() -> void:
 
 func _after_fight(token: int, stage: String) -> void:
 	## The last blow has landed and the banner has had its moment: the spoils on the floor
-	## resolve into what was won and fly up to the strip, then the way on opens.
-	if _hold.is_empty() or int(_hold.get("token", -1)) != token:
+	## resolve into what was won and fly up to the strip, then the way on opens. Once: a skip
+	## may have brought it on before its timer.
+	if _hold.is_empty() or int(_hold.get("token", -1)) != token or str(_hold.get("stage", "")) != "battle":
 		return
 	if stage != "spoils":
 		_hold = {}
@@ -863,9 +914,79 @@ func _after_fight(token: int, stage: String) -> void:
 	if award == null:
 		_stage.claim(rewards, _pill_centre("ore"), _pill_centre("bag"), _release_count.bind("ore"), _release_count.bind("haul"),
 			_spoils_landed.bind(token, rewards, null))
-		return
-	var into: Vector2 = award.position + award.size * 0.5 + global_position - _stage.global_position
-	_stage.claim(rewards, into, into, Callable(), Callable(), _spoils_landed.bind(token, rewards, award))
+	else:
+		var into: Vector2 = award.position + award.size * 0.5 + global_position - _stage.global_position
+		_stage.claim(rewards, into, into, Callable(), Callable(), _spoils_landed.bind(token, rewards, award))
+	## The way on (the spoils' cards) opens while the last of them are still in the air, rather
+	## than after the last has landed (the owner approved it, November 21, 2026: "slightly
+	## faster"); a skip opens it at once.
+	_claimed = token
+	if _skipped == token:
+		_open_spoils(token)
+	else:
+		_later(SPOILS_OPEN, _open_spoils.bind(token))
+
+## How long the fight's banner holds after the last blow before the spoils fly (it was 2.3 s),
+## the defeat's before the room lets go (2.8 s), and how far into the spoils' flight the way on
+## opens (it waited for the last to land, ~1.4 s): each a third quicker or more (November 21, 2026).
+const VICTORY_HOLD: float = 1.5
+const DEFEAT_HOLD: float = 1.9
+const SPOILS_OPEN: float = 0.6
+## The fight whose spoils page is open, and whether it was an elite's (`_open_spoils`), for the
+## find offered once its stones have landed.
+var _spoils_opened: int = -1
+var _spoils_elite: bool = false
+## What a click, a tap or Space skips, and the fight whose beats were skipped.
+var _skip_catcher: Control = null
+var _skipped: int = -1
+## The fight whose spoils have started to fly (`_after_fight`): its page may open from then on.
+var _claimed: int = -1
+
+func _skippable() -> String:
+	## A beat that plays while nothing waits on the player: the closing shot of a run ("end"),
+	## or a fight's last moments, its banner and its spoils flying up ("fight"). "" otherwise.
+	if run.is_empty():
+		return ""
+	if _end_started and not _end_shown:
+		return "end"
+	if not _hold.is_empty() and str(_hold.get("kind", "")) in ["victory", "defeat"] and str(_hold.get("stage", "")) in ["battle", "spoils"]:
+		return "fight"
+	return ""
+
+func _skip_beat() -> void:
+	## Lands on the beat's end at once (the owner approved it, November 21, 2026): the run's
+	## summary, or the spoils' page (the room, after a defeat). What flies on, flies over it.
+	match _skippable():
+		"end":
+			if _stage.ending():
+				_stage.skip_end()
+			else:
+				## Still reading a coin toss before the cage goes: straight to the summary.
+				_end_ready()
+		"fight":
+			var token: int = int(_hold.get("token", -1))
+			_skipped = token
+			if str(_hold.get("stage", "")) == "battle":
+				_after_fight(token, "spoils" if str(_hold.get("kind", "")) == "victory" else "release")
+			elif _claimed == token:
+				_open_spoils(token)
+			## Else the spoils start to fly on the next frame, and the page opens with them.
+
+func _input(event: InputEvent) -> void:
+	## Space skips a beat as a click does, and is spent on it.
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE and is_visible_in_tree() and not _skippable().is_empty():
+		get_viewport().set_input_as_handled()
+		_skip_beat()
+
+func _open_spoils(token: int) -> bool:
+	## The held fight let go and the spoils page up, once; true if this call did it.
+	if _hold.is_empty() or int(_hold.get("token", -1)) != token or str(_hold.get("stage", "")) != "spoils":
+		return false
+	_spoils_opened = token
+	_spoils_elite = str(_hold.get("chamber", "")) == "elite"
+	_hold = {}
+	show_state(run)
+	return true
 
 func _pill_centre(which: String) -> Vector2:
 	## A pill on the strip, in the stage's coordinates, so spoils fly up out of the room and
@@ -910,7 +1031,9 @@ func _spoils_landed(token: int, rewards: Dictionary, award: Variant) -> void:
 		## The plate holds its moment with the way on already open under it, then what it says
 		## flies up to the strip and is counted there as it lands.
 		var shown: float = float(Time.get_ticks_msec() - int(award.get_meta("shown", 0))) / 1000.0
-		_later(maxf(AWARD_SETTLE, AWARD_HOLD - shown), _award_fly.bind(award))
+		## Skipped, it goes up to the strip as soon as the last spoil is in it.
+		var skipped: bool = _skipped == token
+		_later(maxf(AWARD_SKIPPED if skipped else AWARD_SETTLE, (0.0 if skipped else AWARD_HOLD) - shown), _award_fly.bind(award))
 	else:
 		_strip_hold = {}
 		_sync_strip()
@@ -925,21 +1048,24 @@ func _spoils_landed(token: int, rewards: Dictionary, award: Variant) -> void:
 			words.append(stone)
 		if not words.is_empty():
 			toast_parts(words, DeepUi.ORE, "bag")
-	if _hold.is_empty() or int(_hold.get("token", -1)) != token:
+	## The page is up already (opened as they flew, or by a skip), or goes up now.
+	_open_spoils(token)
+	if _spoils_opened != token:
 		return
-	var elite: bool = str(_hold.get("chamber", "")) == "elite"
-	_hold = {}
-	show_state(run)
+	_spoils_opened = -1
 	## A stone the fight gave up already read (an elite's in the first mine, any elite's on a
-	## Big Game day) is offered straight to the rail.
+	## Big Game day) is offered straight to the rail, once it has landed.
 	for stone in rewards.get("stones", []):
-		if bool(stone.get("appraised", false)) and not DeepStone.is_geode(stone) and _offer_find(stone, elite):
+		if bool(stone.get("appraised", false)) and not DeepStone.is_geode(stone) and _offer_find(stone, _spoils_elite):
 			break
 
 ## How long what a fight paid is held up over the room before it flies to the strip, and the
 ## least it stays once the last spoil has flown into it.
-const AWARD_HOLD: float = 2.5
-const AWARD_SETTLE: float = 0.9
+## A third quicker than they were (2.5 and 0.9), now the way on opens under it as the spoils
+## fly (November 21, 2026), and the least once the fight's beats were skipped.
+const AWARD_HOLD: float = 1.7
+const AWARD_SETTLE: float = 0.6
+const AWARD_SKIPPED: float = 0.25
 
 func _award_plate(rewards: Dictionary) -> PanelContainer:
 	## What a fight paid, held up large over the room in the pyrite's gold: the pyrite, then
@@ -1323,10 +1449,10 @@ func handle(event: Dictionary) -> void:
 					_hold_page("victory", {"stage": "battle", "settle": settle, "rewards": settle.get("rewards", {}).get(local_id, {}),
 						"chamber": str(settle.get("kind", "fight")), "turns": int(fight.get("turn", 1)),
 						"slain": fight.get("enemies", []).map(func(e: Dictionary) -> String: return str(e.get("name", "")))})
-					_later(2.3, _after_fight.bind(int(_hold.token), "spoils"))
+					_later(VICTORY_HOLD, _after_fight.bind(int(_hold.token), "spoils"))
 				else:
 					_hold_page("defeat", {"stage": "battle"})
-					_later(2.8, _after_fight.bind(int(_hold.token), "release"))
+					_later(DEFEAT_HOLD, _after_fight.bind(int(_hold.token), "release"))
 		"spoils_taken":
 			if str(event.get("unit", "")) == local_id:
 				_spoils_taken(event)
@@ -2835,7 +2961,13 @@ func _show_stall() -> void:
 						## for one of your own, so it is clicked and the trade-in is chosen.
 						if str(goods.get("kind", "stone")) == "die":
 							return null
-						if not DeepDescent.at_stall(run) or int(me().get("ore", 0)) < int(goods.price) or bool(me().get("downed", false)):
+						if not DeepDescent.at_stall(run) or bool(me().get("downed", false)):
+							return null
+						if int(me().get("ore", 0)) < int(goods.price):
+							## A stone it cannot pay for stays on the counter, and says why: the drag
+							## did nothing and said nothing, only the price was red (November 20, 2026).
+							DeepAudio.play("ui_back", {"volume": 0.6})
+							toast(_short_words(int(goods.price), int(me().get("ore", 0))), DeepUi.BAD, "ore", 3.6)
 							return null
 						return {"kind": "shop_item", "item_id": key, "item_kind": "stone", "price": int(goods.price), "stone": goods.stone},
 					"preview": func() -> Control:
@@ -2935,6 +3067,10 @@ func _buy_socket(unit: Dictionary, item: Dictionary) -> int:
 func _buy(item_id: String) -> void:
 	DeepAudio.play("ui_confirm", {"volume": 0.6})
 	command.emit({"kind": "buy", "item_id": item_id})
+
+static func _short_words(price: int, ore: int) -> String:
+	## What a stall says to a purse that cannot meet its price.
+	return "You need %d pyrite; you have %d." % [price, ore]
 
 func _stall_shut(which: String) -> String:
 	## Why the stall's lens or scales has nothing for this player, or "": what greys it and what
@@ -3136,9 +3272,12 @@ func _stall_chip(box: VBoxContainer, id: String, parts: PackedStringArray) -> bo
 				if DeepUi.phone:
 					button.custom_minimum_size.y = DeepUi.pt(36)
 				if ore < int(item.price):
-					DeepUi.label(box, "You have %d pyrite." % ore, 12, DeepUi.BAD)
+					DeepUi.label(box, _short_words(int(item.price), ore), 12, DeepUi.BAD)
+			elif ore < int(item.price):
+				## Short of it, said before the try as well as on it (November 20, 2026).
+				DeepUi.stat(box, "ore", "%d pyrite  ·  you have %d" % [int(item.price), ore], DeepUi.BAD, 12)
 			else:
-				DeepUi.stat(box, "ore", ("%d pyrite  ·  tap to buy" if DeepUi.phone else "%d pyrite  ·  drag it to buy, or click") % int(item.price), DeepUi.ORE if ore >= int(item.price) else DeepUi.DIM, 12)
+				DeepUi.stat(box, "ore", ("%d pyrite  ·  tap to buy" if DeepUi.phone else "%d pyrite  ·  drag it to buy, or click") % int(item.price), DeepUi.ORE, 12)
 			return true
 		"scales" when not _stall_shut("scales").is_empty():
 			DeepUi.section(box, "scales", "The scales", DeepUi.DIM)
@@ -3150,7 +3289,10 @@ func _stall_chip(box: VBoxContainer, id: String, parts: PackedStringArray) -> bo
 			return true
 		"scales":
 			DeepUi.section(box, "scales", "The scales", DeepUi.ORE)
-			DeepUi.label(box, "Half what an appraised stone is worth; a raw one fetches what its size class is worth and no more.", 12, DeepUi.MUTED)
+			## Wrapped to the plate width the stall's other cards keep: on one line it made the card
+			## as wide as the room, and on the phone it lay over the chips row and the Sell sign
+			## (November 20, 2026).
+			DeepUi.wrap(box, "Half what an appraised stone is worth; a raw one fetches what its size class is worth and no more.", 12, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, DeepUi.pt(300) if DeepUi.phone else 300.0)
 			## Something held over the pans is weighed there and then: the buyer's price for
 			## that one stone, before it is let go.
 			var held: Dictionary = _dragged_stone()
@@ -3174,7 +3316,7 @@ func _stall_chip(box: VBoxContainer, id: String, parts: PackedStringArray) -> bo
 		"lens":
 			var cost: int = DeepDescent.appraise_cost(run, local_id)
 			DeepUi.section(box, "loupe", "The lens", DeepUi.INFO)
-			DeepUi.label(box, "%d pyrite for the next stone; dearer each time at this stall." % cost, 12, DeepUi.MUTED)
+			DeepUi.wrap(box, "%d pyrite for the next stone; dearer each time at this stall." % cost, 12, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, DeepUi.pt(300) if DeepUi.phone else 300.0)
 			var raw: Array = _loose(unit).filter(func(s: Dictionary) -> bool: return not bool(s.get("appraised", false)))
 			if not pinned:
 				DeepUi.label(box, "Tap for a list of your raw stones." if DeepUi.phone else "Drop a raw stone from your bag here, or click for a list.", 12, DeepUi.DIM)
@@ -3407,6 +3549,9 @@ func _fit_area() -> void:
 const PHONE_CHART_SHIFT: float = 2.4
 var _chart_shift: float = 0.0
 var _chart_shift_tween: Tween = null
+## The room the view stepped aside in (`_choice_room`): it stays aside there once the chart is
+## put away, and comes back when the party is somewhere else.
+var _chart_shift_room: String = ""
 
 func _shift_room_for_chart() -> void:
 	## On the phone the chart covers the left third of the room: while it is open outside a
@@ -3415,7 +3560,15 @@ func _shift_room_for_chart() -> void:
 	if not DeepUi.phone or _stage == null or _stage.camera == null:
 		return
 	var cam: Camera3D = _stage.camera
-	var want: float = -PHONE_CHART_SHIFT if _chart_open and _map_margin.visible and not _battle.visible else 0.0
+	var open_now: bool = _chart_open and _map_margin.visible and not _battle.visible
+	var want: float = -PHONE_CHART_SHIFT if open_now else 0.0
+	## Put away (a tap on the room, most often), the room stays where it stands until the party
+	## moves on: sliding back ~110 px moved the mouth out from under the finger about to tap it
+	## (the owner approved it, November 21, 2026). A walk, a new room or a fight lets it go.
+	if open_now:
+		_chart_shift_room = _choice_room
+	elif _chart_shift != 0.0 and not _battle.visible and not _walking and _chart_shift_room == _choice_room:
+		want = _chart_shift
 	if is_equal_approx(_chart_shift, want) and (is_equal_approx(cam.h_offset, want) or _chart_shift_tween != null):
 		return
 	_chart_shift = want
@@ -3605,13 +3758,15 @@ func _show_landing() -> void:
 		_cross_sub.text = ("First, the camp. Each of you takes one action: rest, appraise a stone or use the well. Then the party chooses together: the lift up, or a way down." + (" A trade at the booth is free." if trading else "") if party
 			else "First, one action: rest, appraise a stone or use the well. Then ride the lift up, or choose a way down.")
 	elif not crossroads and taken.is_empty() and DeepDescent.respite_waived(run, unit):
-		## Nothing a respite could do (review card M2): whole, nothing to read, nothing to throw.
-		_cross_sub.text = "Nothing here needs you: you are whole, with nothing to read or throw. The lift and the ways down open once everyone has taken their action."
+		## Nothing a respite could do (review card M2): whole, with nothing to read. The well no
+		## longer holds the cage shut for someone whole with nothing to read (the owner approved it,
+		## November 21, 2026, P2): it stays theirs to use if they like.
+		_cross_sub.text = "Nothing here needs you: you are whole, with nothing to read. The lift and the ways down open once everyone has taken their action." + _well_still_open()
 	elif not crossroads:
 		_cross_sub.text = "You've taken your action. The lift and the ways down open once everyone has taken theirs." + (" Meanwhile, trade a stone at the booth, or click someone's tab." if trading else "")
 	elif owed and DeepDescent.respite_waived(run, unit) and not DeepDescent.has_mod(run, "NO_BENCH"):
-		_cross_sub.text = ("Nothing here needs you: you are whole, with nothing to read or throw, so the lift is open. Ride it up, or choose a way down." if not party
-			else "Nothing here needs you: you are whole, with nothing to read or throw. Ride the lift up together, or choose a way down: the party goes where most of it points.")
+		_cross_sub.text = ("Nothing here needs you: you are whole, with nothing to read, so the lift is open. Ride it up, or choose a way down." if not party
+			else "Nothing here needs you: you are whole, with nothing to read. Ride the lift up together, or choose a way down: the party goes where most of it points.") + _well_still_open()
 	elif owed:
 		_cross_sub.text = "You cannot rest today. Appraise a stone or use the well if you like, then ride the lift up or choose a way down."
 	elif party:
@@ -3869,8 +4024,10 @@ func _trade_page() -> void:
 			command.emit({"kind": "trade_accept"}), 14, DeepUi.GOOD)
 		accept.disabled = not paired
 		accept.tooltip_text = "Swap your stone for theirs once they accept too." if paired else "You each need a stone on offer to the other first."
-		if paired and accepted.has(partner_id):
-			DeepUi.label(middle, "%s has accepted." % who, 12, DeepUi.GOOD, HORIZONTAL_ALIGNMENT_CENTER)
+		## The line's room is kept before they accept, unseen: it arriving moved Accept up 22 px
+		## under a click on its way (November 20, 2026).
+		var theirs_said := DeepUi.label(middle, "%s has accepted." % who, 12, DeepUi.GOOD, HORIZONTAL_ALIGNMENT_CENTER)
+		theirs_said.modulate.a = 1.0 if paired and accepted.has(partner_id) else 0.0
 	if to_them:
 		DeepUi.icon_button(middle, "prev", "Take my stone back", func() -> void: command.emit({"kind": "trade_withdraw"}), 12, DeepUi.MUTED)
 	## What they have put up, or why there is nothing: still choosing, or trading with someone else.
@@ -4076,7 +4233,12 @@ func _landing_page(view: String) -> void:
 			DeepUi.spacer(box, false)
 			if needs != "" and _picker_empty(needs, unit, choice.get("action", {})):
 				DeepUi.disable_choice(card)
-				DeepUi.stat(box, "cross_out", "You have nothing to throw in.", DeepUi.DIM, 12)
+				## Pyrite under the well's least is not "nothing" (2 pyrite read "You have nothing to
+				## throw in", November 20, 2026): it says what the well takes.
+				var short: String = "You have nothing to throw in."
+				if needs == "ore" and int(unit.get("ore", 0)) > 0:
+					short = "You carry %d pyrite: the well wants %d at least." % [int(unit.get("ore", 0)), DeepDescent.WISH_LEAST]
+				DeepUi.stat(box, "cross_out", short, DeepUi.DIM, 12)
 			_enter(card, 0.08 + 0.06 * index)
 			index += 1
 
@@ -4173,10 +4335,17 @@ func _hall_chip(box: VBoxContainer, id: String, key: String) -> bool:
 			## warning wrapped at half the plate's width on the phone (review card X18).
 			var plate_w: float = DeepUi.pt(300) if DeepUi.phone else 300.0
 			var line_w: float = plate_w - (DeepUi.pt(20) if DeepUi.phone else 20.0)
-			var haul: Array = unit.get("haul", [])
-			var worth: int = 0
-			for stone in haul:
-				worth += DeepEconomy.geode_rough(stone) if DeepStone.is_geode(stone) else DeepStone.value(stone)
+			## Everything that rides home, as the run's end counts it: the bag and the stones found
+			## this run that are set on the rail (it said "0 stones" with a Grubstake gem in a
+			## socket, November 20, 2026).
+			var haul: Array = DeepDescent.coming_home(run, unit)
+			## Worth what home would make of it: the raw stones the workshop's purse cannot pay to
+			## read are sold rough, at the haul table's price (the owner approved it, November 21,
+			## 2026: "worth roughly 146 gold" on a profile with no gold, which could sell them rough
+			## for 16).
+			var home: Dictionary = home_worth(haul, _workshop_gold())
+			var worth: int = int(home.worth)
+			var rough: int = int(home.rough)
 			## Only the stones go up: pyrite is lost when a run ends (docs/GOLD.md 4.3), and
 			## "it all" read as if the purse rode home too.
 			if not run.get("daily", {}).is_empty():
@@ -4188,7 +4357,13 @@ func _hall_chip(box: VBoxContainer, id: String, key: String) -> bool:
 				var pyrite: int = maxi(0, int(unit.get("ore", 0)))
 				DeepUi.wrap(box, "Riding up scores %d + %d = %d: the worth of the %s you carry, and your pyrite." % [scored, pyrite, scored + pyrite, DeepUi.plural(haul.size(), "stone")], 12, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, plate_w)
 			else:
-				DeepUi.wrap(box, "You're carrying %s, worth roughly %d gold. The lift takes your stones home. Pyrite left after the fare stays in the mine." % [DeepUi.plural(haul.size(), "stone"), worth], 12, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, plate_w)
+				var carried: String = "You're carrying %s, worth roughly %d gold." % [DeepUi.plural(haul.size(), "stone"), worth]
+				if rough > 0:
+					## Said plainly: how many go rough, and why.
+					var why: String = ("read %s" % ("it" if rough == 1 else "them")) if rough == int(home.raw) else "read them all"
+					carried = ("You're carrying %s, worth roughly %d gold sold rough: your gold can't pay to %s." % [DeepUi.plural(haul.size(), "stone"), worth, why]) if rough == haul.size() \
+						else "You're carrying %s, worth roughly %d gold with %d sold rough: your gold can't pay to %s." % [DeepUi.plural(haul.size(), "stone"), worth, rough, why]
+				DeepUi.wrap(box, carried + " The lift takes your stones home. Pyrite left after the fare stays in the mine.", 12, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, plate_w)
 			var landing: Dictionary = run.get("landing", {})
 			if bool(landing.get("warden_next", false)) and not bool(landing.get("cleared", false)) and not DeepDescent.run_is_boss(run, int(run.get("depth", 0))):
 				var last: Label = DeepUi.stat(box, "crown", LAST_LIFT, DeepUi.BAD, 12).get_node("Value")
@@ -4233,9 +4408,55 @@ func _hall_chip(box: VBoxContainer, id: String, key: String) -> bool:
 				elif not afford:
 					DeepUi.label(box, ("The party can't afford" if run.get("players", []).size() > 1 else "You can't afford") + " the lift yet. Keep digging.", 11, DeepUi.BAD)
 			else:
-				DeepUi.label(box, "Click to take the lift.", 12, DeepUi.DIM)
+				## Not "Click to take the lift" under a fare in red that it cannot pay (November 20, 2026).
+				if afford:
+					DeepUi.label(box, DeepUi.phone_words("Click to take the lift."), 12, DeepUi.DIM)
+				else:
+					DeepUi.label(box, ("The party can't afford" if party else "You can't afford") + " the lift yet. Keep digging.", 11, DeepUi.BAD)
 			return true
 	return false
+
+## () -> int: the workshop's gold, for what the lift plate says the haul is worth at home.
+## Unset, the screen asks whatever holds it for its `profile` (the app); -1 when nobody knows.
+var purse_provider: Callable = Callable()
+
+func _workshop_gold() -> int:
+	if purse_provider.is_valid():
+		return int(purse_provider.call())
+	var node: Node = get_parent()
+	while node != null:
+		var profile: Variant = node.get("profile")
+		if profile is Dictionary:
+			return int((profile as Dictionary).get("gold", 0))
+		node = node.get_parent()
+	return -1
+
+static func home_worth(haul: Array, purse: int) -> Dictionary:
+	## What the stones riding up fetch at home, as the haul table would deal with them
+	## (DeepProfile.crack_plan): the raw ones the purse pays to read at their worth, the biggest
+	## first, and the rest sold rough at a rough buyer's price (DeepStone.rough_value, what "Sell
+	## them rough" pays); read stones at their worth. A purse of -1 (unknown) reads them all.
+	## {worth, rough: how many go rough, raw: how many are unread} (November 21, 2026).
+	var short: Array = []
+	if purse >= 0:
+		short = DeepProfile.crack_plan({"gold": purse}, haul).get("short", [])
+	var out: Dictionary = {"worth": 0, "rough": short.size(), "raw": 0}
+	for stone in haul:
+		if not stone is Dictionary:
+			continue
+		var unread: bool = not bool(stone.get("appraised", false))
+		if unread:
+			out.raw = int(out.raw) + 1
+		if short.has(str(stone.get("id", ""))):
+			out.worth = int(out.worth) + DeepStone.rough_value(stone)
+		else:
+			out.worth = int(out.worth) + (DeepEconomy.geode_rough(stone) if DeepStone.is_geode(stone) else DeepStone.value(stone))
+	return out
+
+func _well_still_open() -> String:
+	## Whole with nothing to read, the respite counts as taken, but the well is still there for
+	## whoever has something to throw in (November 21, 2026, P2): said after the hall's line.
+	return " The well is yours to use if you like." if _landing_stations().has("wish") and _station_shut("wish").is_empty() else ""
 
 func _cage_shut_words() -> String:
 	## Why the cage is shut at a landing: this player's respite, or whoever the party waits on.
@@ -4247,8 +4468,69 @@ func _cage_shut_words() -> String:
 	return "The cage opens once %s %s taken a respite." % [names_of(names), "have" if names.size() > 1 else "has"]
 
 func _end_ready() -> void:
+	## Once: a skip may have brought the summary on before the closing shot's own end.
+	if _end_shown:
+		return
 	_end_shown = true
+	_drop_end_title()
 	show_state(run)
+	_cover_end()
+
+func _show_end_title() -> void:
+	## Said the moment the run ends, where a room's name stands: the ride up (or the dark) is
+	## several seconds of the room with nothing on it before the summary (November 20, 2026).
+	_drop_end_title()
+	if _headless:
+		return
+	var words: String = "Riding the lift up"
+	if bool(run.get("abandoned", false)):
+		words = "Climbing out"
+	elif not str(run.get("outcome", "")) in ["extracted", "conquered"]:
+		words = "The lights go out"
+	var head := DeepUi.vbox(_body, 0)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 18)
+	head.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	if DeepUi.phone:
+		head.offset_top = DeepUi.pt(2)
+	var title := DeepUi.title(head, words, 34, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_CENTER)
+	title.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.75))
+	title.add_theme_constant_override("outline_size", 9)
+	## It can be skipped (November 21, 2026), and says so under its words.
+	var hint := DeepUi.label(head, DeepUi.touch_words("Click or press Space to skip") if not DeepUi.phone else "Tap to skip", 13, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	hint.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	hint.add_theme_constant_override("outline_size", 5)
+	_end_title = head
+	DeepUi.pop_in(head, 0.1)
+
+func _drop_end_title() -> void:
+	if _end_title != null and is_instance_valid(_end_title):
+		_end_title.queue_free()
+	_end_title = null
+
+func _cover_end() -> void:
+	## The summary takes no click until it has been drawn: built in one go, it could stand a
+	## moment unseen under the dim room with its keys already live (November 20, 2026). A
+	## cover that answers nothing stays over it until two frames have been drawn.
+	if _headless or not is_inside_tree():
+		return
+	if _end_cover != null and is_instance_valid(_end_cover):
+		_end_cover.queue_free()
+	var cover := Control.new()
+	cover.name = "EndCover"
+	cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cover.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(cover)
+	_end_cover = cover
+	RenderingServer.frame_post_draw.connect(_end_drawn.bind(cover, 2), CONNECT_ONE_SHOT)
+
+func _end_drawn(cover: Control, left: int) -> void:
+	if not is_instance_valid(cover):
+		return
+	if left > 1:
+		RenderingServer.frame_post_draw.connect(_end_drawn.bind(cover, left - 1), CONNECT_ONE_SHOT)
+		return
+	cover.queue_free()
 
 # --- the hoard -----------------------------------------------------------------------------------
 
@@ -4539,6 +4821,10 @@ func _place_way_out() -> void:
 	var inset: float = (DeepUi.safe_left if back else DeepUi.safe_right) if DeepUi.phone else 16.0
 	if not back and _run_dock.visible:
 		inset = maxf(inset, _run_dock.column_width())
+	## A Back key on the left stands clear of the chart while it lies open down that side: under
+	## it, the well's Back to the landing could not be seen or clicked (November 20, 2026).
+	if back and _chart_open and _map_margin != null and _map_margin.visible:
+		inset = maxf(inset, _map_margin.get_global_rect().end.x - _page_holder.get_global_rect().position.x + (DeepUi.pt(6) if DeepUi.phone else 12.0))
 	## The room's other side, which a row stepping aside may come up to and no further.
 	var far: float = (DeepUi.safe_right if back else DeepUi.safe_left) if DeepUi.phone else 16.0
 	var top: float = room.y - _page_foot() - want.y
@@ -5071,7 +5357,10 @@ func _place_chip() -> void:
 	## those movements could not be read, let alone kept under the pointer.
 	if not _chip.visible or (_chip_index < 0 and _chip_pick.is_empty()):
 		return
-	var over: String = "%s|%d|%s" % [_chip_pick, _chip_index, str(_chip.size)]
+	## The open bag column is part of what it is placed against: opening or shutting the bag
+	## places it again (November 20, 2026).
+	var bag_w: float = _run_dock.column_width() if _run_dock != null and _run_dock.visible else 0.0
+	var over: String = "%s|%d|%s|%d" % [_chip_pick, _chip_index, str(_chip.size), int(bag_w)]
 	if over == _chip_over and _chip.position != Vector2.ZERO:
 		return
 	var mouth: Rect2 = _stage.pick_rect(_chip_pick) if not _chip_pick.is_empty() else _stage.mouth_rect(_chip_index)
@@ -5088,10 +5377,12 @@ func _place_chip() -> void:
 	## Above what it is about if it fits there, else beside it, never over it: a tall chip (the
 	## way on into the next mine) pushed down onto its own mouth would sit under the pointer.
 	var low: Vector2 = Vector2(12.0, 150.0)
-	var high: Vector2 = _crossroads.size - _chip.size - Vector2(12.0, 12.0)
+	var high: Vector2 = _crossroads.size - _chip.size - Vector2(12.0 + bag_w, 12.0)
 	if DeepUi.phone:
 		low = Vector2(DeepUi.safe_left + DeepUi.pt(6), DeepUi.pt(40))
-		high = _crossroads.size - _chip.size - Vector2(DeepUi.safe_right + DeepUi.pt(6), (_run_dock.height() if _run_dock.visible else 0.0) + DeepUi.pt(6))
+		## Left of the open bag, in the room it leaves: the phone's lift card opened under the bag
+		## and lost its fare line and its Ride up key to it (November 20, 2026).
+		high = _crossroads.size - _chip.size - Vector2(maxf(DeepUi.safe_right, bag_w) + DeepUi.pt(6), (_run_dock.height() if _run_dock.visible else 0.0) + DeepUi.pt(6))
 	var middle: float = mouth.get_center().y - _chip.size.y * 0.5
 	var spots: Array = [Vector2(mouth.get_center().x - _chip.size.x * 0.5, mouth.position.y - _chip.size.y - 14.0),
 		Vector2(mouth.end.x + 18.0, middle), Vector2(mouth.position.x - _chip.size.x - 18.0, middle)]
@@ -5163,6 +5454,10 @@ func _vote_targets() -> Array:
 		return []
 	var phase: String = str(run.get("phase", ""))
 	if not phase in ["landing", "tunnels"] or (phase == "landing" and DeepDescent.in_battle(run)):
+		return []
+	## Not over the spoils' page: the mouths are shut behind it, and a tag hung over the page's
+	## line (November 21, 2026).
+	if phase == "tunnels" and not DeepDescent.spoils_of(run, local_id).is_empty():
 		return []
 	var offers: Array = _mouth_offers()
 	var camp: bool = phase == "landing" and not DeepDescent.at_crossroads(run)
@@ -5418,7 +5713,9 @@ func _sync_waiting() -> void:
 	_wait_key = key
 	DeepUi.clear(_cross_wait)
 	if not words.is_empty():
-		DeepUi.pill(_cross_wait, "hourglass", words, DeepUi.PAPER.darkened(0.12), 13)
+		## Gold when the party waits on this player (November 21, 2026), plain when they wait on it.
+		var waited_on: bool = not me().is_empty() and str(_run_dock.seat_status(me())[0]) in ["hourglass", "pick"]
+		DeepUi.pill(_cross_wait, "hourglass", words, DeepUi.ACCENT if waited_on else DeepUi.PAPER.darkened(0.12), 13)
 	if offer:
 		var undo := DeepUi.icon_button(_cross_wait, "prev", "Not yet", _send_unready, 12 if DeepUi.phone else 13, DeepUi.PAPER)
 		undo.name = "NotYet"
@@ -5428,6 +5725,126 @@ func _sync_waiting() -> void:
 			undo.custom_minimum_size.y = DeepUi.pt(DeepUi.FINGER_LEAST)
 		var said: String = "Take back the way you chose: the party waits for you to choose again." if back == "vote" else "Take back your answer, up or down: the party waits for you to answer again."
 		Tips.attach(undo, func() -> Control: return Plates.words("Not yet", said, "prev", DeepUi.PAPER))
+
+func set_host_lost(lost: bool) -> void:
+	## Called by app.gd as a guest's line to the host goes to "lost" mid-run and comes back (the
+	## co-op contract, November 21, 2026; the owner approved it). Lost: the host's tab wears the
+	## away mark a dropped guest's tab wears, and the room's actions are greyed under one line
+	## ("Waiting for the host to reopen the run"); back: all as it was.
+	if lost == _host_lost:
+		return
+	_host_lost = lost
+	_sync_party_marks()
+	## Nothing on the page takes a key while the host is gone; the fight's own keys wait too.
+	_battle.set_process_unhandled_key_input(not lost)
+	if lost:
+		Tips.hide_all()
+		_raise_host_cover()
+	elif _host_cover != null and is_instance_valid(_host_cover):
+		_host_cover.queue_free()
+		_host_cover = null
+
+func host_lost() -> bool:
+	return _host_lost
+
+func set_party_marks(marks: Dictionary) -> void:
+	## Called by app.gd when the lobby changes during a run (the co-op contract, November 21,
+	## 2026): {player_id: {"in_menu": bool}}. Whoever has the menu open wears a gear on their seat
+	## tab, and the line saying who the party waits on says it too.
+	_party_marks = marks.duplicate(true)
+	_sync_party_marks()
+	_wait_key = ""
+	_sync_waiting()
+	_sync_page_wait()
+
+func _in_menu(id: String) -> bool:
+	return _party_marks.get(id, {}) is Dictionary and bool(_party_marks.get(id, {}).get("in_menu", false))
+
+func _host_id() -> String:
+	## The host's seat: the first, as the run seats the lobby (the host is its first member).
+	for unit in run.get("players", []):
+		if int(unit.get("seat", -1)) == 0:
+			return str(unit.get("id", ""))
+	var players: Array = run.get("players", [])
+	return str(players[0].get("id", "")) if not players.is_empty() else ""
+
+func _sync_party_marks() -> void:
+	## The tabs, the dock's and the fight's: the host away while their game is gone, and a gear
+	## on anyone in the menu.
+	var away: Dictionary = {}
+	var host: String = _host_id()
+	if _host_lost and not host.is_empty() and host != local_id:
+		away[host] = true
+	var menu: Dictionary = {}
+	for id in _party_marks.keys():
+		if str(id) != local_id and _in_menu(str(id)):
+			menu[str(id)] = true
+	if _run_dock != null:
+		_run_dock.set_party_state(away, menu)
+	_mark_fight_tabs()
+
+func _mark_fight_tabs() -> void:
+	## The fight stands its own seat tabs (BattleScreen.SeatTab, the run dock's own kind): the
+	## gear goes on those too, and comes off when the menu shuts; and the host's, while their game
+	## is gone, wears the mark of a dropped line beside the fight's own mark.
+	if _battle == null or not _battle.get("_tabs") is Dictionary:
+		return
+	var tabs: Dictionary = _battle.get("_tabs")
+	var host: String = _host_id()
+	for id in tabs.keys():
+		if is_instance_valid(tabs[id]):
+			RunDock.menu_mark(tabs[id], _in_menu(str(id)) and str(id) != local_id)
+			RunDock.tab_mark(tabs[id], "AwayMark", "wifi", DeepUi.DIM, RunDock.AWAY_WORDS, _host_lost and str(id) == host and host != local_id)
+
+func _raise_host_cover() -> void:
+	## The room greyed under one line while the host is gone: a shade over the room, the dock, the
+	## fight and any page or bench on them, which takes every click, and the line in the middle
+	## of the room. The strip stays clear: the menu (and Leave the party in it) is still there.
+	if _host_cover == null or not is_instance_valid(_host_cover):
+		_host_cover = ColorRect.new()
+		_host_cover.name = "HostLost"
+		(_host_cover as ColorRect).color = Color(0.01, 0.012, 0.02, 0.6)
+		_host_cover.mouse_filter = Control.MOUSE_FILTER_STOP
+		_host_cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		## Over the fight's creature plates and tags, which draw raised; under the toasts (20).
+		_host_cover.z_index = 18
+		var middle := CenterContainer.new()
+		middle.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_host_cover.add_child(middle)
+		var card := PanelContainer.new()
+		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_theme_stylebox_override("panel", DeepUi.capsule(card, Color(0.055, 0.05, 0.04, 0.97), DeepUi.LINE_HI, 2, int(DeepUi.pt(14)) if DeepUi.phone else 18, int(DeepUi.pt(6)) if DeepUi.phone else 9))
+		middle.add_child(card)
+		var line := DeepUi.hbox(card, int(DeepUi.pt(8)) if DeepUi.phone else 10)
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		## The host's face, as their tab wears it, and the mark of a dropped line.
+		var host: Dictionary = DeepDescent.player(run, _host_id())
+		if not host.is_empty():
+			var face := Roster.Portrait.new(str(host.get("character", "")), Vector2(DeepUi.pt(22), DeepUi.pt(22)) if DeepUi.phone else Vector2(30, 30), false, false, false, DeepStone.birthstone_for(host))
+			face.ring = _seat_color(str(host.get("id", "")))
+			face.mood = Roster.resting_mood(host)
+			face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			face.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			line.add_child(face)
+		DeepUi.icon(line, "wifi", DeepUi.glyph_px(13, 3) if DeepUi.phone else 20.0, DeepUi.MUTED).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var words := DeepUi.label(line, "Waiting for the host to reopen the run", 13 if DeepUi.phone else 17, DeepUi.PAPER)
+		words.name = "Words"
+		words.add_theme_font_override("font", DeepUi.bold_font())
+		add_child(_host_cover)
+		if not _headless:
+			_host_cover.modulate.a = 0.0
+			_host_cover.create_tween().tween_property(_host_cover, "modulate:a", 1.0, 0.25)
+	_place_host_cover()
+
+func _place_host_cover() -> void:
+	## Over everything under the strip, and under the toasts.
+	if _host_cover == null or not is_instance_valid(_host_cover):
+		return
+	_host_cover.offset_top = _body.global_position.y - global_position.y
+	if _host_cover.get_index() != get_child_count() - 2 or _toasts.get_index() != get_child_count() - 1:
+		move_child(_host_cover, get_child_count() - 1)
+		move_child(_toasts, get_child_count() - 1)
 
 func _unready_what() -> String:
 	## What this player pressed on early and could take back now (`DeepDescent.can_unready`),
@@ -5459,16 +5876,26 @@ func _waiting_words() -> String:
 	var unit: Dictionary = me()
 	if str(run.get("phase", "")) == "landing" and not unit.is_empty() and not bool(unit.get("downed", false)):
 		return _landing_waiting(unit)
-	if unit.is_empty() or bool(unit.get("downed", false)) or not str(_run_dock.seat_status(unit)[0]) in ["check", "lift", "descend"]:
+	if unit.is_empty() or bool(unit.get("downed", false)):
+		return ""
+	var mark: String = str(_run_dock.seat_status(unit)[0])
+	## Still choosing while someone else is done: who is waiting on this player, the other side
+	## of the same line (the owner approved it, November 21, 2026: a tick on a tab was all the
+	## Grubstake, the crossroads and a stall said).
+	if mark in ["hourglass", "pick"]:
+		return _waited_on_words()
+	if not mark in ["check", "lift", "descend"]:
 		return ""
 	var waiting: Array = []
 	for other in DeepDescent.living(run):
 		if str(other.get("id", "")) != local_id and str(_run_dock.seat_status(other)[0]) in ["hourglass", "pick"]:
-			waiting.append(str(other.get("name", "")))
+			waiting.append(_waited_name(other))
 	if waiting.is_empty():
 		return ""
 	var who: String = names_of(waiting)
 	match str(run.get("phase", "")):
+		"grubstake":
+			return "Waiting for %s to take a stake." % who
 		"tunnels":
 			return "Waiting for %s to choose a way." % who
 		"landing":
@@ -5506,6 +5933,60 @@ func _landing_waiting(unit: Dictionary) -> String:
 		if str(other.get("id", "")) != local_id and str(other.get("choice", "")).is_empty():
 			waiting.append(str(other.get("name", "")))
 	return ("You want to %s. Waiting for %s." % [str(wish[1]), names_of(waiting)]) if not waiting.is_empty() else ""
+
+func _waited_name(unit: Dictionary) -> String:
+	## A name in a "Waiting for" line, with where they are when it is the menu (November 21, 2026).
+	var named: String = str(unit.get("name", ""))
+	return named + " (in the menu)" if _in_menu(str(unit.get("id", ""))) else named
+
+## What the line says of others done while this player still chooses, by the place: [one, several].
+const WAITED_ON: Dictionary = {"grubstake": ["%s has taken a stake and is waiting for you.", "%s have taken their stakes and are waiting for you."],
+	"tunnels": ["%s has chosen a way and is waiting for you.", "%s have chosen and are waiting for you."],
+	"merchant": ["%s is done at the stall and waiting for you.", "%s are done at the stall and waiting for you."],
+	"hoard": ["%s has taken a stone and is waiting for you.", "%s have taken their stones and are waiting for you."]}
+
+func _waited_on_words() -> String:
+	## "Player 1 has taken a stake and is waiting for you.": the others done here while this
+	## player still chooses, or "" when nobody is (November 21, 2026).
+	var done: Array = []
+	for other in DeepDescent.living(run):
+		if str(other.get("id", "")) != local_id and str(_run_dock.seat_status(other)[0]) in ["check", "lift", "descend"]:
+			done.append(str(other.get("name", "")))
+	if done.is_empty():
+		return ""
+	var phase: String = str(run.get("phase", ""))
+	## At the mouths their tag already says it ("Player 1 wants this way"), and on the phone the
+	## line ran under it; the spoils' cards stand where it would.
+	if phase == "tunnels":
+		return ""
+	if phase == "chamber":
+		phase = "merchant" if str(run.get("chamber", {}).get("kind", "")) == "merchant" else ""
+	var words: Array = WAITED_ON.get(phase, ["%s is done here and waiting for you.", "%s are done here and waiting for you."])
+	return str(words[1] if done.size() > 1 else words[0]) % names_of(done)
+
+func _page_wait_line(head: Control) -> void:
+	## Under a page's title (the Grubstake's), the line the room's name carries elsewhere: who
+	## this player waits on, or who waits on them (November 21, 2026). Refilled in place when a
+	## mark changes (`_sync_page_wait`).
+	_page_wait = DeepUi.hbox(head, 8)
+	_page_wait.name = "PageWait"
+	_page_wait.alignment = BoxContainer.ALIGNMENT_CENTER
+	_page_wait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_page_wait.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_sync_page_wait()
+
+func _sync_page_wait() -> void:
+	if _page_wait == null or not is_instance_valid(_page_wait) or _page_wait.is_queued_for_deletion():
+		_page_wait = null
+		return
+	var words: String = _waiting_words()
+	DeepUi.clear(_page_wait)
+	_page_wait.visible = not words.is_empty()
+	if _page_sub != null and is_instance_valid(_page_sub):
+		_page_sub.visible = words.is_empty()
+	if not words.is_empty():
+		var waited_on: bool = str(_run_dock.seat_status(me())[0]) in ["hourglass", "pick"]
+		DeepUi.pill(_page_wait, "hourglass", words, DeepUi.ACCENT if waited_on else DeepUi.PAPER.darkened(0.12), 13)
 
 func _sync_party_asks() -> void:
 	## Under the room's name at a landing, what the party is asking of this player: a ride up
@@ -5703,6 +6184,24 @@ func _toss_beat(toss: Dictionary) -> void:
 	var kicker := DeepUi.label(box, "SPLIT VOTE", 12, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	kicker.add_theme_font_override("font", DeepUi.caps_font())
 	var called: String = str(_toss_way(toss, won)[2])
+	## Two ways that read alike ("a fight" and "a fight") are told apart by whose they were: the
+	## card said "Coin toss: a fight wins" over two rows that both read "A fight" (November 20, 2026).
+	if votes.keys().any(func(id: Variant) -> bool: return str(votes[id]) != won and str(_toss_way(toss, str(votes[id]))[2]) == called):
+		var yours: bool = false
+		var theirs: Array = []
+		for id in votes:
+			if str(votes[id]) != won:
+				continue
+			if str(id) == local_id:
+				yours = true
+			else:
+				theirs.append(str(DeepDescent.player(run, str(id)).get("name", "")))
+		if theirs.is_empty():
+			called = "your way"
+		elif not yours:
+			called = "%s's way" % names_of(theirs)
+		else:
+			called = "the way you and %s chose" % names_of(theirs)
 	var headline := DeepUi.title(box, "%s: %s wins" % ["Coin toss" if str(toss.get("how", "toss")) == "toss" else "The draw", called], 30, tone, HORIZONTAL_ALIGNMENT_CENTER)
 	var row := DeepUi.hbox(box, 12)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -5763,6 +6262,18 @@ func _toss_beat(toss: Dictionary) -> void:
 	fade.tween_callback(panel.queue_free)
 
 func _process(delta: float) -> void:
+	## The host's game gone: the shade stays over whatever went up since, under the strip.
+	if _host_cover != null:
+		_place_host_cover()
+	## A beat that can be skipped takes the room's clicks while it plays, under the strip.
+	if _skip_catcher != null:
+		var skippable: bool = not _skippable().is_empty() and not _headless
+		if _skip_catcher.visible != skippable:
+			_skip_catcher.visible = skippable
+			if skippable:
+				_skip_catcher.offset_top = _body.global_position.y - global_position.y
+				move_child(_skip_catcher, get_child_count() - 1)
+				move_child(_toasts, get_child_count() - 1)
 	## The room's line, in the phone's words (a tap for a click): it is set in many places.
 	if DeepUi.phone and _cross_sub != null and _cross_sub.text != _cross_said:
 		_cross_sub.text = DeepUi.phone_words(_cross_sub.text)
@@ -5805,6 +6316,9 @@ func _process(delta: float) -> void:
 		var away: bool = str(run.get("phase", "")) == "tunnels" and _stage != null and _stage.has_room() and (_stage.strolling() or _stage.walking())
 		var goal: float = 0.0 if away or _conquest_up() else 1.0
 		_crossroads.modulate.a = move_toward(_crossroads.modulate.a, goal, delta * 4.0)
+		## Its buttons (Light the way) take no click until it can be seen: faded out during the
+		## stroll, the lantern was bought by a click on an empty spot (November 20, 2026).
+		_hint_clickable(_crossroads.modulate.a > 0.6)
 	elif _crossroads != null:
 		## Hidden, it waits clear, so its next showing fades in rather than flashing up mid-walk.
 		_crossroads.modulate.a = 1.0 if _headless else 0.0
@@ -5813,6 +6327,16 @@ func _process(delta: float) -> void:
 	if _stage != null and is_instance_valid(_stage):
 		_pill_centre("ore")
 		_pill_centre("bag")
+
+func _hint_clickable(live: bool) -> void:
+	## The crossroads' own buttons answer the mouse only while the crossroads shows. Asked every
+	## frame (the hint holds a note and at most one button), so a hint built anew is caught too.
+	if _cross_hint == null or not is_instance_valid(_cross_hint):
+		return
+	var want: int = Control.MOUSE_FILTER_STOP if live else Control.MOUSE_FILTER_IGNORE
+	for child in _cross_hint.get_children():
+		if child is BaseButton and (child as BaseButton).mouse_filter != want:
+			(child as BaseButton).mouse_filter = want
 
 # --- strip -----------------------------------------------------------------------------------
 
@@ -5914,6 +6438,10 @@ func _sync_strip() -> void:
 	DeepUi.spacer(_strip)
 	## In a fight each player's health is on their tab and on the dock: the strip leaves it out.
 	var alone_on_phone: bool = DeepUi.phone and run.get("players", []).size() <= 1
+	## A party on the phone: faces and bars only. Names and full bars ran the strip's right end
+	## (the bag, the gear) off the screen with two players (November 20, 2026); the seat tabs
+	## over the dock carry every name.
+	var compact_party: bool = DeepUi.phone and run.get("players", []).size() > 1
 	for other in ([] if not fighting.is_empty() or alone_on_phone else run.get("players", [])):
 		var mine_too: bool = str(other.id) == local_id
 		var box := DeepUi.hbox(_strip, 6)
@@ -5933,13 +6461,14 @@ func _sync_strip() -> void:
 		if run.get("players", []).size() > 1:
 			face.ring = Color(_seat_color(member_id), 0.9)
 		box.add_child(face)
-		var named := DeepUi.label(box, str(other.name), 14, DeepUi.PAPER if mine_too else DeepUi.MUTED)
-		var said: float = named.get_theme_font("font").get_string_size(named.text, HORIZONTAL_ALIGNMENT_LEFT, -1, named.get_theme_font_size("font_size")).x
-		named.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		named.custom_minimum_size.x = minf(52.0 if crowd else 150.0, ceilf(said) + 1.0)
+		if not compact_party:
+			var named := DeepUi.label(box, str(other.name), 14, DeepUi.PAPER if mine_too else DeepUi.MUTED)
+			var said: float = named.get_theme_font("font").get_string_size(named.text, HORIZONTAL_ALIGNMENT_LEFT, -1, named.get_theme_font_size("font_size")).x
+			named.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			named.custom_minimum_size.x = minf(52.0 if crowd else 150.0, ceilf(said) + 1.0)
 		## Tall enough for its number to be read, which is how allies' health is followed.
 		var bar := DeepUi.bar(box, 16.0)
-		bar.custom_minimum_size = Vector2(80 if crowd else 110, 16)
+		bar.custom_minimum_size = Vector2(DeepUi.pt(30) if compact_party else (80 if crowd else 110), 16)
 		bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		bar.warn = true
@@ -5960,7 +6489,7 @@ func _sync_strip() -> void:
 		if DeepUi.phone:
 			## The phone's strip has one line: the blessings keep to it, and in a fight the
 			## chips over the dock show them already.
-			blessings.custom_minimum_size.x = DeepUi.pt(150)
+			blessings.custom_minimum_size.x = DeepUi.pt(60) if compact_party else DeepUi.pt(150)
 			blessings.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			blessings.visible = fighting.is_empty()
 		blessings.show_effects(EffectChips.for_run(unit))
@@ -6016,11 +6545,16 @@ func _look_at_member(id: String) -> void:
 func toggle_chart() -> void:
 	_chart_open = not _chart_open
 	DeepAudio.play("ui_open" if _chart_open else "ui_close", {"volume": 0.7})
+	## It opens where it rests, the floors its lantern sees in view (November 21, 2026).
+	if _chart_open:
+		_map.opened()
 	_map_margin.visible = _chart_open and (_area.visible or _battle.visible)
 	## The creature's table keeps to the left of a fight: it steps aside for the chart.
 	_battle.left_inset = (_map_margin.offset_right if DeepUi.phone else MAP_WIDTH) if _chart_open else 0.0
 	_fit_area()
 	_sync_strip()
+	## A page's way out steps clear of the chart, or back to its corner once it is put away.
+	_place_way_out.call_deferred()
 	## On the phone the room's words are laid again for the room the chart leaves them.
 	if DeepUi.phone and not run.is_empty() and not DeepDescent.in_battle(run) and not _walking:
 		show_state(run)
@@ -6043,6 +6577,9 @@ func open_bench(which: String = "", pick: String = "") -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo:
+		return
+	## The host's game gone: the room's keys wait with its buttons (Esc still reaches the menu).
+	if _host_lost:
 		return
 	if event.keycode == KEY_B and not run.is_empty():
 		## The bag drawer, when the dock is up; the whole bench otherwise.
@@ -6330,7 +6867,9 @@ func _spoils_card(row: HBoxContainer, card: Dictionary, index: int, offer: Dicti
 				var material: Dictionary = DeepContent.material(str(card.get("material", "")))
 				if not str(material.get("text", "")).is_empty():
 					DeepUi.effect_text(inner, str(material.text), 11 if phone else 12, DeepUi.MUTED, false, words_width)
-			DeepUi.label(inner, "For good: it comes home with you.", 11, DeepUi.DIM)
+			## Worked dice stay down the mine (DeepProfile.loadout rebuilds the bowl by shape; only
+			## bag dice come home), so "For good: it comes home with you" was not so (November 20, 2026).
+			DeepUi.label(inner, "For the rest of this run.", 11, DeepUi.DIM)
 		_:
 			var ore: int = int(card.get("ore", 0))
 			var title_row := DeepUi.hbox(inner, 8)
@@ -6415,10 +6954,54 @@ func _spoils_taken(event: Dictionary) -> void:
 			var die: Dictionary = event.get("die", {})
 			_hammer_dock_die([die])
 			DeepAudio.play("die_settle", {"volume": 0.8})
-			toast("Your die is now a %s." % DeepDice.describe(die), DeepUi.ACCENT, "die")
+			toast(_spoils_die_words(card, die, int(event.get("face", -1))), DeepUi.ACCENT, "die")
 		"ore":
 			DeepAudio.play("ore", {"volume": 0.8})
 			toast("+%d pyrite" % int(event.get("ore", 0)), DeepUi.ORE, "ore")
+
+func _spoils_die_words(card: Dictionary, after: Dictionary, face: int) -> String:
+	## What a die card changed, and on which die: "Your d8's 1 is now a 3.", "Your second d6 is
+	## now a d8." It said "Your die is now a d8." for every die card, a face raised on a die that
+	## was a d8 already among them (November 20, 2026).
+	var before: Dictionary = card.get("die", {})
+	if before.is_empty() or after.is_empty():
+		return "Your die is now a %s." % DeepDice.describe(after)
+	var named: String = _which_die(before)
+	match str(card.get("work", "")):
+		"upsize", "downsize":
+			return "%s is now a %s." % [named, DeepDice.describe(after)]
+		"material":
+			return "%s comes out %s." % [named, DeepDice.material_name(str(after.get("material", card.get("material", "")))).to_lower()]
+	var was: Array = before.get("faces", [])
+	var now: Array = after.get("faces", [])
+	if face >= 0 and face < was.size() and face < now.size():
+		var value: int = int(now[face].get("value", 0))
+		## "an 8", "an 11", "an 18", else "a".
+		var a: String = "an" if str(value).begins_with("8") or value in [11, 18] else "a"
+		if str(was[face].get("kind", "plain")) == "blank":
+			return "%s's blank face is now %s %d." % [named, a, value]
+		return "%s's %d is now %s %d." % [named, int(was[face].get("value", 0)), a, value]
+	return "%s is now a %s." % [named, DeepDice.describe(after)]
+
+func _which_die(die: Dictionary) -> String:
+	## "Your d6", or "Your second d6" when there is more than one of its size, counted along the
+	## dock (the die itself is found by id, whatever size the work has left it).
+	var named: String = DeepDice.describe(die)
+	var id: String = str(die.get("id", ""))
+	var count: int = 0
+	var place: int = 0
+	for other in me().get("dice", []):
+		if not other is Dictionary:
+			continue
+		var itself: bool = str(other.get("id", "")) == id
+		if itself or str(other.get("shape", "")) == str(die.get("shape", "")):
+			count += 1
+			if itself:
+				place = count
+	if count <= 1 or place <= 0:
+		return "Your %s" % named
+	var ordinals: Array = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth"]
+	return "Your %s %s" % [str(ordinals[place - 1]) if place <= ordinals.size() else "%dth" % place, named]
 
 func _spoils_find(stone: Dictionary) -> void:
 	## The stone taken, held up over the room with the socket it can go in (`_offer_find`); with
@@ -6853,7 +7436,10 @@ func _page_grubstake(content: VBoxContainer) -> void:
 	medal.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	head.add_child(medal)
 	DeepUi.title(head, "The Grubstake", 34, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_CENTER)
-	DeepUi.wrap(head, "Before you head down, the workshop gives you a head start. Pick one. It only lasts for this run.", 12 if DeepUi.phone else 16, DeepUi.PAPER.darkened(0.1), HORIZONTAL_ALIGNMENT_CENTER, DeepUi.pt(660) if DeepUi.phone else 760.0).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var sub: Label = DeepUi.wrap(head, "Before you head down, the workshop gives you a head start. Pick one. It only lasts for this run.", 12 if DeepUi.phone else 16, DeepUi.PAPER.darkened(0.1), HORIZONTAL_ALIGNMENT_CENTER, DeepUi.pt(660) if DeepUi.phone else 760.0)
+	sub.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	## On the phone the party's line takes this one's place, so the cards keep their room.
+	_page_sub = sub if DeepUi.phone else null
 	## A deep start (docs/DEEP_START.md): its cards come from the mines it skips, and say so.
 	var deep_k: int = int(run.get("deep_start", 0))
 	if deep_k > 0 and run.get("daily", {}).is_empty():
@@ -6875,6 +7461,9 @@ func _page_grubstake(content: VBoxContainer) -> void:
 		var opens_line := DeepUi.stat(head, "crown", opens, Roster.stone_tone(DeepStone.birthstone_for(unit)), 11 if DeepUi.phone else 14)
 		opens_line.alignment = BoxContainer.ALIGNMENT_CENTER
 		opens_line.name = "HeadStart"
+	## In a party, who this player waits on once their stake is in, or who waits on them
+	## (November 21, 2026: the page said only "Pick one." to someone already done).
+	_page_wait_line(head)
 	_enter(head)
 	if not run.get("daily", {}).is_empty():
 		_enter(_daily_banner(content), 0.05)
@@ -7210,15 +7799,20 @@ func _page_temporary(content: VBoxContainer, unit: Dictionary) -> void:
 	## the run ends.
 	var current: Dictionary = {}
 	for offer in unit.get("temps", []):
-		if int(offer.get("chosen", -1)) < 0:
+		if int(offer.get("chosen", -1)) < 0 and not bool(offer.get("left_empty", false)):
 			current = offer
 			break
 	if current.is_empty():
 		return
-	_shaft_head(content, "gem", DeepUi.INFO, "Temporary stones", "No socket goes down empty. Each one with no stone of yours gets one here, lent for this run only: it can't be kept, sold or thrown down a well, and it shatters when the run ends.")
-	var body := DeepUi.vbox(content, 8)
+	## On the phone the cards ran under the dock, and what was said under them (a shut card's
+	## reason, Leave socket N empty) could not be seen: one line of header there (November 20, 2026).
+	_shaft_head(content, "gem", DeepUi.INFO, "Temporary stones", "Lent for this run only: each one shatters when the run ends." if DeepUi.phone else "No socket goes down empty. Each one with no stone of yours gets one here, lent for this run only: it can't be kept, sold or thrown down a well, and it shatters when the run ends.")
+	var body := DeepUi.vbox(content, int(DeepUi.pt(3)) if DeepUi.phone else 8)
 	var socket_index: int = int(current.get("index", 0))
-	_socket_strip(body, unit, socket_index)
+	## The phone goes without the strip of sockets: the dock's rail right under the page shows
+	## the same sockets and what is set in them, and the line below names the one being filled.
+	if not DeepUi.phone:
+		_socket_strip(body, unit, socket_index)
 	var socket: String = str(current.get("socket", DeepContent.SOCKET_RAINBOW))
 	var left: int = DeepDescent.temporary_left(unit)
 	var line := DeepUi.hbox(body, 8)
@@ -7226,15 +7820,72 @@ func _page_temporary(content: VBoxContainer, unit: Dictionary) -> void:
 	DeepUi.title(line, "Socket %d" % (socket_index + 1), 18, DeepUi.PAPER)
 	DeepUi.label(line, DeepContent.socket_name(socket), 14, DeepUi.socket_tone(socket, DeepUi.MUTED))
 	DeepUi.label(line, "·  %s to fill" % DeepUi.plural(left, "socket") if left > 1 else "·  the last to fill", 14, DeepUi.MUTED)
+	## Every card refused: the socket goes down empty rather than holding the draft up for good.
+	## On the phone the key stands on this line; on the desk under the reasons.
+	var all_refused: bool = DeepDescent.temporary_all_refused(unit, socket_index)
+	var leave_empty := func() -> void: command.emit({"kind": "temporary", "index": socket_index, "pick": -1})
+	if all_refused and DeepUi.phone:
+		var key := DeepUi.icon_button(line, "cross_out", "Leave it empty", leave_empty, 13, DeepUi.PAPER)
+		key.custom_minimum_size.y = DeepUi.pt(32)
 	var row := DeepUi.hbox(body, 14)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	var picks: Array = current.get("picks", [])
+	## A card the rail would refuse (a skill it holds already) or that would leave a later socket
+	## with nothing it can hold is shut, and why is said under the row (November 20, 2026: a
+	## Daily Draft could be walked into a socket whose three cards were all refused).
+	var shut: Array = []
+	## A socket whose own color ran dry is dealt stones of another (lane A, November 21, 2026,
+	## P14): each such card says it sits unlit there, on its picture, so nothing on the page moves.
+	var unlit: bool = false
 	for pick_index in range(picks.size()):
 		var taken: int = pick_index
 		var take := func() -> void: command.emit({"kind": "temporary", "index": socket_index, "pick": taken})
 		var card := _numbered_card(_stone_option(row, picks[pick_index], take), take)
+		if picks[pick_index] is Dictionary and not DeepStone.shows(picks[pick_index], socket):
+			_unlit_badge(card)
+			unlit = true
+		var why: String = DeepDescent.rail_duplicate(unit, picks[pick_index], socket_index)
+		if why.is_empty():
+			why = DeepDescent.temporary_refusal(unit, socket_index, pick_index)
+		if not why.is_empty():
+			DeepUi.disable_choice(card)
+			why = why.left(1).to_upper() + why.substr(1)
+			card.tooltip_text = why
+			if not shut.has(why):
+				shut.append(why)
 		_enter(card, 0.1 + 0.08 * pick_index)
-	DeepUi.stat(body, "eye", DeepUi.touch_words("Right-click a stone for the close look."), DeepUi.DIM, 12).alignment = BoxContainer.ALIGNMENT_CENTER
+	if DeepUi.phone and not shut.is_empty():
+		## One line on the phone: each reason in a row of its own pushed the cards under the dock.
+		var said: Array = shut.map(func(w: Variant) -> String: return str(w).trim_suffix("."))
+		for at in range(1, said.size()):
+			said[at] = str(said[at]).left(1).to_lower() + str(said[at]).substr(1)
+		DeepUi.stat(body, "cross_out", "%s." % "; ".join(said), DeepUi.DIM, 12).alignment = BoxContainer.ALIGNMENT_CENTER
+	else:
+		for why in shut:
+			DeepUi.stat(body, "cross_out", "%s." % str(why).trim_suffix("."), DeepUi.DIM, 12).alignment = BoxContainer.ALIGNMENT_CENTER
+	if all_refused and not DeepUi.phone:
+		var leave := DeepUi.icon_button(body, "cross_out", "Leave socket %d empty" % (socket_index + 1), leave_empty, 14, DeepUi.PAPER)
+		leave.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	if not (DeepUi.phone and not shut.is_empty()):
+		## What "Unlit" means, said on the line that is there anyway.
+		var unlit_words: String = ("Unlit: it fires, but rings no Resonance. " if DeepUi.phone else "Unlit: a stone of another color, as this socket's ran out. It fires, but rings no Resonance. ") if unlit else ""
+		DeepUi.stat(body, "eye", unlit_words + DeepUi.touch_words("Right-click a stone for the close look."), DeepUi.DIM, 12).alignment = BoxContainer.ALIGNMENT_CENTER
+
+func _unlit_badge(card: Control) -> void:
+	## "Unlit" in a small capsule along the foot of a choice card's picture: the stone sits in
+	## this socket without lighting it. Laid over the picture, so the card keeps its size.
+	var picture: Node = card.find_child("Picture", true, false)
+	if not picture is Control:
+		return
+	var badge := PanelContainer.new()
+	badge.name = "Unlit"
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.add_theme_stylebox_override("panel", DeepUi.capsule(badge, Color(0.04, 0.045, 0.06, 0.92), DeepUi.MUTED, 1, 6, 0))
+	DeepUi.label(badge, "Unlit", 11, DeepUi.PAPER.darkened(0.15), HORIZONTAL_ALIGNMENT_CENTER)
+	(picture as Control).add_child(badge)
+	badge.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE)
+	badge.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	badge.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
 func _stone_option(parent: Node, stone: Dictionary, callback: Callable, chosen: bool = false) -> PanelContainer:
 	## A stone to choose, drawn compact: its picture with its grade marked on it, its name,
@@ -7263,6 +7914,7 @@ func _stone_option(parent: Node, stone: Dictionary, callback: Callable, chosen: 
 	left.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	left.custom_minimum_size.x = 72
 	var picture := Thumbs.GemThumb.new(stone, 72)
+	picture.name = "Picture"
 	picture.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	left.add_child(picture)
 	var trigger_row := DeepUi.hbox(left, 0)
@@ -7310,7 +7962,7 @@ func _socket_strip(content: VBoxContainer, unit: Dictionary, current: int) -> vo
 	var sockets: Array = DeepContent.character(str(unit.get("character", ""))).get("sockets", [])
 	var waiting: Array = []
 	for offer in unit.get("temps", []):
-		if int(offer.get("chosen", -1)) < 0:
+		if int(offer.get("chosen", -1)) < 0 and not bool(offer.get("left_empty", false)):
 			waiting.append(int(offer.get("index", -1)))
 	var row := DeepUi.hbox(content, 12)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -8079,18 +8731,61 @@ func _stake_result(content: VBoxContainer, result: Dictionary) -> PanelContainer
 			DeepUi.label(dice_row, DeepDice.describe(die), 14, DeepUi.PAPER)
 	## A read stone it made, still in the bag: the socket it can go in now, the button the
 	## loupe offers at the end of an appraisal (see appraisal_actions).
-	var bag: Array = me().get("haul", [])
-	var setters := DeepUi.hbox(box, 10)
+	## Each button names its stone, and a stone's button keeps its place once it is used (greyed,
+	## saying where it went): two read "Set in socket 5" under the first card, and the second slid
+	## into the first one's place, and Onward rose, when one was pressed (November 20, 2026).
+	var unit: Dictionary = me()
+	var bag: Array = unit.get("haul", [])
+	## One entry a read stone, in the cards' order: [glyph, words, call, tone, caption].
+	var entries: Array = []
+	var live: bool = false
 	for made in result.get("made", []):
 		var id: String = str(made.get("id", ""))
-		if not bool(made.get("appraised", false)) or not bag.any(func(s: Variant) -> bool: return s is Dictionary and str(s.get("id", "")) == id):
+		if not bool(made.get("appraised", false)) or DeepStone.is_geode(made):
 			continue
+		var called: String = DeepUi.skill_name(made)
+		if not bag.any(func(s: Variant) -> bool: return s is Dictionary and str(s.get("id", "")) == id):
+			## Gone from the bag: set on the rail (or riding a socket), or gone some other way.
+			var where: String = _set_where(unit, id)
+			if not where.is_empty():
+				live = true
+				entries.append(["check", "%s %s" % [called, where], Callable(), DeepUi.MUTED, ""])
+			continue
+		var entry: Array = ["bag", "%s stays in the bag" % called, Callable(), DeepUi.MUTED, ""]
 		for action in appraisal_actions(made):
-			if str(action.get("glyph", "")) == "gem" and action.has("call"):
-				var setter := DeepUi.icon_button(setters, "gem", str(action["label"]), action["call"], 15, action["tone"])
-				setter.tooltip_text = str(action.get("caption", ""))
+			if str(action.get("glyph", "")) == "gem" and action.has("call") and entry[2].is_null():
+				var socket: int = int(action.get("socket", -1)) + 1
+				var words: String = str(action["label"])
+				if words.begins_with("Set in"):
+					words = "Set %s in socket %d" % [called, socket]
+				elif words.begins_with("Ride"):
+					words = "Ride %s on socket %d" % [called, socket]
+				elif words.begins_with("Swap"):
+					words = "Swap %s %s" % [called, words.substr(5)]
+				entry = ["gem", words, action["call"], action["tone"], str(action.get("caption", ""))]
+				live = true
+		entries.append(entry)
+	var setters := DeepUi.hbox(box, 10)
+	for entry in (entries if live else []):
+		var setter := DeepUi.icon_button(setters, str(entry[0]), str(entry[1]), entry[2], 15, entry[3])
+		setter.tooltip_text = str(entry[4])
+		## Used, or with no socket left for it: greyed where it stood.
+		setter.disabled = (entry[2] as Callable).is_null()
 	setters.visible = setters.get_child_count() > 0
 	return result_card
+
+func _set_where(unit: Dictionary, id: String) -> String:
+	## Where a stone that left the bag now sits, as the end of "Graft set in socket 5"; "" if it
+	## is on neither the rail nor a socket's riders (sold, traded, tossed).
+	var rail: Array = unit.get("rail", [])
+	for index in range(rail.size()):
+		if rail[index] is Dictionary and str(rail[index].get("id", "")) == id:
+			return "set in socket %d" % (index + 1)
+	var riders: Array = unit.get("riders", [])
+	for index in range(riders.size()):
+		if riders[index] is Array and (riders[index] as Array).any(func(s: Variant) -> bool: return s is Dictionary and str(s.get("id", "")) == id):
+			return "rides socket %d" % (index + 1)
+	return ""
 
 func _page_stake_result(content: VBoxContainer) -> void:
 	## Held once the last stake is in, when this one did something by chance or made a stone:
@@ -8273,6 +8968,11 @@ func _page_oddity(content: VBoxContainer, headed: bool = true) -> void:
 			DeepUi.disable_choice(card)
 			card.set_meta("hp_refused", hp_why)
 			DeepUi.stat(box, "cross_out", "You have %d HP: this costs %d." % [int(unit.get("hp", 0)), DeepOddities.hp_price(choice.get("action", {}), run.get("chamber", {}).get("tries", {}).get(local_id, {}))], DeepUi.BAD, 12)
+		## A rest at full health heals nothing and spends the room (a Rest Stop's Polish went with
+		## it, November 20, 2026): shut, as the landing's campfire is.
+		elif str(choice.get("action", {}).get("kind", "")) == "heal" and int(unit.get("hp", 0)) >= int(unit.get("max_hp", 0)):
+			DeepUi.disable_choice(card)
+			DeepUi.stat(box, "cross_out", "You are at full health: resting would gain nothing.", DeepUi.DIM, 12)
 		_enter(card, 0.12 + 0.08 * index)
 		index += 1
 	## Walking on is not another piece of work: it is the way out, a key in the room's
@@ -9713,7 +10413,9 @@ func _page_salvage(content: VBoxContainer) -> void:
 	var headline: String = ("The dig is abandoned" if party else "You abandon the dig") if abandoned else ("The party falls" if party else "You fall")
 	DeepUi.title(title_row, headline, 34, DeepUi.BAD)
 	var fled: String = ("The party flees to the lift and drops some stones on the way. " if party else "You flee to the lift and drop some stones on the way. ") if abandoned else ""
-	DeepUi.wrap(head, fled + "Every raw stone rolls a die by its grade. Only the top face brings it home. Set stones are safe.", 14, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER, 480)
+	## Every stone in the bag rolls, read or raw (DeepDescent._start_salvage): "Every raw stone"
+	## was said over a read gem shattering (November 20, 2026).
+	DeepUi.wrap(head, fled + "Every stone in your bag rolls a die by its grade, read or raw. Only the top face brings it home. Set stones are safe.", 14, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER, 480)
 	_enter(head)
 	var rolls: Array = run.get("salvage", {}).get(local_id, {}).get("rolls", [])
 	var turn := DeepUi.hbox(content, 8)

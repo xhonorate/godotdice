@@ -209,7 +209,7 @@ func _process(delta: float) -> void:
 	_clock += delta
 	if is_visible_in_tree():
 		queue_redraw()
-		if not _painted.is_equal_approx(Vector2(_shown, _nudge)):
+		if not _painted.is_equal_approx(Vector2(_shown, _off())):
 			_mark()
 	_place_hall_hot()
 
@@ -276,11 +276,60 @@ func _centre_y() -> float:
 	return TOP + 58.0
 
 func _fit_step() -> void:
-	## Fit the current floor and one below it in the chart.
+	## Fit the current floor and one below it in the chart; then where it rests (`_rest`).
 	_step = clampf((_bottom() - _centre_y() - 20.0) / 1.55, 62.0, 124.0)
+	_rest = 0.0
+	_fit_reach()
+
+## How far the chart stands scrolled before the reader scrolls it, in depths (`_fit_reach`).
+var _rest: float = 0.0
+## How far under the panel's top a floor stands to clear the header's lines (the lantern's
+## "sees to 3" over the party's mark), how far over its foot to be read whole (a floor's marks
+## fade over the last 34 pixels: `_fade`), and the least a floor may be squeezed to.
+const BAND_TOP: float = 50.0
+const BAND_FOOT: float = 34.0
+const STEP_LEAST: float = 50.0
+
+func _fit_reach() -> void:
+	## Where the chart rests: the party's floor high in the panel, as it always stood, unless the
+	## floors its lantern sees would run off the foot. Then the floors close up (to STEP_LEAST at
+	## the most) and the chart stands scrolled so the party's floor is just under the header and
+	## the last floor seen just over the foot; where even that cannot fit, the next floor stands in
+	## the middle (November 21, 2026: the phone's chart opened on rows 1 and 2 though it said
+	## "sees to 3"). The desk's panel holds them all as it always did.
+	var map: Dictionary = _map()
+	if map.is_empty() or zoomed or run.is_empty() or _step <= 0.0:
+		return
+	var depth: int = int(run.get("depth", 0))
+	var to: int = int(map.get("to", depth))
+	var last: int = mini(maxi(depth + DeepDescent.lantern_reach(run), DeepDescent.lit_to(run)), to)
+	if last <= depth:
+		return
+	var top: float = TOP + BAND_TOP
+	var foot: float = _bottom() - BAND_FOOT
+	if _centre_y() + float(last - depth) * _step <= foot:
+		return
+	var squeeze: float = (foot - top) / float(last - depth)
+	if squeeze >= STEP_LEAST:
+		_step = minf(_step, squeeze)
+		_rest = (_centre_y() - top) / _step
+		return
+	## The next floor in the middle of what the panel shows.
+	_rest = 1.0 - ((top + foot) * 0.5 - _centre_y()) / _step
+
+func _off() -> float:
+	## The whole scroll: where the chart rests, and what the reader added by hand.
+	return _nudge + _rest
+
+func opened() -> void:
+	## The chart folded out: it opens where it rests, whatever the reader scrolled it to last
+	## time (November 21, 2026).
+	_nudge = 0.0
+	_mark()
+	queue_redraw()
 
 func _y(depth: float) -> float:
-	return _centre_y() + (depth - _shown - _nudge) * _step
+	return _centre_y() + (depth - _shown - _off()) * _step
 
 func _x(lane: float) -> float:
 	return GUTTER + 12.0 + lane * (size.x - GUTTER - 34.0)
@@ -442,7 +491,7 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		## The wheel looks back up the trail, or further down the shaft.
 		var way: float = -0.5 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 0.5
-		_nudge = clampf(_nudge + way, -_shown, 3.0)
+		_nudge = clampf(_nudge + way, -_shown - _rest, 3.0)
 		_mark()
 		accept_event()
 		return
@@ -453,7 +502,7 @@ func _gui_input(event: InputEvent) -> void:
 			if absf(event.position.y - _drag_from.y) > _slip():
 				_dragged = true
 			if _dragged:
-				_nudge = clampf(_drag_nudge - pulled, -_shown, 3.0)
+				_nudge = clampf(_drag_nudge - pulled, -_shown - _rest, 3.0)
 				_mark()
 			accept_event()
 			return
@@ -522,7 +571,7 @@ func _paint_back() -> void:
 	_static_spots.clear()
 	_spots = _static_spots
 	_flows.clear()
-	_painted = Vector2(_shown, _nudge)
+	_painted = Vector2(_shown, _off())
 	## The bag column's plate (`side_plate`): the two side panels read as one pair. The chart
 	## clips what it draws to its own rect, so it wears the plate without its shadow.
 	_canvas.draw_style_box(side_plate(1.0, 12, false), Rect2(Vector2.ZERO, size))
@@ -560,11 +609,33 @@ func _draw() -> void:
 	else:
 		var laid: Dictionary = _layout(map)
 		_stretch_chambers(map, laid.positions, laid.facts, laid.chambers)
+		_draw_more_below(map)
 	_draw_header(map, int(run.get("depth", 0)))
+
+func _draw_more_below(map: Dictionary) -> void:
+	## The cue that the chart runs on past its foot: the rock darkens into the panel's edge and a
+	## small chevron breathes there while charted floors lie below it, and goes once the reader
+	## has scrolled down to them (November 21, 2026: the phone's chart hid its third row with
+	## nothing to say it scrolled).
+	var to: int = int(map.get("to", 0))
+	var deepest: float = float(to) + (HALL if DeepDescent.run_is_warden(run, to) and not _hall_beaten(to) else 0.0)
+	var foot: float = _bottom()
+	if _y(deepest) <= foot - 6.0:
+		return
+	var inset: float = float(SIDE_BORDER) + 1.0
+	var fill: Color = DeepUi.LEDGER_FILL
+	var top: float = foot - 22.0
+	_canvas.draw_polygon(PackedVector2Array([Vector2(inset, top), Vector2(size.x - inset, top), Vector2(size.x - inset, foot), Vector2(inset, foot)]),
+		PackedColorArray([Color(fill, 0.0), Color(fill, 0.0), Color(fill, 0.85), Color(fill, 0.85)]))
+	var glow: float = 0.65 + 0.35 * sin(_clock * 3.2)
+	for k in range(2):
+		var at := Vector2(size.x * 0.5, foot - 9.0 + float(k) * 6.0)
+		_canvas.draw_polyline(PackedVector2Array([at + Vector2(-7.0, -3.0), at + Vector2(0.0, 3.0), at + Vector2(7.0, -3.0)]),
+			Color(DeepUi.ACCENT, glow * (1.0 if k == 0 else 0.55)), 2.0, true)
 
 func _layout(map: Dictionary) -> Dictionary:
 	## {positions, facts, chambers}, kept while nothing they are worked out from has changed.
-	var key: Array = [_run_serial, _shown, _nudge, size, _step, _hover, focus, local_id]
+	var key: Array = [_run_serial, _shown, _off(), size, _step, _hover, focus, local_id]
 	if key != _layout_key:
 		var positions: Dictionary = _positions()
 		var facts: Dictionary = {} if map.is_empty() else _facts(map, positions)
@@ -632,8 +703,8 @@ func _draw_header(map: Dictionary, depth: int) -> void:
 
 func _draw_depths() -> void:
 	## Depth numbers down the gutter, and a faint rule across the rock at each.
-	var first: int = maxi(0, int(floor(_shown + _nudge - (_centre_y() - TOP) / _step)) - 1)
-	var last: int = int(ceil(_shown + _nudge + (_bottom() - _centre_y()) / _step)) + 1
+	var first: int = maxi(0, int(floor(_shown + _off() - (_centre_y() - TOP) / _step)) - 1)
+	var last: int = int(ceil(_shown + _off() + (_bottom() - _centre_y()) / _step)) + 1
 	var depth: int = int(run.get("depth", 0))
 	var bottom: int = DeepDescent.bottom_of(run)
 	for d in range(first, last + 1):
@@ -992,7 +1063,9 @@ func _paint_mines() -> void:
 		var tone: Color = Color(str(mine.get("palette", "c9a26b")))
 		var biome: Dictionary = Biomes.for_depth(key, 1)
 		var walked: bool = state in ["done", "here"]
-		var rock: Color = Color(str(biome.get("rock", "3a3552"))).darkened(0.45 if walked else (0.62 if state == "ahead" else 0.78))
+		## `Biomes.for_depth` hands its colors back resolved, so the rock is a Color already.
+		var rock_raw: Variant = biome.get("rock", Color("3a3552"))
+		var rock: Color = (rock_raw if rock_raw is Color else Color(str(rock_raw))).darkened(0.45 if walked else (0.62 if state == "ahead" else 0.78))
 		_canvas.draw_rect(rect, Color(rock, 0.92))
 		_canvas.draw_line(Vector2(rect.position.x, rect.position.y), Vector2(rect.end.x, rect.position.y), Color(0, 0, 0, 0.55), 2.0)
 		if state == "here":

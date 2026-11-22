@@ -65,12 +65,34 @@ static func path_for(worn: Dictionary) -> String:
 		return ""
 	return FOLDER + id.trim_prefix("birthstone_").to_lower() + ".gd"
 
+## Act scripts asked of a worker thread (`warm`), by path, until `make` takes them.
+static var _warming: Dictionary = {}
+
+static func warm(worn_stones: Array) -> void:
+	## Compiles these stones' act scripts on a worker thread. Each one took ~200 ms to load on
+	## the main thread (the compiler reads this base and everything it preloads again for every
+	## script that extends it), and the first fight paid it on the frame it opened: Ardor's
+	## alone was ~220 ms of a ~335 ms freeze (P13, November 21, 2026).
+	for worn in worn_stones:
+		var path: String = path_for(worn) if worn is Dictionary else ""
+		if path.is_empty() or _warming.has(path) or ResourceLoader.has_cached(path) or not ResourceLoader.exists(path):
+			continue
+		if ResourceLoader.load_threaded_request(path) == OK:
+			_warming[path] = true
+
 static func make(worn: Dictionary) -> Control:
 	## The act for a stone, or null when it has none of its own.
 	var path: String = path_for(worn)
 	if path.is_empty() or not ResourceLoader.exists(path):
 		return null
-	var script: Variant = load(path)
+	var script: Variant = null
+	if _warming.has(path):
+		## Warmed: taken from the worker (waiting for it if it is still compiling, which is never
+		## longer than loading it here would be).
+		_warming.erase(path)
+		script = ResourceLoader.load_threaded_get(path)
+	if script == null:
+		script = load(path)
 	if not script is GDScript or not (script as GDScript).can_instantiate():
 		return null
 	var act: Variant = (script as GDScript).new()
@@ -462,9 +484,11 @@ func call_out(text: String, tone: Color, sub: String = "", hold: float = 1.0) ->
 func later(seconds: float, work: Callable) -> void:
 	## One beat of a moment, on the fight's own clock; nothing here outlives the screen.
 	if screen != null:
-		var act: Control = self
+		## Held by a weak reference: an act let go of (its page gone, a new fight) before the beat
+		## came round printed "Lambda capture was freed" when held outright (November 20, 2026).
+		var held: WeakRef = weakref(self)
 		screen._later_do(seconds, func() -> void:
-			if is_instance_valid(act):
+			if held.get_ref() != null:
 				work.call())
 
 func land(effects: Array, origin: Vector3, tone: Color, magnitude: float = 1.0) -> void:

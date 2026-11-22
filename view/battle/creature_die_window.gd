@@ -32,7 +32,10 @@ var _closing: bool = false
 func _init() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	z_index = 20
+	## Over everything a resolving turn throws up in the room (words at 50, sparks and pills at
+	## 60, counts at 45, the riders at 30), so they go under its dim: at 20 a Birthstone's count,
+	## "Resonance ×3" and the count's sparks drew inside its frame (playtest, November 20, 2026).
+	z_index = 80
 	var dim := ColorRect.new()
 	dim.color = Color(0.016, 0.024, 0.047, 0.6)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -82,24 +85,21 @@ func _init() -> void:
 	_cap = DeepUi.label(top_row, "", 10, DeepUi.MUTED)
 	_cap.add_theme_font_override("font", DeepUi.bold_font())
 	_cap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var close := DeepUi.label(top_row, "Esc · click outside to close", 11, DeepUi.MUTED)
+	## A phone has no Escape: "Esc · tap outside to close" there named a key it does not have
+	## (November 20, 2026).
+	var close := DeepUi.label(top_row, "Tap outside to close" if DeepUi.phone else "Esc · click outside to close", 11, DeepUi.MUTED)
 	close.add_theme_font_override("font", DeepUi.bold_font())
 	var title := DeepUi.label(_right, "WHAT EACH FACE DOES", 18, DeepUi.PAPER)
 	title.add_theme_font_override("font", DeepUi.bold_font())
 	_list = DeepUi.vbox(_right, 5)
 	_list.mouse_filter = Control.MOUSE_FILTER_PASS
-	var foot := Button.new()
-	foot.text = "Open its Bestiary page"
-	foot.flat = true
-	foot.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	## The way to its Bestiary page, drawn as a key with the Bestiary's book on it: a flat line of
+	## grey words read as a caption, and stood 21 points tall on the phone (playtest, November 20,
+	## 2026). The kit holds it to a finger's least there.
+	var foot := DeepUi.icon_button(_right, "book", "Open its Bestiary page", _bestiary, 12, DeepUi.ACCENT_HI)
+	DeepUi.ledger_button(foot, DeepUi.SLATE_HI, DeepUi.LEDGER_LINE, 4)
 	foot.focus_mode = Control.FOCUS_NONE
-	foot.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	DeepUi.set_text_size(foot, 11)
-	foot.add_theme_color_override("font_color", DeepUi.MUTED)
-	foot.add_theme_color_override("font_hover_color", DeepUi.ACCENT_HI)
 	foot.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	foot.pressed.connect(_bestiary)
-	_right.add_child(foot)
 	resized.connect(_place)
 	_window.resized.connect(_place)
 

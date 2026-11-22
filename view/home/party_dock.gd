@@ -32,6 +32,7 @@ static func dock(home: Control, bar: HBoxContainer) -> void:
 	holder.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	holder.tooltip_text = "The party: who is in it, and how friends join"
 	holder.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	holder.name = "PartyDock"
 	bar.add_child(holder)
 	var row := DeepUi.hbox(holder, 6)
 	var order: Array = home.lobby.get("order", [])
@@ -58,6 +59,14 @@ static func dock(home: Control, bar: HBoxContainer) -> void:
 			home._showcase_of = ""
 			home._render())
 
+static func _on_opener(home: Control, at: Vector2) -> bool:
+	## Whether a point is on the party's own way in: the bar's dock, or the phone rail's Party.
+	for key in ["PartyDock", "Party"]:
+		var opener: Node = home.find_child(key, true, false)
+		if opener is Control and (opener as Control).is_visible_in_tree() and (opener as Control).get_global_rect().has_point(at):
+			return true
+	return false
+
 static func _stone_of(home: Control, id: String) -> Dictionary:
 	## The Birthstone a member goes down in: their own word for it, and for this player what
 	## the workshop has on the delver now (the lobby hears of a change a moment later).
@@ -77,9 +86,17 @@ static func popover(home: Control, overlay: Control) -> void:
 	catcher.mouse_filter = Control.MOUSE_FILTER_STOP
 	catcher.gui_input.connect(func(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed:
+			## The click that closes it goes on to what it was on: it was eaten, and the button
+			## under it took a second click (November 20, 2026). Not one on the way the party is
+			## opened: that click is the closing.
+			var through: bool = not _on_opener(home, event.global_position)
 			home._party_open = false
 			home._showcase_of = ""
-			home._render())
+			home._render()
+			if through and home.is_inside_tree():
+				var again: InputEventMouseButton = event.duplicate()
+				again.position = event.global_position
+				home.get_viewport().push_input.call_deferred(again, true))
 	overlay.add_child(catcher)
 	var column := HBoxContainer.new()
 	column.add_theme_constant_override("separation", 12)

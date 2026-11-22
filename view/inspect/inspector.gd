@@ -315,6 +315,9 @@ func _frame(tone: Color, fanfare: Dictionary) -> void:
 		_close = DeepUi.icon_button(foot, "cross_out", "Close", _dismiss, 15, DeepUi.MUTED)
 		DeepUi.label(foot, "Tap outside to close" if DisplayServer.is_touchscreen_available() else "Esc, right-click or click outside to close", 12, DeepUi.DIM)
 	elif not fanfare.get("actions", []).is_empty():
+		## The stone's own tint makes the main button, unless it is too dark or too grey to read
+		## as one: Ill Omen's grey "Wear it" looked disabled (November 20, 2026).
+		var lead: Color = tone if tone.get_luminance() >= 0.3 and tone.s >= 0.18 else DeepUi.ACCENT
 		for action in fanfare.actions:
 			var call: Callable = action.get("call", Callable())
 			var chosen := func() -> void:
@@ -323,7 +326,7 @@ func _frame(tone: Color, fanfare: Dictionary) -> void:
 					call.call()
 			var go: Button
 			if bool(action.get("primary", true)):
-				go = DeepUi.primary(foot, str(action.get("glyph", "check")), str(action.get("label", "")), chosen, 14 if DeepUi.phone else 18, action.get("tone", tone))
+				go = DeepUi.primary(foot, str(action.get("glyph", "check")), str(action.get("label", "")), chosen, 14 if DeepUi.phone else 18, action.get("tone", lead))
 				go.custom_minimum_size.x = DeepUi.pt(150) if DeepUi.phone else 220.0
 				if DeepUi.phone:
 					go.custom_minimum_size.y = DeepUi.pt(40)
@@ -337,7 +340,7 @@ func _frame(tone: Color, fanfare: Dictionary) -> void:
 		if not str(fanfare.get("footnote", "")).is_empty():
 			_cap_line(DeepUi.label(column, str(fanfare.footnote), 12 if DeepUi.phone else 14, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	else:
-		_close = DeepUi.primary(foot, "check", str(fanfare.get("button", "Wonderful")), _dismiss, 14 if DeepUi.phone else 18, tone)
+		_close = DeepUi.primary(foot, "check", str(fanfare.get("button", "Wonderful")), _dismiss, 14 if DeepUi.phone else 18, tone if tone.get_luminance() >= 0.3 and tone.s >= 0.18 else DeepUi.ACCENT)
 		_close.custom_minimum_size.x = DeepUi.pt(150) if DeepUi.phone else 240.0
 		if DeepUi.phone:
 			_close.custom_minimum_size.y = DeepUi.pt(40)
@@ -1398,7 +1401,10 @@ func _fill_birthstone(item: Dictionary, opts: Dictionary = {}) -> void:
 	## grows all run (a Renown) says what it has come to, as a growth gem's sheet does.
 	var bearer: Dictionary = opts.get("unit", {})
 	var view := GemView.new()
-	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 40)
+	## The whole stage, not 40 pixels in from it: the stone is drawn the same size (its slot), but
+	## a Birthstone's 24 carats filled its old 320-pixel view edge to edge, and a long one (Fan of
+	## Knives) was cut off at both sides as it turned (November 20, 2026).
+	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 0)
 	view.set_slot(220.0)
 	view.set_drift(true)
 	view.set_spin(0.35)

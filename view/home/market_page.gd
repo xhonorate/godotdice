@@ -54,9 +54,8 @@ static func _head(home: Control, content: VBoxContainer, title: String, back: bo
 	if back:
 		## The way back to the counter is the key a way back is everywhere (DeepUi.way_out,
 		## November 9, 2026), the Market's own mark on it.
-		var way := DeepUi.way_out("Market", func() -> void:
-			home._market_view = "main"
-			home._render(), true, "Back to the counter (Esc)", "geode")
+		## The same step back as Escape: a reveal still playing lands first, then the counter.
+		var way := DeepUi.way_out("Market", func() -> void: home._step_back(), true, "Back to the counter (Esc)", "geode")
 		way.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		head.add_child(way)
 	else:
@@ -722,6 +721,8 @@ static func _rework_page(home: Control, content: VBoxContainer, kind: String) ->
 	for stone in home.paged(pager_row, "bench_page", stones, maxi(1, stones.size()) if DeepUi.phone else PICK_PAGE):
 		var skill: String = str(stone.get("skill", ""))
 		var tile := StoneCard.tile(flow, stone, DeepUi.pt(44) if DeepUi.phone else 70.0)
+		## On the phone a long name at 11 points or on two lines, not cut (November 20, 2026).
+		HomeParts.phone_caption(tile)
 		if skill == home._rework_pick:
 			var style: StyleBoxFlat = tile.get_theme_stylebox("panel").duplicate()
 			style.border_color = DeepUi.ACCENT
@@ -832,7 +833,7 @@ static func _rework_page(home: Control, content: VBoxContainer, kind: String) ->
 		else:
 			var rung: int = int(entry[0])
 			parts.append({"label": str(names[rung].get("name", "")), "share": float(entry[1]), "color": _cut_tone(rung) if wheel else _clarity_tone(rung)})
-	side_box.add_child(HomeParts.OddsBar.new(parts))
+	HomeParts.odds_bar(side_box, parts)
 	if not DeepUi.phone:
 		var risk := DeepUi.stat(side_box, "split_shield", "1 in %d stones shatter %s." % [odds_in, "on the wheel" if wheel else "in the oven"], DeepUi.BAD, 13)
 		risk.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1185,7 +1186,9 @@ static func _contract_forecast(home: Control, box: VBoxContainer, preview: Dicti
 	var palette: String = str(DeepContent.mine(mine_key).get("palette", ""))
 	DeepUi.stat(line, "pick", "%s's rock" % DeepContent.mine_name(mine_key), Color(palette).lightened(0.2) if not palette.is_empty() else DeepUi.PAPER, 15,
 		"The deepest mine any of the stones came from. The new one's skill is one that rock can hold.")
-	var row := DeepUi.hbox(box, 26)
+	## On the phone the color and what it could become stand one over the other, each the
+	## column's width, so both are named at the text floor (November 20, 2026).
+	var row: BoxContainer = DeepUi.vbox(box, int(DeepUi.pt(5))) if DeepUi.phone else DeepUi.hbox(box, 26)
 	var colors_box := DeepUi.vbox(row, 6)
 	colors_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	colors_box.size_flags_stretch_ratio = 0.8
@@ -1198,7 +1201,7 @@ static func _contract_forecast(home: Control, box: VBoxContainer, preview: Dicti
 	if parts.is_empty():
 		DeepUi.wrap(colors_box, "No color can make the grade at this weight.", 13, DeepUi.BAD)
 	else:
-		colors_box.add_child(HomeParts.OddsBar.new(parts))
+		HomeParts.odds_bar(colors_box, parts)
 	var can := DeepUi.vbox(row, 6)
 	can.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	DeepUi.section(can, "gem", "It could become", DeepUi.MUTED, 12)
@@ -1211,6 +1214,22 @@ static func _contract_forecast(home: Control, box: VBoxContainer, preview: Dicti
 			"tip": "%s · %s · %s%s" % [str(def.get("name", key)), str(def.get("rarity", "COMMON")).capitalize(), Geode.percent(float(entry[1])), "" if known else "\nNever found yet"]})
 	if marks.is_empty():
 		DeepUi.label(can, "Nothing, at this weight.", 13, DeepUi.DIM)
+	elif DeepUi.phone:
+		## Each by its mark and its name at the text floor, a hold giving its rarity and odds: the
+		## bare marks were 10 points, named only under a pointer (November 20, 2026).
+		var names := HFlowContainer.new()
+		names.add_theme_constant_override("h_separation", int(DeepUi.pt(8)))
+		names.add_theme_constant_override("v_separation", int(DeepUi.pt(2)))
+		can.add_child(names)
+		for mark in marks:
+			var tint: Color = mark.color if bool(mark.known) else Color(mark.color, 0.55)
+			var chip := DeepUi.stat(names, str(mark.glyph), str(mark.name), tint, 11, str(mark.tip))
+			chip.mouse_filter = Control.MOUSE_FILTER_PASS
+			## Held for its odds, so held to the finger's floor (CLAUDE.md: never under 28 pt).
+			chip.custom_minimum_size.y = DeepUi.pt(28)
+			for part in chip.get_children():
+				(part as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+			Tips.hold(chip, Callable())
 	else:
 		can.add_child(HomeParts.MarkRows.new(marks))
 
@@ -1278,6 +1297,7 @@ static func _contract_picker(home: Control, columns: Node, preview: Dictionary) 
 		var placed: bool = home._contract.has(ref)
 		var fits: bool = tier.is_empty() or str(DeepStone.grade(stone).tier) == tier
 		var tile := StoneCard.tile(grid, stone, DeepUi.pt(40) if DeepUi.phone else 72.0)
+		HomeParts.phone_caption(tile)
 		if bool(entry.vault):
 			home.tile_mark(tile, "chest", DeepUi.INFO, "In your vault: put in a contract, its skill is no longer kept")
 		if bool(entry.vault) and wearing.has(ref.substr(2)):

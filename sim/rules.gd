@@ -48,6 +48,8 @@ extends RefCounted
 ##   clouded(enemy: one random move disabled) marked(enemy: next hit +25% per stack) dulled(enemy)
 ##   amplify_next(pct) cut_step_next raise_low raise_high set_match flip_high flip_low phantom_high
 ##   phantom_low(a phantom copying the lowest roll; `shows` sets the number it shows)
+##   phantom_step(a phantom die showing one above the hand's highest value, phantoms included;
+##     `dir: "down"` one below the lowest instead; a size up while the value will not fit)
 ##   phantom_roll(a phantom die of `shape` thrown into the hand, `amount` of them; `of: "largest"`
 ##     throws a copy of the owner's largest die instead, faces and all)  rethrow(the lowest die thrown
 ##     again; `best_of` throws it that many times and keeps the highest)
@@ -197,7 +199,7 @@ const EFFECT_KINDS: Array = ["damage", "block", "heal", "gold", "poison", "stun"
 	"summon", "purge", "burrow", "festering", "scorched", "burn", "strength", "die_lock", "steal_gold",
 	"empower_next", "rally", "grow_die", "swell", "hold_gem", "bury_socket", "exhibit", "charge",
 	"reflect", "mirror", "absorb_color", "blank_face", "roll_again", "end_action",
-	"phantom_low", "phantom_roll", "rethrow", "gild", "soak", "each_after", "on_block", "envenom", "gather_poison", "poison_tick",
+	"phantom_low", "phantom_step", "phantom_roll", "rethrow", "gild", "soak", "each_after", "on_block", "envenom", "gather_poison", "poison_tick",
 	"grow_poison", "fire_birthstone", "spectrum", "stone_chance", "double_resonance", "keep_phantoms",
 	"bonus_die", "double_resonance_next", "lose_pyrite", "reflect_blows", "invert_previous",
 	"copy_hand", "grip_die", "lose_die", "hasten", "swap_gems",
@@ -249,6 +251,8 @@ const EFFECT_OPTIONS: Array = ["chain_on_kill", "missing_hp_bonus", "from_result
 	"piercing", "split_party", "pick", "creature", "pct", "permanent", "shape", "cap", "turns", "cancel_pct", "guard_pct", "store", "release",
 	"hurt", "add", "flat", "stones", "of_status", "gift", "overflow", "resonance_cap", "shows", "every_gem", "elite", "best_of", "shrink", "both_ends",
 	"of", "pattern", "keep_all", "least",
+	## A phantom_step's way: "up" (the default) or "down".
+	"dir",
 	## A ratchet's direction, and a mosaic's effects by Cut and how fast its goes climb.
 	"step", "table", "climb",
 	## A creature's action dice (docs/CREATURE_DICE.md): `per_reroll` multiplies the amount by the

@@ -31,7 +31,7 @@ export const EFFECT_KINDS = ['damage', 'block', 'heal', 'gold', 'poison', 'stun'
 	'summon', 'purge', 'burrow', 'festering', 'scorched', 'burn', 'strength', 'die_lock', 'steal_gold',
 	'empower_next', 'rally', 'grow_die', 'swell', 'hold_gem', 'bury_socket', 'exhibit', 'charge',
 	'reflect', 'mirror', 'absorb_color', 'blank_face', 'roll_again', 'end_action',
-	'phantom_low', 'phantom_roll', 'rethrow', 'gild', 'soak', 'each_after', 'on_block', 'envenom', 'gather_poison', 'poison_tick',
+	'phantom_low', 'phantom_step', 'phantom_roll', 'rethrow', 'gild', 'soak', 'each_after', 'on_block', 'envenom', 'gather_poison', 'poison_tick',
 	'grow_poison', 'fire_birthstone', 'spectrum', 'stone_chance', 'double_resonance', 'keep_phantoms',
 	'bonus_die', 'double_resonance_next', 'lose_pyrite', 'reflect_blows', 'invert_previous',
 	'copy_hand', 'grip_die', 'lose_die', 'hasten', 'swap_gems', 'random_debuff', 'lose_hp',
@@ -66,6 +66,8 @@ export const EFFECT_OPTIONS = ['chain_on_kill', 'missing_hp_bonus', 'from_result
 	'piercing', 'split_party', 'pick', 'creature', 'pct', 'permanent', 'shape', 'cap', 'turns', 'cancel_pct', 'guard_pct', 'store', 'release',
 	'hurt', 'add', 'flat', 'stones', 'of_status', 'gift', 'overflow', 'resonance_cap', 'shows', 'every_gem', 'elite', 'best_of', 'shrink', 'both_ends',
 	'of', 'pattern', 'keep_all', 'least',
+	// A phantom_step's way: "up" (the default) or "down".
+	'dir',
 	// A ratchet's direction, and a mosaic's effects by Cut and how fast its goes climb.
 	'step', 'table', 'climb',
 	// A creature's etch that only runs when the etchings before it found no face (sim/rules.gd);

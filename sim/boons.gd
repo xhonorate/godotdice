@@ -717,6 +717,17 @@ static func apply(state: Dictionary, unit: Dictionary, chosen: Dictionary, paylo
 				set_sockets.append(index)
 		if set_sockets.is_empty():
 			return _refuse("your rail is empty")
+		## A truer cut is drawn among the stones it can still raise: drawn among all, A Truer Set
+		## landed on a Perfect stone and did nothing (November 20, 2026).
+		var raising: bool = false
+		for key in chosen.get("boons", []):
+			for effect in effects_of(str(key), int(chosen.get("k", 0))):
+				if str(effect.get("kind", "")) == "cut_step" and int(effect.get("amount", 0)) > 0:
+					raising = true
+		if raising:
+			var below_top: Array = set_sockets.filter(func(i: int) -> bool: return int(unit.rail[i].get("cut", 0)) < DeepPatterns.STEPS - 1)
+			if not below_top.is_empty():
+				set_sockets = below_top
 		socket = int(DeepRng.pick(rng, set_sockets))
 		out.socket = socket
 	var lines: Array = []

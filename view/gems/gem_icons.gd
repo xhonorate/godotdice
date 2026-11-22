@@ -575,7 +575,7 @@ const SKILL_EMBLEMS := {
 	"PETRIFY": "gorgon", "CONFLUENCE": "converging", "FERMENT": "toadstool", "HEMLOCK": "hemlock_flower", "ARSENIC": "crystal_cluster", "CONTAGION": "spore_ring",
 	"PLACER": "placer_stones", "DIVIDEND": "sprouting_coin", "GILDING": "gilded_die", "RATTLE": "knocking_dice",
 	"SEDIMENT": "settled_jar", "OVERTURN": "turned_die", "LODESTONE": "magnet", "BIRTHRIGHT": "crowned_gem", "TUMBLE": "rolling_boulder", "SPECTRUM": "six_cuts",
-	"INVERT": "negative_gem",
+	"INVERT": "negative_gem", "TERRACE": "stacked_terraces",
 	## The second five Transcendents (November 18, 2026).
 	"ZENITH": "rising_burst", "NADIR": "sinking_burst", "MOSAIC": "tesserae", "SYZYGY": "orbit_line", "EQUINOX": "day_night",
 	"PINFIRE": "pin_sparks", "CONTRA_LUZ": "backlit_gem", "HYDROPHANE": "drop_die"}
@@ -1495,6 +1495,15 @@ static func _emblem_shapes(glyph: String) -> Array:
 				{"op": "sub", "poly": _rect(0.62, 0.0, 0.68, 0.16)}, {"op": "sub", "poly": _rect(0.84, 0.32, 1.0, 0.38)},
 				{"op": "sub", "poly": _rounded(0.015, 0.315, 0.685, 0.985, 0.12)}, {"op": "add", "poly": _rounded(0.06, 0.36, 0.64, 0.94, 0.09)},
 				{"op": "sub", "circle": [0.20, 0.50, 0.055]}, {"op": "sub", "circle": [0.35, 0.65, 0.055]}, {"op": "sub", "circle": [0.50, 0.80, 0.055]}]
+		"stacked_terraces":
+			# Terrace (November 19, 2026): a terraced mountain side on, three banks each narrower
+			# than the one below, and a fourth on top in broken outline, the way Refract's mark
+			# draws a phantom: the phantom one above your highest die.
+			return [ {"op": "add", "poly": _rounded(0.04, 0.76, 0.96, 0.94, 0.05)},
+				{"op": "add", "poly": _rounded(0.16, 0.555, 0.84, 0.715, 0.05)},
+				{"op": "add", "poly": _rounded(0.28, 0.35, 0.72, 0.51, 0.05)},
+				{"op": "add", "poly": _rect(0.36, 0.08, 0.64, 0.30)}, {"op": "sub", "poly": _rect(0.43, 0.15, 0.57, 0.23)},
+				{"op": "sub", "poly": _rect(0.47, 0.06, 0.53, 0.17)}, {"op": "sub", "poly": _rect(0.47, 0.21, 0.53, 0.32)}]
 		"onward":
 			# Two chevrons pointing into a stone: whatever fires next fires again.
 			return _fitted(_stroke([[0.08, 0.24], [0.24, 0.50], [0.08, 0.76]], 0.11) + _stroke([[0.29, 0.24], [0.45, 0.50], [0.29, 0.76]], 0.11)
