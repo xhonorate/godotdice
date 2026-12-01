@@ -150,33 +150,29 @@ func _desk() -> void:
 	check(ring != null and str(ring.get("color")) != "VOID", "and the ring is the socket's own, not a dashed Void ring (%s)" % str(ring.get("color")) if ring != null else "no ring")
 	check(moons_of(fourth).size() == 1, "its other rider is a moon")
 	var said: Label = front.get_node_or_null("NameRow/SkillName")
-	check(said != null and said.get_theme_color(&"font_color").is_equal_approx(DeepUi.INFO), "the stand-in's name is the Void's blue")
-	## The figure sits in the name row on a desk, beside the name, and alone when too long.
+	check(said != null and said.get_theme_color(&"font_color").is_equal_approx(load("res://view/battle/dock_look.gd").VOID_HI), "the stand-in's name is the Void's blue (the Poster card's pale Void blue)")
+	## The figure stands on its card's top-right corner, on an ink lozenge (the Poster socket card's
+	## number), on a desk as on the phone; a long one stretches the lozenge from the same corner.
 	var strike: Control = host_of(battle, 0).get_node("Main")
-	var fire: Label = strike.get_node_or_null("NameRow/Fire")
-	check(fire != null and strike.get_node_or_null("Slot/Fire") == null, "the figure a lit gem wears lives in the name row on a desk")
+	var fire: Label = strike.get_node_or_null("Slot/Fire")
+	check(fire != null and strike.get_node_or_null("NameRow/Fire") == null, "the figure a lit gem wears stands in its slot, on the card's corner")
 	if fire != null:
 		var name_label: Label = strike.get_node("NameRow/SkillName")
+		var slot: Control = strike.get_node("Slot")
 		fire.text = "3"
 		fire.visible = true
 		fire.reset_size()
-		battle._settle_figures()
-		check(name_label.visible and fire.position.x > strike.get_node("NameRow").custom_minimum_size.x * 0.5 and fire.get_theme_font_size(&"font_size") == battle.FIGURE_PX, "a short figure stands to the right of its name, the name staying put")
-		fire.text = "482915"
-		fire.reset_size()
-		battle._settle_figures()
-		check(name_label.visible and fire.position.x > strike.get_node("NameRow").custom_minimum_size.x * 0.5, "six digits still fit beside a short name before the next one")
+		battle._place_figure(strike)
+		check(name_label.visible and fire.position.y < 0.0 and fire.position.x + fire.size.x > slot.size.x and fire.get_theme_stylebox(&"normal") != null, "a short figure stands on its lozenge over the card's top-right corner, the name staying put")
+		var short_right: float = fire.position.x + fire.size.x
 		fire.text = "+48,291,500"
 		fire.reset_size()
-		battle._settle_figures()
-		## Review card X13 (Nov 13 2026): it sits on the ring's top edge and the name stays, as on the
-		## phone (Anchor's "+10" took its name's place and read as a socket with no name).
-		check(name_label.visible and fire.get_theme_font_size(&"font_size") == battle.FIGURE_PX and fire.position.y > 0.0,
-			"a figure too long for the room before the next name sits on the ring's top edge, the name staying")
+		battle._place_figure(strike)
+		check(name_label.visible and is_equal_approx(fire.position.x + fire.size.x, short_right) and fire.position.x < short_right - 60.0, "a long figure stretches its lozenge leftward from the same corner, the name staying")
 		fire.text = "3"
 		fire.reset_size()
-		battle._settle_figures()
-		check(name_label.visible, "and gives it back when it is short again")
+		battle._place_figure(strike)
+		check(name_label.visible and is_equal_approx(fire.position.x + fire.size.x, short_right), "and draws in again when it is short")
 	## The popout: every rider at full size, in order, each a disc an event can light.
 	var page: RefCounted = battle._local_page
 	battle._open_riders(page, 0, 0, false)

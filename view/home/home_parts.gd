@@ -171,33 +171,28 @@ class OddsBar extends Control:
 		return ""
 
 	func _draw() -> void:
-		## Every segment is cut from the one rounded bar, so all of them stand the same height and
-		## only the bar's two ends are round. (Drawn as boxes, the end segments' rounded corners
-		## were anti-aliased inward and stood a pixel or two shorter than the square ones between.)
+		## The Facet look: one leaning bar of ink, every segment a leaning slice of it in its own
+		## color with a hair of ink between it and the next, and a lit facet along the top.
 		var shape: PackedVector2Array = _outline()
-		_fill(shape, Color(DeepUi.LINE, 0.5))
+		_fill(shape, DeepUi.INK)
 		var x: float = 0.0
 		var font: Font = DeepUi.bold_font()
-		## How far in from each end the highlight along the top edge starts, where the round end
-		## is still below it.
-		var radius: float = BAR * 0.5
-		var inset: float = radius - sqrt(radius * radius - (radius - 1.0) * (radius - 1.0))
 		for index in range(parts.size()):
 			var part: Dictionary = parts[index]
 			var width: float = size.x * float(part.share)
 			if width <= 0.5:
 				continue
-			_fill(_cut(shape, x, x + width), part.color)
+			## A segment wide enough to spare it gives up a pixel and a half to the gap after it.
+			var gap: float = 1.5 if width > 6.0 and x + width < size.x - 1.0 else 0.0
+			_fill(_cut(shape, x, x + width - gap), part.color)
 			if bool(part.get("rainbow", false)):
 				## A rainbow segment: the wheel run along it, in thin strips.
 				var strips: int = maxi(2, int(width / 3.0))
 				for s in range(strips):
 					var from: float = x + width * float(s) / float(strips)
-					_fill(_cut(shape, from, from + width / float(strips) + 0.5), DeepUi.rainbow_at(float(s) / float(strips), 0.55))
-			var shine_from: float = maxf(x, inset)
-			var shine_to: float = minf(x + width, size.x - inset)
-			if shine_to > shine_from:
-				draw_line(Vector2(shine_from, 1), Vector2(shine_to, 1), Color(1, 1, 1, 0.22), 1.0)
+					_fill(_cut(shape, from, minf(from + width / float(strips) + 0.5, x + width - gap)), DeepUi.rainbow_at(float(s) / float(strips), 0.55))
+			else:
+				_fill(_cut(shape, x, x + width - gap, BAR * 0.3), (part.color as Color).lightened(0.28))
 			if not named:
 				x += width
 				continue
@@ -212,33 +207,33 @@ class OddsBar extends Control:
 				draw_string(font, Vector2(x + (width - measured) * 0.5, BAR + 15.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, tint.lightened(0.15))
 			x += width
 
-	func _outline() -> PackedVector2Array:
-		## The whole bar, a rectangle with half-round ends.
-		var radius: float = minf(BAR * 0.5, size.x * 0.5)
-		var points := PackedVector2Array()
-		var steps: int = 10
-		for i in range(steps + 1):
-			var angle: float = -PI * 0.5 + PI * float(i) / float(steps)
-			points.append(Vector2(size.x - radius + cos(angle) * radius, radius + sin(angle) * radius))
-		for i in range(steps + 1):
-			var angle: float = PI * 0.5 + PI * float(i) / float(steps)
-			points.append(Vector2(radius + cos(angle) * radius, radius + sin(angle) * radius))
-		return points
+	## How far the bar's top is set right of its foot.
+	const LEAN: float = 5.0
 
-	func _cut(shape: PackedVector2Array, from: float, to: float) -> PackedVector2Array:
-		## The part of the bar between two points along it.
-		var band := PackedVector2Array([Vector2(from, -1.0), Vector2(to, -1.0), Vector2(to, BAR + 1.0), Vector2(from, BAR + 1.0)])
+	func _outline() -> PackedVector2Array:
+		## The whole bar: a leaning strip, its top set right of its foot.
+		return PackedVector2Array([Vector2(LEAN, 0), Vector2(size.x, 0), Vector2(size.x - LEAN, BAR), Vector2(0, BAR)])
+
+	func _cut(shape: PackedVector2Array, from: float, to: float, deep: float = -1.0) -> PackedVector2Array:
+		## The part of the bar between two points along it, leaning as the bar leans; only its
+		## top `deep` pixels when asked (a segment's lit facet).
+		if to - from < 0.5:
+			return PackedVector2Array()
+		var foot: float = BAR if deep < 0.0 else deep
+		var slide: float = LEAN * foot / BAR
+		## The shares run along the bar's own length, which is its width less its lean.
+		var along: float = (size.x - LEAN) / maxf(1.0, size.x)
+		from *= along
+		to *= along
+		var band := PackedVector2Array([Vector2(from + LEAN, 0.0), Vector2(to + LEAN, 0.0), Vector2(to + LEAN - slide, foot), Vector2(from + LEAN - slide, foot)])
 		var pieces: Array = Geometry2D.intersect_polygons(shape, band)
 		return pieces[0] if not pieces.is_empty() else PackedVector2Array()
 
 	func _fill(points: PackedVector2Array, color: Color) -> void:
-		## A piece of the bar, its edge smoothed by a hairline of its own color.
+		## A piece of the bar: flat and hard-edged.
 		if points.size() < 3:
 			return
 		draw_colored_polygon(points, color)
-		var loop := points.duplicate()
-		loop.append(points[0])
-		draw_polyline(loop, color, 1.0, true)
 
 class MarkRows extends Control:
 	## Every skill a Geode might hold, each as its mark in its gem color, in as many to a row
@@ -419,7 +414,8 @@ class BirthstoneCard extends PanelContainer:
 		## An inner class does not reach the script's own functions by name: asked of the script.
 		var parts = load("res://view/home/home_parts.gd")
 		var tint: Color = parts.birth_tone(stone)
-		add_theme_stylebox_override("panel", DeepUi.raised(Color(0.07, 0.06, 0.09, 0.92), Color(tint, 0.7), 10, 10, 0.35))
+		## A plate of ink under a bar of the stone's own color, as a socket's card is under its own.
+		add_theme_stylebox_override("panel", parts.slate(tint, 10, DeepUi.INK))
 		custom_minimum_size = Vector2(wide, 0)
 		mouse_filter = Control.MOUSE_FILTER_PASS
 		parent.add_child(self)
@@ -853,6 +849,18 @@ static func birth_ladder(parent: Node, stone: Dictionary) -> GridContainer:
 	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(grid)
 	for tier in tiers:
+		## Each step's mark stands on a leaning strip of ink: the ladder's rungs, the Facet way.
+		## The strip reaches a little past its marks above and below without standing any taller.
+		var rung := PanelContainer.new()
+		var strip := DeepUi.lean(DeepUi.flat(DeepUi.INK, Color(0, 0, 0, 0), 0, 0), DeepUi.LEAN_STRIP)
+		strip.content_margin_left = DeepUi.pt(3) if DeepUi.phone else 5.0
+		strip.content_margin_right = DeepUi.pt(3) if DeepUi.phone else 5.0
+		strip.expand_margin_top = DeepUi.pt(1.5) if DeepUi.phone else 3.0
+		strip.expand_margin_bottom = DeepUi.pt(1.5) if DeepUi.phone else 3.0
+		rung.add_theme_stylebox_override("panel", strip)
+		rung.mouse_filter = Control.MOUSE_FILTER_PASS
+		rung.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if DeepUi.phone else Control.SIZE_SHRINK_CENTER
+		grid.add_child(rung)
 		var mark := HBoxContainer.new()
 		mark.mouse_filter = Control.MOUSE_FILTER_PASS
 		if DeepUi.phone:
@@ -864,16 +872,20 @@ static func birth_ladder(parent: Node, stone: Dictionary) -> GridContainer:
 			mark.alignment = BoxContainer.ALIGNMENT_CENTER
 			mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			mark.custom_minimum_size.x = 92.0 if die.is_empty() else 20.0 * float(DiceIcons.ladder_span(die))
-		grid.add_child(mark)
+		rung.add_child(mark)
 		if DiceIcons.ladder_rung(tier, die) > 0:
 			DiceIcons.build_ladder(mark, [tier], die, DiceIcons.ladder_rung(tier, die), DeepUi.pt(8) if DeepUi.phone else 20.0, DeepUi.MUTED, DeepUi.DIM)
 		else:
 			DiceIcons.build(mark, DeepPatterns.describe(tier.get("trigger", {"kind": "always"}), 0), DeepUi.pt(10) if DeepUi.phone else 20.0, DeepUi.MUTED, str(tier.get("text", "")))
 		var words := DeepUi.vbox(grid, -2 if DeepUi.phone else 1)
 		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		## The step's name in the display face's small capitals (bold on the phone, as it was).
 		var named := DeepUi.label(words, str(tier.get("name", "")), 12 if DeepUi.phone else 13, DeepUi.PAPER)
 		if DeepUi.phone:
 			named.add_theme_font_override("font", DeepUi.bold_font())
+		else:
+			named.uppercase = true
+			named.add_theme_font_override("font", DeepUi.title_font(13))
 		stone_words(words, str(tier.get("text", "")), stone, 11, DeepUi.MUTED)
 	return grid
 
@@ -942,7 +954,8 @@ static func _phone_action(button: Button) -> void:
 	if not DeepUi.phone:
 		button.custom_minimum_size.x = 96.0
 		return
-	DeepUi.ledger_button(button, DeepUi.SLATE_HI, DeepUi.LEDGER_LINE, 9)
+	## The kit's quiet key (verify-a, November 30, 2026; it was the old Ledger key).
+	DeepUi.quiet_look(button)
 	button.custom_minimum_size.y = DeepUi.pt(36)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
@@ -954,16 +967,27 @@ static func swap_tile(home: Control, tile: Control, character_key: String) -> vo
 	tile.mouse_filter = Control.MOUSE_FILTER_STOP
 	tile.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	tile.tooltip_text = "Click to change the Birthstone they wear"
-	DeepUi.juice(tile, 1.04)
-	tile.gui_input.connect(func(event: InputEvent) -> void:
+	## No hover swell (DeepUi.juice): it scaled the card itself, moving its hit area under the
+	## pointer, which the kit's own rule forbids; a press just after the pointer arrived was lost.
+	var opened := func(event: InputEvent, heard_by: Control) -> void:
 		if not event is InputEventMouseButton or event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
 			return
 		## A finger held on the stone opened its card or its close look: that lift is not a tap.
-		if Tips.held(tile) or Tips.sheet_open() or load("res://view/inspect/inspector.gd").is_open():
+		if Tips.held(tile) or Tips.held(heard_by) or Tips.sheet_open() or load("res://view/inspect/inspector.gd").is_open():
+			return
+		if bool(home._birth_swap):
 			return
 		DeepAudio.play("ui_open")
 		home._birth_swap = true
-		birth_swap(home, tile, character_key))
+		birth_swap(home, tile, character_key)
+	tile.gui_input.connect(func(event: InputEvent) -> void: opened.call(event, tile))
+	## The stone's picture in the middle of the card takes the pointer of its own (its hover, its
+	## right-click close look): on the desk a left press on it never reached the card, so only the
+	## card's foot opened the swap (verify-a, November 30, 2026). It opens it too.
+	for part in tile.find_children("*", "Control", true, false):
+		var inner := part as Control
+		if inner.mouse_filter != Control.MOUSE_FILTER_IGNORE:
+			inner.gui_input.connect(func(event: InputEvent) -> void: opened.call(event, inner))
 	if bool(home._birth_swap):
 		birth_swap(home, tile, character_key)
 
@@ -1088,3 +1112,160 @@ class BirthSwap extends Control:
 			card.size = want
 		if card.position != spot:
 			card.position = spot
+
+# --- the Facet look in the workshop ---------------------------------------------------------------
+##
+## One color a page: Descend gold, Delvers red, Vault violet, Market green, Bestiary blue; the
+## profile and coming home take the accent. A page's name stands on a leaning field of its color
+## (`head`), the open tab and the phone rail's lit place are strips of it, and the panels that
+## wore the accent wear it as the bar along their top (`pan`, `slate`). Meters lean (`LeanBar`).
+
+const PAGE_TONES: Dictionary = {"descend": Color("e2b23a"), "delvers": Color("d8454f"), "vault": Color("8f5bf0"), "market": Color("3fb56b"), "bestiary": Color("3f8cff")}
+
+static func page_tone(tab: String) -> Color:
+	## A page's own color; the accent for a page with none (the profile).
+	return PAGE_TONES.get(tab, DeepUi.ACCENT)
+
+static func tone_of(home: Control) -> Color:
+	## The color of the page the workshop is showing.
+	if home == null or bool(home.call("homecoming")):
+		return DeepUi.ACCENT
+	return page_tone(str(home.get("tab")))
+
+static func tone_words(tone: Color) -> Color:
+	## A color for words and marks on ink or slate: lifted until it reads there.
+	var said: Color = tone.lightened(0.3)
+	return said if said.get_luminance() >= 0.42 else said.lerp(DeepUi.PAPER, 0.35)
+
+static func slate(tone: Color, pad: int = 14, fill: Color = DeepUi.SLATE, bar: int = -1, shadow: int = 3) -> StyleBoxFlat:
+	## A slate panel: opaque, leaning a little, a hard shadow under it and a bar of `tone` along
+	## its top. No outline. The bar lies inside the padding, so a panel stands no taller for it.
+	var width: int = bar if bar >= 0 else (int(DeepUi.pt(2.5)) if DeepUi.phone else 5)
+	var box := StyleBoxFlat.new()
+	box.bg_color = fill
+	box.border_color = tone
+	box.border_width_top = width if tone.a > 0.0 else 0
+	box.set_corner_radius_all(0)
+	box.set_content_margin_all(pad)
+	box.content_margin_top = maxi(pad, width + (int(DeepUi.pt(2)) if DeepUi.phone else 4))
+	box.anti_aliasing = true
+	return DeepUi.lean(DeepUi.drop_shadow(box, shadow))
+
+static func pan(parent: Node, tone: Color, pad: int = 14, fill: Color = DeepUi.SLATE) -> PanelContainer:
+	## A slate panel with its color bar, under whatever is laid in it (see `slate`).
+	var box := PanelContainer.new()
+	box.add_theme_stylebox_override("panel", slate(tone, pad, fill))
+	box.mouse_filter = Control.MOUSE_FILTER_PASS
+	parent.add_child(box)
+	return box
+
+static func head(parent: Node, text: String, tone: Color, size: int = 26, glyph: String = "") -> MarginContainer:
+	## A name on a leaning color field: the page's, or a block's. Ink in the display face over a
+	## pale shadow on a light field, paper over ink on a dark one. The word is the child "Word".
+	var box := MarginContainer.new()
+	box.name = "Head"
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	parent.add_child(box)
+	var px: float = float(DeepUi.readable(size)) if DeepUi.phone else float(size)
+	var lean_by: float = roundf(px * 0.32)
+	DeepUi.field(box, tone, lean_by)
+	var pad := MarginContainer.new()
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pad.add_theme_constant_override("margin_left", int(lean_by + px * 0.3))
+	pad.add_theme_constant_override("margin_right", int(lean_by + px * 0.42))
+	## The display face stands in more room than its capitals fill: the field is drawn to the
+	## capitals, a little shorter than the line, so a head stands no taller than a heading did.
+	pad.add_theme_constant_override("margin_top", -int(px * 0.14))
+	pad.add_theme_constant_override("margin_bottom", -int(px * 0.08))
+	box.add_child(pad)
+	var row := DeepUi.hbox(pad, DeepUi.gap_px(8))
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ink: Color = DeepUi.on_field(tone)
+	if not glyph.is_empty():
+		DeepUi.icon(row, glyph, DeepUi.glyph_px(size, 0), ink).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var word := DeepUi.facet_name(row, text, size, ink, Color(DeepUi.PAPER, 0.55) if ink == DeepUi.INK else Color(DeepUi.INK, 0.7))
+	word.name = "Word"
+	word.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return box
+
+static func block_head(parent: Node, glyph: String, text: String, tone: Color = DeepUi.ACCENT_HI, size: int = 13) -> HBoxContainer:
+	## A block's heading inside its panel: its mark and its name in small capitals of the display
+	## face, and no rule after them (the panel's color bar is the rule). The row is handed back,
+	## for whatever stands at its far end; the name is the child "Word".
+	var row := DeepUi.hbox(parent, DeepUi.gap_px(7))
+	if not glyph.is_empty():
+		DeepUi.icon(row, glyph, DeepUi.glyph_px(size, 3), tone).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var said := DeepUi.heading(row, text, size, tone)
+	said.name = "Word"
+	said.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	said.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	said.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return row
+
+class LeanBar extends Control:
+	## A meter the Facet way: a leaning bar of ink with a leaning fill, hard-edged, the fill lit
+	## along its top. `set_values` as the kit's own bar takes it.
+	var ratio: float = 0.0
+	var fill: Color = DeepUi.ACCENT
+	var back: Color = DeepUi.INK
+
+	func _init(height: float = 8.0, tone: Color = DeepUi.ACCENT, ground: Color = DeepUi.INK) -> void:
+		custom_minimum_size = Vector2(60, height)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		fill = tone
+		back = ground
+
+	func set_values(new_ratio: float, _text: String = "", _overlay: float = 0.0) -> void:
+		ratio = clampf(new_ratio, 0.0, 1.0)
+		queue_redraw()
+
+	func _draw() -> void:
+		var h: float = size.y
+		var lean_by: float = minf(h * 0.6, size.x * 0.25)
+		var w: float = size.x - lean_by
+		if w <= 1.0:
+			return
+		draw_colored_polygon(PackedVector2Array([Vector2(lean_by, 0), Vector2(size.x, 0), Vector2(w, h), Vector2(0, h)]), back)
+		var lit: float = w * ratio
+		if lit < 0.75:
+			return
+		draw_colored_polygon(PackedVector2Array([Vector2(lean_by, 0), Vector2(lean_by + lit, 0), Vector2(lit, h), Vector2(0, h)]), fill)
+		## The lit facet along the top, as a color field is lit from its top left.
+		var top: float = maxf(1.0, roundf(h * 0.3))
+		var in_by: float = lean_by * (1.0 - top / h)
+		draw_colored_polygon(PackedVector2Array([Vector2(lean_by, 0), Vector2(lean_by + lit, 0), Vector2(in_by + lit, top), Vector2(in_by, top)]), fill.lightened(0.3))
+
+static func tab_tone(button: Button, tone: Color) -> Button:
+	## A page's own tab, open: the kit's strip of the accent, in the page's color instead. A
+	## tab at rest is left as the kit made it.
+	if not bool(button.get_meta("tab_on", false)):
+		return button
+	var on := DeepUi.button_style(tone, Color(0, 0, 0, 0), 10)
+	for look in ["normal", "hover", "pressed"]:
+		button.add_theme_stylebox_override(look, on)
+	for look in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "icon_normal_color", "icon_hover_color", "icon_pressed_color"]:
+		button.add_theme_color_override(look, DeepUi.on_field(tone))
+	return button
+
+static func name_dress(under: Node, text: String, size: int, shade: Color) -> Label:
+	## Finds the label that says `text` under a node some other script built (a stone's card)
+	## and dresses it as a Facet name: leaning, in the display face, over a hard shadow of
+	## `shade`. Its size and its case are left as they are, so the card stands no taller. Null,
+	## and nothing changed, when no label says it.
+	if under == null or text.is_empty():
+		return null
+	for child in under.get_children():
+		if child is Label and (child as Label).text == text:
+			return DeepUi.name_look(child as Label, size, shade)
+		var deeper: Label = name_dress(child, text, size, shade)
+		if deeper != null:
+			return deeper
+	return null
+
+static func lean_bar(parent: Node, height: float = 8.0, tone: Color = DeepUi.ACCENT, ground: Color = DeepUi.INK) -> LeanBar:
+	var meter := LeanBar.new(height, tone, ground)
+	meter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(meter)
+	return meter

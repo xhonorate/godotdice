@@ -52,23 +52,18 @@ static func toolbar(home: Control, parent: Node, context: String, opts: Dictiona
 	var s: Dictionary = settings(home, context)
 	var compact: bool = bool(opts.get("compact", false))
 	var row := DeepUi.hbox(parent, 6)
-	_sorter(home, row, context, s, compact, opts.get("sorts", []))
-	_direction(home, row, context, s)
+	## The sort and the rarity are the Vault's Poster drop-downs (the kit's drop_key / drop_list),
+	## on every picker that takes this toolbar: the loadout's, the Wheel's and the Oven's (they
+	## were the engine's OptionButtons; verify-a, November 30, 2026).
+	var sorting := sort_controls(home, row, context, s, opts.get("sorts", []))
+	if compact:
+		var key: Node = sorting.get_node_or_null("Sort")
+		if key is Control:
+			(key as Control).custom_minimum_size.x = 132.0
 	DeepUi.gap(row, 2)
 	_dots(home, row, context, s)
 	if bool(opts.get("rarity", true)):
-		var rarity := OptionButton.new()
-		rarity.focus_mode = Control.FOCUS_NONE
-		rarity.add_item("Any rarity", 0)
-		for index in range(RARITIES.size()):
-			rarity.add_item(str(RARITIES[index]).capitalize(), index + 1)
-			if str(RARITIES[index]) == str(s.rarity):
-				rarity.select(index + 1)
-		DeepUi.set_text_size(rarity, 13)
-		rarity.item_selected.connect(func(index: int) -> void:
-			DeepAudio.play("ui_tap")
-			_change(home, context, "rarity", "" if index == 0 else str(RARITIES[index - 1])))
-		row.add_child(rarity)
+		rarity_dropdown(home, row, context, s)
 	_search(home, row, context, s, compact)
 	if bool(opts.get("ghosts", false)):
 		var ghosts := CheckButton.new()
@@ -84,6 +79,9 @@ static func toolbar(home: Control, parent: Node, context: String, opts: Dictiona
 			var layout: String = str(entry[0])
 			var b := DeepUi.tab_button(row, str(entry[1]), "", str(s.layout) == layout, func() -> void: _change(home, context, "layout", layout), 13)
 			b.tooltip_text = str(entry[2])
+			## The open one is a strip of the page's own color, as the page's tab is.
+			var parts: Script = load("res://view/home/home_parts.gd")
+			parts.tab_tone(b, parts.tone_of(home))
 	return row
 
 static func toolbar_phone(home: Control, parent: Node, context: String, opts: Dictionary = {}) -> HBoxContainer:
@@ -95,14 +93,14 @@ static func toolbar_phone(home: Control, parent: Node, context: String, opts: Di
 	pick.custom_minimum_size = Vector2(DeepUi.pt(74), DeepUi.pt(30))
 	var way := _direction(home, row, context, s)
 	way.focus_mode = Control.FOCUS_NONE
-	DeepUi.ledger_button(way, DeepUi.SLATE_HI, DeepUi.LEDGER_LINE, 4)
+	DeepUi.quiet_look(way)
 	way.custom_minimum_size = Vector2(DeepUi.pt(30), DeepUi.pt(30))
 	var dots := DeepUi.hbox(row, int(DeepUi.pt(2)))
 	_dots(home, dots, context, s)
 	if bool(opts.get("rarity", false)):
 		var rarity := DeepUi.button(row, "Any rarity" if str(s.rarity).is_empty() else str(s.rarity).capitalize(), Callable(), 11)
 		rarity.focus_mode = Control.FOCUS_NONE
-		DeepUi.ledger_button(rarity, DeepUi.SLATE_HI, DeepUi.LEDGER_LINE, 4)
+		DeepUi.quiet_look(rarity)
 		rarity.custom_minimum_size.y = DeepUi.pt(30)
 		rarity.pressed.connect(func() -> void:
 			## Round the rarities, a tap a step: Any, Common, ... Transcendent, Any.
@@ -111,7 +109,7 @@ static func toolbar_phone(home: Control, parent: Node, context: String, opts: Di
 	if bool(opts.get("search", false)):
 		var loupe := DeepUi.icon_button(row, "loupe", "" if str(s.query).is_empty() else str(s.query), func() -> void: _search_panel(home, context), 11, DeepUi.ACCENT if not str(s.query).is_empty() else DeepUi.PAPER)
 		loupe.focus_mode = Control.FOCUS_NONE
-		DeepUi.ledger_button(loupe, DeepUi.SLATE_HI, DeepUi.LEDGER_LINE, 4)
+		DeepUi.quiet_look(loupe)
 		loupe.custom_minimum_size = Vector2(DeepUi.pt(30), DeepUi.pt(30))
 		loupe.tooltip_text = "Find a stone: a skill, an inclusion, a mine, a word"
 	if bool(opts.get("ghosts", false)):
@@ -143,8 +141,11 @@ static func _search_panel(home: Control, context: String) -> void:
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(shade)
 	var plate := PanelContainer.new()
-	plate.add_theme_stylebox_override("panel", DeepUi.ledger(DeepUi.LEDGER_FILL, DeepUi.ACCENT_DIM, 10, int(DeepUi.pt(8)), int(DeepUi.pt(1.5)), 4))
-	plate.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	## The kit's ink plate (verify-a, November 30, 2026; it was the old Ledger plate).
+	plate.add_theme_stylebox_override("panel", DeepUi.plate_style(null, DeepUi.pt(8), DeepUi.pt(5)))
+	## Anchored at the top left so the position worked out below holds: anchored at the centre it
+	## moved half a screen right when the layer grew to the screen's size (it stood off the edge).
+	plate.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	plate.custom_minimum_size.x = DeepUi.pt(420)
 	plate.position = Vector2((layer.get_viewport_rect().size.x - DeepUi.pt(420)) * 0.5, DeepUi.pt(16))
 	plate.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -167,10 +168,17 @@ static func _search_panel(home: Control, context: String) -> void:
 		layer.queue_free()
 		if not home.redraw([context + "_tools", context + "_stones"]):
 			home._render()
-	var done := DeepUi.button(row, "Done", close, 13)
-	DeepUi.ledger_primary(done)
+	var done := DeepUi.primary(row, "check", "Done", close, 13)
 	done.custom_minimum_size.y = DeepUi.pt(36)
 	field.text_submitted.connect(func(_text: String) -> void: close.call())
+	## The stones narrow as the words are typed, as this panel always said (verify-a, November 30,
+	## 2026: they waited for Done). Only the stones' own region is drawn again: the field stands
+	## in this layer over the page, so it keeps the focus and the keyboard. A place with no such
+	## region narrows on Done, as before.
+	field.text_changed.connect(func(text: String) -> void:
+		settings(home, context).query = text
+		home._pages[context + "_page"] = 0
+		home.redraw([context + "_stones"]))
 	layer.gui_input.connect(func(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed:
 			close.call())
@@ -190,7 +198,7 @@ static func toolbar_narrow(home: Control, parent: Node, context: String, opts: D
 	var way := _direction(home, top, context, s)
 	way.name = "Direction"
 	way.focus_mode = Control.FOCUS_NONE
-	DeepUi.ledger_button(way, DeepUi.SLATE_HI, DeepUi.LEDGER_LINE, 4)
+	DeepUi.quiet_look(way)
 	## The dots on a row of their own, each a finger wide on the phone (28 points, H2): at 18
 	## points apart a tap on one landed on its neighbour. A host may stand them at the end of a
 	## row of its own instead (`dots_into`: the phone bag's toggles, H2 round 3, November 16,
@@ -233,7 +241,7 @@ static func _sort_dropdown(home: Control, row: Node, context: String, s: Diction
 	b.focus_mode = Control.FOCUS_NONE
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.clip_text = true
-	DeepUi.ledger_button(b, DeepUi.SLATE_HI, DeepUi.LEDGER_LINE, 4)
+	DeepUi.quiet_look(b)
 	## Room on the right for the chevron.
 	for state in ["normal", "hover", "pressed", "disabled"]:
 		var style: StyleBox = b.get_theme_stylebox(state)
@@ -250,63 +258,13 @@ static func _sort_dropdown(home: Control, row: Node, context: String, s: Diction
 static func _open_sorts(home: Control, b: Button, context: String, offered: Array) -> void:
 	## The list of sorts on a plate under the button, over everything on the screen: a click on
 	## one sorts by it, a click anywhere else puts the list away. It goes when the toolbar does.
-	var view: Viewport = b.get_viewport()
-	if view == null:
-		return
-	var layer := Control.new()
-	layer.name = "SortMenu"
-	layer.theme = DeepUi.theme()
-	layer.mouse_filter = Control.MOUSE_FILTER_STOP
-	view.add_child(layer)
-	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	layer.gui_input.connect(func(event: InputEvent) -> void:
-		if event is InputEventMouseButton and event.pressed:
-			layer.queue_free())
-	## Bound to the list's own method, not a lambda holding it: once the list has gone (a pick, a
-	## click outside) the engine drops this connection, so the toolbar's rebuild calls nothing.
-	b.tree_exiting.connect(layer.queue_free, CONNECT_ONE_SHOT)
-	var plate := PanelContainer.new()
-	plate.name = "Sorts"
-	plate.add_theme_stylebox_override("panel", DeepUi.ledger(DeepUi.LEDGER_FILL, DeepUi.ACCENT_DIM, 8, 4, 2, 4))
-	plate.mouse_filter = Control.MOUSE_FILTER_STOP
-	layer.add_child(plate)
-	var list := DeepUi.vbox(plate, 0)
-	var current: String = str(settings(home, context).sort)
-	for entry in offered:
-		var key: String = str(entry[0])
-		var on: bool = key == current
-		var item := DeepUi.button(list, str(entry[1]), func() -> void:
-			if is_instance_valid(layer):
-				layer.queue_free()
-			if key != str(settings(home, context).sort):
-				_change(home, context, "sort", key), 13)
-		item.name = "Sort_" + key
-		item.focus_mode = Control.FOCUS_NONE
-		item.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		var rest := DeepUi.flat(Color(DeepUi.ACCENT, 0.16) if on else Color(0, 0, 0, 0), Color(0, 0, 0, 0), 4, 4)
-		var lit := DeepUi.flat(DeepUi.SLATE_HI, Color(0, 0, 0, 0), 4, 4)
-		for style in [rest, lit]:
-			style.content_margin_left = 10
-			style.content_margin_right = 10
-		for state in ["normal", "focus", "disabled"]:
-			item.add_theme_stylebox_override(state, rest)
-		for state in ["hover", "pressed", "hover_pressed"]:
-			item.add_theme_stylebox_override(state, lit)
-		item.add_theme_color_override("font_color", DeepUi.ACCENT_HI if on else DeepUi.PAPER)
-		item.add_theme_color_override("font_hover_color", Color.WHITE)
-		item.add_theme_font_override("font", DeepUi.bold_font())
-	## Under the button and at least as wide; over it where the screen has no room under it.
-	var at: Rect2 = b.get_global_rect()
-	var want: Vector2 = plate.get_combined_minimum_size()
-	want.x = maxf(want.x, at.size.x)
-	plate.size = want
-	var screen: Vector2 = layer.get_viewport_rect().size
-	var y: float = at.end.y + 4.0
-	if y + want.y > screen.y:
-		y = at.position.y - want.y - 4.0
-	plate.position = Vector2(clampf(at.position.x, 0.0, maxf(0.0, screen.x - want.x)), maxf(0.0, y)).round()
-	if not DeepUi.headless():
-		DeepUi.pop_in(plate, 0.0, 0.97, 0.12)
+	_open_list(b, offered, str(settings(home, context).sort), func(key: String) -> void:
+		if key != str(settings(home, context).sort):
+			_change(home, context, "sort", key), "SortMenu", "Sorts", "Sort_")
+
+static func _open_list(b: Button, offered: Array, current: String, pick: Callable, layer_name: String, plate_name: String, prefix: String) -> void:
+	## The kit's drop-down list (DeepUi.drop_list; moved there by verify-a, November 30, 2026).
+	DeepUi.drop_list(b, offered, current, pick, layer_name, plate_name, prefix)
 
 class Chevron extends Control:
 	## The mark on a drop-down: a small V pointing down to the list it opens.
@@ -315,6 +273,164 @@ class Chevron extends Control:
 	func _draw() -> void:
 		var centre: Vector2 = size * 0.5
 		draw_polyline(PackedVector2Array([centre + Vector2(-4.5, -2.0), centre + Vector2(0.0, 2.5), centre + Vector2(4.5, -2.0)]), DeepUi.MUTED, 2.0, true)
+
+# --- the Poster tools (the Vault's working area, November 27, 2026) ---------------------------------------
+
+static func swatches(home: Control, row: Node, context: String, s: Dictionary) -> HBoxContainer:
+	## The color filter as the mockup draws it (`.qfv-sw`): a leaning slate swatch a color, its dot
+	## in the middle; the picked one paper. Click one for only its stones, Shift-click to add one,
+	## click a picked one for every color again (as the dots).
+	var box := DeepUi.hbox(row, 3)
+	box.name = "Swatches"
+	for color in COLORS:
+		var swatch := Swatch.new(color, s.colors.is_empty() or s.colors.has(color), s.colors.has(color))
+		var named: String = str(DeepContent.color(color).get("name", color.capitalize()))
+		swatch.tooltip_text = DeepUi.phone_words(("Only %s and Transcendent stones" % named if color == DeepContent.OPAL else "Only %s stones" % named) + " · Shift-click to add a color" if not s.colors.has(color) else "Show every color again")
+		box.add_child(swatch)
+		var key: String = color
+		swatch.chosen.connect(func(add: bool) -> void:
+			DeepAudio.play("ui_toggle", {"volume": 0.6})
+			var now: Array = s.colors.duplicate()
+			if now.has(key):
+				now.erase(key)
+			elif add:
+				now.append(key)
+			else:
+				now = [key]
+			_change(home, context, "colors", now))
+	return box
+
+class Swatch extends Control:
+	## One color's swatch: a leaning slate plate 44 by 46 with the color's dot, paper when picked,
+	## lighter under the pointer, the dot faint when the color is filtered out.
+	signal chosen(add: bool)
+	var color: String
+	var lit: bool
+	var picked: bool
+	var _hover: bool = false
+	func _init(key: String, shown: bool, chosen_now: bool) -> void:
+		color = key
+		lit = shown
+		picked = chosen_now
+		custom_minimum_size = Vector2(44, 46) if not DeepUi.phone else Vector2(DeepUi.pt(32), DeepUi.pt(36))
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		focus_mode = Control.FOCUS_ALL
+		add_to_group(DeepUi.MARKED_GROUP)
+		mouse_entered.connect(func() -> void:
+			_hover = true
+			queue_redraw())
+		mouse_exited.connect(func() -> void:
+			_hover = false
+			queue_redraw())
+		focus_entered.connect(queue_redraw)
+		focus_exited.connect(queue_redraw)
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton and (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			accept_event()
+			chosen.emit(Input.is_key_pressed(KEY_SHIFT) or Input.is_key_pressed(KEY_CTRL))
+		elif event.is_action_pressed("ui_accept"):
+			accept_event()
+			chosen.emit(false)
+	func _draw() -> void:
+		var lean: float = 6.0
+		var fill: Color = DeepUi.PAPER if picked else (DeepUi.LINE if _hover else DeepUi.SLATE)
+		var r := Rect2(Vector2.ZERO, size)
+		var shape := PackedVector2Array([Vector2(lean, 0), Vector2(r.end.x, 0), Vector2(r.end.x - lean, r.end.y), Vector2(0, r.end.y)])
+		draw_colored_polygon(shape, fill)
+		var centre: Vector2 = size * 0.5
+		var alpha: float = 1.0 if lit else 0.3
+		var k: float = size.y / 46.0
+		if DeepUi.color_marks:
+			DeepUi.draw_color_mark(self, centre, 9.0 * k, color, false, false, alpha)
+		elif color == DeepContent.OPAL:
+			for i in range(12):
+				draw_arc(centre, 5.0 * k, TAU * float(i) / 12.0, TAU * float(i + 1) / 12.0, 4, Color(DeepUi.rainbow_at(float(i) / 11.0, 0.62), alpha), 8.0 * k)
+		else:
+			draw_circle(centre, 9.0 * k, Color(DeepUi.color(color), alpha), true, -1.0, true)
+		if has_focus() and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			var ring := shape.duplicate()
+			ring.append(shape[0])
+			draw_polyline(ring, DeepUi.INK if picked else DeepUi.PAPER, 2.0, true)
+
+static func unfound_switch(home: Control, row: Node, context: String, s: Dictionary) -> CheckButton:
+	## Unfound (the mockup's `.qfv-toggle`): the places of the skills not kept yet, shown or not, on
+	## a leaning slate key with the theme's switch.
+	var ghosts := CheckButton.new()
+	ghosts.name = "Unfound"
+	ghosts.text = "Unfound"
+	ghosts.tooltip_text = "Show the places of the skills you have not kept yet"
+	ghosts.button_pressed = bool(s.ghosts)
+	ghosts.focus_mode = Control.FOCUS_ALL
+	ghosts.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	DeepUi.set_text_size(ghosts, 15)
+	ghosts.add_theme_font_override("font", DeepUi.bold_font())
+	var rest := DeepUi.poster_box(DeepUi.SLATE, Color(0, 0, 0, 0), 0.0, 7.0, 0.0)
+	rest.content_margin_left = 16
+	rest.content_margin_right = 12
+	var lit: DeepUi.PosterBox = rest.duplicate()
+	lit.fill = DeepUi.LINE
+	for state in ["normal", "pressed", "disabled"]:
+		ghosts.add_theme_stylebox_override(state, rest)
+	for state in ["hover", "hover_pressed"]:
+		ghosts.add_theme_stylebox_override(state, lit)
+	ghosts.add_theme_stylebox_override("focus", DeepUi.focus_box(7.0, 3.0))
+	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		ghosts.add_theme_color_override(key, DeepUi.PAPER)
+	ghosts.custom_minimum_size.y = 46 if not DeepUi.phone else DeepUi.pt(36)
+	ghosts.toggled.connect(func(on: bool) -> void: _change(home, context, "ghosts", on))
+	row.add_child(ghosts)
+	return ghosts
+
+static func _drop(row: Node, words: String, tip: String) -> Button:
+	## The kit's drop-down key (DeepUi.drop_key; moved there by verify-a, November 30, 2026).
+	return DeepUi.drop_key(row, words, tip)
+
+static func sort_controls(home: Control, row: Node, context: String, s: Dictionary, only: Array = []) -> HBoxContainer:
+	## The sort as a Poster drop-down ("Sort: Grade") and its direction beside it.
+	var box := DeepUi.hbox(row, 4)
+	var offered: Array = SORTS.filter(func(entry: Array) -> bool: return only.is_empty() or only.has(str(entry[0])))
+	var named: String = "Grade"
+	for entry in offered:
+		if str(entry[0]) == str(s.sort):
+			named = str(entry[1])
+	var b := _drop(box, "Sort: " + named, "Sort by")
+	b.name = "Sort"
+	b.custom_minimum_size.x = DeepUi.pt(96) if DeepUi.phone else 168.0
+	b.pressed.connect(func() -> void: _open_sorts(home, b, context, offered))
+	var way := DeepUi.quiet_button(box, "fall" if bool(s.desc) else "rise", "", func() -> void: _change(home, context, "desc", not bool(s.desc)), false, 15)
+	way.name = "Direction"
+	way.tooltip_text = "Highest first · press for lowest first" if bool(s.desc) else "Lowest first · press for highest first"
+	way.custom_minimum_size = Vector2(44, 40) if not DeepUi.phone else Vector2(DeepUi.pt(36), DeepUi.pt(36))
+	return box
+
+static func rarity_dropdown(home: Control, row: Node, context: String, s: Dictionary) -> Button:
+	## The rarity as a Poster drop-down: Any rarity, then each rarity on its own.
+	var b := _drop(row, "Any rarity" if str(s.rarity).is_empty() else str(s.rarity).capitalize(), "Only stones of one rarity")
+	b.name = "Rarity"
+	b.custom_minimum_size.x = DeepUi.pt(90) if DeepUi.phone else 150.0
+	var offered: Array = [["", "Any rarity"]]
+	for key in RARITIES:
+		offered.append([str(key), str(key).capitalize()])
+	b.pressed.connect(func() -> void:
+		_open_list(b, offered, str(s.rarity), func(key: String) -> void:
+			if key != str(settings(home, context).rarity):
+				_change(home, context, "rarity", key), "RarityMenu", "Rarities", "Rarity_"))
+	return b
+
+static func layout_toggle(home: Control, row: Node, context: String, s: Dictionary) -> HBoxContainer:
+	## Grid or list: two small tabs, the open one paper.
+	var box := DeepUi.hbox(row, 3)
+	for entry in [["grid", "gem", "Grid: the stones as tiles"], ["list", "ladder", "List: the stones as rows, a column for each thing they are sorted by"]]:
+		var layout: String = str(entry[0])
+		var b := DeepUi.tab_button(box, str(entry[1]), "", str(s.layout) == layout, func() -> void:
+			if str(settings(home, context).layout) != layout:
+				_change(home, context, "layout", layout), 15)
+		b.name = "Layout_" + layout
+		b.tooltip_text = str(entry[2])
+		b.custom_minimum_size = Vector2(44, 40)
+	return box
 
 static func _sorter(home: Control, row: Node, context: String, s: Dictionary, compact: bool, only: Array) -> OptionButton:
 	## The sort, as a drop-down. `only` names the sorts offered (every one when empty).
@@ -520,6 +636,14 @@ static func table(home: Control, parent: Node, stones: Array, opts: Dictionary =
 	box.name = "StoneTable"
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var widths: Array = [["name", "Stone", 200], ["grade", "Grade", 104], ["carat", "Carat", 56], ["cut", "Cut", 124], ["clarity", "Clarity", 100], ["worth", "Worth", 56], ["", "Inside", 0], ["mine", "Found", 130], ["found", "When", 84], ["", "In", 76]]
+	## `compact` (the Vault's working area, 748 wide beside the stone on show): the columns a
+	## stone's rank is read in, and a last one that is whatever the list is sorted on (where it was
+	## found, when) or else whose sockets hold it. What is inside it is on the panel.
+	var compact: bool = bool(opts.get("compact", false))
+	var last: String = str(s.sort) if str(s.sort) in ["mine", "found"] else "in"
+	if compact:
+		widths = [["name", "Stone", 0], ["grade", "Grade", 100], ["carat", "Carat", 50], ["cut", "Cut", 108], ["clarity", "Clarity", 90], ["worth", "Worth", 50]]
+		widths.append(["mine", "Found", 118] if last == "mine" else (["found", "When", 92] if last == "found" else ["", "In", 60]))
 	## The headings sit in a pad as deep as a row's, so they line up over their columns.
 	var head_pad := DeepUi.panel(box, Color(0, 0, 0, 0), Color(0, 0, 0, 0), 6, 4)
 	var head := DeepUi.hbox(head_pad, 10)
@@ -573,7 +697,9 @@ static func table(home: Control, parent: Node, stones: Array, opts: Dictionary =
 		panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		var row := DeepUi.hbox(panel, 10)
 		var name_cell := DeepUi.hbox(row, 8)
-		name_cell.custom_minimum_size.x = 200
+		name_cell.custom_minimum_size.x = 150 if compact else 200
+		if compact:
+			name_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		StoneCard.mini(name_cell, stone, 34)
 		var name_label := DeepUi.label(name_cell, DeepUi.skill_name(stone), 14, DeepUi.PAPER)
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -583,20 +709,22 @@ static func table(home: Control, parent: Node, stones: Array, opts: Dictionary =
 			DeepUi.chip(name_cell, "NEW", StoneCard.PIP_NEW, 10).name = "New"
 		var grade: Dictionary = DeepStone.grade(stone)
 		## Each cell held to its heading's width (X12), so the values stand under their headings.
-		_fixed(DeepUi.label(row, "%s · %d" % [str(DeepStone.TIER_NAMES.get(str(grade.tier), grade.tier)), int(grade.score)], 13, DeepUi.tier_color(str(grade.tier))), 104)
-		_fixed(DeepUi.label(row, "%d ct" % int(stone.get("carat", 1)), 14, DeepUi.PAPER), 56)
+		_fixed(DeepUi.label(row, "%s · %d" % [str(DeepStone.TIER_NAMES.get(str(grade.tier), grade.tier)), int(grade.score)], 13, DeepUi.tier_color(str(grade.tier))), 100 if compact else 104)
+		_fixed(DeepUi.label(row, "%d ct" % int(stone.get("carat", 1)), 14, DeepUi.PAPER), 50 if compact else 56)
 		var cut_cell := DeepUi.hbox(row, 6)
-		cut_cell.custom_minimum_size.x = 124
+		cut_cell.custom_minimum_size.x = 108 if compact else 124
+		cut_cell.clip_contents = compact
 		cut_cell.add_child(StoneCard.Pips.new(int(stone.get("cut", 0)) + 1, DeepContent.cuts().size(), 6.0, StoneCard.TileTags.CUT_TONE))
 		_fixed(DeepUi.label(cut_cell, DeepContent.cut_name(int(stone.get("cut", 0))), 13, DeepUi.MUTED), 0)
-		_fixed(DeepUi.label(row, DeepContent.clarity_name(int(stone.get("clarity", 0))), 13, DeepUi.MUTED), 100)
+		_fixed(DeepUi.label(row, DeepContent.clarity_name(int(stone.get("clarity", 0))), 13, DeepUi.MUTED), 90 if compact else 100)
 		## Worth is a sort, so it is a column too: a list sorted by it shows what it was sorted on.
-		_fixed(DeepUi.label(row, "%d" % DeepStone.value(stone), 13, DeepUi.ACCENT), 56)
-		var inside: Array = stone.get("inclusions", []).map(func(k: Variant) -> String: return str(DeepContent.inclusion(str(k)).get("name", k)))
-		var inside_label := DeepUi.label(row, ", ".join(inside) if not inside.is_empty() else "–", 12, DeepUi.MUTED)
-		inside_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		inside_label.clip_text = true
-		inside_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_fixed(DeepUi.label(row, "%d" % DeepStone.value(stone), 13, DeepUi.ACCENT), 50 if compact else 56)
+		if not compact:
+			var inside: Array = stone.get("inclusions", []).map(func(k: Variant) -> String: return str(DeepContent.inclusion(str(k)).get("name", k)))
+			var inside_label := DeepUi.label(row, ", ".join(inside) if not inside.is_empty() else "–", 12, DeepUi.MUTED)
+			inside_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			inside_label.clip_text = true
+			inside_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		var provenance: Dictionary = stone.get("provenance", {}) if stone.get("provenance", null) is Dictionary else {}
 		var where: String = DeepContent.mine_name(str(provenance.get("mine", ""))) if not str(provenance.get("mine", "")).is_empty() else "–"
 		## A Geode or a contract stone was rolled at a depth's luck, not found on that floor.
@@ -604,18 +732,21 @@ static func table(home: Control, parent: Node, stones: Array, opts: Dictionary =
 			where += " · %d" % int(provenance.depth)
 		if int(provenance.get("hazard", 0)) > 0:
 			where += " · H%d" % int(provenance.hazard)
-		var where_label := DeepUi.label(row, where, 12, DeepUi.MUTED)
-		where_label.custom_minimum_size.x = 130
-		where_label.clip_text = true
-		where_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		_fixed(DeepUi.label(row, str(provenance.get("date", "–")), 12, DeepUi.DIM), 84)
-		var in_cell := DeepUi.hbox(row, 3)
-		in_cell.custom_minimum_size.x = 76
-		in_cell.clip_contents = true
-		for character in wearing.get(skill, []):
-			var face := Roster.Portrait.new(str(character), Vector2(22, 22), false, false, false, Roster.worn_stone(home.profile, str(character)))
-			face.tooltip_text = "In %s's sockets" % DeepContent.character_title(str(character))
-			in_cell.add_child(face)
+		if not compact or last == "mine":
+			var where_label := DeepUi.label(row, where, 12, DeepUi.MUTED)
+			where_label.custom_minimum_size.x = 118 if compact else 130
+			where_label.clip_text = true
+			where_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		if not compact or last == "found":
+			_fixed(DeepUi.label(row, str(provenance.get("date", "–")), 12, DeepUi.DIM), 92 if compact else 84)
+		if not compact or last == "in":
+			var in_cell := DeepUi.hbox(row, 3)
+			in_cell.custom_minimum_size.x = 60 if compact else 76
+			in_cell.clip_contents = true
+			for character in wearing.get(skill, []):
+				var face := Roster.Portrait.new(str(character), Vector2(22, 22), false, false, false, Roster.worn_stone(home.profile, str(character)))
+				face.tooltip_text = "In %s's sockets" % DeepContent.character_title(str(character))
+				in_cell.add_child(face)
 		var on_pick: Callable = opts.get("on_pick", Callable())
 		if on_pick.is_valid():
 			var picked_stone: Dictionary = stone
@@ -637,7 +768,13 @@ static func _fixed(label: Label, width: float) -> Label:
 	return label
 
 static func _row_style(picked: bool, index: int) -> StyleBoxFlat:
-	return DeepUi.flat(Color(DeepUi.ACCENT, 0.12) if picked else Color(1, 1, 1, 0.025 if index % 2 == 0 else 0.0), DeepUi.ACCENT if picked else Color(0, 0, 0, 0), 6, 4)
+	## The Facet look: banded rows, no outline; the one picked lit slate with a hard bar of the
+	## accent down its left edge (inside its padding, so it stands no wider).
+	var style := DeepUi.flat(DeepUi.SLATE_HI if picked else Color(1, 1, 1, 0.025 if index % 2 == 0 else 0.0), Color(0, 0, 0, 0), 0, 4)
+	if picked:
+		style.border_color = DeepUi.ACCENT
+		style.border_width_left = 4
+	return style
 
 static func repick(holder: Node, was: String, now: String) -> bool:
 	## A row picked in the list: the old row and the new one restyled where they stand, the

@@ -6,7 +6,7 @@
 //        [--stones first|all|RAMPART,RENOWN] [--kit auto|lean|standard|rich|peak|0..7] [--hazard N]
 //        [--workers N] [--seed 1] [--plant SKILL] [--carat N] [--cut N] [--clarity N] [--sockets N]
 //        [--vault N] [--opal-pct N] [--plant-pct N] [--rift-wardens N] [--pack <file>] [--trace]
-//        [--gem-seeds N] [--through N] [--no-dice-work]
+//        [--gem-seeds N] [--through N] [--no-dice-work] [--fork random]
 //   node tools/balance/delve.mjs gems [name] [--seeds 120]
 //   node tools/balance/delve.mjs report [name]
 //   node tools/balance/delve.mjs fights [name] [--foe THE_REGENT] [--lost] [--limit 5]
@@ -78,7 +78,7 @@ const GEM_TAG = 'g.';
 const GEM_SEEDS_FROM = 100000;
 
 const args = process.argv.slice(2);
-const valued = new Set(['seeds', 'mines', 'delvers', 'stones', 'kit', 'hazard', 'workers', 'seed', 'plant', 'carat', 'cut', 'clarity', 'sockets', 'vault', 'opal-pct', 'plant-pct', 'rift-wardens', 'pack', 'target', 'gem-seeds', 'foe', 'limit', 'through']);
+const valued = new Set(['seeds', 'mines', 'delvers', 'stones', 'kit', 'hazard', 'workers', 'seed', 'plant', 'carat', 'cut', 'clarity', 'sockets', 'vault', 'opal-pct', 'plant-pct', 'rift-wardens', 'pack', 'target', 'gem-seeds', 'foe', 'limit', 'through', 'fork']);
 const option = (name) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : undefined; };
 const number = (name, fallback) => (option(name) === undefined ? fallback : Number(option(name)));
 const flag = (name) => args.includes(`--${name}`);
@@ -172,6 +172,7 @@ function jobsFor(kits, { stones = String(option('stones') || 'all'), seeds = Mat
 					if (flag('trace')) job.trace = true;
 					if (option('through') !== undefined) job.through = number('through') | 0;
 					if (flag('no-dice-work')) job.dice_work = false;
+					if (option('fork') !== undefined) job.fork = String(option('fork'));
 					jobs.push(job);
 				}
 			}

@@ -490,7 +490,9 @@ static func ledger_panel(parent: Control, rect: Rect2) -> Control:
 	panel.position = rect.position
 	panel.size = rect.size
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	var style: StyleBoxFlat = DeepUi.ledger(DeepUi.LEDGER_FILL, DeepUi.LEDGER_LINE, 10, 0, 3, 4)
+	## The Poster's ink plate with a hard shadow in the Void's shade (verify-b, November 30, 2026:
+	## the old thin-outlined ledger plate).
+	var style: StyleBox = DeepUi.plate_style(DeepUi.VOID, 0.0, 8.0)
 	panel.draw.connect(func() -> void: panel.draw_style_box(style, Rect2(Vector2.ZERO, panel.size)))
 	parent.add_child(panel)
 	return panel
@@ -684,7 +686,12 @@ class RidersPopout extends Control:
 		button.text = "‹" if direction < 0 else "›"
 		button.add_theme_font_override("font", DeepUi.bold_font())
 		button.add_theme_font_size_override("font_size", int(VoidMarks.POP_BUTTON * 0.45))
-		DeepUi.ledger_button(button, DeepUi.SLATE_HI, DeepUi.LEDGER_LINE, 4)
+		## The kit's quiet slab: slate, lighter under the pointer, the paper ring for the focus.
+		for state in ["normal", "disabled"]:
+			button.add_theme_stylebox_override(state, DeepUi.poster_box(DeepUi.SLATE, Color(0, 0, 0, 0), 0.0, 4.0, 0.0))
+		for state in ["hover", "pressed", "hover_pressed"]:
+			button.add_theme_stylebox_override(state, DeepUi.poster_box(DeepUi.SLATE_HI, Color(0, 0, 0, 0), 0.0, 4.0, 0.0))
+		button.add_theme_stylebox_override("focus", DeepUi.focus_box(4.0))
 		button.custom_minimum_size = Vector2(VoidMarks.POP_BUTTON, VoidMarks.POP_BUTTON)
 		button.size = button.custom_minimum_size
 		button.position = centre - button.size * 0.5

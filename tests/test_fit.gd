@@ -47,6 +47,7 @@ func _init() -> void:
 	await _workshop(app)
 	await _menu(app)
 	await _inspector()
+	await _conquest_fork(app)
 	await _worn_home(app)
 	await _enemy_panels()
 	await _appraisals(app)
@@ -58,6 +59,84 @@ func _init() -> void:
 	for failure in failures:
 		printerr("FAIL: " + str(failure))
 	quit(0 if failures.is_empty() else 1)
+
+# --- the run's fork: the beaten mine's sheet (review page S1-S3) ----------------------------------
+
+func _fork_cases(profile: Dictionary) -> Array:
+	## The sheet as the rules leave it at each boss's hall of a run walked down by them: after the
+	## Quarry (mine II to choose), after mine II (mine III), after mine III (the run won, the Rift
+	## on offer), and a party whose second seat has named a mine. [what, view].
+	var Sheet: Script = load("res://view/inspect/conquest_sheet.gd")
+	var mine: Dictionary = profile.duplicate(true)
+	var out: Array = []
+	for party in [false, true]:
+		var players: Array = [{"id": "p0", "character": "ARDOR", "name": "Player"}]
+		if party:
+			players.append({"id": "p1", "character": "VESPER", "name": "Guest With A Long Name"})
+		var run: Dictionary = DeepDescent.new_run({"seed": 4242, "players": players})
+		for stage in range(1 if party else DeepDescent.run_mines()):
+			var bottom: int = int(DeepDescent.mine_of(run).get("depth", 16))
+			run.phase = "landing"
+			run.depth = bottom
+			run.records.deepest = bottom
+			run.records.boss = true
+			run.landing = {"depth": bottom, "warden_next": true, "cleared": true, "respites": {}}
+			var unlocked: Array = DeepProfile.grant_conquest(mine, str(run.mine), 0, DeepDescent.run_slot(run))
+			if party:
+				run.players[1].choice = "descend"
+				run.players[1].via = str(DeepDescent.fork_offers(run)[-1])
+				run.players[1].seat = 1
+			var view: Dictionary = Sheet.view_of(run, mine, {"unlocked": unlocked, "purse": DeepEconomy.conquest_purse(str(run.mine))}, "p0")
+			out.append(["the fork after %s%s" % [DeepContent.mine_name(str(run.mine)), " in a party" if party else ""], view])
+			if stage < DeepDescent.run_mines() - 1:
+				## The longest of the mines on offer, to go on into.
+				var into: String = str(DeepDescent.fork_offers(run)[0])
+				DeepDescent._push_on(run, DeepDescent.streams_of(run), into)
+	return out
+
+func _conquest_fork(app: Control) -> void:
+	## The run's column and the chosen mine's page keep to the sheet: the column to its 400 by 560,
+	## the page to its 720 by 560 (the sheet never scrolls on the desk); a card pressed reads its
+	## mine; the dig button names it.
+	var Sheet: Script = load("res://view/inspect/conquest_sheet.gd")
+	for case in _fork_cases(app.profile):
+		var what: String = str(case[0])
+		var view: Dictionary = case[1]
+		var holder := HBoxContainer.new()
+		holder.add_theme_constant_override("separation", 24)
+		screen.add_child(holder)
+		var stage := Control.new()
+		stage.custom_minimum_size = Vector2(Sheet.ROUTE_WIDTH, Sheet.PAGE_HEIGHT)
+		holder.add_child(stage)
+		var page := DeepUi.vbox(holder, 0)
+		var picked: Array = []
+		var rows: Control = Sheet.route(stage, view, func(key: String) -> void: picked.append(key))
+		Sheet.below(page, view)
+		await _fits(holder, what)
+		var column: Vector2 = rows.get_combined_minimum_size()
+		check(column.x <= Sheet.ROUTE_WIDTH + 0.5 and column.y <= Sheet.PAGE_HEIGHT + 0.5, "%s: the run's column keeps to %dx%d (%dx%d)" % [what, int(Sheet.ROUTE_WIDTH), int(Sheet.PAGE_HEIGHT), int(column.x), int(column.y)])
+		var said: Vector2 = page.get_combined_minimum_size()
+		check(said.x <= Sheet.PAGE_WIDTH + 0.5 and said.y <= Sheet.PAGE_HEIGHT + 0.5, "%s: the mine's page keeps to %dx%d (%dx%d)" % [what, int(Sheet.PAGE_WIDTH), int(Sheet.PAGE_HEIGHT), int(said.x), int(said.y)])
+		var offers: Array = view.get("offers", [])
+		check(not offers.is_empty() and offers.all(func(k: Variant) -> bool: return stage.find_child("Offer_" + str(k), true, false) != null), "%s: a card for each mine on offer (%s)" % [what, str(offers)])
+		if bool(view.get("won", false)):
+			check(offers == [DeepDescent.endless_mine()] and Sheet.dig_words(view) == "Descend into the Rift" and page.find_child("Wardens", true, false) != null,
+				"%s: the Rift alone, its Wardens named, the button says Descend into the Rift" % what)
+			check(not view.get("unseen", []).is_empty() and page.find_child("Gems", true, false).get_child_count() == mini(Sheet.RIFT_GEMS, view.unseen.size()), "%s: the gems not found this run" % what)
+		else:
+			check(offers.size() == int(DeepContent.constant("fork_offers", 2)) and Sheet.dig_words(view) == "Dig into %s" % Sheet.short_name(str(view.pick)), "%s: %d mines on offer, the button names the one read" % [what, offers.size()])
+			var other: Control = stage.find_child("Offer_" + str(offers[-1]), true, false)
+			if other != null and str(view.pick) != str(offers[-1]):
+				var release := InputEventMouseButton.new()
+				release.button_index = MOUSE_BUTTON_LEFT
+				release.pressed = false
+				other.gui_input.emit(release)
+				check(picked == [str(offers[-1])], "%s: a card pressed reads its mine (%s)" % [what, str(picked)])
+		if view.get("picks", {}).size() > 0:
+			var seat: Variant = view.picks.values()[0][0]
+			check(int(seat.get("seat", -1)) == 1 and not bool(seat.get("me", true)), "%s: the other seat's pick stands on its card" % what)
+		holder.free()
+	await process_frame
 
 # --- the workshop ------------------------------------------------------------------------------
 
@@ -81,9 +160,15 @@ func _workshop(app: Control) -> void:
 	var rename: Node = home.find_child("Rename", true, false)
 	check(rename is Button, "the profile page offers to change the name")
 	if rename is Button:
+		## The name is changed in place on the page (November 27, 2026).
 		(rename as Button).pressed.emit()
-		await _fits(app.menu, "the player name editor")
-		app.menu.close()
+		await _fits(screen, "the profile page with its name editor open, a long name in it")
+		check(home.find_child("NameField", true, false) is LineEdit, "Change name opens the editor in place")
+		home.open("descend")
+	app.menu.open(app.settings, {"in_run": false, "host": true, "solo": true, "player_name": "W".repeat(DeepProfile.NAME_LIMIT)})
+	app.menu.edit_player_name()
+	await _fits(app.menu, "the menu's player name sheet")
+	app.menu.close()
 	app._rename_player(player_name)
 	home.refresh(app.profile, lobby, "hosting", true, app.session.local_id, false, app.settings, "109775241234567890")
 	for tab in ["descend", "delvers", "vault", "market", "bestiary", "profile"]:
@@ -551,22 +636,17 @@ func _worn_home(app: Control) -> void:
 	solo.daily = ""
 	for key in DeepContent.mines_in_order():
 		app.profile.mines[str(key)].merge({"unlocked": true, "boss": not DeepContent.is_endless(str(key)), "deepest": DeepContent.mine_bottom(str(key)), "runs": 99}, true)
-	var deep_starts: Array = []
-	for mine_key in DeepContent.mines_in_order().slice(1):
-		for starter in _head_starters():
-			deep_starts.append([str(mine_key), starter])
-	for deep_start in deep_starts:
-		var deepest: String = str(deep_start[0])
-		var pair: Array = deep_start[1]
+	## Every run starts at the Quarry (December 2026): with every mine beaten and the lobby set
+	## to a deeper one, the way down still offers no deep start, and the record of mines fits.
+	for pair in _head_starters():
 		app.profile.current_character = str(pair[0])
 		app.profile.characters[str(pair[0])].birthstone = str(pair[1])
-		solo.mine = deepest
+		solo.mine = "GEODE"
 		home.refresh(app.profile, solo, "hosting", true, app.session.local_id, true, app.settings, "")
 		home.open("descend")
-		await _fits(screen, "the way down to %s in %s" % [deepest, str(pair[1])])
-		var start: Node = home.find_child("StartWith", true, false)
-		var start_said: Node = start.find_child("Value", true, false) if start != null else null
-		check(start_said is Label and (start_said as Label).text.contains(" and "), "the way down to %s says what %s opens with" % [deepest, str(pair[1])])
+		await _fits(screen, "the way down with every mine beaten, in %s" % str(pair[1]))
+		check(home.find_child("StartWith", true, false) == null and home.find_child("Records", true, false) != null and home.find_child("Route", true, false) != null,
+			"the way down in %s offers no deep start: every run's route and the record of mines beaten" % str(pair[1]))
 	app.profile.current_character = str(kept.current)
 	## The day's seam lending a variant, and borrowing another delver's stone.
 	for borrowed in [false, true]:
@@ -976,8 +1056,17 @@ func _run(app: Control) -> void:
 		descent.show_state(won)
 		await _fits(screen, "the spoils of %s" % ("an elite" if elite else "a fight"))
 		var spoils_row: Node = descent._page_holder.find_child("SpoilsRow", true, false)
-		check(spoils_row != null and spoils_row.get_children().filter(func(c: Node) -> bool: return c is PanelContainer).size() == 3, "the spoils lay out three cards in one row")
+		## The poster's spoils (November 27, 2026): three headed cards, Skip in the corner until
+		## one is chosen, then the green Onward in its place and the chosen card taken.
+		check(spoils_row != null and spoils_row.get_children().filter(func(c: Node) -> bool: return c is DeepUi.HeadedCard).size() == 3, "the spoils lay out three cards in one row")
 		check(descent._way_out_key != null and is_instance_valid(descent._way_out_key) and str(descent._way_out_key.get_meta("way_out", "")) == "Skip", "and Skip in the corner")
+		descent._spoils_choose(0)
+		await _fits(screen, "the spoils of %s, a card chosen" % ("an elite" if elite else "a fight"))
+		var chosen: Array = spoils_row.get_children().filter(func(c: Node) -> bool: return c is DeepUi.HeadedCard).map(func(c: Node) -> String: return str(c.state))
+		check(chosen == ["taken", "passed", "passed"] and str(descent._way_out_key.get_meta("way_out", "")) == "Onward" and descent._main_button == descent._way_out_key,
+			"a chosen card is taken, the others passed, and Onward stands in Skip's corner as the main action: %s" % str(chosen))
+		descent._spoils_choose(0)
+		check(str(descent._way_out_key.get_meta("way_out", "")) == "Skip", "put back, Skip is in the corner again")
 	## The Warden's hoard (review card R2): read stones as cards along the bottom, the opal raw.
 	var hall: Dictionary = run.duplicate(true)
 	hall.depth = 8
@@ -1597,6 +1686,12 @@ func _bestiary(app: Control) -> void:
 		home._bestiary_pick = str(key)
 		home._bestiary_leaf = 0
 		home.open("bestiary", true)
+		## Its phases are on its field notes, the card's Notes page (the Poster Bestiary, November 27, 2026).
+		await process_frame
+		var notes: Node = home.find_child("Leaf_Notes", true, false)
+		check(notes is Button, "%s's card has a Notes page" % str(key))
+		if notes is Button:
+			(notes as Button).pressed.emit()
 		await _fits(screen, "the bestiary on %s, its phases shown" % str(key))
 		check(home.find_child("BestiaryPhases", true, false) != null, "%s seen to rise shows its phases" % str(key))
 		app.profile.bestiary[str(key)].erase("risen")

@@ -101,11 +101,18 @@ func _thumb(control: Control, edge: float) -> Control:
 func _words(text: String, font_size: int, tone: Color) -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_override("font", DeepUi.title_font(font_size))
+	## The Poster's display words: leaning capitals over a hard shadow of the Void's deep.
+	l.uppercase = true
+	l.add_theme_font_override("font", DeepUi.display_font())
 	l.add_theme_font_size_override("font_size", font_size)
 	l.add_theme_color_override("font_color", tone)
 	l.add_theme_color_override("font_outline_color", Color(CORE, 0.95))
-	l.add_theme_constant_override("outline_size", maxi(6, font_size / 6))
+	l.add_theme_constant_override("outline_size", maxi(4, font_size / 10))
+	l.add_theme_color_override("font_shadow_color", DeepUi.VOID_DEEP)
+	l.add_theme_constant_override("shadow_offset_x", maxi(2, font_size / 12))
+	l.add_theme_constant_override("shadow_offset_y", maxi(2, font_size / 12))
+	if not DeepUi.headless():
+		l.material = DeepUi.lean_material()
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.modulate.a = 0.0
 	l.z_index = 3

@@ -9,6 +9,8 @@ const GemIcons = preload("res://view/gems/gem_icons.gd")
 
 ## Where the bestiary keeps every creature's baked picture.
 const PORTRAITS: String = "res://view/creatures/portraits/"
+## A foe's color in the Poster look (the kit's coral): its name's shadow.
+const FOE := DeepUi.CORAL_SHADOW
 
 static func signature(key: String) -> Array:
 	## Its two signature moves: its trick (the move that is neither a blow nor a guard it shows
@@ -77,7 +79,7 @@ static func fill(box: Control, key: String, state: Dictionary, depth: int, width
 	## the mark its dice show for it and what it does.
 	var phone: bool = DeepUi.phone
 	var def: Dictionary = DeepContent.creature(key)
-	var tone: Color = DeepUi.CHAMBER_colorS.get("warden", DeepUi.BAD)
+	var tone: Color = DeepUi.CORAL
 	var head := DeepUi.hbox(box, int(DeepUi.pt(5)) if phone else 10)
 	head.name = "WardenHead"
 	var face := Face.new(key, DeepUi.pt(26) if phone else 52.0, tone)
@@ -86,7 +88,8 @@ static func fill(box: Control, key: String, state: Dictionary, depth: int, width
 	var named := DeepUi.vbox(head, 0)
 	named.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	named.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	DeepUi.title(named, str(def.get("name", key.capitalize())), 15 if phone else 20, tone.lightened(0.3))
+	## Its name in the display face over a hard shadow of the foe's coral (the Facet look).
+	DeepUi.facet_name(named, str(def.get("name", key.capitalize())), 15 if phone else 20, DeepUi.PAPER, FOE)
 	DeepUi.label(named, role_words(state, depth), 11 if phone else 12, DeepUi.MUTED)
 	var mine: Dictionary = DeepDescent.mine_of(state)
 	for move in signature(key):
@@ -102,7 +105,7 @@ static func fill(box: Control, key: String, state: Dictionary, depth: int, width
 		var mark_name: String = str(move.get("mark", ""))
 		if not mark_name.is_empty() and FaceMarks.known(mark_name):
 			mark.texture = FaceMarks.texture(mark_name)
-		mark.modulate = DeepUi.BAD.lightened(0.25) if str(move.get("kind", "")) == "attack" else DeepUi.ACCENT
+		mark.modulate = DeepUi.CORAL_HI if str(move.get("kind", "")) == "attack" else DeepUi.GOLD_HI
 		line.add_child(mark)
 		var said := DeepUi.vbox(line, 0)
 		said.size_flags_horizontal = Control.SIZE_EXPAND_FILL

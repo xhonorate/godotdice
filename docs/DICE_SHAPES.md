@@ -27,6 +27,15 @@ dice are unchanged, so the unusual sizes require deliberate tier changes.
 | d60 | Pentakis dodecahedron (dual of a truncated icosahedron) | 60 congruent triangles | 60 |
 | d100 | Faceted sphere | 100 flat polygonal faces | 388 |
 
+Since the Poster dice (November 27, 2026; `docs/DICE.md` §7):
+
+- A plain or creature d6 is drawn on a rounded solid (`DiceGeometry.rounded`): radius 0.17, 8 bands an edge,
+  about 1750 triangles, made once.
+- Every other shape keeps its sharp solid. A flat die's faces are colored per pixel from these solids' planes for
+  every shape of 20 surfaces or fewer.
+- Each shape is framed by its own rest silhouette (`DiceView.rest_extent`), so a d2 and a d100 fill their cells
+  alike.
+
 The faceted spheres are intersections of tangent planes sampled in opposite pairs
 around a sphere. Their faces vary slightly in area. Rolling remains uniform over
 the die's face data: the deterministic simulation chooses the result, and the view

@@ -23,10 +23,12 @@ static func standing(home: Control, id: String) -> Array:
 	return ["hourglass", DeepUi.MUTED, "not ready"]
 
 static func dock(home: Control, bar: HBoxContainer) -> void:
+	## The party in the old top bar, kept for a page that has not moved into the Poster shell yet
+	## (SHELL.md part 2): everyone's face with their standing, and how many are ready.
 	var holder := PanelContainer.new()
-	var rest := DeepUi.flat(Color(0, 0, 0, 0), Color(DeepUi.LINE, 0.8) if not home._party_open else DeepUi.ACCENT, 8, 4)
-	rest.content_margin_left = 6
-	rest.content_margin_right = 6
+	var rest := DeepUi.slab(DeepUi.SLATE_HI, Color(0, 0, 0, 0) if not home._party_open else DeepUi.ACCENT, 4, 3)
+	rest.content_margin_left = 12
+	rest.content_margin_right = 14
 	holder.add_theme_stylebox_override("panel", rest)
 	holder.mouse_filter = Control.MOUSE_FILTER_STOP
 	holder.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -43,7 +45,6 @@ static func dock(home: Control, bar: HBoxContainer) -> void:
 		face.custom_minimum_size = Vector2(32, 32)
 		face.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(face)
-		## Lit by the Birthstone they go down in: two of one delver in a party are told apart.
 		face.add_child(Roster.Portrait.new(str(member.get("character", DeepContent.starter_character())), Vector2(32, 32), false, false, false, _stone_of(home, str(id))))
 		var dot := DeepUi.icon(face, str(mark[0]), 13, mark[1])
 		dot.position = Vector2(20, 19)
@@ -58,6 +59,121 @@ static func dock(home: Control, bar: HBoxContainer) -> void:
 			home._party_open = not home._party_open
 			home._showcase_of = ""
 			home._render())
+
+## The four seats at the top right of every place (Poster, November 27, 2026): yours first, then a
+## member's face in each seat taken, then a plus for each one open. Any seat opens the party.
+const SEATS: int = 4
+const SEAT: float = 48.0
+
+static func seats(home: Control, bar: Control, right: float = 1576.0, top: float = 22.0) -> Control:
+	## The seats as a row whose right end is at `right`. Named "PartyDock": a press on it is the
+	## party's own opener (`_on_opener`).
+	var row := HBoxContainer.new()
+	row.name = "PartyDock"
+	row.add_theme_constant_override("separation", 8)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_child(row)
+	var order: Array = home.lobby.get("order", [])
+	var ids: Array = order.duplicate()
+	## Yours first, whoever hosts.
+	if ids.has(home.local_id):
+		ids.erase(home.local_id)
+		ids.push_front(home.local_id)
+	elif ids.is_empty():
+		ids = [home.local_id]
+	for index in range(SEATS):
+		var id: String = str(ids[index]) if index < ids.size() else ""
+		var extra: int = ids.size() - SEATS if index == SEATS - 1 and ids.size() > SEATS else 0
+		row.add_child(_seat(home, id, index, extra))
+	row.reset_size()
+	row.position = Vector2(right - (SEAT * SEATS + 8.0 * (SEATS - 1)), top)
+	return row
+
+static func _seat(home: Control, id: String, index: int, extra: int) -> Button:
+	## One seat: a 48 px ink slab leaning 7 px. A member's seat shows their delver lit by the
+	## Birthstone they wear, with where they stand marked on its corner; yours a bar of your
+	## Birthstone's color under it. An open seat is a plus that lights green under the pointer.
+	var seat := SeatButton.new()
+	seat.name = "Seat%d" % index
+	seat.custom_minimum_size = Vector2(SEAT, SEAT)
+	seat.focus_mode = Control.FOCUS_ALL
+	seat.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	seat.mine = id == home.local_id
+	seat.open_seat = id.is_empty()
+	seat.lit = home._party_open
+	var alone: bool = home.lobby.get("order", []).size() <= 1
+	if not id.is_empty():
+		var member: Dictionary = home.lobby.get("members", {}).get(id, {})
+		var character: String = str(member.get("character", home.profile.get("current_character", DeepContent.starter_character())))
+		if seat.mine:
+			character = str(home.profile.get("current_character", character))
+		var stone: Dictionary = _stone_of(home, id) if not member.is_empty() else Roster.worn_stone(home.profile, character)
+		seat.bar_tone = Roster.stone_tone(stone) if not stone.is_empty() else DeepUi.ACCENT
+		var face := Roster.Portrait.new(character, Vector2(38, 38), false, false, false, stone)
+		face.position = Vector2(5, 4)
+		face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		seat.add_child(face)
+		var who: String = "You" if seat.mine else home.member_name(id)
+		var as_who: String = Roster.named(character, stone)
+		if alone and seat.mine:
+			seat.tooltip_text = "Your seat: %s as %s.\nPress to play together: host a party, join one or invite friends." % [home.member_name(id) if not member.is_empty() else str(home.profile.get("name", "")), as_who]
+		else:
+			var mark: Array = standing(home, id)
+			seat.tooltip_text = "%s as %s: %s.\nPress for the party." % [who, as_who, str(mark[2])]
+			if not seat.mine or not alone:
+				var dot := DeepUi.icon(seat, str(mark[0]), 15, mark[1])
+				dot.position = Vector2(30, 29)
+				dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if extra > 0:
+			var more := DeepUi.label(seat, "+%d" % extra, 12, DeepUi.PAPER)
+			more.position = Vector2(2, 28)
+	else:
+		seat.tooltip_text = "An open seat. Press to play together: host a party on Steam or your network, join a friend's, or invite friends."
+		if home.is_host and not home.invite_code.is_empty():
+			seat.tooltip_text = "An open seat. Press for the party, where Invite friends sends a Steam invite."
+	seat.pressed.connect(func() -> void:
+		DeepAudio.play("ui_open" if not home._party_open else "ui_back", {"volume": 0.7})
+		home._party_open = not home._party_open
+		home._showcase_of = ""
+		home._render())
+	return seat
+
+class SeatButton extends Button:
+	## A seat's slab, drawn: ink (slate for yours), leaning 7 px; green with an ink plus under the
+	## pointer when open; a paper outline while the party is open.
+	var mine: bool = false
+	var open_seat: bool = false
+	var lit: bool = false
+	var bar_tone: Color = Color(0, 0, 0, 0)
+
+	func _init() -> void:
+		flat = true
+		for look in ["normal", "hover", "pressed", "disabled"]:
+			add_theme_stylebox_override(look, StyleBoxEmpty.new())
+		add_theme_stylebox_override("focus", DeepUi.focus_ring(0, 3.0))
+		mouse_entered.connect(queue_redraw)
+		mouse_exited.connect(queue_redraw)
+
+	func _draw() -> void:
+		var hot: bool = is_hovered() or has_focus()
+		var fill: Color = DeepUi.SLATE_HI if mine else DeepUi.INK
+		if open_seat and hot:
+			fill = Color("3fb56b")
+		elif hot:
+			fill = DeepUi.LINE
+		var w: float = size.x
+		var h: float = size.y
+		var shape := PackedVector2Array([Vector2(7, 0), Vector2(w, 0), Vector2(w - 7.0, h), Vector2(0, h)])
+		if lit:
+			draw_colored_polygon(PackedVector2Array([Vector2(7, -2), Vector2(w + 2.0, -2), Vector2(w - 5.0, h + 2.0), Vector2(-2, h + 2.0)]), DeepUi.PAPER)
+		draw_colored_polygon(shape, fill)
+		if mine and bar_tone.a > 0.0:
+			draw_colored_polygon(PackedVector2Array([Vector2(0.6, h - 4.0), Vector2(w - 6.4, h - 4.0), Vector2(w - 7.0, h), Vector2(0, h)]), bar_tone)
+		if open_seat:
+			var tint: Color = DeepUi.INK if hot else DeepUi.MUTED
+			var c: Vector2 = size * 0.5
+			draw_line(c + Vector2(0, -8), c + Vector2(0, 8), tint, 3.0, true)
+			draw_line(c + Vector2(-8, 0), c + Vector2(8, 0), tint, 3.0, true)
 
 static func _on_opener(home: Control, at: Vector2) -> bool:
 	## Whether a point is on the party's own way in: the bar's dock, or the phone rail's Party.
@@ -103,7 +219,8 @@ static func popover(home: Control, overlay: Control) -> void:
 	column.alignment = BoxContainer.ALIGNMENT_END
 	column.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	column.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	column.position = Vector2(-24, 62)
+	## Under the gold and the seats (desk: y 22 to 70).
+	column.position = Vector2(-24, 84)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if DeepUi.phone:
 		## The phone's party: a panel down the right side, the screen's full height.
@@ -115,14 +232,16 @@ static func popover(home: Control, overlay: Control) -> void:
 	overlay.add_child(column)
 	if not home._showcase_of.is_empty():
 		_showcase_panel(home, column)
-	var card := DeepUi.card(column, Color(DeepUi.ACCENT, 0.5), 16, Color(DeepUi.INK, 0.97))
+	## The Facet look: a plate of ink under a bar of the accent, no outline; on the phone an ink
+	## panel with a hard bar of the accent down its page side.
+	var card := HomeParts.pan(column, DeepUi.ACCENT, 16, DeepUi.INK)
 	card.custom_minimum_size.x = 470
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	if DeepUi.phone:
 		var side := StyleBoxFlat.new()
-		side.bg_color = DeepUi.LEDGER_FILL
-		side.border_color = DeepUi.ACCENT_DIM
-		side.border_width_left = int(DeepUi.pt(1.5))
+		side.bg_color = DeepUi.INK
+		side.border_color = DeepUi.ACCENT
+		side.border_width_left = int(DeepUi.pt(3))
 		side.content_margin_left = DeepUi.pt(10)
 		side.content_margin_right = DeepUi.safe_right + DeepUi.pt(8)
 		side.content_margin_top = DeepUi.pt(8)
@@ -131,7 +250,7 @@ static func popover(home: Control, overlay: Control) -> void:
 		card.custom_minimum_size.x = DeepUi.pt(310) + DeepUi.safe_right
 	var box := DeepUi.vbox(card, int(DeepUi.pt(6)) if DeepUi.phone else 10)
 	var head := DeepUi.hbox(box, 8)
-	DeepUi.section(head, "party", "The party").size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	HomeParts.block_head(head, "party", "The party", DeepUi.ACCENT, 14).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var said: Array = home.STATUS_WORDS.get(home.status, [home.status.capitalize(), DeepUi.MUTED])
 	DeepUi.pill(head, "wifi", str(said[0]).get_slice(":", 0), said[1], 12, str(said[0]))
 	for id in home.lobby.get("order", []):
@@ -188,12 +307,13 @@ static func _showcase_panel(home: Control, column: HBoxContainer) -> void:
 	var id: String = home._showcase_of
 	var member: Dictionary = home.lobby.members.get(id, {})
 	var stones: Array = DeepProfile.showcase(home.profile) if id == home.local_id else member.get("showcase", [])
-	var card := DeepUi.card(column, DeepUi.LINE_HI, 16, Color(DeepUi.INK, 0.97))
+	## A plate of ink under a bar of the accent, as the party's own panel beside it.
+	var card := HomeParts.pan(column, DeepUi.ACCENT, 16, DeepUi.INK)
 	card.custom_minimum_size.x = DeepUi.pt(240) if DeepUi.phone else 360.0
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	var box := DeepUi.vbox(card, 10)
-	DeepUi.section(box, "star", "%s's showcase" % home.member_name(id))
+	HomeParts.block_head(box, "star", "%s's showcase" % home.member_name(id), DeepUi.ACCENT, 14)
 	if stones.is_empty():
 		DeepUi.label(box, "Nothing kept yet.", 13, DeepUi.DIM)
 	for stone in stones:
@@ -231,7 +351,7 @@ static func _play_together(home: Control, box: VBoxContainer) -> void:
 		## No Steam on a phone: the party is found on the same Wi-Fi.
 		DeepUi.section(box, "wifi", "Play on this Wi-Fi", DeepUi.ACCENT, 11)
 		var host := DeepUi.icon_button(box, "crown", "Host a party here", func() -> void: home.host_requested.emit(DeepSession.DEFAULT_PORT), 13, DeepUi.ACCENT)
-		DeepUi.ledger_button(host, DeepUi.SLATE_HI, DeepUi.LEDGER_LINE, 9)
+		DeepUi.quiet_look(host)
 		host.custom_minimum_size.y = DeepUi.pt(40)
 		var lan := DeepUi.hbox(box, int(DeepUi.pt(6)))
 		home._address = LineEdit.new()

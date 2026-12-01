@@ -129,12 +129,11 @@ static func upgrade(profile: Dictionary) -> bool:
 	if profile.has("records") and not profile.records.has("commissions"):
 		profile.records.commissions = 0
 		changed = true
-	## A lapidary joins when the boss above their mine falls (until October 2026 they waited
-	## at their own mine's first Warden), so a boss beaten under the old rule brings them now.
+	## A lapidary joins for every different mine whose boss has fallen (December 2026,
+	## `lapidaries_due`), so bosses beaten under an older rule bring them now.
 	if profile.has("characters") and profile.has("bowl"):
-		for key in profile.get("mines", {}):
-			if bool(profile.mines[key].get("boss", false)) and unlock_character(profile, str(DeepContent.mine(str(DeepContent.mine(str(key)).get("next", ""))).get("lapidary", ""))):
-				changed = true
+		if not _bring_lapidaries(profile).is_empty():
+			changed = true
 	for key in profile.get("characters", {}):
 		if not profile.characters[key].has("sockets"):
 			profile.characters[key].sockets = starting_rail_cap()
@@ -407,6 +406,36 @@ static func lapidary_mine(character_key: String) -> String:
 		if str(DeepContent.mine(str(key)).get("lapidary", "")) == character_key:
 			return str(key)
 	return ""
+
+static func bosses_beaten(profile: Dictionary) -> Array:
+	## Every mine whose final boss this lapidary has seen fall, on any tier.
+	var out: Array = []
+	var books: Array = [profile.get("mines", {})]
+	for tier in profile.get("hazard", {}).get("tiers", {}):
+		books.append(profile.hazard.tiers[tier].get("mines", {}))
+	for book in books:
+		for key in book:
+			if bool(book[key].get("boss", false)) and not out.has(str(key)):
+				out.append(str(key))
+	return out
+
+static func bosses_to_meet(character_key: String) -> int:
+	## How many different mines' bosses must fall before this lapidary joins: the first after
+	## the starter needs one, the next two, and so on (December 2026, review card R8; owner:
+	## to be rethought later, docs/RUN_SHAPE.md). 0 for the starter or no such lapidary.
+	var order: Array = DeepContent.characters_in_unlock_order()
+	var at: int = order.find(character_key)
+	return maxi(0, at)
+
+static func _bring_lapidaries(profile: Dictionary) -> Array:
+	## Whoever is due by the bosses beaten and not met yet joins now. Returns their keys.
+	var beaten: int = bosses_beaten(profile).size()
+	var joined: Array = []
+	for key in DeepContent.characters_in_unlock_order():
+		var need: int = bosses_to_meet(str(key))
+		if need > 0 and need <= beaten and unlock_character(profile, str(key)):
+			joined.append(str(key))
+	return joined
 
 static func lapidary_boss_mine(character_key: String) -> String:
 	## The mine whose final boss brings this lapidary: the one above the mine they belong to.
@@ -787,28 +816,29 @@ static func rail_refusal(profile: Dictionary, character_key: String, index: int,
 	return opal_refusal(profile, character_key, index, skill)
 
 static func opal_set(profile: Dictionary, character_key: String, except_index: int, skill: String) -> int:
-	## The open socket (other than `except_index`) of the loadout that already holds an opal
-	## other than this stone, or -1.
+	## The open socket (other than `except_index`) of the loadout that already holds an opal or
+	## a Transcendent other than this stone, or -1.
 	var rail: Array = profile.get("characters", {}).get(character_key, {}).get("rail", [])
 	for i in range(mini(rail.size(), open_sockets(profile, character_key))):
 		if i == except_index or not rail[i] is String or str(rail[i]) == skill:
 			continue
-		if DeepStone.is_opal(owned(profile, str(rail[i]))):
+		if DeepStone.out_of_reach(owned(profile, str(rail[i]))):
 			return i
 	return -1
 
 static func opal_refusal(profile: Dictionary, character_key: String, index: int, skill: String) -> String:
-	## One opal a loadout (owner, November 17, 2026): an opal cannot be set while another opal
-	## sits in an open socket other than `index` (-1: any socket). Set it in that opal's
-	## socket to swap them. "" when it may go.
+	## One opal or Transcendent a loadout (owner, November 17, 2026; Transcendents join the
+	## opals December 1, 2026): neither can be set while another of either sits in an open
+	## socket other than `index` (-1: any socket). Set it in that one's socket to swap them.
+	## "" when it may go.
 	var stone: Dictionary = owned(profile, skill)
-	if stone.is_empty() or not DeepStone.is_opal(stone):
+	if stone.is_empty() or not DeepStone.out_of_reach(stone):
 		return ""
 	var at: int = opal_set(profile, character_key, index, skill)
 	if at < 0:
 		return ""
 	var other: String = DeepStone.name(owned(profile, str(profile.characters[character_key].rail[at])))
-	return "only one opal goes down in a loadout: %s is set in socket %d, so set this one in its place or take it out first" % [other, at + 1]
+	return "only one opal or Transcendent goes down in a loadout: %s is set in socket %d, so set this one in its place or take it out first" % [other, at + 1]
 
 static func set_rail(profile: Dictionary, character_key: String, index: int, skill: Variant) -> String:
 	## Puts an owned stone (by skill) in a socket of the loadout, or clears it with null.
@@ -857,10 +887,10 @@ static func tidy(profile: Dictionary) -> bool:
 			for slot in range(open_sockets(profile, str(key))):
 				if slot < rail.size() and rail[slot] == null and set_rail(profile, str(key), slot, skill).is_empty():
 					break
-		## A save from before one opal a loadout keeps its first opal; the rest come out.
+		## A save from before one opal or Transcendent a loadout keeps its first; the rest come out.
 		var opal_seen: bool = false
 		for index in range(mini(rail.size(), open_sockets(profile, str(key)))):
-			if not rail[index] is String or not DeepStone.is_opal(owned(profile, str(rail[index]))):
+			if not rail[index] is String or not DeepStone.out_of_reach(owned(profile, str(rail[index]))):
 				continue
 			if opal_seen:
 				rail[index] = null
@@ -912,7 +942,7 @@ static func apply_result(profile: Dictionary, result: Dictionary, player_id: Str
 		if bool(entry.get("boss", false)):
 			## Granted already the moment the boss fell (view/app.gd), unless this lapidary
 			## was not there to see it; whatever is still new is new now.
-			unlocked.append_array(grant_conquest(profile, key, tier))
+			unlocked.append_array(grant_conquest(profile, key, tier, int(entry.get("slot", 0))))
 			## The first conquest of a mine pays a purse, once, whether the party rode up with
 			## the news or carried it further down.
 			if not profile.get("conquest_paid", []).has(key):
@@ -1004,6 +1034,10 @@ static func apply_result(profile: Dictionary, result: Dictionary, player_id: Str
 		"depth": int(result.get("depth", 0)), "stones": brought.size(), "date": Time.get_date_string_from_system(), "gold": int(dug.get("paid", 0))}
 	if tier > 0:
 		entry.hazard = tier
+	## The mines it went through, in order (a run that branches chose them at forks), for the
+	## workshop's best run ("Quarry → Seeps → Glass Veins · Rift depth 6").
+	if visited.size() > 1:
+		entry.route = visited.map(func(m: Dictionary) -> String: return str(m.get("mine", "")))
 	## Who dug it, the seed, how it ended and the gems taken down: a past run reopens from the
 	## ledger with its seed to dig again (K5).
 	var dug_as: Dictionary = result.get("players", {}).get(player_id, {})
@@ -1053,7 +1087,7 @@ static func apply_result(profile: Dictionary, result: Dictionary, player_id: Str
 	clear_shattered(profile)
 	return {"tray": brought, "unlocked": unlocked, "kept": [], "shattered": shattered, "purses": purses, "vault_spent": spent, "daily": dug, "first_met": first_met}
 
-static func grant_conquest(profile: Dictionary, mine_key: String, tier: int) -> Array:
+static func grant_conquest(profile: Dictionary, mine_key: String, tier: int, slot: int = 0) -> Array:
 	## A mine's final boss is dead: the mine below opens on this tier, the Rift's opening
 	## raises the Hazard ladder, and the mine below's lapidary comes to the workshop. All of it
 	## holds whether or not the party lives to ride up, so it is granted the moment the boss
@@ -1066,16 +1100,25 @@ static func grant_conquest(profile: Dictionary, mine_key: String, tier: int) -> 
 	records[mine_key].unlocked = true
 	records[mine_key].boss = true
 	var unlocked: Array = []
-	var opened: String = _open_next_in(records, mine_key)
+	## A run that branches (`slot`, its place in the run, December 2026) opens nothing below
+	## the mine: the forks offer any mine. The last mine of a run opens the Rift.
+	var opened: String = _open_next_in(records, mine_key) if slot <= 0 else ""
+	if slot >= DeepDescent.run_mines():
+		var rift: String = DeepDescent.endless_mine()
+		if not rift.is_empty():
+			if not records.has(rift):
+				records[rift] = new_mine_record(rift)
+			if not bool(records[rift].get("unlocked", false)):
+				records[rift].unlocked = true
+				opened = rift
 	if not opened.is_empty():
 		unlocked.append({"mine": opened, "hazard": tier} if tier > 0 else {"mine": opened})
 		if DeepContent.is_endless(opened):
 			var raised: int = _raise_hazard(profile, tier)
 			if raised > 0:
 				unlocked.append({"tier": raised})
-	var lapidary: String = str(DeepContent.mine(str(DeepContent.mine(mine_key).get("next", ""))).get("lapidary", ""))
-	if not lapidary.is_empty() and unlock_character(profile, lapidary):
-		unlocked.append({"character": lapidary})
+	for joined in _bring_lapidaries(profile):
+		unlocked.append({"character": joined})
 	return unlocked
 
 static func warden_mark(mine_key: String, index: int) -> String:

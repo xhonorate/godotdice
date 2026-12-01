@@ -1829,15 +1829,17 @@ export function apply(state, source, effect, rng, intentTarget = '', reactions =
 		if (targetKind === 'spread') { const foes = targets(state, source, 'enemies'); picked = foes.length ? [foes[count % foes.length]] : []; }
 		else if (targetKind === 'enemy_random') picked = randomFoe(state, source, rng);
 		else picked = targets(state, source, targetKind, intentTarget);
+		// A Barrage's hits each land their own die's number (hitAmount).
+		const worth = Rules.hitAmount(effect, count);
 		for (const target of picked) {
-			let hit = applyOne(state, source, target, kind, I(effect.amount), effect, rng, reactions);
+			let hit = applyOne(state, source, target, kind, worth, effect, rng, reactions);
 			results.push(hit);
 			while (effect.chain_on_kill && hit.killed && (I(source.hp)) > 0) {
 				const survivors = targetable(state.enemies);
 				if (!survivors.length) break;
 				// A knife thrown at a creature picked at random is thrown again at another picked the same way.
 				const next = targetKind === 'enemy_random' ? randomFoe(state, source, rng)[0] : survivors[0];
-				hit = applyOne(state, source, next, kind, I(effect.amount), effect, rng, reactions);
+				hit = applyOne(state, source, next, kind, worth, effect, rng, reactions);
 				hit.chained = true;
 				results.push(hit);
 			}

@@ -1,5 +1,7 @@
 # Deep start: the contract for the view
 
+> **December 1, 2026: deep starts are gone.** Every run starts at the Quarry (docs/RUN_SHAPE.md). The rules no longer set `deep_start`, so nothing below is reached; the deep cards' code is left in place. Kept for the record.
+
 Revised November 6, 2026 (playtest round 5). The first version was round 4 of November 5.
 
 This is what the sim gives the screens when a party sets out in a mine below the first one,

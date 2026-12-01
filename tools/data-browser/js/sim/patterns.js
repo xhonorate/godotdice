@@ -448,7 +448,7 @@ export function words(trigger, cutStep) {
 		case 'kills': return `At least ${Math.max(1, need)} ${Math.max(1, need) === 1 ? 'creature has' : 'creatures have'} died this turn.`;
 		case 'below': return `At least one die showing less than ${need}.`;
 		case 'at_most': return `At least one die showing ${need} or less.`;
-		case 'at_least': return `Your highest die shows ${need} or more.`;
+		case 'at_least': return `A die showing at least ${need}.`;
 		case 'total_pct_at_least': return `Your total is at least ${need}% of the most your dice could roll.`;
 		case 'total_pct_at_most': return `Your total is at most ${need}% of the most your dice could roll.`;
 		case 'high_pct_at_least': return `One die showing at least ${need}% of its size (a 6 on a d6 is 100%).`;

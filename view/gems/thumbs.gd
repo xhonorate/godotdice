@@ -189,7 +189,9 @@ func _shoot(station: Dictionary, job: Dictionary) -> void:
 		var pivot: Node3D = view.get("_pivot")
 		if pivot != null:
 			var target: Quaternion = view.call("_orientation", int(job.data.get("face", 0)))
-			pivot.quaternion = Quaternion.from_euler(DiceView.tilt_for(str(view.call("_shape")))) * target
+			## A die made of a material keeps its own turn at rest (view/dice/dice_view.gd); a flat one sits pitch-only.
+			var worn: String = "" if bool(view.get("_flat")) else str(job.data.die.get("material", ""))
+			pivot.quaternion = Quaternion.from_euler(DiceView.tilt_for(str(view.call("_shape")), worn)) * target
 	var viewport := _viewport_of(view)
 	if viewport != null:
 		viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS

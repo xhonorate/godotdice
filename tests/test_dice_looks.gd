@@ -7,6 +7,9 @@ extends SceneTree
 const DiceView = preload("res://view/dice/dice_view.gd")
 const GemCut = preload("res://view/dice/gem_cut.gd")
 const BloodFx = preload("res://view/dice/blood_fx.gd")
+const Style = preload("res://view/dice/dice_style.gd")
+const Geometry = preload("res://view/dice/dice_geometry.gd")
+const DiceIcons = preload("res://view/dice/dice_icons.gd")
 
 var checks: int = 0
 var failures: Array = []
@@ -14,6 +17,7 @@ var failures: Array = []
 func _init() -> void:
 	DeepSaveStore.override_directory = "user://test_dice_looks"
 	_looks()
+	_poster()
 	await _blood_layers()
 	_totals()
 	print("Dice looks: %d assertions, %d failures" % [checks, failures.size()])
@@ -38,6 +42,63 @@ func _looks() -> void:
 	check(BloodFx.active("stream", 0.0) and BloodFx.active("thread", 0.0), "a reroll and a kill each have an effect")
 	check(not BloodFx.active("stream", 10.0) and not BloodFx.active("thread", 10.0), "and both end")
 	check(is_zero_approx(BloodFx.pulse("thread", float(BloodFx.SECONDS.thread))), "the vein pulse is back to nothing when the thread ends")
+
+func _poster() -> void:
+	## The Poster dice (the owner's pick, November 27, 2026): a plain die and a creature's are drawn
+	## flat and rest square on; a die of a material keeps its own look and turn; the d6 is rounded;
+	## a face is colored per pixel from its plane with the crease between kinds; the throw has room.
+	check(DiceView.tilt_for("D6") == DiceView.FLAT_TILT and DiceView.tilt_for("D8") == DiceView.FLAT_TILT_ROUND, "a flat die rests square on, tipped only about the horizontal")
+	check(is_zero_approx(DiceView.FLAT_TILT.y) and is_zero_approx(DiceView.FLAT_TILT.z) and DiceView.FLAT_TILT.x < 0.0, "so a lip of the face below shows under the rolled face, and no side face")
+	check(DiceView.tilt_for("D6", "ruby") == DiceView.TILT and DiceView.tilt_for("D8", "glass") == DiceView.OCTA_TILT, "a die of a material keeps its own turn")
+	var cube: float = DiceView.rest_extent("D6", DiceView.FLAT_TILT)
+	check(cube > 1.3 and cube < 1.42, "a d6 at rest stands about 1.36 tall (%.3f)" % cube)
+	check(DiceView.ROOM >= 1.5 and DiceView.FILL > 0.6 and DiceView.FILL < 0.75, "the throw has half a cell of room and a die at rest fills about two thirds of its cell")
+	## The tumble's reach: a cube's corner (1) plus its hop (0.34), squashed 1.16 wide, inside the
+	## half of the view its room gives it.
+	var half: float = cube / DiceView.FILL * DiceView.ROOM * 0.5
+	check(half > 1.16 + 0.34, "a thrown d6 never runs off its picture (%.2f of room for 1.50 of reach)" % half)
+	check(DiceIcons.DIE_PALETTE.D6[0] == "f2ead8" and DiceIcons.DIE_PALETTE.D8[0] == "7fd6cf", "the d6 is the mockup's paper and the d8 its teal")
+	## The rounded d6: every point inside the cube's planes, its faces still touching them.
+	var rounded: ArrayMesh = Geometry.rounded("D6", DiceView.ROUND_RADIUS, DiceView.ROUND_BANDS)
+	var points: PackedVector3Array = rounded.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var frames: Array = Geometry.solid("D6").surface_frames
+	var inside: bool = true
+	var touching: int = 0
+	for frame in frames:
+		var normal: Vector3 = frame.normal
+		var offset: float = Vector3(frame.centre).dot(normal)
+		var reach: float = -INF
+		for point in points:
+			reach = maxf(reach, point.dot(normal))
+		inside = inside and reach <= offset + 0.001
+		touching += 1 if absf(reach - offset) < 0.001 else 0
+	check(inside and touching == 6, "the rounded d6 lies inside the cube and still touches every face's plane (%d)" % touching)
+	check(rounded.surface_get_array_len(0) < 12000, "and stays a light mesh (%d vertices)" % rounded.surface_get_array_len(0))
+	check(Geometry.rounded("D6", DiceView.ROUND_RADIUS, DiceView.ROUND_BANDS) == rounded, "it is made once and shared")
+	## The kinds the crease runs between.
+	var magpie: Dictionary = DeepCreatures.make("MAGPIE", "looks_magpie", 1, 1).dice[0]
+	var kinds: PackedFloat32Array = Style.groups_of(magpie.faces, 6, 6, true)
+	check(kinds[0] != kinds[1] and kinds[0] == kinds[2], "an action die's faces are grouped by their move's kind (%s)" % str(kinds))
+	var etched: Dictionary = DeepDice.make("D6", "looks_etched", {"etches": {0: "exploding"}})
+	var plain_kinds: PackedFloat32Array = Style.groups_of(etched.faces, 6, 6, false)
+	check(plain_kinds[0] != plain_kinds[1] and plain_kinds[1] == plain_kinds[2], "a plain die's etched face is a kind of its own, its plain faces one")
+	check(Style.groups_of(DeepDice.make("D3", "looks_d3").faces, 9, 3, false)[5] == 99.0, "a d3's tips are a kind of their own")
+	var faces: ShaderMaterial = Style.faces_material("D6", PackedColorArray([Color("f2ead8")]), PackedFloat32Array([0, 0, 0, 0, 0, 0]), frames)
+	check(int(faces.get_shader_parameter("face_count")) == 6 and faces.shader.code.contains("crease"), "a d6's faces are found per pixel from its six planes, with the crease")
+	var many: Array = Geometry.solid("D24").surface_frames
+	check(int(Style.faces_material("D24", PackedColorArray([Color.WHITE]), PackedFloat32Array(), many).get_shader_parameter("face_count")) == 0, "a solid of more surfaces than the shader holds takes its colors from the mesh")
+	check(not faces.shader.code.contains("dFdxFine"), "nothing the Compatibility renderer lacks")
+	check(is_equal_approx(Style.edge_width(100.0, 1.5), 2.0 / 150.0) and is_equal_approx(Style.edge_width(20.0, 1.0), 1.0 / 20.0), "the edge is 2 px on the dock's die and never under a pixel")
+	## A view knows which dice are flat.
+	for case in [["", "D6", true], ["ruby", "D6", false], ["glass", "D8", false]]:
+		var view := DiceView.new()
+		view.configure(DeepDice.make(str(case[1]), "looks_flat", {"material": str(case[0])}), {}, false, false, Color.WHITE)
+		check(bool(view.get("_flat")) == bool(case[2]), "a %s %s is %s" % [case[0] if not str(case[0]).is_empty() else "plain", case[1], "drawn flat" if case[2] else "drawn in its material"])
+		view.free()
+	var action := DiceView.new()
+	action.configure(magpie, {}, false, false, Color.WHITE)
+	check(bool(action.get("_flat")), "a creature's action die is drawn flat")
+	action.free()
 
 func _die(material: String) -> Control:
 	var view := DiceView.new()

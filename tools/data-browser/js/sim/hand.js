@@ -32,6 +32,10 @@ export function analyze(hand, colors = []) {
 	const rank = new Map();
 	let total = 0, maxTotal = 0, held = 0, rerolled = 0, phantoms = 0, high = 0, low = 0, highPct = 0, odd = 0, even = 0, lowDice = 0, crowns = 0;
 	const phantomIds = [];
+	// The dice not thrown again this turn, the ones that were, and what those show (sim/hand.gd).
+	const heldIds = [];
+	const rerolledIds = [];
+	let rerolledTotal = 0;
 	const lowIds = [];
 	const highIds = [];
 	let highDice = 0, highSum = 0;
@@ -60,8 +64,13 @@ export function analyze(hand, colors = []) {
 		const weight = kind === 'twin' ? 2 : 1;
 		if (kind === 'twin') twinIds.push(id);
 		if (roll.phantom) { phantoms += 1; phantomIds.push(id); }
-		if (heldForPatterns(roll)) held += weight;
-		if ((I(roll.rerolls)) > 0) rerolled += weight;
+		if (heldForPatterns(roll)) { held += weight; heldIds.push(id); }
+		if ((I(roll.rerolls)) > 0) {
+			rerolled += weight;
+			rerolledIds.push(id);
+			// A wild shows its top, a blank nothing; a Twin face is two dice showing it.
+			rerolledTotal += (kind === 'wild' ? top : kind === 'blank' ? 0 : value) * weight;
+		}
 		if (kind === 'wild') {
 			// Any value at all: its top for the high end, and low for a gem that wants low dice.
 			wilds.push(id);
@@ -130,7 +139,7 @@ export function analyze(hand, colors = []) {
 	return {
 		values, wilds, wild_tops: wildTops, wild_total: wildTotal, rank, total, max_total: Math.max(1, maxTotal),
 		high: Math.max(high, wildTop), low: low > 0 ? low : wildTop, high_pct: highPct,
-		held, rerolled, phantoms, phantom_ids: phantomIds, dice_count: hand.length - numbed + twinIds.length, twin_ids: twinIds,
+		held, rerolled, held_ids: heldIds, rerolled_ids: rerolledIds, rerolled_total: rerolledTotal, phantoms, phantom_ids: phantomIds, dice_count: hand.length - numbed + twinIds.length, twin_ids: twinIds,
 		groups, plain_groups: plainGroups, best_set: groups.length ? groups[0] : { value: 0, count: 0, dice: [] },
 		pairs, straight: straightOf(counts, wilds, idsByValue, hand.length, wildTop),
 		odd: odd + wilds.length, even: even + wilds.length, distinct: counts.size + wilds.length,

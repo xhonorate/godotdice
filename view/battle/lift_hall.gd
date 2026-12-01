@@ -14,6 +14,12 @@ extends Node3D
 const Lowpoly = preload("res://view/battle/lowpoly.gd")
 const BattleFx = preload("res://view/battle/battle_fx.gd")
 const WishingWell = preload("res://view/battle/wishing_well.gd")
+const RoomLook = preload("res://view/battle/room_look.gd")
+## The poster look (lighting B): how strong each thing's shaft from above stands against the
+## room's wide light. Under that light the bench's and the well's blue-white shafts drew large
+## pale ellipses on the gold floor brighter than the things themselves (the round-10 study,
+## ROOMS.md): they are taken down, and each thing is found by its own lamp, its tag and its pool.
+const BEAM_SCALE: Dictionary = {"up": 0.6, "appraise": 0.2, "wish": 0.2, "trade": 0.6, "rest": 1.0}
 
 ## The four things a landing offers, set out so that from where the party stands none of them
 ## is behind another: the fire near on the left and the well as near on the right, the bench
@@ -59,12 +65,16 @@ var _shut: Array = []
 var names_hushed: bool = false
 var _respites: bool = true
 var _clock: float = 0.0
+## The room's biome (for the poster look's palette and lamps) and its cel materials, one per kind.
+var _biome: Dictionary = {}
+var _cel: Dictionary = {}
 
 func build(biome: Dictionary, seed_value: int, respites: bool, daylight: bool, ground: Callable, trading: bool = false) -> void:
 	## `trading` stands the booth up at once; a party seen later gets it from `add_trade`.
 	_respites = respites
 	_ground = ground
 	_seed = seed_value
+	_biome = biome
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	_build_cage(rng, daylight, ground)
@@ -96,6 +106,11 @@ func _material(color: Color, roughness: float, metal: float = 0.0) -> StandardMa
 	return m
 
 func _slab(parent: Node3D, size: Vector3, color: Color, at: Vector3, material: Material, rng: RandomNumberGenerator, jitter: float = 0.02) -> MeshInstance3D:
+	## A piece in one of the poster look's materials (`_cel_mat`) takes that material's palette:
+	## timber the room's navy, iron a colder navy, each as light as it was built.
+	match str(material.get_meta("poster", "")) if material != null else "":
+		"timber": color = RoomLook.wood(_biome, color)
+		"iron": color = RoomLook.iron(color)
 	var node := MeshInstance3D.new()
 	node.mesh = Lowpoly.slab(size, color, rng, jitter)
 	node.material_override = material
@@ -103,16 +118,30 @@ func _slab(parent: Node3D, size: Vector3, color: Color, at: Vector3, material: M
 	parent.add_child(node)
 	return node
 
-func _label(parent: Node3D, key: String, text: String, at: Vector3, color: Color) -> void:
+func _cel_mat(kind: String) -> Material:
+	## The poster look's materials, one per kind per hall: "timber" (navy wood), "iron" (navy
+	## metal) and "stone" (rock in the room's palette, as built), all banded (Lowpoly.cel).
+	if not _cel.has(kind):
+		var made: Material = RoomLook.cel(_biome, "timber" if kind == "timber" else "rock")
+		made.set_meta("poster", kind)
+		_cel[kind] = made
+	return _cel[kind]
+
+func _label(parent: Node3D, key: String, text: String, at: Vector3, color: Color, mark: String = "") -> void:
 	## Every name reads at the same size from where the party stands, over whatever is in
 	## front of it, so the cage at the back is as plain as the fire at the front. The stage
 	## writes it over the view in 2D (see `MineStage.NAME_GROUP`): drawn into the room, it was
-	## stretched soft with the room on any window bigger than the canvas.
+	## stretched soft with the room on any window bigger than the canvas. It is a Facet tag
+	## (the owner's board X-Landing): an ink plate with a block of `color` holding `mark`.
 	var spot := Node3D.new()
 	spot.position = at
 	spot.set_meta("text", text)
 	spot.set_meta("tone", color)
-	spot.set_meta("font_size", 28)
+	spot.set_meta("mark", mark)
+	## Poster (board landing.png): the kit signpost's size, its pointer down at the thing, its
+	## foot standing where the name's middle stood.
+	spot.set_meta("font_size", 22 if DeepUi.phone else 24)
+	spot.set_meta("point", "down")
 	spot.set_meta("alpha", 0.0)
 	spot.add_to_group("stage_name")
 	parent.add_child(spot)
@@ -150,10 +179,8 @@ func _glow(parent: Node3D, key: String, color: Color, at: Vector3, reach: float 
 
 func _build_cage(rng: RandomNumberGenerator, daylight: bool, ground: Callable) -> void:
 	var foot: float = float(ground.call(CAGE.x, CAGE.z)) if ground.is_valid() else 0.0
-	var iron := _material(Color("4a4c52"), 0.5, 0.75)
-	iron.vertex_color_use_as_albedo = true
-	var timber := _material(Color("6a4428"), 0.95)
-	timber.vertex_color_use_as_albedo = true
+	var iron: Material = _cel_mat("iron")
+	var timber: Material = _cel_mat("timber")
 	## The shaft: guide rails and cross timbers up into the dark, and the light at the top.
 	var shaft := Node3D.new()
 	shaft.position = Vector3(CAGE.x, foot, CAGE.z)
@@ -165,11 +192,13 @@ func _build_cage(rng: RandomNumberGenerator, daylight: bool, ground: Callable) -
 		_slab(shaft, Vector3(3.1, 0.16, 0.16), Color("4a3020"), Vector3(0, y, -1.35), timber, rng)
 		_slab(shaft, Vector3(0.16, 0.16, 2.9), Color("4a3020"), Vector3(-1.45, y, 0), timber, rng)
 	_sky = SpotLight3D.new()
-	_sky.light_color = Color("fff4dc") if daylight else Color("ffd49a")
-	_sky.light_energy = 7.0 if daylight else 4.0
+	## Below ground the light down the shaft is the room's lamp color, and strong: the lift is
+	## the brightest column in the room and its pool the first thing found (the round-10 study).
+	_sky.light_color = Color("fff4dc") if daylight else RoomLook.lamp(_biome, Color("ffd49a"))
+	_sky.light_energy = 7.0 if daylight else 6.8
 	_sky.spot_range = SHAFT_TOP + 3.0
 	_sky.spot_angle = 26.0
-	_sky.light_volumetric_fog_energy = 5.0 if daylight else 3.0
+	_sky.light_volumetric_fog_energy = 5.0
 	_sky.shadow_enabled = false
 	_sky.position = Vector3(0, SHAFT_TOP + 0.5, 0)
 	_sky.rotation = Vector3(-PI * 0.5, 0, 0)
@@ -212,22 +241,22 @@ func _build_cage(rng: RandomNumberGenerator, daylight: bool, ground: Callable) -
 	var box := BoxMesh.new()
 	box.size = Vector3(0.2, 0.28, 0.2)
 	lamp.mesh = box
-	var glass := _material(Color("ffb060"), 0.3)
+	var glass := _material(RoomLook.glow(_biome, Color("ffb060")), 0.3)
 	glass.emission_enabled = true
-	glass.emission = Color("ffb060")
+	glass.emission = glass.albedo_color
 	glass.emission_energy_multiplier = 3.0
 	lamp.material_override = glass
 	lamp.position = Vector3(0.9, 2.6, 0.9)
 	cage.add_child(lamp)
 	var inside := OmniLight3D.new()
-	inside.light_color = Color("ffc890")
-	inside.light_energy = 1.4
+	inside.light_color = RoomLook.lamp(_biome, Color("ffc890"))
+	inside.light_energy = 2.2
 	inside.omni_range = 4.0
 	inside.position = Vector3(0.6, 2.3, 0.6)
 	inside.shadow_enabled = false
 	cage.add_child(inside)
 	_glow(cage, "up", Color("ffe0a0"), Vector3(1.6, 1.6, 0.6), 4.0)
-	_label(cage, "up", "Ride the lift up", Vector3(0, 3.5, 0.4), Color("ffe0a0"))
+	_label(cage, "up", "Ride the lift up", Vector3(0, 3.5, 0.4), DeepUi.CHAMBER_colorS.landing, "lift")
 	parts["up"] = cage
 
 # --- the respites --------------------------------------------------------------------------------
@@ -236,8 +265,7 @@ func _build_campfire(rng: RandomNumberGenerator, biome: Dictionary, ground: Call
 	var fire := Node3D.new()
 	fire.position = CAMPFIRE + Vector3(0, float(ground.call(CAMPFIRE.x, CAMPFIRE.z)) if ground.is_valid() else 0.0, 0)
 	add_child(fire)
-	var stone := _material(Color("6a625a"), 0.9)
-	stone.vertex_color_use_as_albedo = true
+	var stone: Material = _cel_mat("stone")
 	for i in range(9):
 		var angle: float = TAU * float(i) / 9.0
 		var rock := MeshInstance3D.new()
@@ -246,8 +274,7 @@ func _build_campfire(rng: RandomNumberGenerator, biome: Dictionary, ground: Call
 		rock.scale = Vector3.ONE * rng.randf_range(0.16, 0.22)
 		rock.position = Vector3(cos(angle) * 0.62, 0.1, sin(angle) * 0.62)
 		fire.add_child(rock)
-	var wood := _material(Color("4a3020"), 0.95)
-	wood.vertex_color_use_as_albedo = true
+	var wood: Material = _cel_mat("timber")
 	for i in range(3):
 		var log_node := _slab(fire, Vector3(0.12, 0.12, 0.9), Color("5a3a22"), Vector3(0, 0.12, 0), wood, rng)
 		log_node.rotation = Vector3(0.25, TAU * float(i) / 3.0, 0)
@@ -266,7 +293,7 @@ func _build_campfire(rng: RandomNumberGenerator, biome: Dictionary, ground: Call
 	_glow(fire, "rest", Color("ffb066"), Vector3(0, 0.8, 0.5), 3.0)
 	## Low, on the flame tips: any higher and the near fire's word lands on the far cage, and
 	## points at the lift (the smaller rect wins the pick) rather than the fire.
-	_label(fire, "rest", "Rest", Vector3(0, 0.9, 0), DeepUi.GOOD)
+	_label(fire, "rest", "Rest", Vector3(0, 0.9, 0), DeepUi.GOOD, "heart")
 	parts["rest"] = fire
 
 func _build_bench(rng: RandomNumberGenerator, ground: Callable) -> void:
@@ -276,15 +303,14 @@ func _build_bench(rng: RandomNumberGenerator, ground: Callable) -> void:
 	## are all on the side the party sees.
 	bench.rotation.y = 0.0
 	add_child(bench)
-	var wood := _material(Color("7a5030"), 0.9)
-	wood.vertex_color_use_as_albedo = true
+	var wood: Material = _cel_mat("timber")
 	_slab(bench, Vector3(1.9, 0.1, 0.9), Color("8a5c36"), Vector3(0, 0.95, 0), wood, rng)
 	for corner in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
 		_slab(bench, Vector3(0.1, 0.92, 0.1), Color("5a3a22"), Vector3(corner.x * 0.82, 0.46, corner.y * 0.36), wood, rng)
 	## A lamp on a crook, a lens on a stand, and a rough stone waiting under them.
 	## Kept low: the bench stands in the lane the party walks on to the far wall, and the
 	## lamp would otherwise sweep through the view as they pass over it.
-	var post := _slab(bench, Vector3(0.06, 0.7, 0.06), Color("3a3430"), Vector3(-0.6, 1.35, -0.3), _material(Color("3a3430"), 0.5, 0.6), rng, 0.0)
+	var post := _slab(bench, Vector3(0.06, 0.7, 0.06), Color("3a3430"), Vector3(-0.6, 1.35, -0.3), _cel_mat("iron"), rng, 0.0)
 	post.rotation.z = 0.1
 	var lamp := MeshInstance3D.new()
 	var shade := CylinderMesh.new()
@@ -323,7 +349,7 @@ func _build_bench(rng: RandomNumberGenerator, ground: Callable) -> void:
 	rough.position = Vector3(0.35, 1.06, 0.05)
 	bench.add_child(rough)
 	_glow(bench, "appraise", DeepUi.INFO, Vector3(0.2, 1.6, 0.7))
-	_label(bench, "appraise", "Appraise", Vector3(0, 2.0, 0), DeepUi.INFO)
+	_label(bench, "appraise", "Appraise", Vector3(0, 2.0, 0), DeepUi.INFO, "loupe")
 	parts["appraise"] = bench
 
 func _build_well(rng: RandomNumberGenerator, ground: Callable) -> void:
@@ -337,12 +363,13 @@ func _build_well(rng: RandomNumberGenerator, ground: Callable) -> void:
 	frame.rotation.y = -0.18
 	add_child(frame)
 	_well = WishingWell.new()
-	_well.build(int(rng.randi()), DeepUi.INFO)
+	_well.build(int(rng.randi()), DeepUi.INFO, _biome)
+	_well.beam_scale = 0.2
 	_well.rest_light(0.4)
 	_well.scale = Vector3.ONE * 0.58
 	frame.add_child(_well)
 	_glow(frame, "wish", DeepUi.INFO, Vector3(0, 0.9, 0.7))
-	_label(frame, "wish", "The well", Vector3(0, 2.3, 0), DeepUi.INFO)
+	_label(frame, "wish", "The well", Vector3(0, 2.3, 0), DeepUi.INFO, "drop")
 	parts["wish"] = frame
 
 func _build_trade(rng: RandomNumberGenerator, ground: Callable) -> void:
@@ -353,8 +380,7 @@ func _build_trade(rng: RandomNumberGenerator, ground: Callable) -> void:
 	booth.position = TRADE + Vector3(0, float(ground.call(TRADE.x, TRADE.z)) if ground.is_valid() else 0.0, 0)
 	booth.rotation.y = atan2(VIEWPOINT.x - TRADE.x, VIEWPOINT.z - TRADE.z)
 	add_child(booth)
-	var wood := _material(Color("7a5030"), 0.9)
-	wood.vertex_color_use_as_albedo = true
+	var wood: Material = _cel_mat("timber")
 	## The table.
 	_slab(booth, Vector3(2.0, 0.1, 0.9), Color("8a5c36"), Vector3(0, 0.95, 0.2), wood, rng)
 	_slab(booth, Vector3(1.9, 0.5, 0.06), Color("6a4428"), Vector3(0, 0.66, 0.62), wood, rng)
@@ -364,9 +390,8 @@ func _build_trade(rng: RandomNumberGenerator, ground: Callable) -> void:
 	for side in [-1.0, 1.0]:
 		_slab(booth, Vector3(0.14, 2.9, 0.14), Color("5a3a22"), Vector3(side * 1.0, 1.45, -0.35), wood, rng)
 	_slab(booth, Vector3(2.3, 0.14, 0.14), Color("4a3020"), Vector3(0, 2.86, -0.35), wood, rng)
-	var cloth := _material(Color.WHITE, 0.95)
-	cloth.vertex_color_use_as_albedo = true
-	cloth.cull_mode = BaseMaterial3D.CULL_DISABLED
+	## The striped awning keeps its stripes (the booth's mark), banded like everything else.
+	var cloth: Material = _cel_mat("stone")
 	for stripe in range(5):
 		var x: float = -0.92 + 0.46 * float(stripe)
 		var panel := _slab(booth, Vector3(0.46, 0.04, 1.3), Color("c8452f") if stripe % 2 == 0 else Color("e8d7b0"), Vector3(x, 2.62, 0.22), cloth, rng, 0.0)
@@ -401,22 +426,22 @@ func _build_trade(rng: RandomNumberGenerator, ground: Callable) -> void:
 	var box := BoxMesh.new()
 	box.size = Vector3(0.18, 0.26, 0.18)
 	lamp.mesh = box
-	var glass := _material(Color("ffb060"), 0.3)
+	var glass := _material(RoomLook.glow(_biome, Color("ffb060")), 0.3)
 	glass.emission_enabled = true
-	glass.emission = Color("ffb060")
+	glass.emission = glass.albedo_color
 	glass.emission_energy_multiplier = 3.0
 	lamp.material_override = glass
 	lamp.position = Vector3(0.0, 2.25, 0.3)
 	booth.add_child(lamp)
 	_booth_light = OmniLight3D.new()
-	_booth_light.light_color = Color("ffd49a")
+	_booth_light.light_color = RoomLook.lamp(_biome, Color("ffd49a"))
 	_booth_light.light_energy = 1.6
 	_booth_light.omni_range = 4.5
 	_booth_light.position = Vector3(0, 2.0, 0.6)
 	_booth_light.shadow_enabled = false
 	booth.add_child(_booth_light)
 	_glow(booth, "trade", DeepUi.ORE, Vector3(0, 1.5, 0.9), 4.0)
-	_label(booth, "trade", "Trade", Vector3(0, 3.4, 0.2), DeepUi.ORE)
+	_label(booth, "trade", "Trade", Vector3(0, 3.4, 0.2), DeepUi.ORE, "scales")
 	parts["trade"] = booth
 
 # --- what the room is told -----------------------------------------------------------------------
@@ -432,10 +457,8 @@ func set_shut(keys: Array) -> void:
 	## the screen says why when one is clicked.
 	_shut = keys
 	for key in _labels:
-		var spot: Node3D = _labels[key]
-		if not spot.has_meta("base_tone"):
-			spot.set_meta("base_tone", spot.get_meta("tone", DeepUi.PAPER))
-		spot.set_meta("tone", DeepUi.DIM if _shut.has(key) else spot.get_meta("base_tone"))
+		## Its tag's block greys and its word dims (MineStage.FacetTag).
+		(_labels[key] as Node3D).set_meta("shut", _shut.has(key))
 
 func is_shut(key: String) -> bool:
 	return _shut.has(key)
@@ -475,10 +498,13 @@ func _process(delta: float) -> void:
 		light.light_energy = move_toward(light.light_energy, 2.4 if on else (0.9 if _offered.has(key) else 0.15), delta * 10.0)
 	for key in _beams:
 		var beam: SpotLight3D = _beams[key]
-		var lit: float = (1.4 if _shut.has(key) else 7.0) if key == _hover else (4.2 if _offered.has(key) else 0.8)
+		var lit: float = ((1.4 if _shut.has(key) else 7.0) if key == _hover else (4.2 if _offered.has(key) else 0.8)) * float(BEAM_SCALE.get(key, 1.0))
 		## A breath in it, so a thing waiting to be used is never quite still.
 		beam.light_energy = move_toward(beam.light_energy, lit * (1.0 + 0.06 * sin(_clock * 1.7 + float(key.length()))), delta * 6.0)
 	for key in _labels:
 		var spot: Node3D = _labels[key]
-		var shown: float = 0.0 if names_hushed else ((0.75 if _shut.has(key) else 1.0) if key == _hover else (0.88 if _offered.has(key) else 0.0))
+		## Facet tags are opaque: one standing at rest is whole, not see-through, and the one
+		## pointed at lifts and lights instead of only coming up a shade.
+		var shown: float = 0.0 if names_hushed else (1.0 if key == _hover or _offered.has(key) else 0.0)
 		spot.set_meta("alpha", move_toward(float(spot.get_meta("alpha", 0.0)), shown, delta * 6.0))
+		spot.set_meta("hot", key == _hover and not _shut.has(key))

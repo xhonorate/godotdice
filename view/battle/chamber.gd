@@ -56,8 +56,9 @@ var _mist: FogVolume = null
 var _key_light: SpotLight3D = null
 ## The lights that fall on the creatures alone (CrystalCreature.LAYER).
 var _creature_lights: Array = []
-var _rock: StandardMaterial3D
-var _floor_material: StandardMaterial3D
+## The rock's and the floor's cel materials (Lowpoly.cel): flat bands of the room's light.
+var _rock: Material
+var _floor_material: Material
 var _seed: int = 0
 var _trails: Array = []
 var _last_ring: Array = []
@@ -88,11 +89,9 @@ func plan(new_biome: Dictionary, seed_value: int, exit_count: int = 0, drop: flo
 	_noise.fractal_octaves = 3
 	_detail.seed = seed_value + 17
 	_detail.frequency = 0.45
-	_rock = StandardMaterial3D.new()
-	_rock.vertex_color_use_as_albedo = true
-	_rock.roughness = 0.35 if family() == "seeps" else 0.9
-	_rock.metallic_specular = 0.75 if family() == "seeps" else 0.35
-	_floor_material = _rock.duplicate()
+	## The poster look (November 27, 2026): rock and floor lit in flat bands, not smooth shading.
+	_rock = Lowpoly.cel(biome, "rock")
+	_floor_material = Lowpoly.cel(biome, "floor")
 	exits.clear()
 	var places: Array = exit_xs(exit_count)
 	for index in range(places.size()):
@@ -133,7 +132,7 @@ func plan(new_biome: Dictionary, seed_value: int, exit_count: int = 0, drop: flo
 			"void_crystals": steps.append(_void_crystals.bind(12))
 			"pillars": steps.append(_pillars)
 			"braziers": steps.append(_braziers)
-	steps.append_array([_lights, _particles])
+	steps.append_array([_lights, _clear_interface, _particles])
 	## Fog volumes are drawn by Forward+ alone. Under Compatibility (the web build) they would
 	## be nodes that do nothing, and the mist's fog shader would not even compile.
 	if RenderingServer.get_current_rendering_method() != "gl_compatibility":
@@ -203,7 +202,7 @@ func mouth(index: int) -> Vector3:
 		return Vector3(0, 0, Z_FAR)
 	return Vector3(float(exits[index].x), 0.0, Z_FAR)
 
-func rock_material() -> StandardMaterial3D:
+func rock_material() -> Material:
 	return _rock
 
 # --- ground ------------------------------------------------------------------------------------
@@ -453,6 +452,10 @@ func _multi(mesh: Mesh, transforms: Array, material: Material, shadows: bool = f
 	return node
 
 func _glowing(color: Color, energy: float = 1.6, roughness: float = 0.15) -> StandardMaterial3D:
+	## A glowing prop in the room's own palette: a color the poster look maps (biomes.gd
+	## `glow_map`) is swapped, and every glow is scaled by `glow_energy`.
+	color = _mapped(color, biome.get("glow_map", {}))
+	energy *= float(biome.get("glow_energy", 1.0))
 	var m := StandardMaterial3D.new()
 	m.vertex_color_use_as_albedo = true
 	m.albedo_color = color.lightened(0.1)
@@ -467,12 +470,18 @@ func _glowing(color: Color, energy: float = 1.6, roughness: float = 0.15) -> Sta
 	return m
 
 func _light(at: Vector3, color: Color, energy: float, reach: float, flicker: float = 0.0, flare: float = 0.0, optional: bool = true) -> OmniLight3D:
+	var lamp: bool = flare > 0.0
+	if lamp:
+		## A prop's lamp (lantern, crystal, cap, lava, brazier) lights the rock in the room's palette;
+		## the prop itself keeps its own glow.
+		color = biome.get("lamp", _mapped(color, biome.get("lamp_map", {})))
+		energy *= float(biome.get("lamp_energy", 1.0))
 	var light := OmniLight3D.new()
 	light.light_color = color
 	light.light_energy = energy
 	light.omni_range = reach
 	light.omni_attenuation = 1.2
-	light.light_volumetric_fog_energy = 1.4
+	light.light_volumetric_fog_energy = float(biome.get("lamp_fog", 1.4)) if lamp else 1.4
 	light.shadow_enabled = false
 	light.position = at
 	add_child(light)
@@ -483,6 +492,11 @@ func _light(at: Vector3, color: Color, energy: float, reach: float, flicker: flo
 	if optional:
 		_optional_lights.append(light)
 	return light
+
+static func _mapped(color: Color, map: Dictionary) -> Color:
+	## The color a poster map sends this one to (keys are hex, as biomes.gd writes them).
+	var hex: String = color.to_html(false)
+	return Color(str(map[hex])) if map.has(hex) else color
 
 func _pulse(material: StandardMaterial3D, amount: float = 0.35, speed: float = 1.2) -> void:
 	_pulsers.append({"material": material, "base": material.emission_energy_multiplier, "amount": amount, "speed": speed, "phase": _rng.randf_range(0, TAU)})
@@ -545,10 +559,8 @@ func _rubble(count: int) -> void:
 
 func _timber() -> void:
 	## Pit props: posts and crossbeams holding the gallery up, with a lantern on each.
-	var wood := Color("6a4428")
-	var wood_material := StandardMaterial3D.new()
-	wood_material.vertex_color_use_as_albedo = true
-	wood_material.roughness = 0.95
+	var wood: Color = biome.get("timber", Color("6a4428"))
+	var wood_material: Material = Lowpoly.cel(biome, "timber")
 	var post := Lowpoly.slab(Vector3(0.38, 6.2, 0.38), wood, _rng, 0.03)
 	var beam := Lowpoly.slab(Vector3(15.6, 0.42, 0.44), wood.darkened(0.1), _rng, 0.05)
 	var brace := Lowpoly.slab(Vector3(0.24, 2.4, 0.24), wood.darkened(0.05), _rng, 0.02)
@@ -622,8 +634,8 @@ func _pools() -> void:
 		_water_shader.code = WATER_SHADER
 	var material := ShaderMaterial.new()
 	material.shader = _water_shader
-	material.set_shader_parameter("tint", Color(biome.fog).lightened(0.1))
-	material.set_shader_parameter("glow", Color(biome.accent))
+	material.set_shader_parameter("tint", biome.get("water_tint", Color(biome.fog).lightened(0.1)))
+	material.set_shader_parameter("glow", biome.get("water_glow", Color(biome.accent)))
 	for spot in [Vector2(-7.5, -3.0), Vector2(7.8, -9.0), Vector2(-4.0, -13.5), Vector2(3.5, 1.5)]:
 		if trail_distance(spot.x, spot.y) < 2.8:
 			continue
@@ -697,9 +709,7 @@ func _shards(count: int) -> void:
 func _mushrooms(count: int) -> void:
 	var stem_tone := Color("c8c0a0")
 	var lights: Array = biome.get("lights", [biome.accent])
-	var stem_material := StandardMaterial3D.new()
-	stem_material.vertex_color_use_as_albedo = true
-	stem_material.roughness = 0.8
+	var stem_material: Material = Lowpoly.cel(biome, "stem")
 	for i in range(count):
 		var spot := _free_spot(6.0, -9.5)
 		var height := _rng.randf_range(1.4, 4.5)
@@ -966,17 +976,28 @@ func _braziers() -> void:
 
 func _lights() -> void:
 	## The party's lantern: the one light that throws shadows, and the beam you see in the fog.
+	## The poster look's wide light (recipe B): one lamp in the mine's own color whose cone takes
+	## in the whole floor, falling off steeply only at its rim, so the cel bands lay the floor out
+	## as one field of the mine's color with the pool under the creatures on top.
 	_key_light = SpotLight3D.new()
-	_key_light.light_color = biome.key
+	_key_light.light_color = biome.get("lit", biome.key)
 	_key_light.light_energy = float(biome.get("key_energy", 5.0))
 	_key_light.spot_range = 26.0
-	_key_light.spot_angle = 34.0
-	_key_light.spot_angle_attenuation = 1.4
+	_key_light.spot_angle = float(biome.get("key_angle", 34.0))
+	_key_light.spot_angle_attenuation = float(biome.get("key_falloff", 1.4))
 	_key_light.shadow_enabled = true
 	_key_light.shadow_blur = 1.5
+	if RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		## The web's renderer leaves a fine shadow acne on the floor that the cel steps turn
+		## into hard stripes: a larger bias keeps the floor clean.
+		_key_light.shadow_bias = 0.25
+		_key_light.shadow_normal_bias = 3.0
 	_key_light.light_volumetric_fog_energy = 1.2
 	add_child(_key_light)
-	_key_light.look_at_from_position(Vector3(1.2, 4.6, 6.0), ARENA + Vector3(0, 0.6, 0), Vector3.UP)
+	## Aimed in the room's own space (not with `look_at_from_position`, which takes world
+	## coordinates): a room is built ahead of the party, down the tunnel, and only then moved to
+	## the origin, and a lamp aimed in the world's space ended some 60 m behind it.
+	_key_light.transform = _aimed(Vector3(1.2, 4.6, 6.0), ARENA + Vector3(0, 0.6, 0))
 	_flickers.append({"light": _key_light, "base": _key_light.light_energy, "amount": float(biome.get("flicker", 0.1)) * 0.25, "speed": 5.0, "phase": 3.0})
 	## Rim lights behind the arc: they outline the creatures and glow through the fog.
 	var colors: Array = biome.get("lights", [biome.accent])
@@ -986,14 +1007,22 @@ func _lights() -> void:
 		var color: Color = colors[i % colors.size()]
 		## No flares on these: they stand behind the arc, and a bloom behind a creature is a
 		## creature nobody can see. Their haze in the fog is kept low for the same reason.
-		var rim := _light(spots[i], color, energy * (1.2 if i < 2 else 0.8), 13.0, float(biome.get("flicker", 0.1)), 0.0, i >= 2)
+		## Drawn in the poster's navy (a Warden's or an elite's red stays red), the two at the flanks
+		## turned down further: at full they flood the near walls in one flat band.
+		var side: bool = absf(spots[i].x) > 7.0
+		var strength: float = energy * (1.2 if i < 2 else 0.8) * float(biome.get("side_rim", 1.0) if side else biome.get("rim_energy", 1.0))
+		var tone: Color = color if color.to_html(false) in ["ff3a2a", "ff5a4a"] else biome.get("rim", color)
+		var rim := _light(spots[i], tone, strength, 13.0, float(biome.get("flicker", 0.1)), 0.0, i >= 2)
 		rim.light_volumetric_fog_energy = 0.45
 	## Light for the creatures alone, drawn on their layer and nothing else: a fill from the
 	## party's side in the lantern's color, and a rim from behind in the room's own. Lit
 	## only as the rock is, a tan Rail Rat read as one more grey rock on the floor. A
 	## Warden glows enough of its own and stands close: it takes half, or goes flat.
 	var lift: float = float(biome.get("creature_light", 0.5 if bool(biome.get("warden", false)) else 1.0))
-	for spec in [[Vector3(-1.8, 3.4, 1.4), Color(biome.key), 8.0, 16.0], [Vector3(0.0, 4.4, -10.0), Color(colors[0]), 4.0, 12.0]]:
+	## The back light is stronger where the back of the room is dark enough to swallow a dark
+	## creature (the Furnace, the Rift: `creature_back`).
+	var back: float = 4.0 * float(biome.get("creature_back", 1.0))
+	for spec in [[Vector3(-1.8, 3.4, 1.4), Color(biome.key), 8.0, 16.0], [Vector3(0.0, 4.4, -10.0), Color(colors[0]), back, 12.0]]:
 		var light := OmniLight3D.new()
 		light.position = spec[0]
 		light.light_color = spec[1]
@@ -1008,15 +1037,98 @@ func _lights() -> void:
 	if family() in ["galleries", "geode", "crystal", "fungal"] or bool(biome.get("warden", false)):
 		for x in [-3.2, 3.8]:
 			var shaft := SpotLight3D.new()
-			shaft.light_color = Color(biome.key).lerp(Color(biome.accent), 0.3)
-			shaft.light_energy = 2.5
+			shaft.light_color = biome.get("shaft", Color(biome.get("lit", biome.key)).lerp(Color(biome.accent), 0.3))
+			shaft.light_energy = 2.5 * float(biome.get("shaft_energy", 1.0))
 			shaft.spot_range = 12.0
 			shaft.spot_angle = 9.0
-			shaft.light_volumetric_fog_energy = 6.0
+			shaft.light_volumetric_fog_energy = float(biome.get("shaft_fog", 6.0))
 			shaft.shadow_enabled = false
 			add_child(shaft)
-			shaft.look_at_from_position(Vector3(x, 9.5, -7.5 - absf(x)), Vector3(x * 0.7, 0, -6.0), Vector3.UP)
+			shaft.transform = _aimed(Vector3(x, 9.5, -7.5 - absf(x)), Vector3(x * 0.7, 0, -6.0))
 			_optional_lights.append(shaft)
+
+static func _aimed(from: Vector3, at: Vector3) -> Transform3D:
+	## A light standing at `from` and facing `at`, both in the room's own space.
+	return Transform3D(Basis.looking_at(at - from, Vector3.UP), from)
+
+## Where the interface covers the fight's frame, as fractions of the screen: the strip at the top
+## left, the target card at the top right (down to the biome's `card_zone`), the dock along the
+## foot. Nothing glowing and large may sit there: it fights the plates for the eye.
+const INTERFACE_ZONES: Array = [Rect2(0.0, 0.0, 0.34, 0.22), Rect2(0.66, 0.0, 0.34, 0.26), Rect2(0.0, 0.8, 1.0, 0.2)]
+## The fight's camera (CameraRig's home) the zones are measured from, and how big a glow must
+## look on a 1440x810 frame before it counts.
+const FIGHT_EYE := Vector3(0.0, 2.1, 5.2)
+const FIGHT_LOOK := Vector3(0.0, 1.2, -3.5)
+const FIGHT_FOV := 58.0
+const ZONE_PX := 60.0
+
+func _clear_interface() -> void:
+	## Glowing props whose picture from the fight's camera would be large in one of the
+	## interface's zones are taken out, with the lamp standing at them.
+	var view := Transform3D(Basis.looking_at(FIGHT_LOOK - FIGHT_EYE, Vector3.UP), FIGHT_EYE).affine_inverse()
+	var lens := Projection.create_perspective(FIGHT_FOV, 16.0 / 9.0, 0.05, 200.0)
+	var zones: Array = INTERFACE_ZONES.duplicate()
+	zones[1] = Rect2(0.66, 0.0, 0.34, float(biome.get("card_zone", 0.26)))
+	var gone: Array = []
+	for child in get_children():
+		var node := child as GeometryInstance3D
+		if node == null:
+			continue
+		var paint: Material = node.material_override
+		## Glowing: an emissive prop, or molten rock (a lava pool, a lavafall).
+		var hot: bool = paint is ShaderMaterial and (paint as ShaderMaterial).shader != null and (paint as ShaderMaterial).shader in [_lava_shader, _lavafall_shader]
+		if not hot and not (paint is StandardMaterial3D and (paint as StandardMaterial3D).emission_enabled):
+			continue
+		if node is MultiMeshInstance3D:
+			var multi: MultiMesh = (node as MultiMeshInstance3D).multimesh
+			var box: AABB = multi.mesh.get_aabb()
+			var kept: Array = []
+			for i in range(multi.instance_count):
+				var at: Transform3D = node.transform * multi.get_instance_transform(i)
+				if _in_zone(view, lens, at, box, zones):
+					gone.append(at.origin)
+				else:
+					kept.append(multi.get_instance_transform(i))
+			if kept.size() < multi.instance_count:
+				multi.instance_count = kept.size()
+				for i in range(kept.size()):
+					multi.set_instance_transform(i, kept[i])
+		elif node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+			if _in_zone(view, lens, node.transform, (node as MeshInstance3D).mesh.get_aabb(), zones):
+				gone.append(node.position)
+				node.queue_free()
+	if gone.is_empty():
+		return
+	for f in flares.duplicate():
+		var light: Node3D = f.node
+		## (A lavafall's lamp stands at its foot, up to half its height from the sheet's middle.)
+		if gone.any(func(at: Vector3) -> bool: return light.position.distance_to(at) < 5.0):
+			flares.erase(f)
+			_optional_lights.erase(light)
+			_flickers = _flickers.filter(func(entry: Dictionary) -> bool: return entry.light != light)
+			light.queue_free()
+
+static func _in_zone(view: Transform3D, lens: Projection, at: Transform3D, box: AABB, zones: Array) -> bool:
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for k in range(8):
+		var seen: Vector3 = view * (at * box.get_endpoint(k))
+		if seen.z > -0.05:
+			return false
+		var clip: Vector4 = lens * Vector4(seen.x, seen.y, seen.z, 1.0)
+		var uv := Vector2(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5)
+		lo = lo.min(uv)
+		hi = hi.max(uv)
+	## Big enough as a whole, in the pixels of a 1440x810 frame, and still big enough in what
+	## shows of it on screen (a cap half out of the frame counts).
+	if maxf((hi.x - lo.x) * 1440.0, (hi.y - lo.y) * 810.0) < ZONE_PX:
+		return false
+	lo = lo.clamp(Vector2.ZERO, Vector2.ONE)
+	hi = hi.clamp(Vector2.ZERO, Vector2.ONE)
+	if maxf((hi.x - lo.x) * 1440.0, (hi.y - lo.y) * 810.0) < ZONE_PX * 0.5:
+		return false
+	var middle: Vector2 = (lo + hi) * 0.5
+	return zones.any(func(zone: Rect2) -> bool: return zone.has_point(middle))
 
 func _particles() -> void:
 	var scale: float = 1.0 * clampf(float(biome.get("intensity", 1.0)), 0.7, 1.4)
@@ -1048,7 +1160,7 @@ func _ground_mist() -> void:
 	var material := ShaderMaterial.new()
 	material.shader = _mist_shader
 	material.set_shader_parameter("density", density * 1.6)
-	material.set_shader_parameter("albedo", Color(biome.vol_albedo))
+	material.set_shader_parameter("albedo", biome.get("mist", Color(biome.vol_albedo)))
 	material.set_shader_parameter("emission", Color(biome.accent) * 0.06)
 	_mist = FogVolume.new()
 	_mist.size = Vector3(34, 2.4, 34)
@@ -1066,7 +1178,7 @@ func environment() -> Environment:
 	env.ambient_light_color = biome.ambient
 	env.ambient_light_energy = float(biome.ambient_energy)
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.05
+	env.tonemap_exposure = float(biome.get("exposure", 1.05))
 	env.tonemap_white = 6.0
 	env.glow_enabled = true
 	## Only what is really hot blooms: emissive crystals, lava, bolts and flashes. A lower
@@ -1087,7 +1199,7 @@ func environment() -> Environment:
 	## Depth fog that starts behind the creatures: the far walls sink into the dark, the arc
 	## stays sharp.
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_depth_begin = 12.0
+	env.fog_depth_begin = float(biome.get("fog_begin", 12.0))
 	env.fog_depth_end = 44.0
 	env.fog_depth_curve = 1.4
 	env.fog_density = 1.0
@@ -1117,7 +1229,7 @@ func set_quality(level: int, env: Environment) -> void:
 	if env != null:
 		env.ssao_enabled = level >= 3
 		env.volumetric_fog_enabled = level >= 2
-		env.fog_depth_begin = 12.0 if level >= 2 else 9.0
+		env.fog_depth_begin = float(biome.get("fog_begin", 12.0)) if level >= 2 else minf(9.0, float(biome.get("fog_begin", 12.0)))
 	if _mist != null:
 		_mist.visible = level >= 2
 	if _key_light != null:

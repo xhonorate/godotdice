@@ -1,0 +1,126 @@
+# Run shape: branching mines
+
+November 30, 2026; approved December 1, 2026 and being built. The owner's marks live on the review page (see the end of this file). This file says what was asked, what was decided, and what waits.
+
+## Why
+
+The owner's gripes, November 30:
+
+- A run takes too long to get all the way through: every run chains all six mines (16 + 20 + 24 + 24 + 28 + 32 = 144 floors) before the Rift.
+- A player can reach "perfect dice" (enough carver, smithy and spoils work that every throw is the hand they want) halfway through a run, and the rest of the run is repetitive. Reaching it is fine, but it should come around the Rift on a lucky run, or a while into the Rift on most.
+- Fights are alike: do enough damage and one-shot everything. Mixed groups of three or more different creatures are too much reading.
+- Gem unlocks by mine want a rework, and no gem should be found only in the Rift.
+
+## What is decided (owner's answers, November 30)
+
+- **A run is three mines.** The Quarry, then two mines the player chooses, then the Rift. After each boss the player picks the next mine from two or three on offer, or rides the lift up.
+- **Mines are tuned by position, not by name.** Any of the five middle mines can be a run's second or third. Its creatures, carats and length come from the slot it is played in (heat), not from which mine it is.
+- **A run takes about 60 minutes** to the end of its third mine.
+- **Normal fights hold at most two kinds of creature**, any number of copies. Some fights are one or two stronger creatures instead of a pack.
+- **A mine's gems join the run when the party enters it** and stay for the rest of the run. Gems of mines not visited are not found (in the Rift, every gem can be).
+- **The shop** draws from the run's whole pool, gems the player owns included; never two copies of one gem on a counter; restocks stay unlimited (price still climbs).
+- **The bag stays unlimited.**
+- **Deep starts go.** Every run starts at the Quarry.
+- **Enemy health goes up**, and damage (at least what goes through block) may come down: numbers from the simulations.
+- **Gems should reward big dice** more, so smithing dice small and low is not always the best play.
+
+## The review's marks (December 1, 2026)
+
+All five screens approved, desktop and phone. The rules, as marked:
+
+| Card | Decision |
+| --- | --- |
+| R1 Offers at a fork | **Two at both forks** (option C) |
+| R2 Tuning | By the mine's place in the run only (`run_slots`) |
+| R3 Length | Let the simulations pick, aiming at about 60 minutes (option C) |
+| R4 Creatures | Each mine keeps only its own creatures |
+| R5 Fights | Packs (at most two kinds) and brutes, about one fight in three a brute; elites two kinds at most |
+| R6 Gems | The eight Rift-only gems move as laid out: Thirst and Lifeline to the Seeps, Bloodletting and Birthright to the Glass Veins, Heartwood and Petrify to the Warrens, Fortify to the Furnace, Grudge to the Hollow |
+| R7 Rift Wardens | The bosses of the mines passed by, then all of them, round again |
+| R8 Delvers | Every different mine boss beaten brings the next delver in order. **Owner: rethink this unlocking later** (see below) |
+| R9 Shop | Whole pool, owned gems included; never two of one gem on a counter; restocks unlimited |
+| R10 Deep starts | Removed with their cards |
+| R11 Creatures | Tune health up and damage through block down to the turn counts (normal fights 2-3 turns, brutes 3-4, Wardens 4+) |
+| R12 Big dice | **A gem review only** (option B): rework gems so their effect grows with the number rolled, through the usual gem review before anything is built. No face ceiling |
+| R13 Perfect dice | **Leave bench odds** (option B); rely on R12 |
+
+## What was built (December 1, 2026)
+
+**Rules** (sim/descent.gd, section "the run's shape"): `branching(state)` (every new run sets `shape: "branch"`; a save from before keeps the old chain), `run_slot`, `slot_tuning` (content constant `run_slots`), `shaped_mine` (laid over `mine_of`: the slot's length, Warden depths, creature strength, carats, luck and purses; bands stretched to the length; the run's gem pool in `skills`; the Rift's Wardens), `fork_offers` (two unvisited middle mines drawn from the run's seed; the Rift alone after the third), `run_won`. In a boss's hall the way down names its mine (`choose` / `descend` / `via`); a party takes the majority, a tie is tossed (`_fork_choice`). The cage up from the third boss's hall is free. Fights (`DeepForge.encounter`, mirrored in tools/data-browser/js/sim/forge.js): at most `fight_kinds` (2) kinds, up to `pack_most` (3) creatures; a third of ordinary fights are brutes (`brute_pct`, `brute_hp` 2.2, `brute_damage` 1.2: one creature or two of a kind). The merchant: `_stall_pools(..., owned_too)` and no two of one gem on a counter. Deep starts: no longer set (the DeepBoons deep cards are left in place but never offered). Profile: `grant_conquest(..., slot)` opens the Rift after the third mine; delvers by `bosses_beaten` / `bosses_to_meet`; run history keeps the `route`.
+
+**Content:** the middle mines are all 22 floors with Wardens at 8 and 16 (bands rescaled to match), each with only its own creatures; the eight Rift gems moved (R6); the Rift's Warden lists gained the Hollow's boss and Wardens; every creature blow that ignores block is 30% lower (Wail 5, Overdrive 21, Sluice 8, Requiem Chorus 17, Slam 8, Shatterbreath 10, Lancet 8, Mycel Wail 5, Maul 3, Shatter 13, Lavafall 12, Collapse 5, Singularity 15).
+
+**The places in a run** (`run_slots`, set by the balance runs below):
+
+| Place | Floors | Wardens | Creature health / damage | Wardens' damage | Final boss health / damage | Carats (soft / cap) |
+| --- | --- | --- | --- | --- | --- | --- |
+| I (the Quarry) | 16 | 8, 12 | ×1.05 / ×1.08 | ×1 | ×1 / ×1 | 5 / 7 |
+| II | 22 | 8, 16 | ×3.6 / ×1.6 | ×0.6 | ×0.45 / ×0.85 | 7 / 11 |
+| III | 22 | 8, 16 | ×6.5 / ×2.4 | ×0.6 | ×0.5 / ×0.85 | 10 / 15 |
+| The Rift | endless | every 8 | ×10 / ×3.2, growing | ×0.7 | — | 13 / 17 |
+
+Each boss was made for one depth of the old chain, which is why the final bosses need their own scale now that any of them can stand second or third.
+
+**What the balance runs measured** (`build/runshape/eval.sh`, `slots.py`; the bot with a veteran's kit: 11-carat Perfect Pristine stones in 5 sockets; 120-180 whole runs, forks taken at random):
+
+- Normal fights: 1.4 turns in the Quarry (a veteran's kit walks it; a new player's kit takes 2.3), 2.3 in mine II, 2.4-2.5 in mine III; one-turn kills 69% / 39% / 29%. Brutes 2.6-2.8 turns. Wardens 4.5-5.4 turns, bosses 5.6-6.6.
+- No fight holds three kinds (was 36% of normal fights).
+- A run that beats its third boss: 60 floors, about 80 turns of fighting, about 57 minutes on the rough clock (0.52 minutes a floor, 0.33 a turn).
+- The bot clears mine II's boss about 60-66% of the time and mine III's about 71-82%; the full three mines about one run in eight. By the standard the balance runs have used since November (a boss the bot beats about 40% of the time is neither a walk nor a wall) that is fair; the bot is a weaker planner than a player.
+- Outliers to look at: The Assayer (beaten 41% in a later place: the bot hoards pyrite, the known artifact) and The Prismarch (54%).
+- Dice: the bot did not lock its dice in any run (it does not know the pattern-and-file trick); the gem review (R12) is still to come.
+
+**Left open:** `chain_heat` still adds threat on each push on top of the slot tuning (the numbers above were tuned with it in). Crown's Court now pairs whichever boss stands third with a remembered boss. The screenshot tool's scripted landing run can die before it reaches a landing now.
+
+## R12 built (December 1, 2026)
+
+The big-dice gem review (R12, round 2): the owner's wording, built in content, the rules (sim/hand.gd, sim/rules.gd, sim/battle.gd) and the browser sim alike.
+
+| Gem | Activation | Card text |
+| --- | --- | --- |
+| Barrage | straight 5 / 4 / 4 / 3 / 3 (unchanged) | Each die in the straight deals damage equal to the value it shows, plus 0 / 0 / 1 / 1 / 2 (by Cut). |
+| Fury | rerolled 5 / 4 / 3 / 2 / 1 (unchanged) | Deal damage equal to the total of the dice you rerolled this turn. |
+| Tempo | even 5 / 4 / 3 / 2 / 1 (unchanged) | 2 Block for every even die, 4 for one showing 8 or more. |
+| Anchor | held 5 / 4 / 3 / 2 / 1 (unchanged) | 2 Block for every die you did not reroll, 4 for one showing 7 or more. |
+| Bloom | odd 5 / 4 / 3 / 2 / 1 (unchanged) | Heal every ally 1 for each odd die, 2 for one showing 7 or more. |
+| Caltrop | odd 5 / 4 / 3 / 2 / 1 (unchanged) | Gain 1 Spikes for every odd die, 2 for one showing 7 or more. |
+| Bash, Hex, Gilding, Refract, Facet | **A die showing at least 10 / 9 / 8 / 7 / 6** (`at_least`; was a die at 95-70% of its size, Facet 90-0%) | unchanged |
+
+Every Flawless line is as it was. How it works:
+
+- **Barrage**: `"per_die": "straight"` on its damage. `DeepRules.resolve_effect` makes one hit for each die of the hand's longest straight, the number that die stands for in the run plus the amount (the Cut bonus), the carat curve on each hit (`per_hit`). The effect's `amount` is their average, so the count, an Echo and the forecast read about what they add up to; `DeepRules.hit_amount` lands each hit, in proportion to whatever has changed the amount since (an Echo's share, an inclusion's bonus), and `effect_total` adds them up. The count shows the hits added up, once. Flawless still rings 1 for every hit past Block.
+- **Fury**: the term `rerolled_total` (`DeepHand.analyze`: the rerolled dice added up, a Twin twice, a wild its top).
+- **Tempo, Anchor, Bloom, Caltrop**: `count_at_least` takes `"of": "even" | "odd" | "held" | "rerolled"`; the hand now lists `held_ids` and `rerolled_ids`. A Twin counts twice, a wild is either parity, and after an Equinox every die is both.
+- **The trigger words**: `at_least` now reads "A die showing at least N." (Apex, Temper and Thrive say it the same way).
+- **Zenith's recipe** moved with them: `altar.trigger` is `at_least`, eight gems (Apex, Bash, Facet, Gilding, Hex, Refract, Temper, Thrive). Zenith's own activation is unchanged. Every Transcendent's trigger recipe has five or more gems, and `tests/test_altar.gd` checks it.
+
+Left as they were: the pair family, Terrace, Prospect, Enrich, Prism and Birthright (Prism and Birthright come back in a later round).
+
+## Later: rethink how delvers are unlocked
+
+R8 was approved with a note: "rethink this unlocking process later on". For now each different mine boss beaten (on any tier) brings the next delver in unlock order (`DeepProfile.bosses_to_meet`, `bosses_beaten`). Before, each mine's boss brought the delver of the mine below it, which no longer means anything when the mine below is chosen.
+
+## Later: Rift keys (revisit)
+
+Not for this pass (owner, November 30: "everything but the keys idea"); kept here to come back to.
+
+The idea, after Slay the Spire's three keys: the Rift is not simply the next stage. At the bottom of the third mine the party needs three things to get through the bedrock; without them the run ends as a win and they ride the lift up. The owner preferred a mining theme and liked **rebuilding the old drill** best (the Quarry's boss is The Drill, so the first boss of every run is the machine being rebuilt), but asked how each piece is harvested. The proposal he had not yet answered:
+
+| Piece | Where | What it costs |
+| --- | --- | --- |
+| Drill bit | Beat a marked elite (one a mine carries the bit lodged in its hide; it is tougher) | risk, health |
+| Gearbox | At a landing's rest: "Salvage the wrecked cart" instead of resting | the healing |
+| Boiler | Dig it out of a rusted seam in a vein (about 3 swings; that seam gives no stones) | health, the stones |
+
+At the bedrock with all three, the drill bores down into the Rift. Other themes offered and not picked: a blasting charge (powder, fuse, cap) and a deep cage winch (cable, counterweight, lamp).
+
+## Review
+
+The review page: https://claude.ai/artifact/5Jx1HJC9G17Nkd2i71FaQr (screens S1-S5 desktop and phone, rules R1-R13), owner marks in its db collection `runshape1`. Its source and the mockup renderer are in `build/runshape/page/` (`python shot.py` renders every screen at native size into `shots/`).
+
+## R12 round 3 (December 1, 2026)
+
+- **Prism** (approved, with the owner's activation): "Adds 1 Resonance for each different number your dice show." It now wakes like the other all-different gems, on at least 5 / 4 / 3 / 2 / 1 different values by Cut (`distinct`), and pays the `distinct` term. Its Flawless line is unchanged. It moves from Certainty's recipe (now 6 gems) to Mosaic's (now 8).
+- **Birthright** stays as it is: it already only pays when the dice meet one of the Birthstone's own tiers, which was the proposal.
+- **Bash, Hex, Gilding, Refract, Facet**: the ladder applies to just these five (owner's answer to "all 6").
+- **Transcendent recipes in a branching run**: left as they are (owner). Only Gemini and Equinox can always be made from a run's own finds; the rest need the right route, the Vault or the Rift.

@@ -2816,6 +2816,10 @@ static func tally_of(ev: Dictionary, scale: int = 100, strength: int = 0) -> Dic
 	if headline.is_empty():
 		return out
 	var base: int = int(headline.raw)
+	## A Barrage's hits each land their own number: the count shows them added up, once.
+	var per_hit: Array = headline.get("per_hit", [])
+	if not per_hit.is_empty():
+		base = int(headline.get("per_hit_raw", base))
 	## How the dice became the skill's number, said only as far as it is known: the dice
 	## added up as they are (a Strike's, a Cleave's pair); the face of a set taken so many
 	## times over, as its card says (a Crush is five times the matched value); or a number
@@ -2845,6 +2849,12 @@ static func tally_of(ev: Dictionary, scale: int = 100, strength: int = 0) -> Dic
 	var magnitude: float = float(ev.get("magnitude", 1.0))
 	var amount: int = int(headline.get("amount", 0))
 	var expected: int = DeepRules.sat_floor(float(base) * magnitude * float(maxi(1, int(parts.get("flawless", 1)))))
+	if not per_hit.is_empty():
+		amount = 0
+		for index in range(per_hit.size()):
+			amount = DeepRules.sat_add(amount, DeepRules.hit_amount(headline, index))
+		## Each hit is floored on its own, so the figure is what they land, nothing added.
+		expected = amount
 	if scale != 100:
 		mults.append({"what": "echo", "x": float(scale) / 100.0})
 		amount = DeepRules.sat_floor(float(amount) * float(scale) / 100.0)
@@ -2854,10 +2864,12 @@ static func tally_of(ev: Dictionary, scale: int = 100, strength: int = 0) -> Dic
 		## Something the stone adds once its weight is counted (an inclusion's damage a die).
 		adds.append({"what": "bonus", "by": amount - expected})
 	if str(headline.kind) == "damage" and amount > 0 and strength > 0:
-		adds.append({"what": "strength", "by": strength})
-		amount += strength
+		## Every blow carries it: a Barrage's figure is all its hits, so it carries it once a hit.
+		var carried: int = strength * maxi(1, per_hit.size())
+		adds.append({"what": "strength", "by": carried})
+		amount += carried
 	out.merge({"kind": str(headline.kind), "target": str(headline.get("target", "")), "base": base, "sum": sum, "link": link,
-		"mults": mults, "adds": adds, "amount": amount, "repeat": maxi(1, int(headline.get("repeat", 1)))})
+		"mults": mults, "adds": adds, "amount": amount, "repeat": 1 if not per_hit.is_empty() else maxi(1, int(headline.get("repeat", 1)))})
 	return out
 
 static func tally_die_gap(dice: int) -> float:
@@ -3855,8 +3867,10 @@ static func _apply(state: Dictionary, source: Dictionary, effect: Dictionary, rn
 			targets = _random_foe(state, source, rng)
 		else:
 			targets = _targets(state, source, target_kind, intent_target)
+		## A Barrage's hits each land their own die's number (`hit_amount`).
+		var worth: int = DeepRules.hit_amount(effect, count)
 		for target in targets:
-			var hit: Dictionary = _apply_one(state, source, target, kind, int(effect.amount), effect, rng, reactions)
+			var hit: Dictionary = _apply_one(state, source, target, kind, worth, effect, rng, reactions)
 			results.append(hit)
 			while bool(effect.get("chain_on_kill", false)) and bool(hit.get("killed", false)) and int(source.get("hp", 0)) > 0:
 				var survivors: Array = targetable(state.enemies)
@@ -3864,7 +3878,7 @@ static func _apply(state: Dictionary, source: Dictionary, effect: Dictionary, rn
 					break
 				## A knife thrown at a creature picked at random is thrown again at another picked the same way.
 				var next: Dictionary = _random_foe(state, source, rng)[0] if target_kind == "enemy_random" else survivors[0]
-				hit = _apply_one(state, source, next, kind, int(effect.amount), effect, rng, reactions)
+				hit = _apply_one(state, source, next, kind, worth, effect, rng, reactions)
 				hit.chained = true
 				results.append(hit)
 		## A party-wide hit reaches all victims before retaliation can settle the fight.

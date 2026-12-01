@@ -623,9 +623,14 @@ func _test_merchant() -> void:
 	check(not cmd(state, "a", "buy", {"item_id": unsold}).ok, "the stall is gone once the party walks on")
 
 func _test_stall_stock() -> void:
-	## The merchant knows who is coming (November 5, 2026): nothing a player holds anywhere is
-	## laid out for them, and the first of their three stones is for what their Birthstone
-	## wants, or failing that a color their sockets show. The rolls are the same for a seed.
+	## The merchant knows who is coming (November 5, 2026): the first of their three stones is
+	## for what their Birthstone wants, or failing that a color their sockets show. The rolls are
+	## the same for a seed. In a run saved before forks (no `shape`) nothing a player holds
+	## anywhere is laid out for them; in a run that branches (December 2026) the counter draws
+	## from the run's whole pool, held gems included, but never two of one gem on a counter.
+	var old_save: Callable = func(run: Dictionary) -> Dictionary:
+		run.erase("shape")
+		return run
 	var open_stall: Callable = func(run: Dictionary) -> void:
 		run.phase = "chamber"
 		run.depth = 3
@@ -645,7 +650,7 @@ func _test_stall_stock() -> void:
 		return cfg
 	for seed_value in range(8):
 		## Ada holds Strike, Guard and Mend on the rail, a raw Cleave and a read Tempo in the bag.
-		var run: Dictionary = DeepDescent.new_run(rue_cfg.call(900 + seed_value, false))
+		var run: Dictionary = old_save.call(DeepDescent.new_run(rue_cfg.call(900 + seed_value, false)))
 		var a: Dictionary = DeepDescent.player(run, "a")
 		var raw: Dictionary = stone("CLEAVE", 2, 4, 3, "a_raw_cleave")
 		raw.appraised = false
@@ -664,18 +669,38 @@ func _test_stall_stock() -> void:
 		var ardor_first: Dictionary = stones_of.call(run, "a")[0]
 		check(tagged.call(str(ardor_first.skill), ["pair", "triple", "quad", "quint"]), "Ardor's stall leads with a stone his Birthstone wants (seed %d): %s" % [900 + seed_value, str(ardor_first.skill)])
 		## The same seed lays out the same stall.
-		var again: Dictionary = DeepDescent.new_run(rue_cfg.call(900 + seed_value, false))
+		var again: Dictionary = old_save.call(DeepDescent.new_run(rue_cfg.call(900 + seed_value, false)))
 		DeepDescent.player(again, "a").haul.append_array([raw.duplicate(true), stone("TEMPO", 2, 4, 3, "a_tempo")])
 		open_stall.call(again)
 		check(JSON.stringify(DeepDescent.stall_stock(again, "b")) == JSON.stringify(DeepDescent.stall_stock(run, "b")), "the same seed lays out the same stall (seed %d)" % (900 + seed_value))
 	## Rue holding Venom already: no poison skill is left to her, so her first stone is one of
 	## her sockets' colors (red, green or violet), and never a second Venom.
 	for seed_value in range(8):
-		var run: Dictionary = DeepDescent.new_run(rue_cfg.call(950 + seed_value, true))
+		var run: Dictionary = old_save.call(DeepDescent.new_run(rue_cfg.call(950 + seed_value, true)))
 		open_stall.call(run)
 		var first: Dictionary = stones_of.call(run, "b")[0]
 		check(str(first.skill) != "VENOM" and str(DeepContent.skill(str(first.skill)).get("color", "")) in ["RED", "GREEN", "VIOLET"],
 			"with Venom held, Rue's stall leads with a stone a socket of hers shows (seed %d): %s" % [950 + seed_value, str(first.skill)])
+	## A run that branches: held gems may be laid out (a copy bought is a twin to fuse), never
+	## two of one gem on one counter, and the Birthstone's lead stone stays.
+	var held_seen: int = 0
+	for seed_value in range(24):
+		var run: Dictionary = DeepDescent.new_run(rue_cfg.call(1900 + seed_value, true))
+		check(DeepDescent.branching(run), "a new run branches")
+		var a: Dictionary = DeepDescent.player(run, "a")
+		a.haul.append(stone("TEMPO", 2, 4, 3, "a_tempo"))
+		open_stall.call(run)
+		for who in ["a", "b"]:
+			var unit: Dictionary = DeepDescent.player(run, who)
+			var held: Array = DeepStone.rail_stones(unit).map(func(s: Dictionary) -> String: return str(s.skill)) + unit.haul.map(func(s: Dictionary) -> String: return str(s.skill))
+			var skills: Array = stones_of.call(run, who).map(func(s: Dictionary) -> String: return str(s.skill))
+			check(skills.size() == 3 and skills.all(func(k: Variant) -> bool: return skills.count(k) == 1 and DeepDescent.mine_of(run).skills.has(str(k))),
+				"%s's counter (seed %d): three different gems of the run's pool: %s" % [who, 1900 + seed_value, str(skills)])
+			held_seen += skills.filter(func(k: Variant) -> bool: return held.has(str(k))).size()
+		var rue_first: Dictionary = stones_of.call(run, "b")[0]
+		check(str(DeepContent.skill(str(rue_first.skill)).get("color", "")) in ["RED", "GREEN", "VIOLET"] or tagged.call(str(rue_first.skill), ["poison"]),
+			"Rue's counter still leads with what her Birthstone or sockets want (seed %d): %s" % [1900 + seed_value, str(rue_first.skill)])
+	check(held_seen > 0, "a gem a player already holds can be laid out on a branching run's counter (%d times in 24 stalls)" % held_seen)
 	## A player who holds every skill of the mine is still shown three stones, drawn as they come.
 	var full: Dictionary = DeepDescent.new_run(config(970, false))
 	var hoarder: Dictionary = DeepDescent.player(full, "a")
@@ -688,7 +713,7 @@ func _test_stall_stock() -> void:
 	light.players[0].rail = [stone("STRIKE", 3, 4, 3, "a_strike")]
 	var lucky: Dictionary = DeepDescent.new_run(light)
 	var expected_rng: RandomNumberGenerator = DeepRng.restore(lucky.rng).stones
-	var pools: Array = DeepDescent._stall_pools(DeepDescent.player(lucky, "a"), DeepDescent.mine_of(lucky))
+	var pools: Array = DeepDescent._stall_pools(DeepDescent.player(lucky, "a"), DeepDescent.mine_of(lucky), DeepDescent.branching(lucky))
 	open_stall.call(lucky)
 	var first_stone: Dictionary = stones_of.call(lucky, "a")[0]
 	var expected: Dictionary = DeepForge.roll_stone(expected_rng, DeepDescent.mine_of(lucky), 3, 2.0 + 4.0, first_stone.provenance, str(first_stone.id), pools[0])
@@ -1359,32 +1384,23 @@ func _test_deep_start() -> void:
 	for at in range(order.size()):
 		check(DeepDescent.mines_skipped(str(order[at])) == at, "%s skips %d mines" % [str(order[at]), at])
 	check(DeepDescent.skipped_mines("WARRENS") == order.slice(0, 3), "the Warrens skip the three mines above them")
-	## Three cards at every depth (November 2026): two deep ones and one of the Quarry's stakes
-	## made better: a stone or kit stake, or a reward alone with no cost, never one marked
-	## shallow_only (Steady Hands, Soft Rock); none twice.
+	## Deep starts are gone (December 2026, docs/RUN_SHAPE.md): every run starts at the Quarry,
+	## and a run set down in a deeper mine (tests and bots only) plays that mine as a later place
+	## in the run, `slot_from`, with no deep start and no deep cards: its shaft head is the
+	## Quarry's own stakes, a stone, a kit and terms, plain.
 	for mine in ["SEEPS", "GLASS_VEINS", "WARRENS", "RIFT"]:
-		var k: int = DeepDescent.mines_skipped(mine)
+		var slot: int = DeepDescent.run_mines() + 1 if mine == "RIFT" else 2
 		for seed_value in range(6):
 			var run: Dictionary = DeepDescent.new_run(deep_cfg(800 + seed_value, mine))
-			check(int(run.get("deep_start", 0)) == k and str(run.phase) == "grubstake", "%s: a deep start %d mines down" % [mine, k])
+			check(not run.has("deep_start") and str(run.phase) == "grubstake" and DeepDescent.branching(run) and DeepDescent.run_slot(run) == slot,
+				"%s: no deep start, played as place %d in the run (%d)" % [mine, slot, DeepDescent.run_slot(run)])
 			for who in ["a", "b"]:
 				var offers: Array = run.grubstake.offers[who]
-				var deep: Array = offers.filter(func(o: Dictionary) -> bool: return bool(o.get("deep", false)))
-				var better: Array = offers.filter(func(o: Dictionary) -> bool: return bool(o.get("upgraded", false)))
-				var keys: Array = []
+				var plain: bool = offers.map(func(o: Dictionary) -> String: return str(o.kind)) == ["stone", "kit", "terms"]
 				for o in offers:
-					keys.append_array(o.boons)
-				check(offers.size() == 3 and deep.size() == 2 and better.size() == 1 and keys.all(func(key: Variant) -> bool: return keys.count(key) == 1)
-					and offers.all(func(o: Dictionary) -> bool: return int(o.get("k", 0)) == k),
-					"%s seed %d %s: %d deep cards and %d better stakes, none twice: %s" % [mine, seed_value, who, deep.size(), better.size(), str(keys)])
-				check(deep.all(func(o: Dictionary) -> bool: return str(DeepContent.boon(str(o.boons[0])).group) == "deep" and str(o.kind) == "deep")
-					and better.all(func(o: Dictionary) -> bool: return o.boons.all(func(key: Variant) -> bool: return str(DeepContent.boon(str(key)).group) != "deep")),
-					"the deep cards are the deep group's, the better ones the Quarry's")
-				var group: String = str(DeepContent.boon(str(better[0].boons[0])).group) if not better.is_empty() else ""
-				check(better.size() == 1 and better[0].boons.size() == 1 and group in ["stone", "kit", "reward"] and str(better[0].kind) == group
-					and not bool(DeepContent.boon(str(better[0].boons[0])).get("shallow_only", false)), "the better stake is a stone, kit or reward taken alone: %s" % str(better[0].boons if not better.is_empty() else []))
-				check(offers.all(func(o: Dictionary) -> bool: return o.get("texts", []).size() == o.boons.size() and o.texts.all(func(t: Variant) -> bool: return not str(t).is_empty() and not str(t).contains("{"))),
-					"every card's words have their numbers filled")
+					plain = plain and not o.has("k") and not o.has("upgraded") and not o.has("deep") and not o.has("texts") and o.boons.all(func(key: Variant) -> bool: return str(DeepContent.boon(str(key)).group) != "deep")
+				check(plain,
+					"%s seed %d %s: the Quarry's plain stakes, no deep card, nothing made better: %s" % [mine, seed_value, who, str(offers.map(func(o: Dictionary) -> Array: return o.boons))])
 		check(JSON.stringify(DeepDescent.new_run(deep_cfg(800, mine)).grubstake.offers) == JSON.stringify(DeepDescent.new_run(deep_cfg(800, mine)).grubstake.offers), "%s: the same seed, the same cards" % mine)
 	var stronger: Array = DeepBoons.stronger_pool(DeepDescent.player(DeepDescent.new_run(deep_cfg(800, "WARRENS")), "a"))
 	check(not stronger.has("STEADY_HANDS") and not stronger.has("SOFT_ROCK") and not stronger.any(func(key: Variant) -> bool: return str(DeepContent.boon(str(key)).group) in ["cost", "deep"])
@@ -1400,7 +1416,7 @@ func _test_deep_start() -> void:
 	for k in range(1, 7):
 		check(int(scaled.call("STAKED", k).amount) == 40 * (1 + k) and int(scaled.call("REWARD_ORE", k).amount) == 90 * (1 + k), "k %d: pyrite x%d" % [k, 1 + k])
 		check(int(scaled.call("HARDY", k).amount) == 12 + 6 * k and int(scaled.call("REWARD_HP", k).amount) == 25 + 6 * k, "k %d: health +6%% a mine" % k)
-		check(int(scaled.call("RAW_STONE", k).depth) == 4 + 2 * k and int(scaled.call("PICK_STONE", k).depth) == 4 + 2 * k, "k %d: a stone from two floors deeper a mine" % k)
+		check(int(scaled.call("RAW_STONE", k).depth) == int(DeepContent.boon("RAW_STONE").effects[0].depth) + 2 * k and int(scaled.call("PICK_STONE", k).depth) == int(DeepContent.boon("PICK_STONE").effects[0].depth) + 2 * k, "k %d: a stone from two floors deeper a mine" % k)
 		check(int(scaled.call("STAKE_CARAT", k).amount) == 2 + k and int(scaled.call("REWARD_CARATS", k).amount) == 4 + 2 * k, "k %d: carats half again a mine" % k)
 		check(int(scaled.call("STAKE_CUT", k).amount) == 1 + k / 3 and int(scaled.call("REWARD_ALL", k).carat) == 1 + k / 2, "k %d: a Cut step every three mines, a carat every two" % k)
 		check(int(scaled.call("HAMMERED", k).count) == mini(1 + k, 5) and int(scaled.call("REWARD_WILD", k).count) == mini(1 + int(ceil(float(k) / 2.0)), 5), "k %d: more charges" % k)
@@ -1412,7 +1428,7 @@ func _test_deep_start() -> void:
 		and DeepBoons.stake_text(seeps, "STEADY_HANDS", 1) == "+1 reroll every turn down to depth 8."
 		and DeepBoons.stake_text(seeps, "REWARD_ALL", 1) == "Every stone set on your rail gains 1 carat, a Cut step and a Clarity step for this run."
 		and DeepBoons.stake_text(seeps, "COST_WOUND", 4) == str(DeepContent.boon("COST_WOUND").text), "a better stake's words carry its numbers; a cost's are its own")
-	check(DeepBoons.stake_text(seeps, "FRAGILE_STONE", 6).contains("depth 20"), "a Fragile Find never comes from deeper than the Seeps go")
+	check(DeepBoons.stake_text(seeps, "FRAGILE_STONE", 6).contains("depth %d" % int(DeepDescent.mine_of(seeps).depth)), "a Fragile Find never comes from deeper than the Seeps go (%d floors in its place)" % int(DeepDescent.mine_of(seeps).depth))
 	## A better stake does what its words say.
 	var sa: Dictionary = DeepDescent.player(seeps, "a")
 	var rng: RandomNumberGenerator = DeepRng.streams(810).boons
@@ -1604,9 +1620,10 @@ func _test_deep_start_round5() -> void:
 	for mine in ["WARRENS", "RIFT"]:
 		var run: Dictionary = DeepDescent.new_run(deep_cfg(900, mine))
 		var unit: Dictionary = DeepDescent.player(run, "a")
-		var k: int = int(run.deep_start)
+		## No run is given a deep start any more; the better stakes are still made for k mines.
+		var k: int = DeepDescent.mines_skipped(mine)
 		var start: Dictionary = DeepDescent.mine_of(run)
-		var depth: int = 4 + 2 * k
+		var depth: int = int(DeepContent.boon("RAW_STONE").effects[0].depth) + 2 * k
 		if int(start.get("depth", 0)) > 0:
 			depth = mini(depth, int(start.depth))
 		for n in range(4):
@@ -2144,9 +2161,9 @@ func _test_mines() -> void:
 	var tick_seeps: Dictionary = DeepCreatures.make("CAVE_TICK", "t", 5, 1, DeepDescent.creature_scale(DeepContent.mine("SEEPS"), 5))
 	check(int(tick_seeps.max_hp) >= int(tick_quarry.max_hp) * 17 / 10 and float(tick_seeps.damage_mult) > 1.0, "a Seeps tick is far tougher than a Quarry one (%d vs %d)" % [int(tick_seeps.max_hp), int(tick_quarry.max_hp)])
 	check(float(DeepDescent.creature_scale(rift, 17).hp) > float(DeepDescent.creature_scale(rift, 9).hp) * 1.9, "the Rift doubles its creatures' health every eight floors")
-	## A run started in a deeper mine comes down with the sockets each lapidary has opened
-	## filled from the vault and a purse. Since November 2026 it is lent no temporary stones
-	## and offered no dice swaps: its shaft head shows the deep start's cards (`_test_deep_start`).
+	## A run set down in a deeper mine (tests and bots only since December 2026) comes down with
+	## the sockets each lapidary has opened filled from the vault and a purse. It is lent no
+	## temporary stones and offered no dice swaps, and has no deep cards (`_test_deep_start`).
 	var cfg: Dictionary = config(31, true)
 	for entry in cfg.players:
 		entry.rail = entry.rail + [stone("STRIKE", 3, 4, 3, "%s_fourth" % entry.id), stone("TEMPO", 3, 4, 3, "%s_fifth" % entry.id)]
@@ -2215,17 +2232,22 @@ func _test_mines() -> void:
 	on.players[0].ore = 40
 	on.players[0].hp = 7
 	on.players[0].haul.append(stone("APEX", 2, 2, 3, "carried_apex"))
-	check(cmd(on, "a", "choose", {"choice": "descend"}).ok, "pushing on is a choice at the boss's hall")
-	var pushed: Dictionary = cmd(on, "b", "choose", {"choice": "descend"})
-	check(pushed.ok and str(pushed.event.get("next_mine", "")) == "QUARRY" and on.mine == "SEEPS" and on.depth == 0 and on.phase == "tunnels" and not on.offers.is_empty(),
-		"both pushing on carries the party into the top of the Seeps")
-	check(int(on.carried) == bottom and int(on.heat) == int(DeepContent.constant("chain_heat", 2)) and on.mines_done.size() == 1 and bool(on.mines_done[0].boss), "the mine above is carried in the record")
+	## The fork (December 2026): two mines on offer, and the way down names one of them.
+	var forks: Array = DeepDescent.fork_offers(on)
+	check(forks.size() == 2, "two mines on offer from the Quarry's hall: %s" % str(forks))
+	check(not cmd(on, "a", "choose", {"choice": "descend"}).ok, "with two on offer, pushing on must name its mine")
+	var into: String = str(forks[1])
+	check(cmd(on, "a", "choose", {"choice": "descend", "via": into}).ok, "pushing on is a choice at the boss's hall")
+	var pushed: Dictionary = cmd(on, "b", "choose", {"choice": "descend", "via": into})
+	check(pushed.ok and str(pushed.event.get("next_mine", "")) == "QUARRY" and str(pushed.event.get("into", "")) == into and on.mine == into and on.depth == 0 and on.phase == "tunnels" and not on.offers.is_empty(),
+		"both pushing on carries the party into the top of the mine they named")
+	check(int(on.carried) == bottom and int(on.heat) == int(DeepContent.constant("chain_heat", 2)) and on.mines_done.size() == 1 and bool(on.mines_done[0].boss) and int(on.mines_done[0].get("slot", 0)) == 1, "the mine above is carried in the record, with its place in the run")
 	check(int(on.players[0].ore) == 40 and int(on.players[0].hp) == 7 and on.players[0].haul.size() == 1, "and everything carried comes along: the purse, the wounds, the haul")
-	check(int(on.schedule.boss) == DeepContent.mine_bottom("SEEPS") and on.records.wardens.is_empty() and not bool(on.records.boss), "the Seeps keeps its own records")
+	check(int(on.schedule.boss) == int(DeepDescent.slot_tuning(2).depth) and on.records.wardens.is_empty() and not bool(on.records.boss) and DeepDescent.run_slot(on) == 2, "the mine below keeps its own records, as long as its place in the run sets")
 	on.depth = 2
 	check(DeepDescent.lift_cost(on) == roundi(float(DeepContent.constant("lift_ore_per_depth", 10.5)) * (bottom + 2) * 2), "the winch charges for every floor down from the workshop")
 	var summary: Dictionary = DeepDescent.results(on)
-	check(summary.mines.size() == 2 and summary.mines[0].mine == "QUARRY" and summary.mines[1].mine == "SEEPS" and summary.from_mine == "QUARRY", "the results write a record for each mine")
+	check(summary.mines.size() == 2 and summary.mines[0].mine == "QUARRY" and summary.mines[1].mine == into and summary.from_mine == "QUARRY", "the results write a record for each mine")
 	## A fight in the pushed-on Seeps is bred for its heat.
 	var streams: Dictionary = DeepDescent.streams_of(on)
 	on.phase = "chamber"
@@ -2233,14 +2255,17 @@ func _test_mines() -> void:
 	on.chamber = {"kind": "fight", "depth": 3, "settled": false}
 	DeepDescent._start_fight(on, streams, false, "")
 	check(int(on.chamber.battle.threat) == 3 + int(on.heat) and int(on.chamber.battle.depth) == 3, "its creatures are bred for depth %d" % int(on.chamber.battle.threat))
-	## The Rift's Wardens take their turns, and there is no bottom to it.
+	## The Rift's Wardens take their turns, and there is no bottom to it. In a run saved before
+	## forks (no `shape`) they come in the content's order; a run that branches puts the bosses
+	## it passed by first (`_test_run_shape`).
 	var deep: Dictionary = DeepDescent.new_run(config(33, true))
+	deep.erase("shape")
 	deep.mine = "RIFT"
 	deep.schedule = DeepDescent.plan_shaft(DeepRng.streams(33).tunnels, rift)
 	check(DeepDescent.run_is_warden(deep, 8) and DeepDescent.run_is_warden(deep, 48) and not DeepDescent.run_is_boss(deep, 48), "a Warden every eighth floor of the Rift, none of them the last")
 	check(DeepDescent.warden_key(deep, 8) == "THE_DRILL" and DeepDescent.warden_key(deep, 16) == "THE_UNDERTOW" and DeepDescent.warden_key(deep, 24) == "THE_PRISMARCH"
-		and DeepDescent.warden_key(deep, 32) == "THE_HEARTROT" and DeepDescent.warden_key(deep, 48) == "THE_KILN_WYRM" and DeepDescent.warden_key(deep, 56) == "THE_DRILL", "the Rift remembers the bosses above it, in order")
-	check(DeepDescent.warden_key(deep, 40) == "THE_UNMADE" and DeepDescent.warden_key(deep, 80) == "THE_UNMADE" and DeepDescent.warden_key(deep, 88) == "THE_HEARTROT", "and every fifth Rift Warden is the Unmade")
+		and DeepDescent.warden_key(deep, 32) == "THE_HEARTROT" and DeepDescent.warden_key(deep, 48) == "THE_KILN_WYRM" and DeepDescent.warden_key(deep, 56) == "THE_HOLLOW_CROWN" and DeepDescent.warden_key(deep, 64) == "THE_DRILL", "the Rift remembers the bosses above it, in order")
+	check(DeepDescent.warden_key(deep, 40) == "THE_UNMADE" and DeepDescent.warden_key(deep, 80) == "THE_UNMADE" and DeepDescent.warden_key(deep, 88) == "THE_PRISMARCH", "and every fifth Rift Warden is the Unmade")
 
 func hazard_config(seed_value: int, tier: int, mine: String = "QUARRY") -> Dictionary:
 	var made: Dictionary = config(seed_value, true)
@@ -2344,7 +2369,11 @@ func _test_hazard_runs() -> void:
 		dark.depth = int(dark.map.to)
 	check(two_dark, "Dark Mouths hides two on a floor now and then")
 	## Escorts and Crown's Court: the Hollow Crown on Hazard 20 fights beside a remembered boss.
-	var court: Dictionary = DeepDescent.new_run(hazard_config(505, 20, "GEODE"))
+	## Since December 2026 the boss above the Rift is whichever stands in the run's last mine:
+	## the Geode is set down there (`slot`), as the third mine of the run.
+	var court_cfg: Dictionary = hazard_config(505, 20, "GEODE")
+	court_cfg.slot = DeepDescent.run_mines()
+	var court: Dictionary = DeepDescent.new_run(court_cfg)
 	court.depth = 32
 	court.phase = "chamber"
 	DeepDescent._start_fight(court, DeepDescent.streams_of(court), false, "THE_HOLLOW_CROWN")

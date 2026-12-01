@@ -11,6 +11,7 @@ func _init() -> void:
 	white()
 	gold()
 	opals()
+	r12()
 	print("New gems: %d assertions, %d failures" % [checks, failures.size()])
 	for failure in failures:
 		printerr("FAIL: " + str(failure))
@@ -501,7 +502,7 @@ func terrace() -> void:
 	DeepBattle.resolve_gem(f.state, f.player, 0, {}, f.rng.dice)
 	var before: int = int(f.foe.hp)
 	DeepBattle.resolve_gem(f.state, f.player, 1, {}, f.rng.dice)
-	check(before - int(f.foe.hp) == 5 * 6, "Barrage after a 13 ct Terrace hits five times: %d" % (before - int(f.foe.hp)))
+	check(before - int(f.foe.hp) == (4 + 5 + 6 + 7 + 8) + 5 * 2, "Barrage after a 13 ct Terrace hits five times, each its die plus 2: %d" % (before - int(f.foe.hp)))
 
 # --- Gold -----------------------------------------------------------------------------------------
 
@@ -571,3 +572,137 @@ func opals() -> void:
 		f.player.resonance = 6
 		fire(f, "HYDROPHANE", [1, 2, 3, 4, 5], true)
 	check(str(f.player.dice[2].shape) == "D4", "Flawless Hydrophane shrinks it instead")
+
+# --- R12 reworks (December 1, 2026) ----------------------------------------------------------------
+
+func roll_of(index: int, value: int, rerolled: bool = false, kind: String = "plain") -> Dictionary:
+	return {"die_id": "r%d" % index, "key": "D20", "shape": "D20", "value": value, "face": value - 1, "kind": kind, "top": 20,
+		"held": not rerolled, "rerolls": 1 if rerolled else 0, "locked": false, "explosions": 0, "engraving": "", "phantom": false}
+
+func hits_of(event: Dictionary) -> Array:
+	var out: Array = []
+	for effect in event.get("effects", []):
+		if str(effect.get("kind", "")) == "damage":
+			out.append(int(effect.get("amount", 0)))
+	return out
+
+func r12() -> void:
+	## Barrage: one hit for each die in the straight, its value plus 0 / 0 / 1 / 1 / 2 by Cut.
+	var f: Dictionary = setup()
+	equip(f, "BARRAGE", 0, false, 1, 4)
+	rolls(f, [3, 4, 5, 6, 1])
+	var event: Dictionary = DeepBattle.resolve_gem(f.state, f.player, 0, {}, f.rng.dice)
+	check(hits_of(event) == [5, 6, 7, 8] and int(f.foe.hp) == 1000 - 26, "a Perfect Barrage on 3-4-5-6 hits 5, 6, 7 and 8: %s" % str(hits_of(event)))
+	f = setup()
+	equip(f, "BARRAGE", 0, false, 1, 0)
+	rolls(f, [2, 3, 4, 5, 6])
+	event = DeepBattle.resolve_gem(f.state, f.player, 0, {}, f.rng.dice)
+	check(hits_of(event) == [2, 3, 4, 5, 6], "a Poor one on a straight of five adds nothing: %s" % str(hits_of(event)))
+	f = setup()
+	equip(f, "BARRAGE", 0, false, 1, 2)
+	rolls(f, [7, 8, 9, 10, 1])
+	event = DeepBattle.resolve_gem(f.state, f.player, 0, {}, f.rng.dice)
+	check(hits_of(event) == [8, 9, 10, 11], "a Good one adds 1 to each: %s" % str(hits_of(event)))
+	check(DeepStone.text(f.player.rail[0]) == "Each die in the straight deals damage equal to the value it shows, plus 1.", "and its card says so: " + DeepStone.text(f.player.rail[0]))
+	## The stone's weight goes on every hit, each floored on its own.
+	f = setup()
+	equip(f, "BARRAGE", 0, false, 13, 4)
+	rolls(f, [3, 4, 5, 6, 1])
+	var magnitude: float = float(DeepStone.effective(f.player.rail[0], DeepBattle.rail_context(f.state, f.player, 0)).magnitude)
+	event = DeepBattle.resolve_gem(f.state, f.player, 0, {}, f.rng.dice)
+	var expected: Array = [3, 4, 5, 6].map(func(v: int) -> int: return DeepRules.sat_floor(float(v + 2) * magnitude))
+	check(magnitude > 1.0 and hits_of(event) == expected, "a 13-carat Barrage weighs each hit: %s, %s" % [str(hits_of(event)), str(expected)])
+	## Whatever changes the amount later changes each hit in proportion (an Echo's half).
+	check(DeepRules.hit_amount({"amount": 3, "per_hit": [2, 4], "per_hit_ref": 3}, 1) == 4 and DeepRules.hit_amount({"amount": 6, "per_hit": [2, 4], "per_hit_ref": 3}, 1) == 8,
+		"a hit follows its amount")
+	check(DeepRules.effect_total({"amount": 6, "repeat": 2, "per_hit": [2, 4], "per_hit_ref": 3}) == 12, "and the hits add up")
+	## Flawless: every hit past Block rings.
+	f = setup()
+	equip(f, "BARRAGE", 0, true, 1, 4)
+	rolls(f, [3, 4, 5, 6, 1])
+	f.player.resonance = 0
+	event = DeepBattle.resolve_gem(f.state, f.player, 0, {}, f.rng.dice)
+	check(int(event.get("rung", 0)) == 4, "a Flawless Barrage's four hits ring four: %d" % int(event.get("rung", 0)))
+
+	## Fury: the rerolled dice added up.
+	f = setup()
+	equip(f, "FURY", 0, false, 1, 4)
+	rolls(f, [3, 4, 5, 6, 7])
+	f.player.hand[0].rerolls = 0
+	f.player.hand[0].held = true
+	DeepBattle.resolve_gem(f.state, f.player, 0, {}, f.rng.dice)
+	check(int(f.foe.hp) == 1000 - (4 + 5 + 6 + 7), "Fury deals the total of the rerolled dice, the held 3 left out: %d" % (1000 - int(f.foe.hp)))
+	check(DeepStone.text(f.player.rail[0]) == "Deal damage equal to the total of the dice you rerolled this turn.", "in those words")
+	var twin_hand: Array = [roll_of(0, 9, true, "twin"), roll_of(1, 4, true), roll_of(2, 6, false)]
+	var read: Dictionary = DeepHand.analyze(twin_hand)
+	check(int(read.rerolled_total) == 22 and DeepRules.term("rerolled_total", {}, {"a": read}) == 22, "a rerolled Twin counts its number twice: %d" % int(read.rerolled_total))
+
+	## The big-face bonus: count_at_least with `of`.
+	var mixed: Array = [roll_of(0, 8), roll_of(1, 9), roll_of(2, 10, true), roll_of(3, 2, true), roll_of(4, 7, true)]
+	var a: Dictionary = DeepHand.analyze(mixed)
+	check(DeepRules.count_at_least(a, 8, "even") == 2 and DeepRules.count_at_least(a, 7, "odd") == 2 and DeepRules.count_at_least(a, 7) == 4,
+		"8+ even: 8 and 10; 7+ odd: 9 and 7; 7+ of any: four")
+	check(DeepRules.count_at_least(a, 7, "held") == 2 and DeepRules.count_at_least(a, 7, "rerolled") == 2, "7+ held: 8 and 9; rerolled: 10 and 7")
+	check(a.held_ids == ["r0", "r1"] and a.rerolled_ids == ["r2", "r3", "r4"], "the hand names its held and rerolled dice")
+	mixed[2].kind = "twin"
+	a = DeepHand.analyze(mixed)
+	check(DeepRules.count_at_least(a, 8, "even") == 3 and DeepRules.count_at_least(a, 7, "rerolled") == 3, "a Twin counts twice")
+	mixed[2].kind = "wild"
+	a = DeepHand.analyze(mixed)
+	check(DeepRules.count_at_least(a, 8, "even") == 2 and DeepRules.count_at_least(a, 7, "odd") == 3, "a wild is either parity")
+	mixed[2].kind = "plain"
+	a = DeepHand.analyze(mixed)
+	DeepHand.both_parities(a, 1)
+	check(DeepRules.count_at_least(a, 7, "odd") == 4 and DeepRules.count_at_least(a, 8, "even") == 3, "after an Equinox every die is both")
+	check(DeepRules.validate_expression({"term": "count_at_least", "value": 7, "of": "odd"}, "t").is_empty()
+		and not DeepRules.validate_expression({"term": "count_at_least", "value": 7, "of": "blue"}, "t").is_empty()
+		and not DeepRules.validate_expression({"term": "count_value", "value": 7, "of": "odd"}, "t").is_empty(), "`of` is checked")
+
+	## Tempo, Anchor, Bloom, Caltrop: the big faces count twice.
+	f = setup()
+	fire(f, "TEMPO", [2, 4, 8, 10, 3])
+	check(int(f.player.block) == (4 + 2) * 2, "Tempo: 2 Block for each even die, 4 for an 8 or 10: %d" % int(f.player.block))
+	check(DeepStone.text(f.player.rail[0]) == "2 Block for every even die, 4 for one showing 8 or more.", "Tempo's words")
+	f = setup()
+	fire(f, "ANCHOR", [7, 8, 2, 3, 9], false, 1, true)
+	check(int(f.player.block) == (5 + 3) * 2, "Anchor: 2 Block for each held die, 4 for a 7 or more: %d" % int(f.player.block))
+	f = setup()
+	equip(f, "ANCHOR", 0, false, 1)
+	rolls(f, [7, 8, 2, 3, 9], true)
+	f.player.hand[4].held = false
+	f.player.hand[4].rerolls = 1
+	DeepBattle.resolve_gem(f.state, f.player, 0, {}, f.rng.dice)
+	check(int(f.player.block) == (4 + 2) * 2, "a rerolled 9 is not held: %d" % int(f.player.block))
+	check(DeepStone.text(f.player.rail[0]) == "2 Block for every die you did not reroll, 4 for one showing 7 or more.", "Anchor's words")
+	f = setup()
+	for unit in f.state.players:
+		unit.hp = 500
+	fire(f, "BLOOM", [7, 9, 1, 3, 2])
+	check(int(f.player.hp) == 506 and int(f.state.players[1].hp) == 506, "Bloom: every ally healed 1 for each odd die, 2 for a 7 or more: %d" % int(f.player.hp))
+	check(DeepStone.text(f.player.rail[0]) == "Heal every ally 1 for each odd die, 2 for one showing 7 or more.", "Bloom's words")
+	f = setup()
+	fire(f, "CALTROP", [7, 9, 1, 3, 2])
+	check(int(f.player.statuses.get("spikes", 0)) == 6, "Caltrop: 1 Spikes for each odd die, 2 for a 7 or more: %d" % int(f.player.statuses.get("spikes", 0)))
+	check(DeepStone.text(f.player.rail[0]) == "Gain 1 Spikes for every odd die, 2 for one showing 7 or more.", "Caltrop's words")
+	f = setup()
+	fire(f, "CALTROP", [7, 9, 1, 3, 2], true)
+	check(int(f.player.statuses.get("spikes", 0)) > 6 and int(f.player.block) == int(f.player.statuses.spikes), "a Flawless Caltrop still gains Block equal to its Spikes")
+	f = setup()
+	fire(f, "TEMPO", [2, 4, 8, 10, 6], true)
+	var all_even: int = int(f.player.block)
+	f = setup()
+	fire(f, "TEMPO", [2, 4, 8, 10, 3], true)
+	check(all_even > 2 * int(f.player.block), "a Flawless Tempo on all even dice still gains twice as much: %d, %d" % [all_even, int(f.player.block)])
+
+	## The high five wake on a die showing 10 / 9 / 8 / 7 / 6, by Cut.
+	for key in ["BASH", "HEX", "GILDING", "REFRACT", "FACET"]:
+		var trigger: Dictionary = DeepContent.skill(key).trigger
+		check(str(trigger.kind) == "at_least" and trigger.ladder.map(func(v: Variant) -> int: return int(v)) == [10, 9, 8, 7, 6], "%s wakes on a high die" % key)
+		for cut in range(5):
+			var need: int = 10 - cut
+			var gem: Dictionary = DeepStone.make(key, 1, cut, 3)
+			var low: Array = [roll_of(0, need - 1), roll_of(1, 2), roll_of(2, 3)]
+			var high: Array = [roll_of(0, need), roll_of(1, 2), roll_of(2, 3)]
+			check(not DeepStone.evaluate(gem, low).active and DeepStone.evaluate(gem, high).active, "%s at Cut %d wants a %d" % [key, cut, need])
+	check(DeepPatterns.words({"kind": "at_least", "ladder": [10, 9, 8, 7, 6]}, 0) == "A die showing at least 10.", "the trigger reads like the others: " + DeepPatterns.words({"kind": "at_least", "ladder": [10, 9, 8, 7, 6]}, 0))
+	check(DeepPatterns.words(DeepContent.skill("APEX").trigger, 4).begins_with("A die showing at least"), "Apex says it the same way")

@@ -40,8 +40,7 @@ func fill(content: Control, tone: Color, width: float) -> void:
 	for child in get_children():
 		remove_child(child)
 		child.queue_free()
-	var style: StyleBoxFlat = DeepUi.ledger(DeepUi.LEDGER_FILL, tone, 10, 12, 3, 4)
-	add_theme_stylebox_override("panel", style)
+	add_theme_stylebox_override("panel", facet_style(tone))
 	add_child(content)
 	if width > 0.0:
 		custom_minimum_size.x = width
@@ -49,6 +48,25 @@ func fill(content: Control, tone: Color, width: float) -> void:
 	## A plate the pointer may rest on passes nothing through to what is under it.
 	reset_size()
 	place()
+
+static func facet_style(tone: Color, pad: float = 12.0) -> StyleBoxFlat:
+	## A hover card in the Facet look: an opaque ink plate, leaning, a bar of its subject's color
+	## along its top (a quiet slate where it has none of its own) and a hard shadow under it.
+	var style := StyleBoxFlat.new()
+	style.bg_color = DeepUi.INK
+	style.border_color = tone if DeepUi.is_loud(tone) else DeepUi.LINE_HI
+	style.border_width_top = 4
+	style.set_corner_radius_all(0)
+	style.set_content_margin_all(pad)
+	style.content_margin_left = pad + 2.0
+	style.content_margin_top = pad + 2.0
+	style.anti_aliasing = true
+	## The Poster look (November 27, 2026): the hard shadow in its subject's own shade, as the
+	## mockups' socket pop-up (`ZZ-pop`), deeper than before.
+	style.shadow_color = (DeepUi.family(tone).shadow as Color) if DeepUi.is_loud(tone) else Color(DeepUi.INK_DEEP, 0.9)
+	style.shadow_size = 1
+	style.shadow_offset = Vector2(7, 7)
+	return DeepUi.lean(style)
 
 func appear(seconds: float) -> void:
 	visible = true

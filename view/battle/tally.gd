@@ -91,6 +91,9 @@ var skill: String = ""
 var placement: String = "above"
 ## () -> Array of Rect2 (global): what a "lane" count keeps clear of, the creatures' tags.
 var avoid: Callable = Callable()
+## Rects (global) a plate laid over its gem keeps clear of: the delver's slab rising over the
+## dock's top (lane foes, November 30, 2026; the hotbar lane's report).
+var keep_clear: Callable = Callable()
 ## Smaller type, for a count that is not the reader's own.
 var compact: bool = false
 var volume: float = 1.0
@@ -348,10 +351,13 @@ func _build() -> void:
 	_column = DeepUi.vbox(self, 2)
 	_column.alignment = BoxContainer.ALIGNMENT_CENTER
 	if not caption.is_empty():
-		var name_label := DeepUi.heading(_column, caption, 12, color.lightened(0.35))
-		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		name_label.add_theme_color_override("font_outline_color", Color(DeepUi.INK, 0.9))
-		name_label.add_theme_constant_override("outline_size", 4)
+		## The name it is counted under, on a leaning ink strip in the gem's own colour.
+		var strip := DeepUi.facet_strip(_column, caption, 12, color.lightened(0.35), DeepUi.INK)
+		strip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		var strip_style: StyleBox = strip.get_theme_stylebox("panel")
+		if strip_style is StyleBoxFlat:
+			(strip_style as StyleBoxFlat).content_margin_top = 1
+			(strip_style as StyleBoxFlat).content_margin_bottom = 1
 	_row = DeepUi.hbox(_column, 5)
 	_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_base_box = _box(_row, _kind_tone)
@@ -402,9 +408,22 @@ static func is_flawless_step(entry: Dictionary) -> bool:
 	## A multiplier the stone's Flawless grade lays on: its clarity (×1.5) or its line's own ×N.
 	return str(entry.get("what", "")) in ["clarity", "flawless"]
 
+## The Facet look (the owner's boards): each box a leaning ink strip with a bar of its colour
+## along its top and a hard shadow under it; its number in the display face, leaning, over a
+## hard shadow of its colour in shade.
+const LEAN: float = 0.12
+
 func _box(parent: Control, edge: Color) -> PanelContainer:
+	## The Poster plate (lane foes, November 27, 2026): the kit's ink box, its ends leaning, a
+	## hard shadow of its colour in shade, a bar of its colour along its top.
 	var box := PanelContainer.new()
-	box.add_theme_stylebox_override("panel", DeepUi.flat(Color(0.03, 0.04, 0.07, 0.92), Color(edge, 0.85), 6, 5 if compact else 8, 2))
+	var pad: int = 5 if compact else 8
+	var style: StyleBox = DeepUi.poster_box(DeepUi.INK, DeepUi.family(edge).shadow, 3.0 if compact else 5.0, 5.0 if compact else 8.0, float(pad))
+	style.set("top", edge)
+	style.set("top_width", 3.0 if compact else 4.0)
+	style.content_margin_left = pad + 6
+	style.content_margin_right = pad + 6
+	box.add_theme_stylebox_override("panel", style)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(box)
 	return box
@@ -414,6 +433,9 @@ func _number(parent: Control, text: String, size: int, tone: Color) -> Label:
 	number.add_theme_color_override("font_outline_color", Color(DeepUi.INK, 0.95))
 	number.add_theme_constant_override("outline_size", 6)
 	number.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if size > DeepUi.SMALL_TITLE:
+		## Over a hard shadow of its own colour in shade, set down and right.
+		DeepUi.name_look(number, size, tone.darkened(0.55))
 	return number
 
 func _anchor() -> Control:
@@ -447,6 +469,12 @@ func _place() -> void:
 			at = Vector2(rect.get_center().x - wanted.x * 0.5, rect.position.y - wanted.y - 10.0)
 			var lowest: float = float(ceiling.call()) if ceiling.is_valid() else INF
 			at.y = minf(at.y, lowest - wanted.y)
+			## Over anything standing up out of the dock it would cover (the delver's slab, which
+			## rises over the dock's top at its left end).
+			var keep: Array = keep_clear.call() if keep_clear.is_valid() else []
+			for r in keep:
+				if r is Rect2 and (r as Rect2).intersects(Rect2(at, wanted).grow(2.0)):
+					at.y = minf(at.y, (r as Rect2).position.y - wanted.y - 6.0)
 	at.x = clampf(at.x, 8.0, maxf(8.0, screen.size.x - wanted.x - 8.0))
 	at.y = clampf(at.y, 8.0, maxf(8.0, screen.size.y - wanted.y - 8.0))
 	global_position = at
@@ -652,10 +680,9 @@ func _fuse(whole: bool) -> void:
 	_row.visible = false
 	var tone: Color = Color("ffcf5a") if blaze else _kind_tone
 	if blaze:
-		var lethal := DeepUi.heading(_column, "Lethal", 12, Color("ffb04a"))
-		lethal.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lethal.add_theme_color_override("font_outline_color", Color(DeepUi.INK, 0.9))
-		lethal.add_theme_constant_override("outline_size", 4)
+		## Lethal: ink on a leaning strip of the fire's colour.
+		var lethal := DeepUi.facet_strip(_column, "Lethal", 12, DeepUi.INK, Color("ffb04a"))
+		lethal.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_total_box = _box(_column, tone)
 	var line := DeepUi.hbox(_total_box, 6)
 	line.alignment = BoxContainer.ALIGNMENT_CENTER

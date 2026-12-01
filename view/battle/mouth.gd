@@ -28,6 +28,10 @@ var _glyph: Sprite3D
 var _under: OmniLight3D
 var _glints: Array = []
 var _lamps: Node3D
+## The way's name tag over its plaque (the owner's boards X-Tunnels and X-Landing): "Go this
+## way" on an ink plate with a block of what waits down it holding its mark. The stage writes it
+## over the view (`MineStage.NAME_GROUP`) while the ways can be chosen; pointed at, it lifts.
+var _tag: Node3D
 
 func _ready() -> void:
 	_clock = randf() * 10.0
@@ -88,11 +92,11 @@ func _ready() -> void:
 	var slab := MeshInstance3D.new()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 77
-	slab.mesh = load("res://view/battle/lowpoly.gd").slab(Vector3(1.35, 1.1, 0.3), Color("2a2622"), rng, 0.05)
-	var stone := StandardMaterial3D.new()
-	stone.vertex_color_use_as_albedo = true
-	stone.roughness = 0.9
-	slab.material_override = stone
+	## The poster look (room_look.gd): an iron-navy slab in the room's bands, so the mark on it
+	## is the brightest thing over the arch.
+	var look: GDScript = load("res://view/battle/room_look.gd")
+	slab.mesh = load("res://view/battle/lowpoly.gd").slab(Vector3(1.35, 1.1, 0.3), look.iron(Color("2a2622")), rng, 0.05)
+	slab.material_override = look.cel(look.biome_of(self), "rock")
 	_plaque.add_child(slab)
 	_glyph = Sprite3D.new()
 	_glyph.shaded = false
@@ -120,6 +124,19 @@ func _ready() -> void:
 		_glints.append(glint)
 	_lamps = Node3D.new()
 	add_child(_lamps)
+	_tag = Node3D.new()
+	_tag.position = Vector3(0, Tunnel.HEIGHT + 0.95, 0.5)
+	## Poster (board tunnels_chart): the tag names the room behind the way ("A fight") beside its
+	## plaque; at a landing it says "A way down" over it (board landing.png). See `configure`.
+	_tag.set_meta("text", "Go this way")
+	_tag.set_meta("font_size", 18 if DeepUi.phone else 24)
+	_tag.set_meta("beside", true)
+	_tag.set_meta("alpha", 0.0)
+	_tag.set_meta("mark", "arch")
+	_tag.set_meta("mouth", index)
+	_tag.set_meta("stagger", "mouths")
+	_tag.add_to_group("stage_name")
+	add_child(_tag)
 	if not entry.is_empty():
 		configure(entry)
 
@@ -133,6 +150,15 @@ func configure(new_entry: Dictionary) -> void:
 	_glyph.texture = texture
 	_glyph.pixel_size = 0.78 / float(maxi(1, texture.get_width()))
 	var color: Color = entry.get("color", Color.WHITE)
+	_tag.set_meta("tone", color)
+	_tag.set_meta("mark", glyph)
+	_tag.set_meta("mouth", index)
+	## What waits behind it, by name; a kicker over that where the way is one choice of several
+	## (a landing's "A way down"), and then it stands over its plaque rather than beside it.
+	_tag.set_meta("text", str(entry.get("name", "Go this way")))
+	_tag.set_meta("kicker", str(entry.get("kicker", "")))
+	_tag.set_meta("beside", str(entry.get("kicker", "")).is_empty())
+	_tag.set_meta("picked", bool(entry.get("mine", false)))
 	_light.light_color = entry.get("light", color)
 	_under.light_color = color
 	_haze_material.albedo_color = Color(color, _haze_material.albedo_color.a)
@@ -188,10 +214,15 @@ func _process(delta: float) -> void:
 	var near: float = 1.0
 	if eye != null:
 		near = smoothstep(1.5, 7.0, eye.global_position.distance_to(_haze.global_position))
-	_light.light_energy = (0.0 if hidden else 2.8) * _level * flicker * lerpf(0.15, 1.0, near)
+	## Under the poster look's wide light a mouth's own color has to outshine the lit floor in
+	## front of it (the round-11 study: x1.5 to x1.9 of its old 2.8).
+	## Walked into, it goes out before the eye reaches it: its color laid over the walk's lantern
+	## banded the tunnel's walls a muddy green (the poster look: one lamp color a surface).
+	var into: float = smoothstep(3.0, 10.0, eye.global_position.distance_to(_haze.global_position)) if eye != null else 1.0
+	_light.light_energy = (0.0 if hidden else 4.4) * _level * flicker * into
 	_light.light_volumetric_fog_energy = 2.2 * near
 	_haze_material.albedo_color.a = (0.05 if hidden else 0.22) * _level * flicker * near
-	_under.light_energy = 1.2 * _level
+	_under.light_energy = 1.6 * _level
 	var color: Color = entry.get("color", Color.WHITE)
 	var lit: float = clampf(_level, 0.0, 1.5)
 	var plain: bool = bool(entry.get("plain", false))
@@ -202,3 +233,21 @@ func _process(delta: float) -> void:
 		var blink: float = clampf(sin(_clock * 0.9 + float(i) * 1.7) * 4.0, 0.0, 1.0)
 		(_glints[i] as Sprite3D).modulate.a = (0.9 * blink * _level) if hidden else 0.0
 	_lamps.visible = state == "open"
+	## Its tag comes up with its light: an open way that is more than the plain lit arch a room
+	## about to be sealed shows. The one pointed at, or picked, lifts.
+	_tag.set_meta("alpha", clampf(_level, 0.0, 1.0) if state == "open" and not plain else 0.0)
+	_tag.set_meta("hot", state == "open" and (hovered or bool(entry.get("mine", false))))
+	## Another way pointed at, or chosen while this one is not, dims this one (tunnels_picked).
+	_tag.set_meta("dim", state == "open" and not hovered and not bool(entry.get("mine", false)) and (_others_hot() or (_any_mine() and not bool(entry.get("mine", false)))))
+
+func _others_hot() -> bool:
+	for other in get_parent().get_children() if get_parent() != null else []:
+		if other != self and other.get_script() == get_script() and bool(other.get("hovered")):
+			return true
+	return false
+
+func _any_mine() -> bool:
+	for other in get_parent().get_children() if get_parent() != null else []:
+		if other != self and other.get_script() == get_script() and bool((other.get("entry") as Dictionary).get("mine", false)) and str(other.get("state")) == "open":
+			return true
+	return false

@@ -46,21 +46,88 @@ const DIE_FILL: float = 0.96
 ## How long a die thrown from behind the stack takes to swap round to the front.
 const SWAP: float = 0.22
 ## The room the dice stand in at the tag's left, at the least.
-const INSET: float = 60.0
-const MIN_WIDTH: float = 150.0
+const INSET: float = 64.0
+const MIN_WIDTH: float = 180.0
 ## A Warden's tag is at least this wide, and its pills say their names while its row stays
 ## inside NAMED_MOST.
 const WARDEN_WIDTH: float = 330.0
-const NAMED_MOST: float = 660.0
-const FILL := Color(0.067, 0.078, 0.114, 0.95)
+const NAMED_MOST: float = 640.0
+## The Poster look (the owner's approved hotbar J1 board, November 27, 2026; build/poster_impl,
+## targets fight_J1_*): an ink plate with leaning ends and a hard coral shadow; its rolled die
+## standing over its left end (the owner: "show the dice on the enemies' panels"); its name in
+## the display face as written, its health as a number beside it and a coral bar under them;
+## then a chip a move its dice carry (a slate chip: the move's mark in its kind's ink, its name
+## and number while the row stays narrow, else the number alone). The one you aim at wears a
+## coral "Your target" head; every tag points down at its creature. Under the pointer or the
+## keyboard's focus the plate takes a paper ring; the one acting casts a breathing shadow of
+## the colour of a blow, the rest step back.
+const FILL := DeepUi.INK
+const HOVER_FILL := Color("1b2440")
 const LINE := Color("2f3752")
 const HOVER_LINE := Color("c5cde3")
+## How far its ends lean, and its hard shadow's depth (desk pixels; half as many points on the phone).
+const LEAN_PX: float = 8.0
+const SHADOW_PX: float = 5.0
+## The name's size in the display face (a crowd of three or more steps it down), the health
+## number's, a move chip's words, the head's words; what a Warden's name stands on.
+const NAME_SIZE: int = 26
+const NAME_CROWD: int = 21
+const NAME_PHONE: int = 15
+const HP_SIZE: int = 15
+const CHIP_SIZE: int = 16
+const FLAG_SIZE: int = 13
+const NAME_SHADE := Color("c8473a")
+## The coral head the target wears, and the pointer down to the creature.
+const FLAG_PX: float = 24.0
+const POINTER := Vector2(22.0, 14.0)
+## The panel's margins inside the plate, top and bottom, and the gap between its rows.
+const PAD_Y: int = 10
+const PAD_FOOT: int = 12
+const ROW_GAP: int = 7
+## The gap between the dice and the name.
+const BLOCK_GAP: float = 2.0
+const BLOCK_SHORT: float = 2.0
+## A move's chip on the tag; a match's (violet along its top).
+const PILL_FILL := DeepUi.SLATE_HI
+const MATCH_FILL := Color("2c2350")
+## How wide a row of chips may run with the moves' names in it (a Warden's, a crowd's).
+const NAMED_ROW: float = 250.0
+const NAMED_CROWD: float = 0.0
 
 var fading: bool = false
 ## Where it stands, eased after its creature's feet; the screen places it.
 var rest: Vector2 = Vector2.ZERO
 var panel: PanelContainer
 var _box: VBoxContainer
+## The coral head the target wears ("Your target"), its words; the health as a number beside the
+## name; the party's marks for who else aims at it.
+var _flag: HBoxContainer
+var _flag_label: Label
+var _hp: Label
+var _hp_box: MarginContainer
+var _aim: HBoxContainer
+var _aimers_key: String = ""
+var _aim_words: String = ""
+## Three or more creatures stand in the room: the name steps down and the chips say numbers only.
+var _crowd: bool = false
+## Where its creature stands across the tag (the pointer's x), and whether the tag is worn over
+## its head (the pointer down) or at its feet (up). The screen sets both as it places the tag.
+var aim_x: float = -1.0:
+	set(value):
+		if absf(value - aim_x) < 0.5:
+			return
+		aim_x = value
+		if _plate != null:
+			_plate.pointer_x = value
+			_plate.queue_redraw()
+var over_head: bool = true:
+	set(value):
+		if value == over_head:
+			return
+		over_head = value
+		if _plate != null:
+			_plate.pointer_up = not value
+			_plate.queue_redraw()
 var _name: Label
 ## Beside the name, for a boss that gets back up: the name of the bar it is on, and a pip a bar.
 var _phase: Label
@@ -97,24 +164,51 @@ var _landing: Tween = null
 var _foe: Dictionary = {}
 var _party: int = 1
 ## The white blink over the panel as a heavy blow lands, and its fade.
-var _flash: Panel = null
+var _flash: Plate = null
 var _flash_tween: Tween = null
+## The plate drawn under the panel: its ink, the move's block, the bars along its top.
+var _plate: Plate
+## The kind of move the front die shows (its block's colour).
+var _front_kind: String = "attack"
+## How tall the panel was last laid out (its lean is a share of it).
+var _tall: float = 0.0
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_plate = Plate.new()
+	add_child(_plate)
 	panel = PanelContainer.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(panel)
-	_box = DeepUi.vbox(panel, 4)
+	_box = DeepUi.vbox(panel, int(_bar_px(ROW_GAP)))
 	_box.mouse_filter = Control.MOUSE_FILTER_PASS
-	var head := DeepUi.hbox(_box, 6)
+	## The target's head: its words start past the die, as the name does (the plate draws the
+	## coral band under them, the whole width of the tag).
+	_flag = DeepUi.hbox(_box, int(_bar_px(6)))
+	_flag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_flag.custom_minimum_size.y = _bar_px(FLAG_PX)
+	_flag.visible = false
+	var flag_mark := DeepUi.icon(_flag, "target", DeepUi.glyph_px(11) if DeepUi.phone else 14.0, DeepUi.INK)
+	flag_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	## The mark is the head's, not a gem's pictograph: it keeps no "Distinct living enemies" tip
+	## (it never showed through the ignored pointer, and said the wrong thing).
+	flag_mark.tooltip_text = ""
+	flag_mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_flag_label = DeepUi.small_label(_flag, "Your target", DeepUi.INK, Color(0, 0, 0, 0), 11 if DeepUi.phone else FLAG_SIZE)
+	_flag_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var head := DeepUi.hbox(_box, int(_bar_px(10)))
 	head.mouse_filter = Control.MOUSE_FILTER_PASS
-	## The panel is made as wide as the name needs (`_relayout`): it is never cut short.
-	_name = DeepUi.label(head, "", 12, DeepUi.PAPER)
-	_name.add_theme_font_override("font", DeepUi.bold_font())
+	## The panel is made as wide as the name needs (`_relayout`): it is never cut short. The name
+	## is the display face as written, leaning.
+	_name = DeepUi.label(head, "", _name_size(), DeepUi.PAPER)
+	_name.add_theme_font_override("font", DeepUi.display_font())
+	_name.size_flags_vertical = Control.SIZE_SHRINK_END
+	if not DeepUi.headless():
+		_name.material = DeepUi.lean_material()
 	_phase = DeepUi.label(head, "", 11, Color("ffb066"))
 	_phase.add_theme_font_override("font", DeepUi.bold_font())
+	_phase.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_phase.visible = false
 	var gap := Control.new()
 	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -126,9 +220,26 @@ func _init() -> void:
 	Tips.attach(_pips, func() -> Control:
 		var said: Dictionary = EffectChips.bars_entry(_foe)
 		return Plates.words(str(said.get("title", "Phases")), str(said.get("text", "")), "", Color("ff8f7a")), {"tone": Color("ff8f7a")})
+	## Who else in the party aims at it: a mark of their seat's colour each.
+	_aim = DeepUi.hbox(head, int(_bar_px(3)))
+	_aim.mouse_filter = Control.MOUSE_FILTER_PASS
+	_aim.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_aim.visible = false
+	Tips.attach(_aim, func() -> Control: return Plates.words("Aimed at", _aim_words, "", DeepUi.PAPER), {"tone": DeepUi.PAPER})
+	## The health number stands on the name's baseline (its margin lifts it by the difference of
+	## the two faces' descents, `_relayout`).
+	_hp_box = MarginContainer.new()
+	_hp_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hp_box.size_flags_vertical = Control.SIZE_SHRINK_END
+	for side in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+		_hp_box.add_theme_constant_override(side, 0)
+	head.add_child(_hp_box)
+	_hp = DeepUi.label(_hp_box, "", 11 if DeepUi.phone else HP_SIZE, DeepUi.PAPER)
+	_hp.add_theme_font_override("font", DeepUi.bold_font())
 	_bar = HealthBar.new()
+	_bar.custom_minimum_size.y = _bar_px(10.0)
 	_box.add_child(_bar)
-	_pills = DeepUi.hbox(_box, 4)
+	_pills = DeepUi.hbox(_box, int(_bar_px(6)))
 	_pills.mouse_filter = Control.MOUSE_FILTER_PASS
 	## The statuses hang under the tag from its left edge, their turns over them.
 	_chips = EffectChips.Row.new(DeepUi.pt(10) if DeepUi.phone else 13.0, true)
@@ -140,12 +251,14 @@ func _init() -> void:
 	add_child(_dice)
 	_block = PanelContainer.new()
 	_block.mouse_filter = Control.MOUSE_FILTER_PASS
-	_block.add_theme_stylebox_override("panel", DeepUi.capsule(_block, Color("14223a"), DeepUi.BLOCK, 2, 6, 0))
+	_block.add_theme_stylebox_override("panel", block_style())
 	add_child(_block)
-	var block_row := DeepUi.hbox(_block, 3)
+	var block_row := DeepUi.hbox(_block, int(_bar_px(4)))
 	block_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	DeepUi.icon(block_row, "shield", 11, Color("9cc4ff")).mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_block_label = DeepUi.label(block_row, "", 11, Color("cfe2ff"))
+	var shield := DeepUi.icon(block_row, "shield", DeepUi.glyph_px(11) if DeepUi.phone else 15.0, DeepUi.INK)
+	shield.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shield.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_block_label = DeepUi.label(block_row, "", 11 if DeepUi.phone else 15, DeepUi.INK)
 	_block_label.add_theme_font_override("font", DeepUi.bold_font())
 	_block.visible = false
 	Tips.attach(_block, func() -> Control: return Plates.words("Block", "Soaks %s damage before its health." % _block_label.text, "", DeepUi.BLOCK), {"tone": DeepUi.BLOCK})
@@ -155,10 +268,10 @@ func _init() -> void:
 	_result.visible = false
 	_result.z_index = 2
 	add_child(_result)
-	_result_row = DeepUi.hbox(_result, 5)
+	_result_row = DeepUi.hbox(_result, int(_bar_px(6)))
 	_result_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_result_mark = Look.mark(_result_row, "f_sword", 15, Color.WHITE)
-	_result_label = DeepUi.label(_result_row, "", 13, DeepUi.PAPER)
+	_result_mark = Look.mark(_result_row, "f_sword", DeepUi.glyph_px(12) if DeepUi.phone else 18.0, DeepUi.INK)
+	_result_label = DeepUi.label(_result_row, "", 12 if DeepUi.phone else CHIP_SIZE, DeepUi.INK)
 	_result_label.add_theme_font_override("font", DeepUi.bold_font())
 	_style()
 	gui_input.connect(_on_input)
@@ -166,9 +279,24 @@ func _init() -> void:
 	Tips.hold(self, func() -> void: inspect.emit())
 	mouse_entered.connect(func() -> void: hovered.emit(true))
 	mouse_exited.connect(func() -> void: hovered.emit(false))
+	## The keyboard and a pad reach it as they reach a button: focused, the ledger reads it and
+	## the paper ring goes round it; Enter or the pad's accept makes it the target.
+	focus_mode = Control.FOCUS_ALL
+	focus_entered.connect(func() -> void:
+		_style()
+		hovered.emit(true))
+	focus_exited.connect(func() -> void:
+		_style()
+		hovered.emit(false))
 	panel.minimum_size_changed.connect(_relayout)
 
 func _on_input(event: InputEvent) -> void:
+	## A click (or Enter, or a pad's accept, while it has the focus) makes it the target; a
+	## right-click opens its die.
+	if event.is_action_pressed("ui_accept") and has_focus():
+		pressed.emit()
+		accept_event()
+		return
 	if not event is InputEventMouseButton or not event.pressed:
 		return
 	if event.button_index == MOUSE_BUTTON_LEFT:
@@ -181,37 +309,83 @@ func _on_input(event: InputEvent) -> void:
 # --- the look ------------------------------------------------------------------------------------
 
 func _style() -> void:
-	## Lit gold when it is the target, the colour of a blow (and breathing) while it acts, pale
-	## under the pointer, the Ledger line otherwise.
-	var key: String = "%s|%s|%s|%s" % [_targeted, _acting, _hover, _inset]
+	## The plate: ink with a coral hard shadow; the target's coral head; under the pointer a
+	## lighter ink and a pale ring; the keyboard's focus the paper ring; while it acts a breathing
+	## shadow of the colour of a blow.
+	var focused: bool = has_focus() if is_inside_tree() else false
+	var key: String = "%s|%s|%s|%s|%s|%s|%s" % [_targeted, _acting, _hover, _inset, _lean_px(), focused, _flag_h()]
 	if key == _style_key:
 		return
 	_style_key = key
-	var line: Color = LINE
-	var width: int = 2
-	if _acting:
-		line = DeepUi.BAD
-		width = 3
-	elif _targeted:
-		line = DeepUi.ACCENT
-		width = 3
-	elif _hover:
-		line = HOVER_LINE
-	var style := DeepUi.ledger(FILL, line, 9, 7, width, 4)
-	style.content_margin_left = _inset
-	style.content_margin_right = 10
-	if _acting:
-		style.shadow_color = Color(DeepUi.BAD, 0.35)
-		style.shadow_size = 12
-		style.shadow_offset = Vector2.ZERO
+	_plate.fill = HOVER_FILL if _hover or focused else FILL
+	_plate.flag_h = _flag_h()
+	_plate.ring = DeepUi.PAPER if focused else (Color(HOVER_LINE, 0.7) if _hover else Color(0, 0, 0, 0))
+	_plate.ring_px = _bar_px(3.0 if focused else 2.0)
+	## The one acting: a breathing gold shadow, apart from every tag's coral one.
+	_plate.glow = Color(DeepUi.GOLD_HI, 0.55) if _acting else Color(0, 0, 0, 0)
+	_plate.queue_redraw()
+	var style := StyleBoxEmpty.new()
+	style.content_margin_left = _content_left()
+	style.content_margin_right = _content_right()
+	## The target's head stands at the plate's very top; the rest keep a margin over the name.
+	style.content_margin_top = 0.0 if _flag.visible else _pad_y()
+	style.content_margin_bottom = _bar_px(PAD_FOOT)
 	if _breath != null and _breath.is_valid():
 		_breath.kill()
 	_breath = null
 	if _acting and not DeepUi.headless() and not ScreenFx.calm and is_inside_tree():
 		_breath = create_tween().set_loops()
-		_breath.tween_property(style, "shadow_color:a", 0.12, 0.6).set_trans(Tween.TRANS_SINE)
-		_breath.tween_property(style, "shadow_color:a", 0.4, 0.6).set_trans(Tween.TRANS_SINE)
+		_breath.tween_property(_plate, "glow:a", 0.25, 0.6).set_trans(Tween.TRANS_SINE)
+		_breath.tween_property(_plate, "glow:a", 0.85, 0.6).set_trans(Tween.TRANS_SINE)
 	panel.add_theme_stylebox_override("panel", style)
+
+static func _pad_y() -> float:
+	return _bar_px(PAD_Y)
+
+static func _bar_px(desk: float) -> float:
+	## A desk size in canvas pixels; on the phone, half as many points.
+	return DeepUi.pt(desk * 0.5) if DeepUi.phone else desk
+
+func _flag_h() -> float:
+	## How tall the target's head stands, 0 for a tag without one (the row is at least FLAG_PX).
+	if _flag == null or not _flag.visible:
+		return 0.0
+	return _flag.get_combined_minimum_size().y
+
+func _name_size() -> int:
+	## The name's size as asked: the phone's own, smaller in a crowd of three or more.
+	if DeepUi.phone:
+		return NAME_PHONE
+	return NAME_CROWD if _crowd else NAME_SIZE
+
+func _lean_px() -> float:
+	## How far the plate's ends lean.
+	return _bar_px(LEAN_PX)
+
+func _content_left() -> float:
+	## The names and bars start past the dice standing over the plate's left end.
+	return _inset + BLOCK_GAP
+
+func _content_right() -> float:
+	## The plate's foot leans in at the right: the chips stay clear of it.
+	return _lean_px() + _bar_px(14.0)
+
+static func block_style() -> StyleBox:
+	## The block chip over the plate's corner: the kit's chip in the colour of block, a hard
+	## shadow under it.
+	var box: StyleBox = DeepUi.chip_style(DeepUi.BLOCK, 7.0, 2.0)
+	box.set("shadow", DeepUi.INK_DEEP)
+	box.set("depth", _bar_px(3.0))
+	return box
+
+static func strip_style(fill: Color, pad_x: int = 7, pad_y: int = 2, shadow: int = 0, lean_by: float = DeepUi.LEAN_STRIP) -> StyleBoxFlat:
+	## A leaning strip of one colour with no outline (the Facet's chip), a hard shadow under it.
+	var box := DeepUi.lean(DeepUi.flat(fill, Color(0, 0, 0, 0), 0, pad_y), lean_by)
+	box.content_margin_left = pad_x
+	box.content_margin_right = pad_x
+	if shadow > 0:
+		DeepUi.drop_shadow(box, shadow)
+	return box
 
 func set_spot(acting: bool, dimmed: bool) -> void:
 	## Whether this creature is the one acting, or another one is.
@@ -243,17 +417,27 @@ func is_targeted() -> bool:
 
 # --- what it shows -------------------------------------------------------------------------------
 
-func update(foe: Dictionary, battle: Dictionary, targeted: bool, preview: int) -> void:
+func update(foe: Dictionary, battle: Dictionary, targeted: bool, preview: int, aimers: Array = []) -> void:
+	## `aimers`: the rest of the party who aim at it, [{name, color}], as the screen reads them.
 	_foe = foe
 	_party = maxi(1, battle.get("players", []).size())
 	_warden = bool(foe.get("warden", false))
+	## Three or more creatures standing: a smaller name, and the chips say their numbers alone.
+	var standing: int = battle.get("enemies", []).filter(func(e: Variant) -> bool: return e is Dictionary and int(e.get("hp", 0)) > 0).size()
+	var crowd: bool = standing >= 3 and not _warden
+	if crowd != _crowd:
+		_crowd = crowd
+		DeepUi.set_text_size(_name, _name_size())
+		_pills_key = ""
 	if targeted != _targeted:
 		_targeted = targeted
+		_flag.visible = targeted
 		_style()
 		if targeted:
 			DeepUi.pulse(self, 1.05, 0.3)
-	_name.text = str(foe.get("name", "")).to_upper()
+	_name.text = str(foe.get("name", ""))
 	_name.add_theme_color_override("font_color", Color("ffb0a0") if _warden else DeepUi.PAPER)
+	_show_aimers(aimers)
 	## A boss that gets back up: a pip a bar once they are shown (hidden until someone has
 	## watched it rise), and the name of the bar it is on in the colour of what that gave it.
 	var bars: int = int(foe.get("bars", 1))
@@ -268,11 +452,12 @@ func update(foe: Dictionary, battle: Dictionary, targeted: bool, preview: int) -
 	var max_hp: int = maxi(1, int(foe.get("max_hp", 1)))
 	var hp: int = maxi(0, int(foe.get("hp", 0)))
 	var block: int = int(foe.get("block", 0))
-	_bar.thick = _warden
 	var share: float = float(hp) / float(max_hp)
 	## What this update takes off it in one go, against the share the bar was last told.
 	var lost: float = _bar.ratio - share if _bar.has_shown() else 0.0
-	_bar.show_health(share, "%s / %s" % [DeepUi.number(hp), DeepUi.number(max_hp)], clampf(float(block) / float(max_hp), 0.0, 0.4))
+	## The number beside the name, the bar under them with no words on it.
+	_hp.text = "%s / %s" % [DeepUi.number(hp), DeepUi.number(max_hp)]
+	_bar.show_health(share, "", clampf(float(block) / float(max_hp), 0.0, 0.4))
 	_bar.preview = clampf(float(maxi(0, preview - block)) / float(max_hp), 0.0, 1.0)
 	if lost >= IMPACT_SHARE:
 		_impact(lost)
@@ -282,6 +467,21 @@ func update(foe: Dictionary, battle: Dictionary, targeted: bool, preview: int) -
 	_sync_pills(foe)
 	_sync_chips(foe, battle)
 	_relayout()
+
+func _show_aimers(aimers: Array) -> void:
+	## In a party, a mark of each other player's seat colour for each of them aiming at it, the
+	## names on hover (and a hold on touch); your own aim is the coral head.
+	var key: String = str(aimers.map(func(a: Dictionary) -> String: return "%s:%s" % [str(a.get("name", "")), (a.get("color", Color.WHITE) as Color).to_html()]))
+	if key == _aimers_key:
+		return
+	_aimers_key = key
+	DeepUi.clear(_aim)
+	_aim.visible = not aimers.is_empty()
+	for aimer in aimers:
+		var mark := AimMark.new(aimer.get("color", DeepUi.INFO), _bar_px(17.0))
+		_aim.add_child(mark)
+	var names: String = ", ".join(aimers.map(func(a: Dictionary) -> String: return str(a.get("name", ""))))
+	_aim_words = "%s %s at it." % [names, "aims" if aimers.size() == 1 else "aim"]
 
 func _impact(lost: float) -> void:
 	## Impact frames: the clock held an instant (longer for a blow of half its health), a white
@@ -300,21 +500,16 @@ func _impact(lost: float) -> void:
 		DeepUi.pulse(self, 1.05 if ScreenFx.calm else 1.12, 0.3)
 
 func _blink(strength: float) -> void:
-	## A white flash of the panel's own shape over it, gone in a tenth of a second.
+	## A white flash of the plate's own shape over it, gone in a tenth of a second.
 	if _flash == null or not is_instance_valid(_flash):
-		_flash = Panel.new()
-		_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_flash = Plate.new()
+		_flash.white = true
 		_flash.z_index = 3
 		add_child(_flash)
-	var worn: StyleBox = panel.get_theme_stylebox("panel")
-	if worn is StyleBoxFlat:
-		var white: StyleBoxFlat = (worn as StyleBoxFlat).duplicate()
-		white.bg_color = Color.WHITE
-		white.border_color = Color.WHITE
-		white.shadow_size = 0
-		_flash.add_theme_stylebox_override("panel", white)
+	_flash.lean = _plate.lean
 	_flash.position = panel.position
 	_flash.size = panel.size
+	_flash.queue_redraw()
 	_flash.visible = true
 	_flash.modulate.a = strength
 	if _flash_tween != null and _flash_tween.is_valid():
@@ -378,16 +573,17 @@ func _sync_pills(foe: Dictionary) -> void:
 		var move: Dictionary = Look.move_of(foe, str(entry.move))
 		entries.append({"name": str(entry.move), "mark": str(entry.mark), "kind": str(entry.kind), "value": Look.number(foe, move), "count": int(entry.count), "move": move})
 	var key: String = str(entries.map(func(e: Dictionary) -> String: return "%s:%s:%s:%s" % [e.name, e.mark, e.value, e.count])) + str(matched.map(func(m: Dictionary) -> String: return str(m.get("name", "")) + Look.number(foe, m)))
-	key += str(_warden)
+	key += str(_warden) + str(_crowd)
 	if key == _pills_key:
 		return
 	_pills_key = key
 	DeepUi.clear(_pills)
 	_pill_of.clear()
-	## A Warden's pills say their names if the row stays narrow enough to read at a glance.
+	## The chips say the moves' names while the row stays narrow enough to read at a glance (a
+	## Warden's may run wider); a crowd of three or more, and the phone, read numbers alone.
 	var named: bool = false
-	if _warden:
-		named = _row_width(entries, matched, true) <= NAMED_MOST
+	if not DeepUi.phone and not _crowd:
+		named = _row_width(entries, matched, true) <= (NAMED_MOST if _warden else NAMED_ROW)
 	var faces_total: int = 0
 	for die_entry in Look.face_dice(foe):
 		faces_total += die_entry.die.get("faces", []).size()
@@ -419,37 +615,58 @@ func _sync_pills(foe: Dictionary) -> void:
 		_pill_of[str(move.get("name", ""))] = pill
 
 func _row_width(entries: Array, matched: Array, named: bool) -> float:
+	## How wide the row of chips stands, worked out from the words as the chips set them.
 	var font: Font = DeepUi.bold_font()
-	var size: int = DeepUi.readable(11)
+	var size: int = DeepUi.readable(_chip_size())
+	var mark: float = _chip_mark()
+	var sides: float = float(DeepUi.gap_px(PILL_PAD) + DeepUi.gap_px(PILL_PAD + 2.0))
+	var gap: float = _bar_px(6.0)
 	var wide: float = 0.0
 	for entry in entries:
 		var words: String = (str(entry.name) + " " if named else "") + str(entry.value)
-		wide += 12.0 + 18.0 + (font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 4.0 if not words.strip_edges().is_empty() else 0.0) + 4.0
+		wide += sides + mark + (gap + font.get_string_size(words.strip_edges(), HORIZONTAL_ALIGNMENT_LEFT, -1, size).x if not words.strip_edges().is_empty() else 0.0) + gap
 	for move in matched:
 		var words: String = (str(move.get("name", "")) + " " if named else "") + Look.number(_foe, move)
-		wide += 12.0 + 36.0 + font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 8.0
+		wide += sides + mark * 2.0 + gap * 2.0 + font.get_string_size(words.strip_edges(), HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + gap
 	return wide
 
+## A move chip's side padding (the kit's chip, desk pixels).
+const PILL_PAD: float = 8.0
+
+static func _chip_size() -> int:
+	return 11 if DeepUi.phone else CHIP_SIZE
+
+static func _chip_mark() -> float:
+	## A move's mark on its chip, as tall as its words.
+	return DeepUi.glyph_px(11, 1.0) if DeepUi.phone else 18.0
+
 func _pill(mark_name: String, kind: String, name_words: String, value: String, more_marks: Array = [], matched: bool = false) -> PanelContainer:
-	## A grey pill: a move's mark in its kind's ink and its number (and on a Warden its name).
+	## A move's chip (the mockup's "Peck 3"): the kit's leaning chip in slate, the move's mark in
+	## its kind's ink, its name (while the row stays narrow) and number in paper. A match's chip is
+	## violet, with a bar of the violet along its top and its faces' marks side by side.
 	var pill := PanelContainer.new()
 	pill.mouse_filter = Control.MOUSE_FILTER_PASS
-	var style := DeepUi.flat(Look.PILL_FILL, Look.MATCH_LINE if matched else Look.PILL_LINE, 5, 2, 2)
-	style.content_margin_left = 6
-	style.content_margin_right = 7
+	var style: StyleBox = DeepUi.chip_style(MATCH_FILL if matched else PILL_FILL, PILL_PAD, _bar_px(3.0))
+	if matched:
+		style.set("top", Look.MATCH_LINE)
+		style.set("top_width", _bar_px(2.0))
 	pill.add_theme_stylebox_override("panel", style)
 	_pills.add_child(pill)
-	var row := DeepUi.hbox(pill, 4)
+	var row := DeepUi.hbox(pill, int(_bar_px(6.0)))
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var tint: Color = Look.ink(kind)
-	Look.mark(row, mark_name, 13, tint)
+	if kind == "attack":
+		tint = DeepUi.DANGER
+	var edge: float = _chip_mark()
+	Look.mark(row, mark_name, edge, tint)
 	for extra in more_marks:
-		var also := Look.mark(row, str(extra), 13, tint)
-		also.custom_minimum_size.x = 11
+		var also := Look.mark(row, str(extra), edge, tint)
+		also.custom_minimum_size.x = edge * 0.8
 	var words: String = name_words + value
 	if not words.strip_edges().is_empty():
-		var said := DeepUi.label(row, words.strip_edges(), 11, DeepUi.PAPER)
+		var said := DeepUi.label(row, words.strip_edges(), _chip_size(), DeepUi.PAPER)
 		said.add_theme_font_override("font", DeepUi.bold_font())
+		said.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	return pill
 
 # --- the dice ------------------------------------------------------------------------------------
@@ -476,6 +693,30 @@ func _sync_dice(foe: Dictionary) -> void:
 			roll = rest_roll(die)
 		_show_die(entry, die, roll, false)
 		(entry.holder as Control).modulate.a = 0.3 if index >= dice.size() - gone else 1.0
+		if int(entry.get("place", 0)) == 0:
+			_set_front(roll_kind(foe, die, roll))
+
+static func roll_kind(foe: Dictionary, die: Dictionary, roll: Dictionary) -> String:
+	## The kind of move a die shows: the one it landed on, or the face it rests on.
+	if roll.has("move_kind"):
+		return Look.kind_of({"kind": str(roll.move_kind)})
+	var name: String = str(roll.get("move", ""))
+	var faces: Array = die.get("faces", [])
+	var at: int = int(roll.get("face", -1))
+	if name.is_empty() and at >= 0 and at < faces.size() and faces[at] is Dictionary:
+		if faces[at].has("move_kind"):
+			return Look.kind_of({"kind": str(faces[at].move_kind)})
+		name = str(faces[at].get("move", ""))
+	var move: Dictionary = Look.move_of(foe, name)
+	return Look.kind_of(move) if not move.is_empty() else "attack"
+
+func _set_front(kind: String) -> void:
+	## The block at the tag's left takes the colour of the move the front die shows.
+	if kind == _front_kind and _plate.block_tone == Look.EDGE.get(kind, DeepUi.BAD):
+		return
+	_front_kind = kind
+	_plate.block_tone = Look.EDGE.get(kind, DeepUi.BAD)
+	_plate.queue_redraw()
 
 static func rest_roll(die: Dictionary) -> Dictionary:
 	## The face a die shows between throws: the first face of the move most of its faces carry
@@ -518,7 +759,7 @@ func _build_holders(dice: Array) -> void:
 	if _swap != null and _swap.is_valid():
 		_swap.kill()
 	_swap = null
-	_spots = dice_spots(dice.size(), panel_height())
+	_spots = _dice_spots(dice.size())
 	var kept: Dictionary = {}
 	var was: Dictionary = {}
 	for entry in _holders:
@@ -684,11 +925,14 @@ static func dice_spots(count: int, tall: float) -> Array:
 	## the front one at the right by the name and each behind it a step to the left and a little
 	## higher, the last no further out past the tag's edge than the screen keeps clear
 	## (`TAG_REACH`). The more dice, the smaller each and the closer the steps.
+	## One die as the mockup stands it: 55 across, a little out past the plate's left end, its
+	## middle a little over the body's (by the name and the bar rather than the chips).
 	var out: Array = []
 	if count <= 0:
 		return out
 	if count == 1:
-		out.append([Vector2(-8.0, (tall - 62.0) * 0.5 - 2.0), 62.0])
+		var one: float = ONE_DIE
+		out.append([Vector2(-12.0, maxf(-4.0, tall * 0.44 - one * 0.5)), one])
 		return out
 	var edge: float = maxf(46.0, 60.0 - 2.0 * float(count))
 	var step: float = edge * maxf(0.26, 0.53 - 0.04 * float(count))
@@ -702,10 +946,29 @@ static func dice_inset(spots: Array) -> float:
 	var right: float = 0.0
 	for spot in spots:
 		right = maxf(right, (spot[0] as Vector2).x + float(spot[1]))
-	return maxf(INSET, right + 4.0)
+	return maxf(INSET, right + 10.0)
+
+## A lone die's place on the tag (the mockup's 54 pixel die: the solid fills 0.98 of its place).
+const ONE_DIE: float = 55.0
 
 func panel_height() -> float:
-	return panel.get_combined_minimum_size().y
+	## The body's height, under the target's head: the dice stand by the body.
+	return panel.get_combined_minimum_size().y - _flag_shift()
+
+func _flag_shift() -> float:
+	## How much lower the body stands for the target's head: the head and the gap under it, less
+	## the margin a tag without one keeps over its name.
+	var head: float = _flag_h()
+	return maxf(0.0, head + _bar_px(ROW_GAP) - _pad_y()) if head > 0.0 else 0.0
+
+func _dice_spots(count: int) -> Array:
+	## Where the dice stand on this tag: `dice_spots` over its body, under the target's head.
+	var spots: Array = dice_spots(count, panel_height())
+	var down: float = _flag_shift()
+	if down > 0.0:
+		for spot in spots:
+			spot[0] = (spot[0] as Vector2) + Vector2(0.0, down)
+	return spots
 
 func die_mark(index: int) -> Control:
 	## A die on the tag, for a count to point at.
@@ -772,6 +1035,8 @@ func _land(event: Dictionary) -> void:
 	if move.is_empty():
 		move = {"name": str(roll.get("move", "")), "kind": str(roll.get("move_kind", "attack")), "mark": str(roll.get("mark", ""))}
 	var kind: String = Look.kind_of(move)
+	## The die it threw is at the front now: the block under it takes the colour of what it landed.
+	_set_front(kind)
 	show_result(str(move.get("mark", roll.get("mark", ""))), kind, Look.result_words(_foe, move, _party))
 	var index: int = int(event.get("roll_index", 0))
 	if index >= 0 and index < _holders.size() and not DeepUi.headless():
@@ -788,13 +1053,15 @@ func _land(event: Dictionary) -> void:
 		DeepUi.pulse(pill, 1.2, 0.3)
 
 func show_result(mark_name: String, kind: String, words: String) -> void:
-	## The landed face over the die: its mark and what it does, edged in the colour of it.
+	## The landed face over the die: its mark and what it does in ink on a leaning strip of the
+	## colour of it, a hard shadow under it.
 	_result_mark.texture = Look.mark_texture(mark_name)
-	_result_mark.modulate = Look.ink(kind)
+	_result_mark.modulate = DeepUi.INK
 	_result_label.text = words
-	var style := DeepUi.capsule(_result, Color(0.067, 0.078, 0.114, 0.96), Look.EDGE.get(kind, DeepUi.BAD), 2, 10, 3)
-	DeepUi.drop_shadow(style, 3)
-	_result.add_theme_stylebox_override("panel", style)
+	var strip: StyleBox = DeepUi.chip_style(Look.EDGE.get(kind, DeepUi.BAD), 10.0, _bar_px(4.0))
+	strip.set("shadow", DeepUi.INK_DEEP)
+	strip.set("depth", _bar_px(4.0))
+	_result.add_theme_stylebox_override("panel", strip)
 	_result.visible = true
 	_result.modulate.a = 1.0
 	_place_result()
@@ -918,23 +1185,45 @@ func _relayout() -> void:
 	if _laying:
 		return
 	_laying = true
-	## As wide as its pills or its name, whichever is wider: a name is never cut short.
+	_style()
+	## The health number on the name's baseline.
+	var name_px: int = _name.get_theme_font_size(&"font_size")
+	var hp_px: int = _hp.get_theme_font_size(&"font_size")
+	var lift: int = maxi(0, roundi(_name.get_theme_font(&"font").get_descent(name_px) - _hp.get_theme_font(&"font").get_descent(hp_px)))
+	if _hp_box.get_theme_constant(&"margin_bottom") != lift:
+		_hp_box.add_theme_constant_override("margin_bottom", lift)
+	_tall = panel.get_combined_minimum_size().y
+	## As wide as its chips or its head (the name, a boss's phase and pips, who else aims at it,
+	## the health number), whichever is wider: a name is never cut short. The name is measured in
+	## its own face, with its lean.
 	var name_size: int = _name.get_theme_font_size(&"font_size")
-	var named: float = DeepUi.bold_font().get_string_size(_name.text, HORIZONTAL_ALIGNMENT_LEFT, -1, name_size).x + 4.0
+	var named: float = _name.get_theme_font(&"font").get_string_size(_name.text, HORIZONTAL_ALIGNMENT_LEFT, -1, name_size).x + roundf(float(name_size) * 0.18)
+	var head_gap: float = _bar_px(10.0)
 	if _phase.visible:
-		named += 6.0 + DeepUi.bold_font().get_string_size(_phase.text, HORIZONTAL_ALIGNMENT_LEFT, -1, _phase.get_theme_font_size(&"font_size")).x + 2.0
+		named += head_gap + DeepUi.bold_font().get_string_size(_phase.text, HORIZONTAL_ALIGNMENT_LEFT, -1, _phase.get_theme_font_size(&"font_size")).x + 2.0
 	if _pips.visible:
-		named += 12.0 + _pips.custom_minimum_size.x
-	var wide: float = maxf(WARDEN_WIDTH if _warden else MIN_WIDTH, _inset + maxf(_pills.get_combined_minimum_size().x, named) + 12.0)
+		named += head_gap + _pips.custom_minimum_size.x
+	if _aim.visible:
+		named += head_gap + _aim.get_combined_minimum_size().x
+	named += head_gap * 2.0 + _hp.get_combined_minimum_size().x
+	if _flag.visible:
+		named = maxf(named, _flag.get_combined_minimum_size().x)
+	var sides: float = _content_left() + _content_right()
+	var wide: float = maxf(WARDEN_WIDTH if _warden else MIN_WIDTH, sides + maxf(_pills.get_combined_minimum_size().x, named) + 2.0)
 	_name.custom_minimum_size.x = 0.0
-	_bar.custom_minimum_size.x = maxf(40.0, wide - _inset - 10.0)
+	_bar.custom_minimum_size.x = maxf(40.0, wide - sides)
 	panel.custom_minimum_size.x = wide
 	panel.reset_size()
 	panel.position = Vector2.ZERO
 	var tall: float = panel.size.y
 	custom_minimum_size = panel.size
 	size = panel.size
-	_spots = dice_spots(_holders.size(), tall)
+	_plate.position = Vector2.ZERO
+	_plate.size = panel.size
+	_plate.lean = _lean_px()
+	_plate.flag_h = _flag_h()
+	_plate.queue_redraw()
+	_spots = _dice_spots(_holders.size())
 	if not _swapping():
 		_place_dice()
 	## The window has been resized under the dice: each is rendered again for the pixels it
@@ -944,8 +1233,9 @@ func _relayout() -> void:
 		if not is_equal_approx(float(entry.get("px", 1.0)), px) and is_instance_valid(entry.view):
 			_fit_view(entry, bool(entry.get("big", false)))
 	_block.reset_size()
-	_block.position = Vector2(size.x - _block.size.x - 10.0, -_block.size.y * 0.5 - 2.0)
-	_chips.position = Vector2(0.0, tall + 3.0)
+	## Over the plate's top right corner, a little out past it (the mockup's).
+	_block.position = Vector2(size.x - _block.size.x + _bar_px(4.0), -_block.size.y * 0.5 - _bar_px(2.0))
+	_chips.position = Vector2(_bar_px(8.0), tall + _bar_px(6.0))
 	_chips.custom_minimum_size.x = maxf(60.0, size.x)
 	_chips.reset_size()
 	if _result.visible:
@@ -957,11 +1247,14 @@ func chips_height() -> float:
 
 ## The room kept under a tag for a row of its chips, whether or not any show: a status
 ## landing fills it rather than moving the tag (a second row hangs on past it).
-const CHIP_ROOM: float = 24.0
+const CHIP_ROOM: float = 30.0
 
 func standing_height() -> float:
-	## The tag and the room for a row of chips under it.
-	return size.y + CHIP_ROOM
+	## The tag and the room for a row of chips under it (and its pointer down to the creature).
+	return size.y + chip_room()
+
+static func chip_room() -> float:
+	return DeepUi.pt(16.0) if DeepUi.phone else CHIP_ROOM
 
 func reach_rect() -> Rect2:
 	## All of the tag on the screen, in global coordinates: the panel and the room for its chips
@@ -1013,6 +1306,87 @@ func _process(delta: float) -> void:
 func _get_tooltip(_at: Vector2) -> String:
 	return ""
 
+# --- its plate -----------------------------------------------------------------------------------
+
+class Plate extends Control:
+	## The tag's plate, under the panel (the Poster tag, the mockup's `tagplate`): an ink
+	## parallelogram leaning `lean` pixels at its ends (its top set right of its foot), a hard
+	## shadow of the foe's coral `depth` down and right (of `glow`, breathing, while it acts);
+	## the target's coral head `flag_h` tall across its top; a pointer to its creature under it
+	## at `pointer_x` (over it, pointing up, for a tag worn at the feet); a `ring` round it under
+	## the pointer or the keyboard's focus. `white` draws only the plate's shape, in white (the
+	## blink).
+	var fill: Color = DeepUi.INK
+	var lean: float = 8.0
+	var flag_h: float = 0.0
+	var flag_tone: Color = DeepUi.CORAL
+	var shadow_tone: Color = DeepUi.CORAL
+	var ring: Color = Color(0, 0, 0, 0)
+	var ring_px: float = 2.0
+	var pointer_x: float = -1.0
+	var pointer_up: bool = false
+	## Kept for what still sets them (the old block of the front die's colour; a bar along the top).
+	var block: float = 0.0
+	var block_tone: Color = DeepUi.BAD
+	var bar: Color = Color(0, 0, 0, 0)
+	var bar_px: float = 4.0
+	var glow: Color = Color(0, 0, 0, 0):
+		set(value):
+			glow = value
+			queue_redraw()
+	var white: bool = false
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+
+	func outline() -> PackedVector2Array:
+		return PackedVector2Array([Vector2(lean, 0), Vector2(size.x, 0), Vector2(size.x - lean, size.y), Vector2(0, size.y)])
+
+	func pointer() -> PackedVector2Array:
+		## The pointer to its creature: a triangle off the plate's foot (or top), clear of its
+		## leaning ends.
+		var w: float = DeepUi.pt(POINTER.x * 0.5) if DeepUi.phone else POINTER.x
+		var h: float = DeepUi.pt(POINTER.y * 0.5) if DeepUi.phone else POINTER.y
+		var x: float = pointer_x if pointer_x >= 0.0 else size.x * 0.5
+		x = clampf(x, lean + w, size.x - lean - w)
+		if pointer_up:
+			return PackedVector2Array([Vector2(x - w * 0.5, 1.0), Vector2(x, -h), Vector2(x + w * 0.5, 1.0)])
+		return PackedVector2Array([Vector2(x - w * 0.5, size.y - 1.0), Vector2(x + w * 0.5, size.y - 1.0), Vector2(x, size.y + h)])
+
+	func _draw() -> void:
+		if size.x < 2.0 or size.y < 2.0:
+			return
+		var shape := outline()
+		if white:
+			draw_colored_polygon(shape, Color.WHITE)
+			return
+		var depth: float = DeepUi.pt(SHADOW_PX * 0.5) if DeepUi.phone else SHADOW_PX
+		var tip := pointer()
+		## The hard shadow under the plate and its pointer: coral, or the blow's breathing colour.
+		var cast: Color = glow if glow.a > 0.0 else shadow_tone
+		var offset := Vector2(depth, depth) * (1.4 if glow.a > 0.0 else 1.0)
+		var shadow := PackedVector2Array()
+		for point in shape:
+			shadow.append(point + offset)
+		draw_colored_polygon(shadow, cast)
+		var tip_shadow := PackedVector2Array()
+		for point in tip:
+			tip_shadow.append(point + offset)
+		draw_colored_polygon(tip_shadow, cast)
+		draw_colored_polygon(shape, fill)
+		## The pointer in the plate's ink, or the head's coral when it points up out of the head.
+		draw_colored_polygon(tip, flag_tone if pointer_up and flag_h > 0.0 else fill)
+		if flag_h > 0.5:
+			## The target's head: the plate's top `flag_h`, its left edge leaning with the plate's.
+			var cut: float = lean * flag_h / size.y
+			draw_colored_polygon(PackedVector2Array([Vector2(lean, 0), Vector2(size.x, 0), Vector2(size.x - cut, flag_h), Vector2(lean - cut, flag_h)]), flag_tone)
+		if ring.a > 0.0:
+			## Round the plate, a little out from it: the pointer's, or the keyboard's focus.
+			var gap: float = ring_px * 0.5 + (DeepUi.pt(1.0) if DeepUi.phone else 2.0)
+			var around := PackedVector2Array([Vector2(lean - gap, -gap), Vector2(size.x + gap, -gap), Vector2(size.x - lean + gap, size.y + gap), Vector2(-gap, size.y + gap), Vector2(lean - gap, -gap)])
+			draw_polyline(around, ring, ring_px, true)
+
 # --- its health ----------------------------------------------------------------------------------
 
 class Pips extends Control:
@@ -1044,19 +1418,38 @@ class Pips extends Control:
 		queue_redraw()
 
 	func _draw() -> void:
+		## The Facet's pips: small leaning blocks, lit in the colour of a blow, spent in slate.
 		var e: float = edge()
 		for index in range(bars):
 			var centre := Vector2(e * 0.5 + float(index) * e * 1.3, size.y * 0.5)
 			var half: float = e * 0.5 - 1.0
-			var points := PackedVector2Array([centre + Vector2(0, -half), centre + Vector2(half, 0), centre + Vector2(0, half), centre + Vector2(-half, 0)])
+			var tilt: float = half * 0.45
+			var points := PackedVector2Array([centre + Vector2(-half + tilt * 2.0, -half), centre + Vector2(half, -half), centre + Vector2(half - tilt * 2.0, half), centre + Vector2(-half, half)])
 			var spent: bool = index < bar - 1
 			var cracked: bool = fallen and index == bar - 1
 			draw_colored_polygon(points, SPENT if spent or cracked else LIT)
-			var line: Color = Color(EDGE, 0.35) if spent else (LIT if cracked else EDGE)
-			draw_polyline(PackedVector2Array([points[0], points[1], points[2], points[3], points[0]]), line, 1.5, true)
+			if not spent and not cracked:
+				## Lit along its top, as a field is.
+				draw_colored_polygon(PackedVector2Array([points[0], points[1], points[1] + Vector2(-tilt * 0.6, half * 0.6), points[0] + Vector2(-tilt * 0.6, half * 0.6)]), Color(EDGE, 0.45))
 			if cracked:
-				draw_line(centre + Vector2(-half * 0.2, -half * 0.7), centre + Vector2(half * 0.15, 0), LIT, 1.5, true)
-				draw_line(centre + Vector2(half * 0.15, 0), centre + Vector2(-half * 0.1, half * 0.7), LIT, 1.5, true)
+				draw_line(centre + Vector2(-half * 0.1, -half), centre + Vector2(half * 0.2, 0), LIT, 1.5, true)
+				draw_line(centre + Vector2(half * 0.2, 0), centre + Vector2(-half * 0.2, half), LIT, 1.5, true)
+
+class AimMark extends Control:
+	## Another player aiming at it: a small leaning block of their seat's colour, an ink edge.
+	var tone: Color = Color.WHITE
+	func _init(color: Color, edge: float) -> void:
+		tone = color
+		custom_minimum_size = Vector2(edge * 0.95, edge)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	func _draw() -> void:
+		var tilt: float = size.x * 0.3
+		var points := PackedVector2Array([Vector2(tilt, 0), Vector2(size.x, 0), Vector2(size.x - tilt, size.y), Vector2(0, size.y)])
+		draw_colored_polygon(points, tone)
+		var edge := points.duplicate()
+		edge.append(points[0])
+		draw_polyline(edge, DeepUi.INK, 1.5, true)
 
 class HealthBar extends Control:
 	## Its health: on a blow the fill holds a beat, then eases out to its new share (longer for
@@ -1100,6 +1493,10 @@ class HealthBar extends Control:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	func _get_minimum_size() -> Vector2:
+		## With words on it (`text`), as tall as they need; bare (the Poster tag's), the height
+		## its holder asks for in `custom_minimum_size`.
+		if text.is_empty():
+			return Vector2(40.0, 0.0)
 		return Vector2(40.0, float(_font_size()) + (5.0 if thick else 3.0))
 	func _font_size() -> int:
 		return DeepUi.readable(10)
@@ -1170,48 +1567,77 @@ class HealthBar extends Control:
 		if settled:
 			_clock = 0.0
 			set_process(false)
+	## The Poster's foe bar (the kit's `health_bar(..., foe = true)` look, kept here for the fight's
+	## own beat): a leaning band, its ends parallel, flat coral over the creature's dark well, block
+	## hatched in blue over its far end. Words on it only where a holder still asks for them.
+	const BAR_LEAN: float = 0.3
+	const BAR_BACK := DeepUi.HP_WELL
+	const BAR_FILL := DeepUi.CORAL
+	const BAR_LIT := Color("ffa397")
+	func _lean() -> float:
+		return minf(size.y * BAR_LEAN, size.x * 0.25)
+	func span(a: float, b: float, top: float = 0.0, foot: float = 1.0) -> PackedVector2Array:
+		## The share of the bar from `a` to `b` (0 to 1) as a leaning band, between `top` and
+		## `foot` (shares of its height): its ends parallel to the bar's own.
+		var lean: float = _lean()
+		var run: float = size.x - lean
+		var x0: float = run * clampf(a, 0.0, 1.0)
+		var x1: float = run * clampf(b, 0.0, 1.0)
+		return PackedVector2Array([Vector2(x0 + lean * (1.0 - top), size.y * top), Vector2(x1 + lean * (1.0 - top), size.y * top),
+			Vector2(x1 + lean * (1.0 - foot), size.y * foot), Vector2(x0 + lean * (1.0 - foot), size.y * foot)])
 	func _draw() -> void:
-		var r := Rect2(Vector2.ZERO, size)
-		draw_rect(r, Color("4a2222"))
+		if size.x < 2.0 or size.y < 2.0:
+			return
+		draw_colored_polygon(span(0.0, 1.0), BAR_BACK)
 		if _ghost > _shown:
-			draw_rect(Rect2(Vector2.ZERO, Vector2(size.x * _ghost, size.y)), Color(1, 0.92, 0.8, 0.5))
+			draw_colored_polygon(span(_shown, _ghost), Color(1, 0.92, 0.8, 0.5))
 		if _shown > 0.001:
-			draw_rect(Rect2(Vector2.ZERO, Vector2(size.x * _shown, size.y)), Color("e8665a"))
-			draw_rect(Rect2(Vector2.ZERO, Vector2(size.x * _shown, size.y * 0.45)), Color("ff8f80"))
+			draw_colored_polygon(span(0.0, _shown), BAR_FILL)
 		if _flash > 0.0:
 			## The blow's flash: white across the whole bar, gone in a tenth of a second (softer
 			## under Fewer flashes).
-			draw_rect(r, Color(1, 1, 1, (0.3 if ScreenFx.calm else 0.85) * _flash / FLASH))
+			draw_colored_polygon(span(0.0, 1.0), Color(1, 1, 1, (0.3 if ScreenFx.calm else 0.85) * _flash / FLASH))
 		if preview > 0.0 and _shown > 0.001:
 			var cut: float = minf(preview, _shown)
 			var pulse: float = 0.45 + 0.35 * sin(Time.get_ticks_msec() * 0.008)
-			var taking := Rect2(Vector2(size.x * (_shown - cut), 0), Vector2(size.x * cut, size.y))
-			draw_rect(taking, Color(1.0, 0.35, 0.3, pulse * 0.5))
-			_hatch(taking, Color(1.0, 0.85, 0.8, pulse), Color(0, 0, 0, 0))
+			draw_colored_polygon(span(_shown - cut, _shown), Color(1.0, 0.35, 0.3, pulse * 0.5))
+			_hatch(_shown - cut, _shown, Color(1.0, 0.85, 0.8, pulse), Color(0, 0, 0, 0))
 		if block > 0.0:
-			var guard := Rect2(Vector2(size.x * (1.0 - block), 0), Vector2(size.x * block, size.y))
-			_hatch(guard, Color("6fa8ff"), Color("3e6fb8"))
-		draw_rect(r, Color(0, 0, 0, 0.55), false, 1.0)
+			_hatch(1.0 - block, 1.0, DeepUi.BLOCK, Color(0, 0, 0, 0))
 		if not text.is_empty():
 			var font: Font = DeepUi.bold_font()
 			var font_size: int = _font_size()
 			var measured := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 			var at := Vector2((size.x - measured.x) * 0.5, size.y * 0.5 + font.get_ascent(font_size) * 0.5 - font.get_descent(font_size) * 0.5)
-			draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 3, Color(0, 0, 0, 0.75))
-			draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color.WHITE)
-	func _hatch(rect: Rect2, light: Color, dark: Color) -> void:
-		## Stripes at a slant across a rect, clipped to it: light and dark in turn.
-		if rect.size.x <= 0.5:
+			## Ink on the fill where the fill runs under all of the numbers; paper over an ink edge
+			## where it does not (the block's hatching or the dark end under them).
+			var run: float = size.x - _lean()
+			var under: float = (at.x + measured.x + 2.0 - _lean() * 0.5) / maxf(1.0, run)
+			var on_fill: bool = _shown >= under and (block <= 0.0 or 1.0 - block >= under)
+			if on_fill:
+				draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, DeepUi.INK)
+			else:
+				draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 4, Color(DeepUi.INK, 0.9))
+				draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, DeepUi.PAPER)
+	func _hatch(a: float, b: float, light: Color, dark: Color) -> void:
+		## Stripes at a slant across the share of the bar from `a` to `b`, clipped to its leaning
+		## ends: light and dark in turn.
+		var lean: float = _lean()
+		var run: float = size.x - lean
+		var x0: float = run * clampf(a, 0.0, 1.0)
+		var x1: float = run * clampf(b, 0.0, 1.0)
+		if x1 - x0 <= 0.5:
 			return
 		if dark.a > 0.0:
-			draw_rect(rect, dark)
-		var h: float = rect.size.y
-		var x: float = rect.position.x - h
-		while x < rect.end.x:
-			var a := Vector2(x, rect.end.y)
-			var b := Vector2(x + h, rect.position.y)
-			var t0: float = maxf(0.0, (rect.position.x - x) / h)
-			var t1: float = minf(1.0, (rect.end.x - x) / h)
+			draw_colored_polygon(span(a, b), dark)
+		var h: float = size.y
+		## A stripe from (x, h) up to (x + h, 0) is inside the band where it is right of its left
+		## end and left of its right one, both leaning `lean` over the height.
+		var slope: float = maxf(1.0, h - lean)
+		var x: float = x0 - h
+		while x < x1 + lean:
+			var t0: float = clampf((x0 - x) / slope, 0.0, 1.0)
+			var t1: float = clampf((x1 - x) / slope, 0.0, 1.0)
 			if t1 > t0:
-				draw_line(a.lerp(b, t0), a.lerp(b, t1), light, 3.0, true)
+				draw_line(Vector2(x + h * t0, h - h * t0), Vector2(x + h * t1, h - h * t1), light, 3.0, true)
 			x += 6.0

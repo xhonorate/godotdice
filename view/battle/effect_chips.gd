@@ -481,17 +481,20 @@ static func _status_entries(statuses: Dictionary, on_enemy: bool, weight: int = 
 
 # --- showing them ------------------------------------------------------------------------------
 
+const DockLook = preload("res://view/battle/dock_look.gd")
+
 class TurnBar extends Control:
-	## The turns an effect has left, as a row of small segments under (or over) its chip: one lit
-	## segment a turn, five at most (the number on the chip says the rest). An effect with no
-	## clock wears a ghost: one dim bar, so chips with and without a clock share a baseline. The
-	## bar is as wide as the capsule's flat top, centred over it (the owner, November 5: a bar
-	## the chip's whole width overhung its faceted ends and the pair read skewed).
+	## The turns an effect has left, as a row of small leaning segments under (or over) its chip:
+	## one lit segment a turn, five at most (the number on the chip says the rest), each 9 x 4 on
+	## the desk as the Poster chips have them. An effect with no clock wears a ghost: one dim bar,
+	## so chips with and without a clock share a baseline. Centred under the chip's flat top.
 	const SEGMENTS: int = 5
 	var lit: int = -1
 	var tone: Color = DeepUi.MUTED
+	## Dark ghost and unlit segments on a light ground (a delver's slab), pale ones on ink.
+	var on_field: bool = false
 	func _init(width: float) -> void:
-		custom_minimum_size = Vector2(width, 3)
+		custom_minimum_size = Vector2(width, DeepUi.pt(2) if DeepUi.phone else 4.0)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 	func show_turns(turns: int, color: Color) -> void:
 		if turns == lit and color == tone:
@@ -500,23 +503,21 @@ class TurnBar extends Control:
 		tone = color
 		queue_redraw()
 	func _draw() -> void:
-		var w: float = size.x
-		var h: float = size.y
-		if lit < 0:
-			draw_rect(Rect2(Vector2(w * 0.2, h * 0.5 - 1.0), Vector2(w * 0.6, 2.0)), Color(DeepUi.LINE_HI, 0.35))
+		## The kit's turns bar (DeepUi.draw_turns): a leaning segment a turn, a ghost for no clock;
+		## on the ink of a tag or a tab the ghost is drawn pale so it still shows.
+		if lit < 0 and not on_field:
+			draw_rect(Rect2(0.0, size.y * 0.25, size.x, maxf(1.0, size.y * 0.5)), Color(DeepUi.LINE_HI, 0.45))
 			return
-		var count: int = clampi(lit, 1, SEGMENTS)
-		var gap: float = 2.0
-		var seg: float = (w - gap * float(count - 1)) / float(count)
-		for i in range(count):
-			var on: bool = i < lit
-			draw_rect(Rect2(Vector2(float(i) * (seg + gap), 0.0), Vector2(seg, h)), Color(tone, 0.95) if on else Color(tone, 0.22))
+		DeepUi.draw_turns(self, Rect2(Vector2.ZERO, size), lit, tone, SEGMENTS)
+	func _slab(x0: float, x1: float, top: float, foot: float, tilt: float, color: Color) -> void:
+		draw_colored_polygon(PackedVector2Array([Vector2(x0 + tilt, top), Vector2(x1 + tilt, top), Vector2(x1, foot), Vector2(x0, foot)]), color)
 
 class Chip extends VBoxContainer:
-	## One effect: a pointed capsule, green for what helps, red for what hurts and gold for
-	## a run-long blessing, with the effect's own mark and number inside, and under it the
-	## turns it has left (TurnBar; over it on a creature's tag, `bar_top`). Hover for the
-	## sentence. It swells when the number changes, so a new poison stack is seen landing.
+	## One effect (the Poster chip): a flat leaning plate in its family's color (coral for what
+	## hurts, green for what helps, gold for what lasts the run, violet for a creature's trait),
+	## the effect's own mark and its number in ink on it, and under it the turns it has left
+	## (TurnBar; over it on a creature's tag, `bar_top`). Hover, focus or a held finger brings
+	## the sentence. It swells when the number changes, so a new poison stack is seen landing.
 	var key: String = ""
 	var effect: Dictionary = {}
 	var plate: PanelContainer
@@ -525,38 +526,45 @@ class Chip extends VBoxContainer:
 	var _bar: TurnBar
 	var _last: String = ""
 	var _edge: float = 16.0
-	## The mark alone, its number said on the hover plate's title instead (a party's tabs).
+	## The mark alone, its number said on the hover plate's title instead.
 	var marks_only: bool = false
-	func _init(first: Dictionary, edge: float = 16.0, bar_top: bool = false, icons_only: bool = false) -> void:
+	## On a delver's slab: an ink edge and a hard ink shadow, so a coral chip still reads on red.
+	var on_field: bool = false
+	func _init(first: Dictionary, edge: float = 16.0, bar_top: bool = false, icons_only: bool = false, field: bool = false) -> void:
 		key = str(first.key)
 		_edge = edge
 		marks_only = icons_only
-		add_theme_constant_override("separation", 1)
+		on_field = field
+		add_theme_constant_override("separation", int(DeepUi.pt(1)) if DeepUi.phone else (1 if edge < 16.0 else 2))
 		alignment = BoxContainer.ALIGNMENT_CENTER
 		mouse_filter = Control.MOUSE_FILTER_PASS
 		plate = PanelContainer.new()
 		plate.mouse_filter = Control.MOUSE_FILTER_STOP
+		plate.focus_mode = Control.FOCUS_ALL
 		plate.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		add_child(plate)
 		## Its sentence is a plate that comes up at once (docs/UI_REDO.md), built from the effect
 		## as it stands when shown, and built again while it is up if the effect changes.
 		Tips.attach(plate, func() -> Control: return Plates.words(plate_title(), str(effect.get("text", "")), "", family(effect)))
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 3)
+		row.add_theme_constant_override("separation", int(maxf(2.0, edge * 0.25)))
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		plate.add_child(row)
-		_mark = GemIcons.glyph(row, str(first.glyph), edge, Color.WHITE)
+		_mark = GemIcons.glyph(row, str(first.glyph), edge, DockLook.INK)
 		_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_value = Label.new()
-		_value.add_theme_font_size_override("font_size", maxi(DeepUi.min_text(), int(edge * 0.82)))
 		_value.add_theme_font_override("font", DeepUi.bold_font())
+		_value.add_theme_color_override("font_color", DockLook.INK)
 		_value.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		_value.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		DeepUi.set_text_size(_value, maxi(11, int(round(edge * 0.9))) if not DeepUi.phone else 11)
 		row.add_child(_value)
 		_bar = TurnBar.new(edge * 1.6)
-		## Over the capsule's flat top only, never its faceted ends: the bar shrinks to the width
-		## the plate's facets leave and centres on it, with and without a clock alike.
+		## A small chip (a creature's tag) keeps a thinner bar, so a row stays in its tag's room.
+		if not DeepUi.phone and edge < 16.0:
+			_bar.custom_minimum_size.y = 3.0
+		_bar.on_field = on_field
 		_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		plate.resized.connect(_fit_bar)
 		add_child(_bar)
@@ -564,8 +572,11 @@ class Chip extends VBoxContainer:
 			move_child(_bar, 0)
 		show_effect(first, false)
 	func _fit_bar() -> void:
-		var flat: float = plate.size.x - 2.0 * float(DeepUi.end_corner(plate.size.y))
-		_bar.custom_minimum_size.x = maxf(_edge * 0.8, flat)
+		## The bar keeps to the plate's flat top, inside its leaning ends.
+		var lean: float = _lean()
+		_bar.custom_minimum_size.x = maxf(_edge * 0.8, plate.size.x - lean * 2.0)
+	func _lean() -> float:
+		return DeepUi.pt(3) if DeepUi.phone else 5.0
 	func bar_width() -> float:
 		## How wide the turns bar is drawn (tests/test_view.gd: the capsule's flat top).
 		return _bar.size.x
@@ -576,25 +587,34 @@ class Chip extends VBoxContainer:
 		var value: String = str(effect.get("value", ""))
 		return "%s · %s" % [title, value] if marks_only and not value.is_empty() else title
 	static func family(of: Dictionary) -> Color:
-		## The capsule's color says only whether it helps or hurts (or lasts the run); a
-		## creature's trait, what it is rather than what is on it, wears violet.
+		## The chip's color says only whether it helps or hurts (or lasts the run); a creature's
+		## trait, what it is rather than what is on it, wears violet; block wears its own blue.
+		if str(of.get("key", "")) == "block":
+			return DockLook.BLOCK
 		match str(of.get("span", "fight")):
-			"run": return DeepUi.ACCENT
-			"trait": return Color("b58cff")
-		return GOOD if bool(of.get("good", false)) else BAD
+			"run": return DockLook.GOLD_HI
+			"trait": return DockLook.TRAIT
+		return DockLook.HP_FILL if bool(of.get("good", false)) else DockLook.DANGER
 	func show_effect(now: Dictionary, animate: bool = true) -> void:
-		var tone: Color = now.tone
 		var fam: Color = family(now)
-		var look: String = "%s|%s|%s" % [fam.to_html(), tone.to_html(), str(now.get("glyph", ""))]
+		var look: String = "%s|%s|%s" % [fam.to_html(), str(now.get("glyph", "")), on_field]
 		if str(plate.get_meta("look", "")) != look:
 			plate.set_meta("look", look)
-			var style := DeepUi.capsule(plate, fam.darkened(0.62), fam, 2, int(_edge * (0.5 if marks_only else 0.6)) + 2, 1)
+			var pad_x: float = (DeepUi.pt(4) if DeepUi.phone else maxf(6.0, _edge * 0.5)) if not marks_only else DeepUi.pt(3) if DeepUi.phone else 5.0
+			## The kit's chip plate (DeepUi.chip_style): flat in its family's tone, 5 px leaning ends.
+			## On a delver's slab it takes an ink edge and a hard ink shadow, so a coral chip reads on red.
+			var style: DeepUi.PosterBox = DeepUi.chip_style(fam, pad_x / (1.5 if DeepUi.phone else 1.0), DeepUi.pt(1) if DeepUi.phone else (1.0 if _edge < 16.0 else 2.0))
+			style.lean = _lean()
+			if on_field:
+				style.shadow = DockLook.INK
+				style.depth = DeepUi.pt(1.5) if DeepUi.phone else 3.0
+				style.line = DockLook.INK
+				style.line_width = 1.5
 			plate.add_theme_stylebox_override("panel", style)
-			## The mark keeps the effect's own color (poison violet, block blue) on the family fill.
-			var mark_tone: Color = tone.lightened(0.25) if tone != fam else Color.WHITE
+			var ink: Color = DeepUi.chip_ink(fam)
+			_value.add_theme_color_override("font_color", ink)
 			_mark.texture = GemIcons.texture(str(now.glyph), GemIcons.baked_size(_edge * 1.5))
-			_mark.modulate = mark_tone
-			_value.add_theme_color_override("font_color", Color.WHITE)
+			_mark.modulate = ink
 		effect = now
 		## An engine tooltip never changes while it is up; the plate is built again in place,
 		## so 'In 3 turns' does not stay over a chip that has counted down to 1.
@@ -611,21 +631,80 @@ class Chip extends VBoxContainer:
 			DeepUi.pulse(plate, 1.35, 0.4)
 		_last = value
 
+class More extends VBoxContainer:
+	## The chip that stands for the effects past a row's room: "+N" on paper, and the rest of them
+	## on its plate, on a hover, the focus or a held finger.
+	var plate: PanelContainer
+	var rest: Array = []
+	var _said: Label
+	func _init(edge: float) -> void:
+		add_theme_constant_override("separation", int(DeepUi.pt(1)) if DeepUi.phone else 3)
+		mouse_filter = Control.MOUSE_FILTER_PASS
+		plate = PanelContainer.new()
+		plate.mouse_filter = Control.MOUSE_FILTER_STOP
+		plate.focus_mode = Control.FOCUS_ALL
+		plate.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		plate.add_theme_stylebox_override("panel", DockLook.lean_box(DockLook.PAPER, DeepUi.pt(3) if DeepUi.phone else 5.0,
+			DeepUi.pt(4) if DeepUi.phone else maxf(6.0, edge * 0.5), DeepUi.pt(1) if DeepUi.phone else 2.0, DockLook.INK, DeepUi.pt(1.5) if DeepUi.phone else 3.0))
+		add_child(plate)
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.custom_minimum_size.y = edge
+		plate.add_child(row)
+		_said = Label.new()
+		_said.add_theme_font_override("font", DeepUi.bold_font())
+		_said.add_theme_color_override("font_color", DockLook.INK)
+		_said.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_said.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		DeepUi.set_text_size(_said, maxi(11, int(round(edge * 0.9))) if not DeepUi.phone else 11)
+		row.add_child(_said)
+		## The same room under it a chip's turns take, so it stands on their baseline.
+		var under := Control.new()
+		under.custom_minimum_size = Vector2(1, DeepUi.pt(2) if DeepUi.phone else 4.0)
+		under.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(under)
+		Tips.attach(plate, func() -> Control: return _plate())
+	func show_hidden(left: Array) -> void:
+		rest = left
+		_said.text = "+%d" % left.size()
+		Tips.refresh(plate)
+	func _plate() -> Control:
+		var box: VBoxContainer = Plates.plate(320.0)
+		Plates.head(box, "%s more" % DeepUi.plural(rest.size(), "effect"), "the rest of what is on you", DeepUi.PAPER)
+		for effect in rest:
+			var row := DeepUi.hbox(box, 8)
+			var fam: Color = Chip.family(effect)
+			var mark: TextureRect = GemIcons.glyph(row, str(effect.get("glyph", "spark")), 18.0, fam)
+			mark.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+			var words := DeepUi.vbox(row, 0)
+			words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var value: String = str(effect.get("value", ""))
+			DeepUi.label(words, str(effect.get("title", "")) + ((" · " + value) if not value.is_empty() else ""), 13, fam)
+			DeepUi.effect_text(words, str(effect.get("text", "")), 12, DeepUi.MUTED)
+		return box
+
 class Row extends HFlowContainer:
-	## A row of chips that keeps its chips between updates, adds new ones with a pop,
-	## pulses the ones whose number moved, and lets go of the ones that ended.
+	## A row of chips that keeps its chips between updates, adds new ones with a pop, pulses the
+	## ones whose number moved, and lets go of the ones that ended. With `max_rows` it holds no
+	## more rows than that in `room` across: what does not fit is one "+N" chip at the end.
 	var edge: float = 16.0
 	## Each chip's turns over it rather than under it (a creature's tag: the owner, October 30).
 	var bar_top: bool = false
-	## The chips as their marks alone, their numbers on the hover plate (a party's tabs: the
-	## owner, November 5, "icons only in a party", six to a row the width of the tab).
+	## The chips as their marks alone, their numbers on the hover plate.
 	var marks_only: bool = false
+	## On a delver's slab (ink edges and shadows on the chips).
+	var ink_on: bool = false
+	## How many rows it may take (0: as many as it needs), and how wide they may run.
+	var max_rows: int = 0
+	var room: float = 0.0
 	var _chips: Dictionary = {}
+	var _more: More = null
 	func _init(chip_edge: float = 16.0, turns_on_top: bool = false) -> void:
 		edge = chip_edge
 		bar_top = turns_on_top
-		add_theme_constant_override("h_separation", 4)
-		add_theme_constant_override("v_separation", 4)
+		add_theme_constant_override("h_separation", int(DeepUi.pt(3)) if DeepUi.phone else 6)
+		add_theme_constant_override("v_separation", int(DeepUi.pt(2)) if DeepUi.phone else 5)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 	func set_look(chip_edge: float, icons_only: bool) -> void:
 		## The chips at another size, or as marks alone: the ones showing are built again at the
@@ -634,13 +713,21 @@ class Row extends HFlowContainer:
 			return
 		edge = chip_edge
 		marks_only = icons_only
-		add_theme_constant_override("h_separation", 3 if icons_only else 4)
 		for key in _chips.keys():
 			var old: Variant = _chips[key]
 			if old is Node and is_instance_valid(old):
 				remove_child(old)
 				(old as Node).queue_free()
 		_chips.clear()
+	func one_row_width() -> float:
+		## How wide the chips showing stand side by side in one row.
+		var total: float = 0.0
+		var count: int = 0
+		for child in get_children():
+			if child is Control and (child as Control).visible and not child.is_queued_for_deletion():
+				total += (child as Control).get_combined_minimum_size().x
+				count += 1
+		return total + float(get_theme_constant("h_separation")) * float(maxi(0, count - 1))
 	func chip_for(key: String) -> Control:
 		## The chip showing one effect, for something to fly to or from; null if none shows.
 		var chip: Variant = _chips.get(key, null)
@@ -653,7 +740,7 @@ class Row extends HFlowContainer:
 			present[key] = true
 			var chip: Chip = _chips.get(key, null)
 			if chip == null or not is_instance_valid(chip):
-				chip = Chip.new(effect, edge, bar_top, marks_only)
+				chip = Chip.new(effect, edge, bar_top, marks_only, ink_on)
 				add_child(chip)
 				_chips[key] = chip
 				DeepUi.pop_in(chip, 0.0, 0.5)
@@ -669,3 +756,54 @@ class Row extends HFlowContainer:
 					var tween := gone.create_tween()
 					tween.tween_property(gone, "modulate:a", 0.0, 0.2)
 					tween.tween_callback(gone.queue_free)
+		_cap(effects)
+	func _cap(effects: Array) -> void:
+		## Past `max_rows` rows the rest fold into one "+N" chip at the end of the last row.
+		if max_rows <= 0 or room <= 0.0:
+			if _more != null and is_instance_valid(_more):
+				_more.visible = false
+			for chip in _chips.values():
+				if is_instance_valid(chip):
+					(chip as Control).visible = true
+			return
+		var gap: float = float(get_theme_constant("h_separation"))
+		var widths: Array = []
+		for effect in effects:
+			var chip: Chip = _chips.get(str(effect.key), null)
+			widths.append(chip.get_combined_minimum_size().x if chip != null and is_instance_valid(chip) else 0.0)
+		var shown: int = _fits(widths, gap, 0.0)
+		if shown < effects.size():
+			if _more == null or not is_instance_valid(_more):
+				_more = More.new(edge)
+				add_child(_more)
+			## Room for the "+N" itself at the end of the last row.
+			var more_w: float = DeepUi.pt(30) if DeepUi.phone else 46.0
+			shown = _fits(widths, gap, more_w + gap)
+			_more.show_hidden(effects.slice(shown))
+			_more.visible = true
+			move_child(_more, get_child_count() - 1)
+		elif _more != null and is_instance_valid(_more):
+			_more.visible = false
+		for k in range(effects.size()):
+			var chip: Chip = _chips.get(str(effects[k].key), null)
+			if chip != null and is_instance_valid(chip):
+				chip.visible = k < shown
+	func _fits(widths: Array, gap: float, reserve: float) -> int:
+		## How many chips, in order, stand in `max_rows` rows of `room`, keeping `reserve` free at
+		## the end of the last row.
+		var rows: int = 1
+		var x: float = 0.0
+		for k in range(widths.size()):
+			var w: float = float(widths[k])
+			var at: float = w if x <= 0.0 else x + gap + w
+			var row: int = rows
+			if at > room:
+				row = rows + 1
+				at = w
+			if row > max_rows:
+				return k
+			if row == max_rows and reserve > 0.0 and at + reserve > room:
+				return k
+			rows = row
+			x = at
+		return widths.size()

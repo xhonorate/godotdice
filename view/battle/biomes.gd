@@ -180,6 +180,83 @@ const VARIANTS: Dictionary = {
 	},
 }
 
+## The poster look (November 27, 2026, the owner's pick: "re-lit, banded, dotted, inked", with the
+## wide light). Every room's shadow and air are the interface's navy; its lit color is the mine's
+## own, falling from one wide lamp in flat bands (Lowpoly.cel) that the post pass dots and inks
+## (looks.gd, "poster"). Values are final colors, laid over the biome after the mine's tint; a
+## variant takes its base's unless POSTER_VARIANTS says otherwise. Fields:
+##   lit          the room's lamp (the key light). `key` keeps the old warm light: it fills the creatures.
+##   rock, floor  the palette the rock and floor are built in; `rock_dark` follows `rock`.
+##   ambient      the navy the shadow band is drawn in.
+##   rim_energy   multiplier on the rim lights (all drawn in `rim`, navy); side_rim, for the two at the flanks.
+##   lamp, lamp_energy, lamp_map, lamp_fog   the props' lights (lanterns, crystals, caps, lava):
+##                one color for all, or a map from the prop's color to the light's; the prop keeps its glow.
+##   glow_map, glow_energy   the glowing props themselves.
+##   shaft, shaft_fog   the light through the ceiling's cracks.
+##   cel_top      how bright the top band is (teal and green go neon sooner than gold); rock_edge the
+##                width of the rock's first step (narrower: a lamp on a wall is a shape, not a blur).
+##   creature_back   the back light the room gives its creatures (a creature's own glow lights only it).
+##   timber, mist, water_tint, water_glow, card_zone (how far down the target card's corner keeps clear).
+const POSTER_ALL: Dictionary = {
+	"background": "0a0d18", "fog": "131a2c", "vol_albedo": "4a5888", "vol_emission": "05070d", "mist": "4a5888",
+	"ambient_energy": 1.3, "saturation": 1.35, "exposure": 0.95, "fog_begin": 9.0,
+	"key_energy": 7.8, "key_angle": 70.0, "key_falloff": 3.0,
+	"rim": "2c3f86", "rim_energy": 1.0, "side_rim": 0.35,
+	"lamp_energy": 1.0, "lamp_fog": 0.4, "shaft_energy": 0.5, "shaft_fog": 0.6, "glow_energy": 1.0,
+	"cel_top": 1.3, "rock_edge": 0.5, "creature_back": 1.0, "card_zone": 0.26,
+}
+const POSTER: Dictionary = {
+	"galleries": {"lit": "ffc830", "rock": "524c42", "floor": "755e30", "ambient": "1e2c64", "rim_energy": 0.7,
+		"lamp": "ffd060", "lamp_energy": 1.2, "lamp_fog": 1.4, "shaft": "ffd060", "shaft_fog": 6.0, "glow_map": {"ffb060": "ffd890"},
+		"timber": "0f1429", "mist": "d8c4aa", "cel_top": 1.4},
+	"seeps": {"lit": "20e0c0", "rock": "3e4c56", "floor": "2e4e52", "ambient": "1a3462", "rim_energy": 1.1, "side_rim": 0.5,
+		"mist": "3a5a7a", "water_tint": "10303c", "water_glow": "2ad8c0", "cel_top": 1.2},
+	"crystal": {"lit": "9a6aff", "rock": "4a4460", "floor": "5a4a80", "ambient": "262a6a", "rim_energy": 0.75,
+		"lamp_energy": 0.55, "lamp_map": {"6fb8ff": "ff7ad0"}, "glow_map": {"6fb8ff": "ff8ad8"}, "shaft": "c0a0ff", "rock_edge": 0.15},
+	"fungal": {"lit": "a8f040", "rock": "46503e", "floor": "4a5a30", "ambient": "1c305e", "rim_energy": 1.02,
+		"lamp_map": {"ffd06a": "a8f040"}, "shaft": "c8ff7a", "rock_edge": 0.15, "cel_top": 1.2},
+	"magma": {"lit": "ff9a40", "rock": "4a3a38", "floor": "6a4a30", "ambient": "2a2460", "rim_energy": 0.66,
+		"lamp": "ffa040", "lamp_energy": 0.6, "glow_energy": 0.6, "creature_back": 2.5, "rock_edge": 0.15},
+	"geode": {"lit": "ff7ad0", "rock": "54485c", "floor": "745a70", "ambient": "2a2666", "rim_energy": 0.7, "side_rim": 0.15,
+		"lamp_energy": 0.5, "lamp_map": {"ffd76a": "ff8ad8", "9ad8ff": "a080ff"}, "shaft": "ffb0e0", "rock_edge": 0.15, "card_zone": 0.5},
+	"rift": {"lit": "4a7aff", "rock": "44466a", "floor": "50608a", "ambient": "20226e", "rim_energy": 0.66, "creature_back": 2.5,
+		## The Rift's darkness (looks.gd "poster_void"): the shader's own values serve; a key here
+		## writes over the knob of that name.
+		"void": {}},
+}
+## What a deeper stretch changes of its base's poster values: mostly its props' lamps, which come
+## in colors of their own (a teal or amber lamp on violet or green rock draws a muddy patch; the
+## props themselves keep their glow).
+const POSTER_VARIANTS: Dictionary = {
+	"crystal_prism": {"lamp_map": {"6fb8ff": "ff7ad0", "8affd8": "ff7ad0", "ffe08a": "ff7ad0", "8ab8ff": "9a6aff"}},
+	"fungal_bloom": {"lamp_map": {"ffb06a": "a8f040", "ff6ad8": "a8f040"}},
+	"fungal_rot": {"lamp_map": {"e0b03a": "a8f040"}},
+	"geode_gold": {"lamp_map": {"ffd76a": "ff8ad8", "ffb03a": "ff8ad8", "fff0b0": "ffb0e0"}},
+}
+const POSTER_COLORS: Array = ["lit", "rock", "floor", "ambient", "background", "fog", "vol_albedo", "vol_emission", "mist", "rim", "lamp", "shaft", "timber", "water_tint", "water_glow"]
+
+static func poster(key: String, written_biome: Dictionary) -> Dictionary:
+	## The poster values for a biome (base or variant), resolved: colors as Color, the cel bands
+	## as `cel`, and `rock_dark` carried along with `rock` (the same multiplier, so the vault's
+	## darkening toward its crown keeps its proportion).
+	var family: String = str(written_biome.get("family", key))
+	var look: Dictionary = POSTER_ALL.duplicate(true)
+	look.merge(POSTER.get(family, {}), true)
+	look.merge(POSTER_VARIANTS.get(key, {}), true)
+	var out: Dictionary = {}
+	for field in look:
+		out[field] = Color(str(look[field])) if field in POSTER_COLORS else look[field]
+	if not out.has("lit"):
+		out.lit = Color(str(written_biome.get("key", "ffffff")))
+	if out.has("rock") and written_biome.has("rock") and written_biome.has("rock_dark"):
+		var was: Color = Color(str(written_biome.rock))
+		var dark: Color = Color(str(written_biome.rock_dark))
+		var now: Color = out.rock
+		out.rock_dark = Color(dark.r * now.r / maxf(was.r, 0.01), dark.g * now.g / maxf(was.g, 0.01), dark.b * now.b / maxf(was.b, 0.01))
+	out.cel = {"at": Vector3(0.03, 0.14, 0.9), "to": Vector4(0.0, 0.3, 0.55, float(out.cel_top)),
+		"soft": Vector3(0.5, 0.06, 0.06), "soft_rock": Vector3(float(out.rock_edge), 0.06, 0.06)}
+	return out
+
 const color_FIELDS: Array = ["rock", "rock_dark", "floor", "moss", "background", "fog", "vol_albedo", "vol_emission", "ambient", "key", "accent"]
 
 ## Which biome each band of the shaft is, by the first depth it starts at.
@@ -259,6 +336,10 @@ static func for_depth(mine_key: String, depth: int, kind: String = "fight", phas
 			out[field] = value.duplicate()
 		else:
 			out[field] = value
+	## The poster look's palette and light, laid over the written one (final colors: no tint).
+	var look: Dictionary = poster(key, raw)
+	for field in look:
+		out[field] = look[field]
 	## Depth inside the band: deeper rooms are denser, darker and a little stranger.
 	var within: float = clampf(float((depth - 1) % 4) / 3.0, 0.0, 1.0)
 	var deep: float = clampf(float(depth) / 24.0, 0.0, 1.6)

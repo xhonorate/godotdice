@@ -80,14 +80,15 @@ static func countdown(slot: Control, left: int, tone: Color) -> void:
 	panel.set_meta("key", key)
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.z_index = 3
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(INK, 0.92)
+	## A small leaning strip of ink (the Facet look), a bar of the hold's color along its top.
+	var style := DeepUi.lean(StyleBoxFlat.new(), DeepUi.LEAN_STRIP)
+	style.bg_color = INK
 	style.border_color = tone
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(int(DeepUi.pt(8) if DeepUi.phone else 9))
+	style.border_width_top = int(DeepUi.pt(2)) if DeepUi.phone else 3
 	style.content_margin_left = DeepUi.pt(4) if DeepUi.phone else 5
 	style.content_margin_right = DeepUi.pt(5) if DeepUi.phone else 6
-	style.content_margin_top = 0
+	## Its words stand under the bar, not on it.
+	style.content_margin_top = style.border_width_top
 	style.content_margin_bottom = 0
 	panel.add_theme_stylebox_override("panel", style)
 	var row := DeepUi.hbox(panel, int(DeepUi.pt(2) if DeepUi.phone else 3))

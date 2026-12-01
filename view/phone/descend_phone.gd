@@ -1,8 +1,9 @@
 extends RefCounted
 ## Descend on the phone (docs/PHONE_UI.md, board home-descend, approved November 7, 2026).
-## The mines as a list down the left, a row each in its rock's color; the chosen mine's card,
-## who goes down and the way down on the right, Descend in the bottom right corner where the
-## right thumb rests. The day's seam puts its rules where the list stands. The desktop's
+## The mines as a list down the left, a row each in its rock's color: a record of how far each
+## has gone, not a picker, since every run starts at the Quarry (review page S4, December 2026);
+## every run's route and the best run, who goes down and the way down on the right, Descend in
+## the bottom right corner where the right thumb rests. The day's seam puts its rules where the list stands. The desktop's
 ## cross-section (mine_map.gd) is not drawn here; what it says is said in rows and capsules.
 
 const DescendPage = preload("res://view/home/descend_page.gd")
@@ -18,8 +19,19 @@ const Thumbs = preload("res://view/gems/thumbs.gd")
 ## The mine list's width: 300 points.
 const LEFT: float = 600.0
 
+## The field's hard shadow this drawing: the ink cards cast it (the Poster look, November 27, 2026).
+static var _shade: Color = Color.BLACK
+
 static func build(home: Control, content: VBoxContainer) -> void:
 	var daily: bool = not str(home.lobby.get("daily", "")).is_empty()
+	## The page stands on the field of the Birthstone the delver goes down in (the day's on the
+	## day's seam), with the K1 cave, as the desk's Home does; its cards are ink plates on it.
+	var plan: Dictionary = DeepEconomy.daily_plan(DescendPage.day_of(home)) if daily else {}
+	var who: String = DeepEconomy.daily_lapidary(plan) if daily else str(home.profile.get("current_character", DeepContent.starter_character()))
+	var stone: Dictionary = Roster.daily_stone(plan) if daily else Roster.worn_stone(home.profile, who)
+	var tone: Color = DescendPage.poster_tone(HomeParts.birth_tone(stone))
+	home.home_area(tone)
+	_shade = DescendPage.CaveShade.family_of(tone).get("shadow", Color.BLACK)
 	var columns := DeepUi.hbox(content, int(DeepUi.pt(10)))
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var left := DeepUi.vbox(columns, int(DeepUi.pt(3)))
@@ -44,7 +56,7 @@ static func build(home: Control, content: VBoxContainer) -> void:
 	if daily:
 		_daily_side(home, right)
 	else:
-		_stratum(home, right, tier)
+		_every_run(home, right, tier)
 		_going_down(home, right)
 	DeepUi.spacer(right, false)
 	_actions(home, right, daily)
@@ -71,85 +83,92 @@ static func _mode_switch(home: Control, parent: VBoxContainer, daily: bool) -> v
 			HomeParts.pin(button, 0, home.PIP_NEW, true)
 
 static func _row_style(tone: Color, on: bool) -> StyleBoxFlat:
+	## The Facet look, as the cross-section's bands: an opaque band of the rock's color, leaning,
+	## a hard bar of its tint down its left edge. The chosen one is a brighter band, barred in
+	## the accent, heavier, with a hard shadow under it. No outline, no rounded corners.
 	var style := StyleBoxFlat.new()
-	style.bg_color = tone.darkened(0.68)
-	style.bg_color.a = 0.92
-	style.border_color = DeepUi.ACCENT if on else Color(1, 1, 1, 0.05)
-	style.set_border_width_all(int(DeepUi.pt(1.5)) if on else 1)
-	style.set_corner_radius_all(int(DeepUi.pt(5)))
+	style.bg_color = tone.darkened(0.5) if on else tone.darkened(0.7)
+	style.border_color = DeepUi.ACCENT if on else tone.darkened(0.1)
+	style.border_width_left = int(DeepUi.pt(4)) if on else int(DeepUi.pt(2.5))
+	style.set_corner_radius_all(0)
+	style.anti_aliasing = true
 	style.content_margin_left = DeepUi.pt(8)
 	style.content_margin_right = DeepUi.pt(8)
 	style.content_margin_top = DeepUi.pt(3)
 	style.content_margin_bottom = DeepUi.pt(3)
 	if on:
-		style.shadow_color = Color(DeepUi.ACCENT, 0.25)
-		style.shadow_size = int(DeepUi.pt(5))
-	return style
+		DeepUi.drop_shadow(style, DeepUi.pt(1.5))
+	return DeepUi.lean(style)
 
 static func _mine_row(home: Control, parent: VBoxContainer, key: String, records: Dictionary, tier: int, tall: float) -> void:
-	## One mine: its numeral in a ring of its color, its name, where the player stands in it,
-	## and what its stones weigh. A sealed mine is dimmed and locked. Tap to choose it.
+	## One mine as a record (review page S4): its name, how far it has gone (the Quarry, where
+	## every run starts; beaten; the deepest reached; not met yet) and its crowns. Not a picker:
+	## every run starts at the Quarry. A hold or the pointer reads what the mine is.
 	var mine: Dictionary = DeepContent.mine(key)
 	var record: Dictionary = records.get(key, {})
-	var open: bool = bool(record.get("unlocked", false))
-	var chosen: bool = key == str(home.lobby.get("mine", DeepContent.starter_mine()))
+	var endless: bool = DeepContent.is_endless(key)
+	var beaten: bool = bool(record.get("boss", false))
+	var deepest: int = int(record.get("deepest", 0))
+	var starter: bool = key == DeepContent.starter_mine()
+	var met: bool = starter or beaten or deepest > 0
 	var tone: Color = Color(str(mine.get("palette", "c9a26b")))
 	var row := PanelContainer.new()
-	row.add_theme_stylebox_override("panel", _row_style(tone, chosen))
+	row.name = "Record_" + key
+	var style := _row_style(tone, false)
+	if not met:
+		style.bg_color = DeepUi.SLATE_LOW
+		style.border_color = tone.darkened(0.55)
+	elif starter:
+		style.bg_color = tone.darkened(0.55)
+	row.add_theme_stylebox_override("panel", style)
 	row.custom_minimum_size.y = tall
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	row.mouse_filter = Control.MOUSE_FILTER_STOP
-	if not open:
-		row.modulate = Color(1, 1, 1, 0.66)
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
 	parent.add_child(row)
-	var line := DeepUi.hbox(row, int(DeepUi.pt(8)))
+	var line := DeepUi.hbox(row, int(DeepUi.pt(6)))
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	line.add_child(_Numeral.new(MineMap.numeral(key), tone, open))
 	var words := DeepUi.vbox(line, -4)
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	words.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var named := DeepUi.label(words, str(mine.get("name", key)), 14, DeepUi.PAPER if open else DeepUi.MUTED)
-	named.add_theme_font_override("font", DeepUi.bold_font())
+	## Its name as the cross-section says it: capitals in the display face, leaning, over a hard
+	## shadow of the mine's tint.
+	var named := DeepUi.label(words, ("∞ · " if endless else "") + str(mine.get("name", key)), 14, DeepUi.PAPER if met else DeepUi.MUTED)
+	named.add_theme_font_override("font", DeepUi.display_font())
+	named.uppercase = true
+	DeepUi.name_look(named, 14, Color(tone.darkened(0.35), 1.0 if met else 0.4))
+	var bottom: int = int(DeepDescent.slot_tuning(1).get("depth", DeepContent.mine_bottom(key))) if starter else DeepContent.mine_bottom(key)
 	var under: String
-	if not open:
-		under = "Sealed · " + MineMap.sealed_hint(key, tier).trim_prefix("Beat the bottom of ").trim_suffix(" to open it.").replace(" on Hazard", " · Hazard")
-		under = "Sealed · beat " + under.trim_prefix("Sealed · ") if under.begins_with("Sealed · The") or under.begins_with("Sealed · the") else under
-	elif DeepContent.is_endless(key):
-		under = "Endless · deepest %d" % int(record.get("deepest", 0))
-	elif bool(record.get("boss", false)):
-		under = "Beaten · deepest %d of %d" % [int(record.get("deepest", 0)), DeepContent.mine_bottom(key)]
+	if endless:
+		under = ("Open · deepest %d" % deepest) if bool(record.get("unlocked", false)) else "After any third boss"
+	elif starter:
+		under = "Every run starts here · deepest %d of %d" % [deepest, bottom]
+	elif beaten:
+		under = "Beaten"
+	elif deepest > 0:
+		under = "Deepest %d" % deepest
 	else:
-		under = "Open · deepest %d of %d" % [int(record.get("deepest", 0)), DeepContent.mine_bottom(key)]
-	var sub := DeepUi.label(words, under, 11, Color("c9b48a") if open else DeepUi.DIM)
+		under = "Not met yet"
+	var sub := DeepUi.label(words, under, 11, Color("c9b48a") if met else DeepUi.DIM)
 	sub.clip_text = true
 	sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	if not open:
-		DeepUi.icon(line, "lock", DeepUi.pt(11), DeepUi.MUTED).mouse_filter = Control.MOUSE_FILTER_IGNORE
 	## The mastery diamond (K3): the delver going down, in the Birthstone they wear, lit once this
 	## mine's final boss has fallen to them wearing it; what it means is on the row's card.
-	var mastered: Dictionary = MineMap.mastery(home.profile, key) if open else {}
+	var mastered: Dictionary = MineMap.mastery(home.profile, key) if met else {}
 	if not mastered.is_empty():
 		line.add_child(MineMap.MasteryMark.new(mastered, DeepUi.pt(13)))
-	var band := DeepUi.pill(line, "gem", MineMap.carat_words(key, tier).replace(" ct", " ct"), tone.lightened(0.3), 11)
-	band.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.tooltip_text = "%s\n%s%s" % [str(mine.get("name", key)), str(mine.get("text", "")) if open else MineMap.sealed_hint(key, tier), ("\n" + str(mastered.tip)) if not mastered.is_empty() else ""]
-	if open and home.is_host and not chosen:
-		row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		row.gui_input.connect(func(event: InputEvent) -> void:
-			## Not the lift that ends a flick across the page (it turns the page's tabs).
-			if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed and not Tips.held(row) and not Swipe.flicked():
-				DeepAudio.play("ui_confirm", {"volume": 0.7})
-				home.mine_chosen.emit(key))
-	elif open and not home.is_host and not chosen:
-		## A guest's tap on a mine is told the host picks it, not met with nothing (November 20, 2026).
-		row.gui_input.connect(func(event: InputEvent) -> void:
-			if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed and not Tips.held(row) and not Swipe.flicked():
-				home.refuse_at(null, "The host picks the mine."))
+	var crowns: int = mine.get("warden_depths", []).size() + 1
+	var felled: int = mini(record.get("wardens", []).size(), crowns - 1) + (1 if beaten else 0)
+	if not endless and (beaten or felled > 0):
+		var mark := DeepUi.stat(line, "crown", "" if beaten and not starter else "%d/%d" % [felled, crowns], DeepUi.ACCENT_HI, 12)
+		mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.tooltip_text = "%s\n%s%s" % [str(mine.get("name", key)), str(mine.get("text", "")), ("\n" + str(mastered.tip)) if not mastered.is_empty() else ""]
+	Tips.hold(row, Callable())
 
 class _Numeral extends Control:
-	## A mine's numeral in a ring of its color, as the cross-section draws it.
+	## A mine's numeral in a leaning diamond of its color, as the cross-section draws it: ink on
+	## the color once the mine is open, the color dim on slate while it is sealed.
 	var text: String = ""
 	var tone: Color = Color.WHITE
 	var lit: bool = true
@@ -162,21 +181,21 @@ class _Numeral extends Control:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 	func _draw() -> void:
 		var centre: Vector2 = size * 0.5
-		var r: float = minf(size.x, size.y) * 0.5 - 2.0
-		draw_circle(centre, r, Color(0, 0, 0, 0.35))
-		draw_arc(centre, r, 0, TAU, 32, Color(tone, 1.0 if lit else 0.45), DeepUi.pt(1.2), true)
+		var r: float = minf(size.x, size.y) * 0.5 - DeepUi.pt(1.5)
+		draw_colored_polygon(MineMap.diamond_points(centre + Vector2.ONE * DeepUi.pt(1), r), Color(DeepUi.INK, 0.85))
+		draw_colored_polygon(MineMap.diamond_points(centre, r), tone if lit else DeepUi.SLATE_HI.lerp(tone, 0.12))
 		var font: Font = DeepUi.caps_font()
 		var px: int = DeepUi.caps_size(10)
 		var wide: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
-		draw_string(font, Vector2(centre.x - wide * 0.5, centre.y + px * 0.36), text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(tone, 1.0 if lit else 0.5))
+		draw_string(font, Vector2(centre.x - wide * 0.5, centre.y + px * 0.36), text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, DeepUi.on_field(tone) if lit else Color(tone.lightened(0.2), 0.6))
 
 static func _hazard_row(home: Control, parent: VBoxContainer, tier: int) -> void:
 	## The Hazard tier the party goes down on, its newest rule and its pips; a tap opens the
 	## ladder (a panel down the right side) to pick another.
 	var row := PanelContainer.new()
+	## A band like a mine's, barred in coral once a tier is picked.
 	var style := _row_style(Color("8a2a2a") if tier > 0 else DeepUi.LINE, false)
-	style.border_color = DeepUi.BAD if tier > 0 else DeepUi.LINE
-	style.set_border_width_all(int(DeepUi.pt(1)))
+	style.border_color = DeepUi.BAD if tier > 0 else DeepUi.LINE_HI
 	row.add_theme_stylebox_override("panel", style)
 	row.custom_minimum_size.y = DeepUi.pt(36)
 	row.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -204,7 +223,8 @@ static func _hazard_row(home: Control, parent: VBoxContainer, tier: int) -> void
 			_hazard_sheet(home, tier))
 
 class _Pips extends Control:
-	## The tiers as small diamonds, the ones the party carries lit, the top one ringed.
+	## The tiers as small leaning diamonds, the ones the party carries lit, the top one rimmed
+	## hard in paper (the cross-section's gauge, drawn small).
 	var top: int = 0
 	var tier: int = 0
 	func _init(top_tier: int, now: int) -> void:
@@ -217,12 +237,10 @@ class _Pips extends Control:
 		var half: float = DeepUi.pt(3.2)
 		for index in range(top):
 			var centre := Vector2(DeepUi.pt(8.5) * (float(index) + 0.5), size.y * 0.5)
-			var points := PackedVector2Array([centre + Vector2(0, -half), centre + Vector2(half, 0), centre + Vector2(0, half), centre + Vector2(-half, 0)])
 			var lit: bool = index < tier
-			draw_colored_polygon(points, DeepUi.BAD if lit else Color(DeepUi.ACCENT_DIM, 0.4))
 			if index == tier - 1:
-				points.append(points[0])
-				draw_polyline(points, DeepUi.ACCENT_HI, 2.0, true)
+				draw_colored_polygon(MineMap.diamond_points(centre, half + DeepUi.pt(1.2)), DeepUi.PAPER)
+			draw_colored_polygon(MineMap.diamond_points(centre, half), DeepUi.BAD if lit else DeepUi.SLATE_HI)
 
 static func _hazard_sheet(home: Control, tier: int) -> void:
 	## Every tier, newest rule each, the party's lit; a tap picks one (the host's choice).
@@ -247,7 +265,7 @@ static func _hazard_sheet(home: Control, tier: int) -> void:
 		card.add_theme_stylebox_override("panel", style)
 		card.mouse_filter = Control.MOUSE_FILTER_STOP
 		if not open:
-			card.modulate = Color(1, 1, 1, 0.5)
+			card.modulate = Color(0.6, 0.6, 0.62, 1.0)
 		list.add_child(card)
 		var line := DeepUi.hbox(card, int(DeepUi.pt(8)))
 		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -281,10 +299,11 @@ static func _side_panel(home: Control, glyph: String, title: String, tone: Color
 			DeepUi.clear(overlay))
 	overlay.add_child(catcher)
 	var panel := PanelContainer.new()
+	## The Facet look: an opaque panel of ink, a hard bar of its color down its page side.
 	var style := StyleBoxFlat.new()
-	style.bg_color = DeepUi.LEDGER_FILL
-	style.border_color = DeepUi.ACCENT_DIM
-	style.border_width_left = int(DeepUi.pt(1.5))
+	style.bg_color = DeepUi.INK
+	style.border_color = tone
+	style.border_width_left = int(DeepUi.pt(3))
 	style.content_margin_left = DeepUi.pt(10)
 	style.content_margin_right = DeepUi.safe_right + DeepUi.pt(8)
 	style.content_margin_top = DeepUi.pt(8)
@@ -299,8 +318,10 @@ static func _side_panel(home: Control, glyph: String, title: String, tone: Color
 	overlay.add_child(panel)
 	var box := DeepUi.vbox(panel, int(DeepUi.pt(6)))
 	var head := DeepUi.hbox(box, int(DeepUi.pt(6)))
-	DeepUi.section(head, glyph, title, tone, 11).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var shut := DeepUi.icon_button(head, "cross_out", "", func() -> void: DeepUi.clear(overlay), 13, DeepUi.PAPER)
+	## Its name on a leaning field of its color.
+	HomeParts.head(head, title, tone, 16, glyph)
+	DeepUi.spacer(head)
+	var shut :=DeepUi.icon_button(head, "cross_out", "", func() -> void: DeepUi.clear(overlay), 13, DeepUi.PAPER)
 	shut.custom_minimum_size = Vector2(DeepUi.pt(36), DeepUi.pt(30))
 	panel.set_meta("box", box)
 	return panel
@@ -308,46 +329,41 @@ static func _side_panel(home: Control, glyph: String, title: String, tone: Color
 # --- the right column: the expedition --------------------------------------------------------------
 
 static func _card(parent: Node, edge: Color) -> VBoxContainer:
+	## An ink plate on the field, its ends leaning, a hard shadow of the field's shade under it, and
+	## a thin bar of `edge` along its top (the block's own color: gold for the mine, the
+	## Birthstone's for who goes down).
 	var card := PanelContainer.new()
-	var style := DeepUi.ledger(DeepUi.LEDGER_FILL, edge, 10, int(DeepUi.pt(7)), int(DeepUi.pt(1.5)), 4)
+	var style := StyleBoxFlat.new()
+	style.bg_color = DeepUi.INK
+	style.border_color = edge
+	style.border_width_top = int(DeepUi.pt(2))
+	style.skew = Vector2(0.03, 0.0)
+	style.shadow_color = _shade
+	style.shadow_size = 0
+	style.shadow_offset = Vector2(DeepUi.pt(4), DeepUi.pt(4))
+	style.set_content_margin_all(DeepUi.pt(7))
+	style.content_margin_top = DeepUi.pt(8)
+	style.anti_aliasing = true
 	card.add_theme_stylebox_override("panel", style)
 	card.mouse_filter = Control.MOUSE_FILTER_PASS
 	parent.add_child(card)
 	return DeepUi.vbox(card, int(DeepUi.pt(3)))
 
-static func _stratum(home: Control, parent: VBoxContainer, tier: int) -> void:
-	## The chosen mine: its stratum, its name, what it is, its crowns along the track of its
-	## depth with what each pays, and how the player stands in it.
-	var key: String = str(home.lobby.get("mine", DeepContent.starter_mine()))
-	var mine: Dictionary = DeepContent.mine(key)
-	var record: Dictionary = DeepProfile.mine_records(home.profile, tier).get(key, {})
-	var box := _card(parent, Color(DeepUi.ACCENT, 0.55))
-	DeepUi.section(box, "descend", "Stratum %s" % MineMap.numeral(key), DeepUi.ACCENT, 11)
-	DeepUi.title(box, str(mine.get("name", key)), 20, DeepUi.PAPER)
-	DeepUi.wrap(box, str(mine.get("text", "")), 12, DeepUi.MUTED)
-	if not DeepContent.is_endless(key):
-		box.add_child(_Track.new(home.profile, key, record))
-	var facts := HFlowContainer.new()
-	facts.add_theme_constant_override("h_separation", int(DeepUi.pt(3)))
-	facts.add_theme_constant_override("v_separation", int(DeepUi.pt(3)))
-	facts.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(facts)
-	DeepUi.pill(facts, "stairs", "deepest %d" % int(record.get("deepest", 0)), DeepUi.INFO, 11)
-	if DeepContent.is_endless(key):
-		DeepUi.pill(facts, "crown", "endless", DeepUi.ACCENT, 11, "A Warden every %d floors, and no bottom." % DeepDescent.warden_every(mine))
-	else:
-		var crowns: int = mine.get("warden_depths", []).size() + 1
-		DeepUi.pill(facts, "crown", "%d of %d" % [mini(record.get("wardens", []).size(), crowns), crowns], DeepUi.ACCENT, 11)
-	DeepUi.pill(facts, "pick", DeepUi.plural(int(record.get("runs", 0)), "run"), DeepUi.MUTED, 11)
-	var band: Dictionary = DeepForge.carat_band(DeepForge.at_hazard(mine, tier), 1)
-	if not band.is_empty():
-		DeepUi.pill(facts, "gem", "up to %d ct" % int(band.cap), DeepUi.PAPER, 11)
-	if key != DeepContent.starter_mine():
-		## With the head start a Birthstone that grows all run opens a start here with (a Renown's
-		## Trophies, a Bloodroot's max health), in the same capsule.
-		var opens: Dictionary = DescendPage.head_start(home, key)
-		DeepUi.pill(facts, "ore", "%d pyrite%s" % [int(mine.get("start_pyrite", 0)), str(opens.get("and", ""))], DeepUi.ORE, 11,
-			("Starting here costs a fare of %d gold, paid by each delver at the shaft head." % DeepEconomy.fare(key)) + str(opens.get("tip", ""))).name = "StartWith"
+static func _every_run(home: Control, parent: VBoxContainer, tier: int) -> void:
+	## Every run's route (review page S4): I the Quarry, II and III chosen at the forks, the Rift;
+	## a line on how it goes, and the best run.
+	var box := _card(parent, HomeParts.page_tone("descend"))
+	box.name = "EveryRun"
+	var head := DeepUi.hbox(box, int(DeepUi.pt(4)))
+	HomeParts.block_head(head, "descend", "Every run", DeepUi.ACCENT, 11)
+	if tier > 0:
+		DeepUi.spacer(head)
+		DeepUi.pill(head, "skull", "Hazard %d" % tier, Color("ff7a6b"), 11, MineMap.hazard_list(tier)).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	DescendPage.route_row(box, DeepProfile.mine_records(home.profile, tier))
+	var best: String = DescendPage.best_run_words(home.profile)
+	var said: String = "After each boss you choose the next mine, or ride up." + (" Best run: %s." % best.replace(" · ", ", ") if not best.is_empty() else "")
+	var words := DeepUi.wrap(box, said, 12, Color("cfd2da"))
+	words.name = "RunWords"
 	home.enter(box.get_parent())
 
 class _Track extends Control:
@@ -377,9 +393,14 @@ class _Track extends Control:
 		var y: float = size.y - DeepUi.pt(9)
 		var left: float = DeepUi.pt(10)
 		var width: float = size.x - DeepUi.pt(20)
-		draw_rect(Rect2(Vector2(left, y - DeepUi.pt(2)), Vector2(width, DeepUi.pt(4))), Color("2a2f40"))
+		## The Facet look, as the cross-section's track: a hard leaning bar of ink, lit in the
+		## accent as far as the player has been; the crowns leaning diamonds; what each pays on a
+		## leaning strip of ink.
+		_strip(Rect2(Vector2(left, y - DeepUi.pt(2.5)), Vector2(width, DeepUi.pt(5))), DeepUi.INK)
 		if deepest > 0:
-			draw_rect(Rect2(Vector2(left, y - DeepUi.pt(2)), Vector2(width * clampf(float(deepest) / float(bottom), 0.0, 1.0), DeepUi.pt(4))), DeepUi.ACCENT)
+			var lit: float = width * clampf(float(deepest) / float(bottom), 0.0, 1.0)
+			_strip(Rect2(Vector2(left, y - DeepUi.pt(2.5)), Vector2(lit, DeepUi.pt(5))), DeepUi.ACCENT)
+			_strip(Rect2(Vector2(left + DeepUi.pt(0.7), y - DeepUi.pt(2.5)), Vector2(maxf(0.0, lit - DeepUi.pt(0.5)), DeepUi.pt(1.5))), DeepUi.ACCENT_HI)
 		var crowns: Array = mine.get("warden_depths", []).duplicate()
 		crowns.append(bottom)
 		for index in range(crowns.size()):
@@ -388,10 +409,15 @@ class _Track extends Control:
 			var won: bool = bool(record.get("boss", false)) if boss else beaten.any(func(d: Variant) -> bool: return absi(int(d) - depth) <= 1)
 			var at := Vector2(left + width * float(depth) / float(bottom), y)
 			var r: float = DeepUi.pt(9 if boss else 8)
-			draw_circle(at, r, Color("1a1f2e"))
-			draw_arc(at, r, 0, TAU, 32, DeepUi.ACCENT if won else DeepUi.BAD, DeepUi.pt(1.2), true)
+			## Gold with ink on it once fallen; ink in a coral rim with a coral crown while it stands.
+			if won:
+				draw_colored_polygon(MineMap.diamond_points(at, r + DeepUi.pt(1)), DeepUi.INK)
+				draw_colored_polygon(MineMap.diamond_points(at, r), DeepUi.ACCENT_HI)
+			else:
+				draw_colored_polygon(MineMap.diamond_points(at, r), DeepUi.BAD)
+				draw_colored_polygon(MineMap.diamond_points(at, r - DeepUi.pt(1)), DeepUi.INK)
 			var glyph: Texture2D = DeepUi.GemIcons.texture("crown", DeepUi.GemIcons.baked_size(r * 1.6))
-			draw_texture_rect(glyph, Rect2(at - Vector2.ONE * r * 0.55, Vector2.ONE * r * 1.1), false, DeepUi.ACCENT if won else DeepUi.BAD)
+			draw_texture_rect(glyph, Rect2(at - Vector2.ONE * r * 0.5, Vector2.ONE * r * 1.0), false, DeepUi.INK if won else DeepUi.BAD)
 			var purse: int = 0
 			if boss:
 				purse = 0 if profile.get("conquest_paid", []).has(key) else DeepEconomy.conquest_purse(key)
@@ -404,25 +430,29 @@ class _Track extends Control:
 			var px: int = DeepUi.readable(11)
 			var wide: float = font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
 			var tag := Rect2(Vector2(at.x - wide * 0.5 - DeepUi.pt(5), at.y - r - DeepUi.pt(17)), Vector2(wide + DeepUi.pt(10), DeepUi.pt(14)))
-			tag.position.x = clampf(tag.position.x, 0.0, size.x - tag.size.x)
-			var box := StyleBoxFlat.new()
-			box.bg_color = Color(0.12, 0.10, 0.05)
-			box.border_color = Color(DeepUi.ACCENT, 0.7)
-			box.set_border_width_all(1)
-			box.set_corner_radius_all(int(DeepUi.pt(7)))
-			draw_style_box(box, tag)
+			tag.position.x = clampf(tag.position.x, DeepUi.pt(2), size.x - tag.size.x - DeepUi.pt(2))
+			_strip(tag, DeepUi.INK)
 			draw_string(font, Vector2(tag.position.x + DeepUi.pt(5), tag.position.y + tag.size.y * 0.5 + px * 0.36), words, HORIZONTAL_ALIGNMENT_LEFT, -1, px, DeepUi.ACCENT_HI)
+
+	func _strip(rect: Rect2, fill: Color) -> void:
+		## A leaning strip: `rect` with its top slid right and its foot left, by a third of its height.
+		if rect.size.x < 1.0 or rect.size.y < 1.0:
+			return
+		var by: float = rect.size.y * 0.16
+		draw_colored_polygon(PackedVector2Array([rect.position + Vector2(by, 0), Vector2(rect.end.x + by, rect.position.y),
+			rect.end - Vector2(by, 0), Vector2(rect.position.x - by, rect.end.y)]), fill)
 
 static func _going_down(home: Control, parent: VBoxContainer) -> void:
 	## Who goes down: a face for every delver (a tap picks one, a hold opens their page), the
 	## chosen one's name, health and passive, and their rail drawn small (a tap opens it).
 	var current: String = str(home.profile.get("current_character", DeepContent.starter_character()))
 	var character: Dictionary = DeepContent.character(current)
-	var box := _card(parent, DeepUi.LINE)
-	var head := DeepUi.hbox(box, int(DeepUi.pt(6)))
-	DeepUi.section(head, "person", "Going down as", DeepUi.ACCENT, 11).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var seed := DeepUi.button(head, "Seed", func() -> void: _seed_panel(home), 11)
-	DeepUi.ledger_button(seed, DeepUi.SLATE_HI, DeepUi.LEDGER_LINE, 6)
+	## The delver's own block: a slate panel under a bar of the color of the Birthstone they wear.
+	var own: Color = HomeParts.birth_tone(Roster.worn_stone(home.profile, current))
+	var box := _card(parent, own)
+	var head := HomeParts.block_head(box, "person", "Going down as", DeepUi.ACCENT, 11)
+	var seed :=DeepUi.button(head, "Seed", func() -> void: _seed_panel(home), 11)
+	DeepUi.quiet_look(seed)
 	seed.custom_minimum_size = Vector2(DeepUi.pt(50), DeepUi.pt(DeepUi.FINGER_LEAST))
 	seed.tooltip_text = "Go down a seed of your own: the same mine, the same rooms and stones."
 	var faces := DeepUi.hbox(box, int(DeepUi.pt(5)))
@@ -452,8 +482,10 @@ static func _going_down(home: Control, parent: VBoxContainer) -> void:
 	## Named with the Birthstone they go down in when it is not their first ("Ardor · Rampart"):
 	## the row has no room for the desk's capsule, and the stone itself ends the rail below.
 	var birth: Dictionary = Roster.worn_stone(home.profile, current)
+	## Their name the Facet way: the display face, leaning, over a hard shadow of their color.
 	var title := DeepUi.label(named, Roster.named(current, birth), 14, DeepUi.PAPER)
-	title.add_theme_font_override("font", DeepUi.bold_font())
+	title.add_theme_font_override("font", DeepUi.display_font())
+	DeepUi.name_look(title, 14, own.darkened(0.25))
 	title.name = "GoingAs"
 	if not Roster.is_first(current, birth):
 		title.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -520,15 +552,14 @@ static func _daily_rules(home: Control, parent: VBoxContainer) -> void:
 		date = DeepEconomy.today()
 	var plan: Dictionary = DeepEconomy.daily_plan(date)
 	var mine: Dictionary = DeepContent.mine(str(plan.mine))
-	var box := _card(parent, Color(DeepUi.ACCENT, 0.4))
+	var box := _card(parent, HomeParts.page_tone("descend"))
 	box.get_parent().size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var head := DeepUi.hbox(box, int(DeepUi.pt(6)))
-	DeepUi.section(head, "calendar", "The daily dig", DeepUi.ACCENT, 11).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var head := HomeParts.block_head(box, "calendar", "The daily dig", DeepUi.ACCENT, 11)
 	var left: int = DeepEconomy.seconds_to_tomorrow()
 	var clock := DeepUi.stat(head, "hourglass", "%dh %02dm" % [left / 3600, (left % 3600) / 60], DeepUi.MUTED, 11, "A new seam opens every day at midnight UTC.")
 	## Kept true, and the page turned with the day (X9).
 	DescendPage.countdown(home, clock, date, "")
-	DeepUi.title(box, "%s, and on down" % str(mine.get("name", plan.mine)), 17, DeepUi.PAPER)
+	DeepUi.name_look(DeepUi.title(box, "%s, and on down" % str(mine.get("name", plan.mine)), 17, DeepUi.PAPER), 17, Color(str(mine.get("palette", "c9a26b"))).darkened(0.15))
 	DeepUi.label(box, "The same seam for everyone today.", 11, DeepUi.MUTED)
 	for key in [str(plan.rail)] + plan.get("mods", []):
 		var mod: Dictionary = DeepEconomy.daily_mod(str(key))
@@ -557,16 +588,21 @@ static func _daily_side(home: Control, parent: VBoxContainer) -> void:
 	var plan: Dictionary = DeepEconomy.daily_plan(date)
 	var seat: int = maxi(0, home.lobby.get("order", []).find(home.local_id))
 	var character: String = DeepEconomy.daily_lapidary(plan)
-	var box := _card(parent, DeepUi.LINE)
-	DeepUi.section(box, "person", "Lent for the day", DeepUi.ACCENT, 11)
-	var row := DeepUi.hbox(box, int(DeepUi.pt(8)))
-	## The Birthstone the day lends with them: one of their three, or a borrowed one.
+	## The Birthstone the day lends with them: one of their three, or a borrowed one. The lent
+	## delver's block wears its color as its bar.
 	var day_stone: Dictionary = Roster.daily_stone(plan)
-	row.add_child(Roster.Portrait.new(character, Vector2(DeepUi.pt(48), DeepUi.pt(48)), false, false, false, day_stone))
+	var box := _card(parent, HomeParts.birth_tone(day_stone))
+	HomeParts.block_head(box, "person", "Lent for the day", DeepUi.ACCENT, 11)
+	var row := DeepUi.hbox(box, int(DeepUi.pt(8)))
+	var face := Roster.Portrait.new(character, Vector2(DeepUi.pt(48), DeepUi.pt(48)), false, false, false, day_stone)
+	## Square at the row's top, not stretched down the row's height: the window crops a square picture.
+	face.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	row.add_child(face)
 	var facts := DeepUi.vbox(row, 0)
 	facts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var title := DeepUi.label(facts, DescendPage.lent_words(plan), 14, DeepUi.PAPER)
-	title.add_theme_font_override("font", DeepUi.bold_font())
+	title.add_theme_font_override("font", DeepUi.display_font())
+	DeepUi.name_look(title, 14, HomeParts.birth_tone(day_stone).darkened(0.25))
 	title.name = "LentAs"
 	DeepUi.wrap(facts, "The whole party goes down as this delver, with the stones and dice the day lends. Nothing of yours goes down.", 11, DeepUi.MUTED)
 	if not DescendPage.lent_note(plan).is_empty():
@@ -578,7 +614,7 @@ static func _daily_side(home: Control, parent: VBoxContainer) -> void:
 		var stone: Variant = stones[index] if index < stones.size() else null
 		home.kit_socket(rail, str(sockets[index]), stone if stone is Dictionary else {}, DeepUi.pt(26))
 	home.kit_socket(rail, "BIRTHSTONE", day_stone, DeepUi.pt(26))
-	var pays := _card(parent, DeepUi.LINE)
+	var pays := _card(parent, HomeParts.page_tone("descend"))
 	var standing := DeepUi.hbox(pays, int(DeepUi.pt(6)))
 	var tier: int = int(home.lobby.get("hazard", 0))
 	DeepUi.stat(standing, "coin", "Paid in gold for your score" if tier <= 0 else "Score paid ×%s on Hazard %d" % [String.num(DeepEconomy.daily_gold_mult(tier), 2), tier], DeepUi.ACCENT, 11).size_flags_horizontal = Control.SIZE_EXPAND_FILL

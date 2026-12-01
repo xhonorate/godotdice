@@ -1,5 +1,7 @@
 # The mines
 
+> **November 30, 2026: a branching run is under review** (the Quarry, then two mines chosen at forks, then the Rift; mines tuned by their place in the run). See docs/RUN_SHAPE.md. Until it is built, this file describes the game as it is.
+
 Seven mines lie one under another below the workshop, and each is harder, deeper and richer than the one above it. The Quarry is open from the start; every other mine is sealed until the party beats the final boss at the bottom of the mine above it. Below the Geode is the Rift, which has no bottom.
 
 Everything here is data in `content/deep_cut.json` under `mines`, read by `sim/forge.gd` (stones), `sim/descent.gd` (the shaft, the bosses, pushing on), `sim/profile.gd` (unlocks) and `view/battle/biomes.gd` (how each stretch looks).

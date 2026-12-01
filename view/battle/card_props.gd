@@ -15,6 +15,8 @@ const Lowpoly = preload("res://view/battle/lowpoly.gd")
 const BattleFx = preload("res://view/battle/battle_fx.gd")
 const DiceGeometry = preload("res://view/dice/dice_geometry.gd")
 const DiceIcons = preload("res://view/dice/dice_icons.gd")
+const RoomLook = preload("res://view/battle/room_look.gd")
+const DiceStyle = preload("res://view/dice/dice_style.gd")
 
 ## The cards with furniture of their own: the three rooms that are cards, which come up far
 ## more often than any one oddity does, and two oddities that are a machine in the rock.
@@ -555,7 +557,19 @@ func _st(key: String) -> SurfaceTool:
 		_surfaces[key] = Lowpoly.begin()
 	return _surfaces[key]
 
-func _material(key: String) -> StandardMaterial3D:
+func _material(key: String) -> Material:
+	## The poster look (room_look.gd): wood, iron, stone, brick and cloth are banded like the
+	## room's rock (Lowpoly.cel), wood taken to the room's navy and iron to a colder navy (the
+	## vertex colors carry each piece's own shade, the tint moves the whole palette); steel,
+	## water, gems and what glows keep their own materials. The pieces are built before the
+	## stage stands them in a room, so the bands are the defaults (recipe B's).
+	match key:
+		"wood":
+			return RoomLook.cel({}, "timber", _toward(RoomLook.TIMBER, WOOD))
+		"iron":
+			return RoomLook.cel({}, "rock", _toward(RoomLook.IRON, IRON))
+		"stone", "brick", "cloth":
+			return RoomLook.cel({}, "rock")
 	var m := StandardMaterial3D.new()
 	match key:
 		"coal", "bulb":
@@ -583,6 +597,10 @@ func _material(key: String) -> StandardMaterial3D:
 		"gem": m.roughness = 0.15
 		_: m.roughness = 0.8
 	return m
+
+static func _toward(want: Color, built: Color) -> Color:
+	## The tint that takes `built` to `want`, channel by channel.
+	return Color(want.r / maxf(built.r, 0.01), want.g / maxf(built.g, 0.01), want.b / maxf(built.b, 0.01))
 
 func _bricks(at: Transform3D, size: Vector3, courses: int, side: float) -> void:
 	## A block of brickwork standing on `at`: a core of dark stone with bricks laid in courses
@@ -693,38 +711,9 @@ func _lump(key: String, at: Transform3D, centre: Vector3, radius: float, tone: C
 		Lowpoly.tri(surface, a, b, c, Lowpoly.shade(tone, _rng, 0.12), (a + b + c) / 3.0 - middle)
 
 func _die(at: Vector3, edge: float, turn: Vector3) -> void:
-	## A plain six-sided die, numbered the way a die in a hand is, at `at` in this node's space.
-	var shape: String = "D6"
-	var built: Dictionary = DiceGeometry.solid(shape)
-	var frames: Array = built.frames
-	var palette: Dictionary = DiceIcons.palette(shape)
-	var colors := PackedColorArray()
-	for index in range(frames.size()):
-		colors.append(Color(palette.body).lightened(0.06 * float(index % 3)))
-	for _i in range(frames.size(), built.faces.size()):
-		colors.append(Color(palette.edge).lightened(0.12))
-	var node := Node3D.new()
-	var solid := MeshInstance3D.new()
-	solid.mesh = DiceGeometry.mesh(shape, colors)
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.roughness = 0.35
-	solid.material_override = material
-	node.add_child(solid)
-	var numeral: Color = Color("15181f") if Color(palette.body).get_luminance() > 0.45 else Color("f4f7fb")
-	for index in range(frames.size()):
-		var frame: Dictionary = frames[index]
-		var label := Label3D.new()
-		label.text = DiceIcons.face_text(index + 1)
-		label.font_size = 96
-		label.outline_size = 0
-		label.modulate = numeral
-		label.double_sided = false
-		label.shaded = false
-		label.alpha_cut = Label3D.ALPHA_CUT_DISCARD
-		label.pixel_size = float(frame.inradius) * 1.5 / (96.0 * (0.58 * float(maxi(1, label.text.length())) + 0.42))
-		label.transform = Transform3D(Basis(frame.right, frame.up, frame.normal), frame.centre + frame.normal * 0.006)
-		node.add_child(label)
+	## A plain six-sided die, drawn as every die in the game is now (dice_style.gd `prop`: flat
+	## tones, ink numerals on every face, an even ink edge), at `at` in this node's space.
+	var node: Node3D = DiceStyle.prop({"shape": "D6"})
 	## The solid's corners are a unit from its middle, so its edge is 2 / sqrt(3) long.
 	node.scale = Vector3.ONE * edge * _scale / 1.1547
 	node.rotation = turn

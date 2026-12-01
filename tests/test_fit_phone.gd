@@ -44,7 +44,7 @@ func _init() -> void:
 	app._profile_changed()
 	await _workshop(app)
 	await _swipes(app)
-	_conquest_map()
+	await _conquest_fork(app)
 	await _menu(app)
 	await _inspector(app)
 	await _popups(app)
@@ -135,6 +135,12 @@ func _workshop(app: Control) -> void:
 		load("res://view/home/bestiary_page.gd").call("pick", home, key)
 		home._bestiary_leaf = 0
 		home._render()
+		## Its phases are on its field notes, the card's Notes page (the Poster Bestiary, November 27, 2026).
+		await process_frame
+		var notes: Node = home.find_child("Leaf_Notes", true, false)
+		check(notes is Button, "%s's card has a Notes page" % key)
+		if notes is Button:
+			(notes as Button).pressed.emit()
 		await _fits(screen, "the bestiary on %s, its phases shown" % key)
 		check(home.find_child("BestiaryPhases", true, false) != null, "%s seen to rise shows its phases" % key)
 		home.profile.bestiary[key].erase("risen")
@@ -298,26 +304,80 @@ func _frames(count: int) -> void:
 	for i in range(count):
 		await process_frame
 
-# --- the beaten mine's sheet ---------------------------------------------------------------------
+# --- the run's fork: the beaten mine's sheet (review page S1-S3) ----------------------------------
 
-func _conquest_map() -> void:
-	## The map's rows stand inside the map: a long name beside "Just opened" ran into the page
-	## beside it (November 10, 2026).
+func _fork_cases(profile: Dictionary) -> Array:
+	## The sheet as the rules leave it at each boss's hall of a run walked down by them: after the
+	## Quarry (mine II to choose), after mine II (mine III), after mine III (the run won, the Rift
+	## on offer), and a party whose second seat has named a mine. [what, view].
 	var Sheet: Script = load("res://view/inspect/conquest_sheet.gd")
-	var order: Array = DeepContent.mines_in_order()
-	for index in range(order.size() - 1):
-		var here: String = str(order[index])
-		var next: String = str(order[index + 1])
+	var mine: Dictionary = profile.duplicate(true)
+	var out: Array = []
+	for party in [false, true]:
+		var players: Array = [{"id": "p0", "character": "ARDOR", "name": "Player"}]
+		if party:
+			players.append({"id": "p1", "character": "VESPER", "name": "Guest With A Long Name"})
+		var run: Dictionary = DeepDescent.new_run({"seed": 4242, "players": players})
+		for stage in range(1 if party else DeepDescent.run_mines()):
+			var bottom: int = int(DeepDescent.mine_of(run).get("depth", 16))
+			run.phase = "landing"
+			run.depth = bottom
+			run.records.deepest = bottom
+			run.records.boss = true
+			run.landing = {"depth": bottom, "warden_next": true, "cleared": true, "respites": {}}
+			var unlocked: Array = DeepProfile.grant_conquest(mine, str(run.mine), 0, DeepDescent.run_slot(run))
+			if party:
+				run.players[1].choice = "descend"
+				run.players[1].via = str(DeepDescent.fork_offers(run)[-1])
+				run.players[1].seat = 1
+			var view: Dictionary = Sheet.view_of(run, mine, {"unlocked": unlocked, "purse": DeepEconomy.conquest_purse(str(run.mine))}, "p0")
+			out.append(["the fork after %s%s" % [DeepContent.mine_name(str(run.mine)), " in a party" if party else ""], view])
+			if stage < DeepDescent.run_mines() - 1:
+				## The longest of the mines on offer, to go on into.
+				var into: String = str(DeepDescent.fork_offers(run)[0])
+				DeepDescent._push_on(run, DeepDescent.streams_of(run), into)
+	return out
+
+func _conquest_fork(app: Control) -> void:
+	## The phone's fork (review page S1-S3 phone): the run's column in its 212 points and the
+	## inside of the sheet's height, the mine's page in the rest without scrolling, every word at
+	## the floor, every mine's card a finger's height.
+	var Sheet: Script = load("res://view/inspect/conquest_sheet.gd")
+	var inside: float = DeepUi.pt(236)
+	for case in _fork_cases(app.profile):
+		var what: String = "the phone's %s" % str(case[0])
+		var view: Dictionary = case[1]
+		var holder := HBoxContainer.new()
+		holder.add_theme_constant_override("separation", int(DeepUi.pt(12)))
+		holder.position = Vector2(DeepUi.safe_left, DeepUi.pt(60))
+		screen.add_child(holder)
 		var stage := Control.new()
-		stage.custom_minimum_size = Vector2(DeepUi.pt(240), 0)
-		screen.add_child(stage)
-		var records: Dictionary = {}
-		for key in order.slice(0, index + 2):
-			records[str(key)] = {"unlocked": true, "boss": str(key) != next}
-		Sheet.call("map", stage, {"mine": here, "next": next, "opened": next, "depth": 32, "fare": 12345, "records": records})
-		var rows: Control = stage.get_child(0)
-		check(stage.custom_minimum_size.x >= rows.get_combined_minimum_size().x, "the beaten %s's map holds its rows (%d wide in %d)" % [here, int(rows.get_combined_minimum_size().x), int(stage.custom_minimum_size.x)])
-		stage.free()
+		stage.custom_minimum_size = Vector2(DeepUi.pt(Sheet.ROUTE_WIDTH_PT), inside)
+		holder.add_child(stage)
+		var page := DeepUi.vbox(holder, 0)
+		var picked: Array = []
+		var rows: Control = Sheet.route(stage, view, func(key: String) -> void: picked.append(key))
+		Sheet.below(page, view)
+		await _fits(holder, what)
+		var column: Vector2 = rows.get_combined_minimum_size()
+		check(column.x <= DeepUi.pt(Sheet.ROUTE_WIDTH_PT) + 0.5 and column.y <= inside, "%s: the run's column keeps to its %d points (%dx%d px)" % [what, int(Sheet.ROUTE_WIDTH_PT), int(column.x), int(column.y)])
+		var said: Vector2 = page.get_combined_minimum_size()
+		check(said.x <= DeepUi.pt(480) and said.y <= inside, "%s: the mine's page keeps to the sheet without scrolling (%dx%d px)" % [what, int(said.x), int(said.y)])
+		var short: Array = []
+		for key in view.get("offers", []):
+			var card: Control = stage.find_child("Offer_" + str(key), true, false)
+			if card == null or card.size.y < DeepUi.pt(44) - 0.5 or card.size.x < DeepUi.pt(44):
+				short.append(str(key))
+		check(short.is_empty(), "%s: every mine on offer is a card a finger can take (%s)" % [what, str(short)])
+		var offers: Array = view.get("offers", [])
+		if offers.size() > 1 and str(view.pick) != str(offers[-1]):
+			var release := InputEventMouseButton.new()
+			release.button_index = MOUSE_BUTTON_LEFT
+			release.pressed = false
+			(stage.find_child("Offer_" + str(offers[-1]), true, false) as Control).gui_input.emit(release)
+			check(picked == [str(offers[-1])], "%s: a tap on a card reads its mine" % what)
+		holder.free()
+	await process_frame
 
 func _menu(app: Control) -> void:
 	app.open_menu()
@@ -675,22 +735,17 @@ func _worn_home(app: Control) -> void:
 	solo.daily = ""
 	for key in DeepContent.mines_in_order():
 		app.profile.mines[str(key)].merge({"unlocked": true, "boss": not DeepContent.is_endless(str(key)), "deepest": DeepContent.mine_bottom(str(key)), "runs": 99}, true)
-	var deep_starts: Array = []
-	for mine_key in DeepContent.mines_in_order().slice(1):
-		for starter in _head_starters():
-			deep_starts.append([str(mine_key), starter])
-	for deep_start in deep_starts:
-		var deepest: String = str(deep_start[0])
-		var pair: Array = deep_start[1]
+	## Every run starts at the Quarry (December 2026): with every mine beaten and the lobby set
+	## to a deeper one, the way down still offers no deep start, and the record of mines fits.
+	for pair in _head_starters():
 		app.profile.current_character = str(pair[0])
 		app.profile.characters[str(pair[0])].birthstone = str(pair[1])
-		solo.mine = deepest
+		solo.mine = "GEODE"
 		home.refresh(app.profile, solo, "hosting", true, app.session.local_id, true, app.settings, "")
 		home.open("map")
-		await _fits(screen, "the way down to %s in %s" % [deepest, str(pair[1])])
-		var start: Node = home.find_child("StartWith", true, false)
-		var start_said: Node = start.find_child("Value", true, false) if start != null else null
-		check(start_said is Label and (start_said as Label).text.contains(" and "), "the way down to %s says what %s opens with" % [deepest, str(pair[1])])
+		await _fits(screen, "the way down with every mine beaten, in %s" % str(pair[1]))
+		check(home.find_child("StartWith", true, false) == null and home.find_child("EveryRun", true, false) != null and home.find_child("Route", true, false) != null,
+			"the way down in %s offers no deep start: every run's route and the record of mines beaten" % str(pair[1]))
 	app.profile.current_character = str(kept.current)
 	## The day's seam lending a variant, and borrowing another delver's stone.
 	for borrowed in [false, true]:

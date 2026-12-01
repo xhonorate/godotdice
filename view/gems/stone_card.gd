@@ -10,6 +10,7 @@ const GemView = preload("res://view/gems/gem_view.gd")
 const DiceIcons = preload("res://view/dice/dice_icons.gd")
 const GemIcons = preload("res://view/gems/gem_icons.gd")
 const Thumbs = preload("res://view/gems/thumbs.gd")
+const Plates = preload("res://view/ui/plates.gd")
 
 const INCLUSION_TONES := {"STAR": Color("ffcf5a"), "FRACTURE": Color("ff7a6b"), "FEATHER": Color("9fd8ff"), "LENS": Color("c58bff"), "PINPOINT": Color("76b6ff")}
 const INCLUSION_GLYPHS := {"STAR": "star", "FRACTURE": "split_shield", "FEATHER": "spark", "LENS": "eye", "PINPOINT": "crosshair"}
@@ -102,7 +103,7 @@ class GradeMarks extends Control:
 		var mid: float = size.y * 0.5
 		var words: String = "%dct" % int(stone.get("carat", 1))
 		var plate := Rect2(Vector2(0, mid - (float(text_size) + 4.0) * 0.5), Vector2(_plate_width(), float(text_size) + 4.0))
-		draw_style_box(DeepUi.flat(Color(0, 0, 0, 0.62), Color(0, 0, 0, 0), 3, 0), plate)
+		draw_colored_polygon(TileTags.leaning(plate), DeepUi.INK)
 		draw_string(font, plate.position + Vector2(4, plate.size.y * 0.5 + float(text_size) * 0.36), words, HORIZONTAL_ALIGNMENT_LEFT, -1, text_size, DeepUi.PAPER)
 		var pip: Vector2 = _pip()
 		var cut: int = int(stone.get("cut", 0))
@@ -121,8 +122,6 @@ class GradeMarks extends Control:
 			var flawless: bool = clarity >= DeepContent.clarities().size() - 1
 			var spark: float = 5.5 if flawless else 4.0
 			var heart := Vector2(x + spark, mid)
-			if flawless:
-				draw_texture_rect(DeepUi.glow_texture(), Rect2(heart - Vector2.ONE * spark * 2.5, Vector2.ONE * spark * 5.0), false, Color(TileTags.SPARKLE, 0.55))
 			var star := PackedVector2Array([heart + Vector2(0, -spark), heart + Vector2(spark * 0.28, -spark * 0.28), heart + Vector2(spark, 0), heart + Vector2(spark * 0.28, spark * 0.28),
 				heart + Vector2(0, spark), heart + Vector2(-spark * 0.28, spark * 0.28), heart + Vector2(-spark, 0), heart + Vector2(-spark * 0.28, -spark * 0.28)])
 			draw_colored_polygon(star, TileTags.SPARKLE if flawless else TileTags.SPARKLE.lerp(Color.WHITE, 0.4))
@@ -177,16 +176,20 @@ static func build(parent: Node, stone: Dictionary, opts: Dictionary = {}) -> Pan
 	var size: float = float(opts.get("size", 84))
 	var appraised: bool = bool(stone.get("appraised", false)) or bool(opts.get("force_appraised", false))
 	var grade: Dictionary = DeepStone.grade(stone)
-	var tier_color: Color = DeepUi.tier_color(str(grade.tier)) if appraised else DeepUi.MUTED
 	var color_key: String = DeepStone.color(stone)
 	var hue: Color = DeepUi.color(color_key)
-	var card := DeepUi.card(parent, Color(tier_color, 0.6) if appraised else Color(hue, 0.35), 12)
+	## The Facet card: a leaning slate plate under a field of the stone's own color, its name
+	## written on the field (a Geode's is its rock's). The grade keeps its own color on its pill.
+	var field: Color = load("res://view/gems/geode.gd").theme_tone(stone.geode) if DeepStone.is_geode(stone) else hue
+	var card := Plates.card(parent, field, 12)
+	var head: HBoxContainer = card.get_meta("head")
+	var body: VBoxContainer = card.get_meta("body")
 	## `vertical` stands the picture over the words, for a stone shown large beside its rivals.
 	var row: BoxContainer
 	if bool(opts.get("vertical", false)):
-		row = DeepUi.vbox(card, 12)
+		row = DeepUi.vbox(body, 12)
 	else:
-		row = DeepUi.hbox(card, 14)
+		row = DeepUi.hbox(body, 14)
 	var shown: Dictionary = stone.duplicate(true)
 	shown.appraised = appraised
 	if bool(opts.get("picture", true)):
@@ -221,14 +224,14 @@ static func build(parent: Node, stone: Dictionary, opts: Dictionary = {}) -> Pan
 		text.custom_minimum_size.x = min_width
 	if DeepStone.is_geode(stone):
 		## Sealed: not even its size is said. Where its stone comes from is all that is known.
-		DeepUi.title(text, DeepStone.raw_name(stone), 18, DeepUi.PAPER)
+		Plates.card_name(card, DeepStone.raw_name(stone), 18)
 		DeepUi.wrap(text, str(load("res://view/gems/geode.gd").geode_line(stone.geode)), 13, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, 300)
 		DeepUi.stat(text, "lock", "Sealed · only the workshop can crack it", DeepUi.MUTED, 12, "Carry it up and crack it open at the workshop to see the stone inside.")
 		return card
 	if not appraised:
 		## Its name already says its size ("Tiny green stone"), so the line under it does not
 		## say it again: what the class means in carats is on the name.
-		var raw_title := DeepUi.title(text, DeepStone.raw_name(stone), 18, DeepUi.PAPER)
+		var raw_title := Plates.card_name(card, DeepStone.raw_name(stone), 18)
 		raw_title.tooltip_text = size_hint(stone)
 		raw_title.mouse_filter = Control.MOUSE_FILTER_PASS
 		var facts := DeepUi.hbox(text, 12)
@@ -242,24 +245,24 @@ static func build(parent: Node, stone: Dictionary, opts: Dictionary = {}) -> Pan
 				_inclusion_chip(names, str(key))
 		return card
 	var skill: Dictionary = DeepStone.skill_of(stone)
-	var title := DeepUi.hbox(text, 10)
-	var name := DeepUi.title(title, DeepStone.name(stone), 18, tier_color)
-	name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_grade_badge(title, grade)
-	var marks := DeepUi.hbox(text, 12)
-	DeepUi.stat(marks, "carat", "%d ct" % int(stone.get("carat", 1)), DeepUi.PAPER, 13, GemIcons.hint("carat"))
-	staked_mark(marks, stone, "carat")
-	DeepUi.stat(marks, "cut", DeepContent.cut_name(int(stone.get("cut", 0))), DeepUi.PAPER, 13, GemIcons.hint("cut"))
-	staked_mark(marks, stone, "cut")
-	DeepUi.stat(marks, "clarity", DeepContent.clarity_name(int(stone.get("clarity", 3))), DeepUi.PAPER, 13, GemIcons.hint("clarity"))
-	staked_mark(marks, stone, "clarity")
+	Plates.card_name(card, DeepStone.name(stone), 18)
+	_grade_badge(head, grade)
+	## Its carat, Cut and Clarity on one leaning strip of ink, its color beside it.
+	var marks := DeepUi.hbox(text, 8)
+	var grades := _strip(marks)
+	var held := DeepUi.hbox(grades, 9)
+	DeepUi.stat(held, "carat", "%d ct" % int(stone.get("carat", 1)), DeepUi.PAPER, 13, GemIcons.hint("carat"))
+	staked_mark(held, stone, "carat")
+	DeepUi.stat(held, "cut", DeepContent.cut_name(int(stone.get("cut", 0))), DeepUi.PAPER, 13, GemIcons.hint("cut"))
+	staked_mark(held, stone, "cut")
+	DeepUi.stat(held, "clarity", DeepContent.clarity_name(int(stone.get("clarity", 3))), DeepUi.PAPER, 13, GemIcons.hint("clarity"))
+	staked_mark(held, stone, "clarity")
 	_color_chip(marks, color_key, stone)
 	var needs := DeepUi.hbox(text, 10)
 	var effective: Dictionary = DeepStone.effective(stone, opts.get("context", {}))
 	var trigger: Dictionary = skill.get("trigger", {"kind": "always"})
 	var described: Dictionary = DeepPatterns.describe(trigger, int(effective.cut_step))
-	var need_box := DeepUi.panel(needs, Color(1, 1, 1, 0.04), Color(1, 1, 1, 0.08), 6, 4)
+	var need_box := _strip(needs, 6)
 	DiceIcons.build(need_box, described, 18, DeepUi.PAPER)
 	DeepUi.effect_text(needs, DeepStone.text(stone, opts.get("context", {})), 13, DeepUi.PAPER, true)
 	carat_lines(text, stone, opts.get("context", {}))
@@ -307,6 +310,32 @@ static func build(parent: Node, stone: Dictionary, opts: Dictionary = {}) -> Pan
 		DeepUi.stat(footer, "coin", "%d" % DeepStone.value(stone), DeepUi.ACCENT, 12, "Worth: what a buyer would pay, in gold")
 	return card
 
+static func _strip(parent: Node, pad: int = 7, fill: Color = DeepUi.INK) -> PanelContainer:
+	## A leaning strip of ink for marks to sit on (a card's grades, the dice a gem asks for).
+	var box := PanelContainer.new()
+	## Square cut and leaning, the Poster way (no rounded corner; verify-a, November 30, 2026).
+	var style := DeepUi.lean(DeepUi.flat(fill, Color(0, 0, 0, 0), 0, 0), DeepUi.LEAN_STRIP)
+	style.content_margin_left = pad
+	style.content_margin_right = pad
+	box.add_theme_stylebox_override("panel", style)
+	box.mouse_filter = Control.MOUSE_FILTER_PASS
+	box.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	parent.add_child(box)
+	return box
+
+static func tile_style(tone: Color, picked: bool = false) -> StyleBoxFlat:
+	## A tile's plate: opaque slate, leaning, a foot in its grade's color and no outline; the
+	## one picked stands on a lighter slate inside a bright edge.
+	var style := StyleBoxFlat.new()
+	style.bg_color = DeepUi.SLATE_HI if picked else DeepUi.SLATE
+	style.border_color = DeepUi.ACCENT_HI if picked else tone
+	style.set_border_width_all(3 if picked else 0)
+	style.border_width_bottom = 3
+	style.set_corner_radius_all(0)
+	style.set_content_margin_all(8)
+	style.anti_aliasing = true
+	return DeepUi.lean(style)
+
 static func tile(parent: Node, stone: Dictionary, size: float = 72.0, caption: bool = true, two_lines: bool = false) -> PanelContainer:
 	## A stone as a square tile for grids: picture, short name, and a grade-colored foot.
 	## `two_lines` lets a long name go on to a second line rather than be trimmed, with every
@@ -315,9 +344,8 @@ static func tile(parent: Node, stone: Dictionary, size: float = 72.0, caption: b
 	var grade: Dictionary = DeepStone.grade(stone)
 	var tone: Color = DeepUi.tier_color(str(grade.tier)) if appraised else DeepUi.color(DeepStone.color(stone))
 	var box := PanelContainer.new()
-	var style := DeepUi.raised(Color(DeepUi.SLATE, 0.9), Color(tone, 0.45), 12, 8, 0.3)
-	style.border_width_bottom = 3
-	box.add_theme_stylebox_override("panel", style)
+	box.add_theme_stylebox_override("panel", tile_style(tone))
+	box.set_meta("tone", tone)
 	box.mouse_filter = Control.MOUSE_FILTER_PASS
 	parent.add_child(box)
 	var column := DeepUi.vbox(box, 4)
@@ -333,10 +361,13 @@ static func tile(parent: Node, stone: Dictionary, size: float = 72.0, caption: b
 	box.set_meta("tags", tags)
 	if caption:
 		var name: String = str(DeepStone.skill_of(stone).get("name", "")) if appraised else ("Geode" if DeepStone.is_geode(stone) else "%s raw" % DeepStone.size_name(int(stone.get("carat", 1))))
+		## Its name in the small capitals a label is set in: the display face is too heavy this small.
+		var said: Label
 		if two_lines:
-			DeepUi.name_label(column, name, 12, DeepUi.PAPER if appraised else DeepUi.MUTED, size, true)
+			said = DeepUi.name_label(column, name, 12, DeepUi.PAPER if appraised else DeepUi.MUTED, size, true)
 		else:
-			DeepUi.fit_label(column, name, 12, DeepUi.PAPER if appraised else DeepUi.MUTED, size)
+			said = DeepUi.fit_label(column, name, 12, DeepUi.PAPER if appraised else DeepUi.MUTED, size)
+		said.add_theme_font_override("font", DeepUi.caps_font())
 	return box
 
 static func mini(parent: Node, stone: Dictionary, size: float = 56.0, tooltip: String = "") -> Control:
@@ -454,7 +485,8 @@ static func rarity_tag(parent: Node, rarity: String, size: int = 13, as_pill: bo
 	## Transcendent in moving gold, anything else in its own tone.
 	if rarity == DeepContent.TRANSCENDENT:
 		var box := PanelContainer.new()
-		var style := DeepUi.flat(Color(DeepUi.TRANSCENDENT_TONE, 0.14), Color(DeepUi.TRANSCENDENT_TONE, 0.6), 20 if as_pill else 6, 5)
+		## A chip's square leaning ends, not a round capsule (verify-a, November 30, 2026).
+		var style := DeepUi.flat(DeepUi.SLATE_LOW.lerp(DeepUi.TRANSCENDENT_TONE, 0.2), Color(0, 0, 0, 0), 0, 5)
 		style.content_margin_left = 9
 		style.content_margin_right = 11
 		DeepUi.facet_ends(box, style)
@@ -530,6 +562,10 @@ class TileTags extends Control:
 		edge = picture
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
+	static func leaning(rect: Rect2, lean: float = 3.0) -> PackedVector2Array:
+		## A small plate as the Facet look cuts one: its top set right of its foot.
+		return PackedVector2Array([rect.position + Vector2(lean, 0), Vector2(rect.end.x + lean, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)])
+
 	static func badge_px() -> int:
 		## The carat badge's words: 11 on a desk, the text floor on the phone (review card X18:
 		## "4ct" drew at under 6 points there).
@@ -545,7 +581,7 @@ class TileTags extends Control:
 		var px: int = badge_px()
 		var width: float = font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
 		var plate := Rect2(Vector2(inset, 3), Vector2(width + 8, float(px) + 4.0))
-		draw_style_box(DeepUi.flat(Color(0, 0, 0, 0.62), Color(0, 0, 0, 0), 3, 0), plate)
+		draw_colored_polygon(leaning(plate), DeepUi.INK)
 		draw_string(font, plate.position + Vector2(4, float(px) * 0.5 + 2.0 + float(px) * 0.36), words, HORIZONTAL_ALIGNMENT_LEFT, -1, px, DeepUi.PAPER)
 		## The foot of the picture: Cut pips on the left, the Clarity mark on the right.
 		var foot: float = edge - 2.0
@@ -567,8 +603,6 @@ class TileTags extends Control:
 			var flawless: bool = clarity >= DeepContent.clarities().size() - 1
 			var spark: float = 5.5 if flawless else 4.0
 			var heart := Vector2(right - spark, mid_y - 1.0)
-			if flawless:
-				draw_texture_rect(DeepUi.glow_texture(), Rect2(heart - Vector2.ONE * spark * 2.5, Vector2.ONE * spark * 5.0), false, Color(SPARKLE, 0.55))
 			var star := PackedVector2Array([heart + Vector2(0, -spark), heart + Vector2(spark * 0.28, -spark * 0.28), heart + Vector2(spark, 0), heart + Vector2(spark * 0.28, spark * 0.28),
 				heart + Vector2(0, spark), heart + Vector2(-spark * 0.28, spark * 0.28), heart + Vector2(-spark, 0), heart + Vector2(-spark * 0.28, -spark * 0.28)])
 			draw_colored_polygon(star, SPARKLE if flawless else SPARKLE.lerp(Color.WHITE, 0.4))
@@ -577,14 +611,13 @@ class TileTags extends Control:
 			var tag_w: float = font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x + 8.0
 			## Astride the top edge, in the middle: the corners hold the carat and the marks.
 			var box := Rect2(Vector2((size.x - tag_w) * 0.5, -7), Vector2(tag_w, 14))
-			draw_texture_rect(DeepUi.glow_texture(), box.grow(10), false, Color(PIP_NEW, 0.45))
-			draw_style_box(DeepUi.flat(PIP_NEW, Color(0, 0, 0, 0), 3, 0), box)
+			draw_colored_polygon(leaning(box.grow_individual(2, 0, 0, 0)), PIP_NEW)
 			draw_string(font, box.position + Vector2(4, 10.5), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("04202a"))
 
 const PIP_NEW := Color("7fe0ff")
 
 static func mark_new(tile: PanelContainer, seen: Callable) -> void:
-	## A stone new in the vault: a cyan glow round its tile and a NEW tag, both gone the first
+	## A stone new in the vault: a cyan edge round its tile and a NEW tag, both gone the first
 	## time the pointer rests on it, which is when `seen` is told.
 	var tags: TileTags = tile.get_meta("tags") if tile.has_meta("tags") else null
 	if tags == null:
@@ -592,12 +625,9 @@ static func mark_new(tile: PanelContainer, seen: Callable) -> void:
 	tags.fresh = true
 	tags.queue_redraw()
 	var plain: StyleBox = tile.get_theme_stylebox("panel")
-	var lit: StyleBoxFlat = (plain as StyleBoxFlat).duplicate() if plain is StyleBoxFlat else DeepUi.flat(DeepUi.SLATE, PIP_NEW, 12, 8)
+	var lit: StyleBoxFlat = (plain as StyleBoxFlat).duplicate() if plain is StyleBoxFlat else DeepUi.flat(DeepUi.SLATE, PIP_NEW, 0, 8)
 	lit.border_color = PIP_NEW
-	lit.set_border_width_all(2)
-	lit.shadow_color = Color(PIP_NEW, 0.45)
-	lit.shadow_size = 10
-	lit.shadow_offset = Vector2.ZERO
+	lit.set_border_width_all(3)
 	tile.add_theme_stylebox_override("panel", lit)
 	tile.mouse_entered.connect(func() -> void:
 		if not tags.fresh:

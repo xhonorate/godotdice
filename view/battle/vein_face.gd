@@ -20,6 +20,7 @@ extends Node3D
 ## which are taken and by whom, and when one is struck.
 
 const Lowpoly = preload("res://view/battle/lowpoly.gd")
+const RoomLook = preload("res://view/battle/room_look.gd")
 
 const WIDTH := 11.0
 const HEIGHT := 3.0
@@ -66,7 +67,8 @@ const CRYSTALS: Dictionary = {"rich": 5, "bright": 3, "glint": 2, "dull": 0}
 var hazard: bool = false
 ## Whether the smaller rock is laid: a search for a layout of the blocks can do without it.
 var rubble: bool = true
-var _rock: StandardMaterial3D
+## The poster look: the outcrop is the room's own rock, banded (room_look.gd).
+var _rock: Material
 var _noise := FastNoiseLite.new()
 var _spots: Array = []
 ## Each boulder, and where its seam was found on its near face.
@@ -117,9 +119,7 @@ func build(biome: Dictionary, spots: Array, seed_value: int, is_hazard: bool, gr
 	while _layout.size() < spots.size():
 		var nth: int = _layout.size() - LODE.size()
 		_layout.append({"at": Vector3(9.0 * (1.0 if nth % 2 == 0 else -1.0), 0.0, -7.0 + float(nth) * 1.5), "size": 1.0})
-	_rock = StandardMaterial3D.new()
-	_rock.vertex_color_use_as_albedo = true
-	_rock.roughness = 0.85
+	_rock = RoomLook.cel(biome, "rock")
 	var rock: Color = Color(biome.rock).lightened(0.12)
 	var dark: Color = Color(biome.rock_dark)
 	for lie in _layout:
@@ -130,7 +130,9 @@ func build(biome: Dictionary, spots: Array, seed_value: int, is_hazard: bool, gr
 	## A work lamp hung over the scatter, so the rock can be read; a motherlode's reaches
 	## the seams out by the walls.
 	var lamp := OmniLight3D.new()
-	lamp.light_color = Color(biome.key).lerp(Color("ffd9a8"), 0.5)
+	## In the room's lamp color (it was the old warm key): a work lamp in another hue banded
+	## the rock in a muddy third color.
+	lamp.light_color = RoomLook.lamp(biome, Color(biome.key).lerp(Color("ffd9a8"), 0.5))
 	lamp.light_energy = 2.2
 	lamp.omni_range = 13.0 if _layout.size() <= SPOTS.size() else 16.0
 	lamp.position = Vector3(0.0, 4.6, 2.4)

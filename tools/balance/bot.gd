@@ -295,13 +295,16 @@ func play(the_job: Dictionary) -> Dictionary:
 	## the floors of every one of them are the way to go. An endless mine ends the chain.
 	through = maxi(1, int(job.get("through", 1)))
 	goal_depth = 0
-	var chain: Dictionary = mine
+	## A run that branches (December 2026): each place in the run has its own length
+	## (`DeepDescent.slot_tuning`), whichever mine the fork leads into; past the last mine, the
+	## Rift's Wardens. A job never goes past the Rift.
+	var slot: int = DeepDescent.run_slot(state)
 	for index in range(through):
-		goal_depth += int(chain.get("depth", 0)) if not bool(chain.get("endless", false)) else goal_wardens * maxi(1, int(chain.get("warden_every", 8)))
-		if bool(chain.get("endless", false)) or str(chain.get("next", "")).is_empty() or index == through - 1:
+		if slot + index > DeepDescent.run_mines():
+			goal_depth += goal_wardens * maxi(1, int(DeepContent.mine(DeepDescent.endless_mine()).get("warden_every", 8)))
 			through = index + 1
 			break
-		chain = DeepContent.mine(str(chain.next))
+		goal_depth += int(DeepDescent.slot_tuning(slot + index).get("depth", mine.get("depth", 0))) if index > 0 else int(DeepDescent.mine_of(state).get("depth", 0))
 	row = {"id": str(job.get("id", "")), "c": str(job.get("character", "")), "w": str(job.get("birthstone", "")), "mine": str(state.mine), "seed": int(job.get("seed", 0)),
 		"hazard": int(job.get("hazard", 0)), "goal": goal_depth, "kit": [], "plant": str(kit_notes.get("plant", "")), "spare": kit_notes.get("left", []), "fights": [], "outcome": ""}
 	for stone in DeepStone.rail_stones(state.players[0]):
@@ -329,7 +332,7 @@ func won() -> bool:
 		return false
 	var mine: Dictionary = DeepContent.mine(str(state.mine))
 	var done: int = state.get("mines_done", []).size()
-	if bool(mine.get("endless", false)):
+	if bool(mine.get("endless", false)) and (through <= 1 or done >= through - 1):
 		return state.records.wardens.size() >= goal_wardens
 	## With `through`, the last mine's boss; once pushed into the mine past it, that too.
 	return (bool(state.records.boss) and done >= through - 1) or done >= through
@@ -1508,7 +1511,7 @@ func open_fight(b: Dictionary) -> void:
 	var kind: String = str(state.chamber.get("kind", "fight"))
 	if kind == "warden" and DeepDescent.run_is_boss(state, int(state.depth)):
 		kind = "boss"
-	fight = {"d": int(state.depth), "m": str(state.mine), "k": kind, "foes": b.enemies.map(func(f: Dictionary) -> String: return str(f.key)), "by": {}, "turn": 0, "turns": 0, "ways": 0,
+	fight = {"d": int(state.depth), "m": str(state.mine), "s": DeepDescent.run_slot(state), "brute": bool(state.chamber.get("brute", false)), "k": kind, "foes": b.enemies.map(func(f: Dictionary) -> String: return str(f.key)), "by": {}, "turn": 0, "turns": 0, "ways": 0,
 		"hp0": int(me.hp), "max": int(me.max_hp), "taken0": int(tally.get("taken", 0)), "blocked0": int(tally.get("blocked", 0)), "damage0": int(tally.get("damage", 0)),
 		"over0": int(tally.get("overkill", 0)), "rerolls0": int(tally.get("rerolls", 0)), "coming": 0, "foe_turns": 0, "dot": 0, "ticks": 0, "venom": {}, "self_hurt": 0, "answered": 0, "birth": 0, "killer": "", "ring": [0, 0, 0, 0, 0, 0],
 		"rail": DeepStone.rail_stones(me).map(func(s: Dictionary) -> String: return str(s.skill)), "log": []}
@@ -1535,7 +1538,7 @@ func close_fight(b: Dictionary, outcome: String) -> void:
 		by[key][3] += int(foe.blocked)
 		by[key][4] += int(foe.turns)
 		by[key][5] += int(foe.hp)
-	var entry: Dictionary = {"d": int(fight.d), "m": str(fight.m), "k": str(fight.k), "foes": fight.foes, "won": outcome == "victory", "turns": int(fight.turns),
+	var entry: Dictionary = {"d": int(fight.d), "m": str(fight.m), "s": int(fight.s), "b": bool(fight.brute), "k": str(fight.k), "foes": fight.foes, "won": outcome == "victory", "turns": int(fight.turns),
 		"hp0": int(fight.hp0), "hp1": maxi(0, int(me.hp)), "max": int(fight.max), "taken": int(tally.get("taken", 0)) - int(fight.taken0),
 		"blocked": int(tally.get("blocked", 0)) - int(fight.blocked0), "dealt": int(tally.get("damage", 0)) - int(fight.damage0),
 		"over": int(tally.get("overkill", 0)) - int(fight.over0), "rr": int(tally.get("rerolls", 0)) - int(fight.rerolls0),
@@ -2278,11 +2281,42 @@ func landing(unit: Dictionary) -> void:
 			return
 		if int(unit.ore) >= DeepDescent.WISH_LEAST and act("respite", {"choice": "wish", "ore": DeepDescent.WISH_LEAST}):
 			return
+	if DeepDescent.in_boss_hall(state):
+		var into: String = fork_pick(unit)
+		if not into.is_empty() and act("choose", {"choice": "descend", "via": into}):
+			bump(row, "fork_" + into)
+			return
 	if act("choose", {"choice": "descend"}):
 		return
 	if act("choose", {"choice": "lift"}):
 		return
 	act("abandon")
+
+func fork_pick(unit: Dictionary) -> String:
+	## Which mine to go into at a fork: the one whose gems the rail's sockets show most of
+	## (a player goes where the stones fit), the run's own dice settling a tie.
+	var offers: Array = DeepDescent.fork_offers(state)
+	if offers.is_empty():
+		return ""
+	## `fork: "random"`: any of them, so a balance run sees every mine in every place.
+	if str(job.get("fork", "")) == "random":
+		return str(offers[rng.randi_range(0, offers.size() - 1)])
+	var shown: Array = []
+	for socket in DeepContent.character(str(unit.character)).get("sockets", []):
+		for color in DeepContent.socket_colors(str(socket)):
+			if not shown.has(str(color)):
+				shown.append(str(color))
+	var best: String = ""
+	var best_score: float = -1.0
+	for key in offers:
+		var score: float = rng.randf() * 0.5
+		for skill in DeepContent.mine(str(key)).get("batch", []):
+			if shown.has(str(DeepContent.skill(str(skill)).get("color", ""))):
+				score += 1.0
+		if score > best_score:
+			best_score = score
+			best = str(key)
+	return best
 
 func hoard(unit: Dictionary) -> void:
 	why = "hoard"

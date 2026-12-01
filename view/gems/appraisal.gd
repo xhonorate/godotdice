@@ -21,6 +21,7 @@ const GemRock = preload("res://view/gems/gem_rock.gd")
 const GemIcons = preload("res://view/gems/gem_icons.gd")
 const StoneCard = preload("res://view/gems/stone_card.gd")
 const Inspector = preload("res://view/inspect/inspector.gd")
+const Plates = preload("res://view/ui/plates.gd")
 
 const STAGE := Vector2(440, 440)
 ## How long each line of the sheet holds before the next is read.
@@ -42,7 +43,9 @@ var _lamp: TextureRect
 var _stage: Control
 var _view: Control
 var _panel: PanelContainer
-var _panel_style: StyleBoxFlat
+var _panel_style: StyleBox
+## The sheet's hand-drawn plate (Plates.Back): its bar takes the grade's color once it is read.
+var _back: Plates.Back
 var _title: Label
 var _subtitle: Label
 var _sheet: Sheet
@@ -139,17 +142,16 @@ func build(raw: Dictionary, opts: Dictionary = {}) -> void:
 		centre.offset_bottom = -(DeepUi.safe_bottom + PHONE_EDGE)
 	var column := DeepUi.vbox(centre, int(DeepUi.pt(3)) if DeepUi.phone else 12)
 	_column = column
-	_title = DeepUi.title(column, str(opts.get("title", "Under the loupe")), 32 if DeepUi.phone else 40, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_CENTER)
-	_title.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	_title.add_theme_constant_override("outline_size", 10)
+	## The moment's banner: its title a Facet name in paper over a hard shadow of the stone's color.
+	_title = DeepUi.facet_name(column, str(opts.get("title", "Under the loupe")), 32 if DeepUi.phone else 40, DeepUi.PAPER, _hue.darkened(0.2), HORIZONTAL_ALIGNMENT_CENTER)
 	_subtitle = DeepUi.label(column, "A %s, still in its rock" % DeepStone.raw_name(raw).to_lower(), 12 if DeepUi.phone else 16, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	## The loupe's sheet: a leaning slate plate under a bar of the stone's color (the grade's,
+	## once it is read), a hard ink shadow under it and a paper sliver off its left edge.
 	_panel = PanelContainer.new()
-	_panel_style = DeepUi.raised(Color(0.045, 0.055, 0.08, 0.97), Color(_hue, 0.6), 18, int(DeepUi.pt(8)) if DeepUi.phone else 20, 0.7)
-	_panel_style.set_border_width_all(2)
-	_panel_style.shadow_color = Color(_hue, 0.2)
-	_panel_style.shadow_size = 30
+	_panel_style = sheet_style()
 	_panel.add_theme_stylebox_override("panel", _panel_style)
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_back = sheet_back(_panel, _hue)
 	## On the phone the choices' row can be the wider: the panel keeps its own width over it.
 	if DeepUi.phone:
 		_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -191,6 +193,23 @@ func build(raw: Dictionary, opts: Dictionary = {}) -> void:
 	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_flash)
 	_fit_soon()
+
+static func sheet_style() -> StyleBoxEmpty:
+	## What a ceremony's sheet keeps clear inside its edges (it stands on `sheet_back`).
+	var pad: float = DeepUi.pt(8) if DeepUi.phone else 20.0
+	var style := Plates.bare(pad + (DeepUi.pt(2) if DeepUi.phone else 6.0), pad)
+	style.content_margin_top = pad + (DeepUi.pt(2) if DeepUi.phone else 4.0)
+	return style
+
+static func sheet_back(panel: Control, tone: Color) -> Plates.Back:
+	## A ceremony's sheet in the Facet look: a leaning slate plate under a bar of `tone`, with a
+	## hard ink shadow and a paper sliver off its left edge (on the phone it barely leans).
+	## The Poster look (November 27, 2026): an opaque ink plate, a bar of `tone` along its top, a
+	## hard shadow in the tone's own shade.
+	var shade: Color = DeepUi.family(tone).shadow
+	if DeepUi.phone:
+		return Plates.back(panel, {"fill": DeepUi.INK, "slope": 0.015, "bar": [tone], "bar_width": DeepUi.pt(3), "shadow": Vector2(DeepUi.pt(5), DeepUi.pt(5)), "shadow_tone": shade, "sliver": DeepUi.pt(2)})
+	return Plates.back(panel, {"fill": DeepUi.INK, "slope": 0.03, "bar": [tone], "shadow": Vector2(12, 12), "shadow_tone": shade, "sliver": 6.0})
 
 ## A second click on a choice that asks for one counts only this long after the first, so the
 ## two halves of a double-click never make one.
@@ -271,7 +290,7 @@ static func choices(parent: Node, list: Array, before: Callable = Callable()) ->
 	if list.any(func(a: Dictionary) -> bool: return not str(a.get("confirm", "")).is_empty()):
 		warning = PanelContainer.new()
 		warning.name = "ChoiceWarning"
-		warning.add_theme_stylebox_override("panel", DeepUi.ledger(Color(DeepUi.BAD, 0.12), DeepUi.BAD, 6, 6, 1, 0))
+		warning.add_theme_stylebox_override("panel", DeepUi.capsule(warning, DeepUi.BAD.darkened(0.78), DeepUi.BAD, 0, 12, 6))
 		warning.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		warning.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		warning.visible = false
@@ -284,7 +303,22 @@ static func choices(parent: Node, list: Array, before: Callable = Callable()) ->
 	## A choice button on the phone: 40 points tall, as wide as its words.
 	var wide: float = DeepUi.pt(120) if DeepUi.phone else 230.0
 	var tall: float = DeepUi.pt(40) if DeepUi.phone else 48.0
+	## One green action a screen: the choice marked `main`, else the first primary one. Two primary
+	## choices ("Set in socket 5" and "Into the bag") both came up green (verify-b's finding,
+	## settled by verify-a, November 30, 2026); the others are quiet keys.
+	var green_at: int = -1
+	for index in range(list.size()):
+		var candidate: Dictionary = list[index]
+		if not bool(candidate.get("primary", true)) or bool(candidate.get("outline", false)) or candidate.get("tone", DeepUi.ACCENT) == DeepUi.BAD:
+			continue
+		if bool(candidate.get("main", false)):
+			green_at = index
+			break
+		if green_at < 0:
+			green_at = index
+	var at: int = -1
 	for action in list:
+		at += 1
 		var box := DeepUi.vbox(row, 4)
 		var primary: bool = bool(action.get("primary", true))
 		var run: Callable = action.get("call", Callable())
@@ -314,8 +348,14 @@ static func choices(parent: Node, list: Array, before: Callable = Callable()) ->
 			_outline(button, action.get("tone", DeepUi.ACCENT))
 			button.set_meta("sound", "ui_confirm")
 			button.custom_minimum_size = Vector2(wide, tall)
+		elif primary and (at == green_at or action.get("tone", DeepUi.ACCENT) == DeepUi.BAD):
+			## The one green action (a choice that gives something up keeps its warning red).
+			var main_tone: Color = action.get("tone", DeepUi.ACCENT)
+			button = DeepUi.primary(box, str(action.get("glyph", "check")), str(action.get("label", "")), pressed, 17, DeepUi.BAD if main_tone == DeepUi.BAD else DeepUi.GO)
+			button.custom_minimum_size = Vector2(wide, tall)
 		elif primary:
-			button = DeepUi.primary(box, str(action.get("glyph", "check")), str(action.get("label", "")), pressed, 17, action.get("tone", DeepUi.ACCENT))
+			## Another primary choice beside the green one: a quiet key, as tall as it.
+			button = DeepUi.quiet_button(box, str(action.get("glyph", "check")), str(action.get("label", "")), pressed, false, 17)
 			button.custom_minimum_size = Vector2(wide, tall)
 		else:
 			button = DeepUi.icon_button(box, str(action.get("glyph", "check")), str(action.get("label", "")), pressed, 15, DeepUi.MUTED)
@@ -519,7 +559,7 @@ func _break_open() -> void:
 	tween.tween_method(func(spin: float) -> void: _view.call("set_spin", spin), 12.0, 0.45, 1.8).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_rays.set("offset", _stage_centre() - _root.size * 0.5)
 	_title.text = "Appraised"
-	_title.add_theme_color_override("font_color", _hue.lightened(0.4))
+	_title.add_theme_color_override("font_shadow_color", _hue.darkened(0.2))
 	DeepUi.pulse(_title, 1.25, 0.5)
 	_subtitle.text = "Out of its rock at last. Here's what it is."
 
@@ -555,14 +595,14 @@ func _tint(tone: Color, flourish: bool) -> void:
 	_halo.set("tone", tone)
 	_rays.set("tone", tone)
 	_lamp.modulate = Color(tone, _lamp.modulate.a)
-	var from: Color = _panel_style.border_color
+	var from: Color = _back.bar[0] if not _back.bar.is_empty() else _hue
+	_title.add_theme_color_override("font_shadow_color", tone.darkened(0.2))
 	if not flourish:
-		_panel_style.border_color = Color(tone, 0.8)
-		_panel_style.shadow_color = Color(tone, 0.3)
+		_back.put({"bar": [tone]})
 		return
 	_track(create_tween()).tween_method(func(t: float) -> void:
-		_panel_style.border_color = from.lerp(Color(tone, 0.8), t)
-		_panel_style.shadow_color = Color(tone, 0.3 * t), 0.0, 1.0, 0.5)
+		if is_instance_valid(_back):
+			_back.put({"bar": [from.lerp(tone, t)]}), 0.0, 1.0, 0.5)
 	DeepUi.burst(_root, _stage_centre(), tone, 60, 420.0, 1.1, 7.0)
 
 func _show_choices() -> void:
@@ -571,7 +611,7 @@ func _show_choices() -> void:
 	_choices.visible = true
 	if _shatters:
 		_title.text = "Shattered"
-		_title.add_theme_color_override("font_color", DeepUi.BAD)
+		_title.add_theme_color_override("font_shadow_color", DeepUi.BAD.darkened(0.3))
 		_subtitle.text = "Void made it Fragile. It shatters under the loupe, leaving nothing to keep or sell."
 		if _shattered_count > 1:
 			_title.text = "%d fragile gems shattered" % _shattered_count
@@ -588,7 +628,7 @@ func _show_choices() -> void:
 	elif _new_skill:
 		## Never found before: it is announced as what it is, a new place lit in the vault.
 		_title.text = "A new skill!"
-		_title.add_theme_color_override("font_color", DeepUi.ACCENT_HI)
+		_title.add_theme_color_override("font_shadow_color", DeepUi.ACCENT.darkened(0.1))
 		_subtitle.text = "The first %s you have found. A first stone is never sold." % str(DeepStone.skill_of(stone).get("name", "stone"))
 		DeepUi.pulse(_title, 1.3, 0.6)
 		DeepAudio.play("unlock", {"volume": 0.9})
@@ -618,7 +658,7 @@ func finish() -> void:
 			DeepAudio.reveal_stone(stone)
 			_gleam.fire(_view.global_position + _view.call("centre_point"), _hue.lightened(0.45), 150.0)
 		_title.text = "Appraised"
-		_title.add_theme_color_override("font_color", _hue.lightened(0.4))
+		_title.add_theme_color_override("font_shadow_color", _hue.darkened(0.2))
 	if not _graded:
 		_graded = true
 		if not _shatters:
@@ -811,7 +851,8 @@ class Sheet extends VBoxContainer:
 		var name_row := DeepUi.hbox(name_box, 10)
 		var skill: Dictionary = DeepStone.skill_of(stone)
 		var color_key: String = DeepStone.color(stone)
-		_name_label = DeepUi.title(name_row, "?", 30, DeepUi.DIM)
+		## Its name a Facet name: paper, leaning, over a hard shadow of its own color once read.
+		_name_label = DeepUi.facet_name(name_row, "?", 30, DeepUi.DIM, Color(DeepUi.INK, 0.9))
 		var tags := DeepUi.hbox(name_row, 6)
 		tags.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var rarity: String = str(skill.get("rarity", "COMMON"))
@@ -826,7 +867,8 @@ class Sheet extends VBoxContainer:
 		var skill_name: String = str(skill.get("name", stone.get("skill", "")))
 		var named := func() -> void:
 			_name_label.text = skill_name
-			_name_label.add_theme_color_override("font_color", hue)
+			_name_label.add_theme_color_override("font_color", DeepUi.PAPER)
+			_name_label.add_theme_color_override("font_shadow_color", hue.darkened(0.3))
 		var say_name := func() -> void:
 			named.call()
 			_pop(_name_label, 1.45)
@@ -847,7 +889,17 @@ class Sheet extends VBoxContainer:
 		## Whatever is frozen inside, announced, then one at a time.
 		var inside: Array = stone.get("inclusions", [])
 		if not inside.is_empty():
-			var block := DeepUi.panel(self, Color(DeepUi.INFO, 0.06), Color(DeepUi.INFO, 0.3), 10, 10)
+			## On a leaning ink plate, a bar of blue down its left: what is frozen inside it.
+			var block := PanelContainer.new()
+			var block_style := StyleBoxFlat.new()
+			block_style.bg_color = DeepUi.INK
+			block_style.border_color = DeepUi.INFO
+			block_style.border_width_left = 4
+			block_style.set_content_margin_all(10)
+			block_style.content_margin_left = 16
+			block_style.anti_aliasing = true
+			block.add_theme_stylebox_override("panel", DeepUi.lean(block_style))
+			add_child(block)
 			var block_box := DeepUi.vbox(block, 7)
 			var announce := DeepUi.pill(block_box, "spark", "%s inside!" % DeepUi.plural(inside.size(), "inclusion"), DeepUi.INFO, 14)
 			announce.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -948,11 +1000,11 @@ class Sheet extends VBoxContainer:
 		var meter: Control = null
 		if share >= 0.0 and not comparing:
 			DeepUi.spacer(cell)
-			meter = DeepUi.bar(cell, 8.0, DeepUi.ACCENT, Color(DeepUi.LINE, 0.7))
-			meter.custom_minimum_size = Vector2(80, 8)
+			## A leaning bar on ink, filled to the value's share of its scale.
+			meter = Plates.meter(cell, 0.0, "", DeepUi.ACCENT, 10.0)
+			meter.custom_minimum_size = Vector2(80, 10)
 			meter.size_flags_horizontal = Control.SIZE_SHRINK_END
 			meter.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			meter.call("set_values", 0.0)
 		var theirs: Label = null
 		if comparing:
 			var their_cell := DeepUi.hbox(row, 8)
@@ -1004,7 +1056,7 @@ class Sheet extends VBoxContainer:
 			value.text = words
 			value.add_theme_color_override("font_color", DeepUi.PAPER)
 			if meter != null:
-				meter.call("set_values", clampf(share, 0.0, 1.0))
+				meter.call("put", clampf(share, 0.0, 1.0))
 			if badge != null:
 				badge.modulate.a = 1.0
 			judge.call()
@@ -1040,7 +1092,7 @@ class Sheet extends VBoxContainer:
 			if meter != null:
 				var fill := value.create_tween()
 				_tweens.append(fill)
-				fill.tween_method(func(v: float) -> void: meter.call("set_values", v), 0.0, clampf(share, 0.0, 1.0), 0.45).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT), settle, row)
+				fill.tween_method(func(v: float) -> void: meter.call("put", v), 0.0, clampf(share, 0.0, 1.0), 0.45).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT), settle, row)
 
 	func reveal(name: String) -> void:
 		var line: Dictionary = _lines.get(name, {})

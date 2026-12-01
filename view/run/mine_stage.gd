@@ -41,6 +41,27 @@ const CardProps = preload("res://view/battle/card_props.gd")
 const DiceGeometry = preload("res://view/dice/dice_geometry.gd")
 const GemIcons = preload("res://view/gems/gem_icons.gd")
 const StoneCard = preload("res://view/gems/stone_card.gd")
+const RoomLook = preload("res://view/battle/room_look.gd")
+## The poster look (lighting B) at the merchant's (the round-11 study, ROOMS11.md): while a stall
+## stands, the room's wide lamp and its hanging lamps are taken down, so the goods on the counter,
+## each lit by its own light, are the brightest things in the room. Put back when it goes.
+## The counter's front faces the lamp: at 0.43 (the study's number) it sat right on the cel
+## material's top step and drew as a bright tan slab; at 0.34 it is the middle band.
+## Back to full (November 30, 2026: the owner's approved frame has the room lit round the stall,
+## and a dimmed room left the stall a dark hole): the goods outshine it by their own light, and the
+## counter is a mid-tone of its own (stall.gd). 1.0 leaves the room's lamps alone.
+const STALL_KEY: float = 1.0
+const STALL_LAMPS: float = 1.0
+## The poster look at the crossroads and a landing's ways down: the room's wide lamp is aimed at
+## the arena, behind the party once it stands at the forks, so in a mine with no lanterns of its
+## own the far wall round the mouths fell to black. A second lamp in the mine's own color washes
+## that wall in the lowest lit band (a share of the wide lamp's strength), the mouths glowing
+## their own colors over it; the vault over it still falls dark.
+const WAYS_LAMP: float = 0.42
+## The band of the merchant's view the goods stand in (fractions of the frame), kept clear of
+## glowing props.
+const STALL_GOODS_ZONE := Rect2(0.08, 0.12, 0.84, 0.42)
+const WAYS_LAMP_LANDING: float = 0.3
 
 signal mouth_hovered(index: int)
 signal mouth_pressed(index: int)
@@ -156,10 +177,19 @@ var _next_rumble: float = 7.0
 ## view: the room is drawn at the canvas's size and stretched to the window, and words drawn
 ## inside it went soft with everything else. By the instance id of the spot they name.
 var _names_layer: Control = null
+## Where the room's tags stood last frame and what each names (`_note_tag_hits`).
+var _tag_hits: Array = []
+## The ways' tags stand over their plaques in this room (`_lay_mouth_tags`).
+var _mouth_tags_over: bool = false
+var _mouth_tags_room: int = 0
 var _names: Dictionary = {}
 ## When the viewport is next cut to the stage's pixels (`_fit_frame`), in engine
 ## milliseconds; 0 when nothing is waiting.
 var _refit_due: int = 0
+## What `_dim_room` took down while a stall stands, to put back: {entry, base} or {light, energy}.
+var _dimmed: Array = []
+## What `_hide_glow_for` hid while a business stands, to show again: {node} or {multi, index, transform}.
+var _hidden_glow: Array = []
 
 func _ready() -> void:
 	_headless = DisplayServer.get_name() == "headless"
@@ -197,7 +227,9 @@ func _ready() -> void:
 	_lantern.spot_angle = 40.0
 	_lantern.spot_angle_attenuation = 1.3
 	_lantern.light_energy = 0.0
-	_lantern.light_volumetric_fog_energy = 1.3
+	## The poster look: a low haze only. At 1.3 the lantern lit the tunnel's navy air into a
+	## pale wash that hid the bands, the dots and the ink of the walls.
+	_lantern.light_volumetric_fog_energy = 0.3
 	_lantern.shadow_enabled = false
 	camera.add_child(_lantern)
 	_lantern_fill = OmniLight3D.new()
@@ -405,6 +437,8 @@ func show_room(p: Dictionary, force: bool = false) -> bool:
 	return true
 
 func _clear_room() -> void:
+	_dimmed.clear()
+	_hidden_glow.clear()
 	_clear_spoils()
 	clear_picks()
 	_business = null
@@ -456,7 +490,8 @@ static func room_eye(kind: String) -> Vector3:
 	return HOME
 
 func _settle_in() -> void:
-	## The room the party now stands in, at the origin: its air, its flares, its mouths.
+	## The room the party now stands in, at the origin: its air, its flares, its mouths. (Its
+	## lamps are aimed in its own space by chamber.gd, so moving it here leaves them where meant.)
 	env = room.environment()
 	camera.environment = env
 	room.set_quality(quality, env)
@@ -479,6 +514,7 @@ func crossroads(entries: Array) -> void:
 	if _headless or not has_room():
 		return
 	_entries = entries
+	_light_ways(WAYS_LAMP)
 	for mouth in _mouths:
 		var index: int = int(mouth.index)
 		if index < entries.size():
@@ -502,10 +538,20 @@ func crossroads(entries: Array) -> void:
 			_crumble_timer = null
 			if _at == "moving" and _travel.is_empty():
 				_open_mouths()
+				_clear_forks()
 				_stroll(CROSSROADS, CROSSROADS_LOOK, 1.8, "crossroads"))
 		return
 	_open_mouths()
+	_clear_forks()
 	_stroll(CROSSROADS, CROSSROADS_LOOK, 1.8, "crossroads")
+
+func _clear_forks() -> void:
+	## The forks are looked at from nearer the far wall than the fight: what would glow in the
+	## interface's corners from there goes too, once the room's business has gone (once a room;
+	## forgotten with the room).
+	if has_room() and not room.has_meta("ways_clear"):
+		room.set_meta("ways_clear", true)
+		_hide_glow_for(CROSSROADS, CROSSROADS_LOOK, [], "ways")
 
 func _open_mouths() -> void:
 	for mouth in _mouths:
@@ -528,6 +574,10 @@ func _mouths_open() -> bool:
 	return _at == "crossroads" or (_mouths_live and _at == "home")
 
 func _mouth_at(local: Vector2) -> int:
+	## A way's tag is the way, as its mouth is.
+	for hit in _tag_hits:
+		if int(hit.mouth) >= 0 and int(hit.mouth) < _entries.size() and (hit.rect as Rect2).has_point(local):
+			return int(hit.mouth)
 	for mouth in _mouths:
 		var index: int = int(mouth.index)
 		if index < _entries.size() and mouth_rect(index).grow(12.0).has_point(local):
@@ -712,7 +762,16 @@ func pick_rect(id: String) -> Rect2:
 	return box
 
 func _pick_under(local: Vector2, wanted: Callable = Callable()) -> String:
-	## The smallest registered thing under a point, of those `wanted` allows.
+	## The smallest registered thing under a point, of those `wanted` allows. A thing's tag is
+	## the thing (a stall's Sell takes a stone dropped on it as its scales do).
+	for hit in _tag_hits:
+		var named: String = str(hit.pick)
+		if named.is_empty() or not _picks.has(named) or not (hit.rect as Rect2).has_point(local):
+			continue
+		var held: Dictionary = _picks[named]
+		if not bool(held.enabled) or not is_instance_valid(held.node) or (wanted.is_valid() and not bool(wanted.call(held))):
+			continue
+		return named
 	var best: String = ""
 	var best_area: float = INF
 	for id in _picks:
@@ -827,9 +886,97 @@ func retire_business() -> float:
 		return 0.0
 	return _retire(done)
 
+func _dim_room(key: float, lamps: float) -> void:
+	## The poster look: takes the room's wide lamp down to `key` and its hanging lamps to `lamps`
+	## of their strength, or puts them back (1.0, 1.0). The chamber animates their flicker from a
+	## base (chamber.gd `_flickers`), so it is the base that is scaled; a lamp with no flicker is
+	## scaled itself. (A chamber.gd method for this would be cleaner: a core candidate.)
+	for was in _dimmed:
+		if was.has("entry"):
+			(was.entry as Dictionary).base = was.base
+		elif was.has("mask"):
+			if is_instance_valid(was.light):
+				(was.light as Light3D).light_cull_mask = int(was.mask)
+		elif is_instance_valid(was.light):
+			(was.light as Light3D).light_energy = float(was.energy)
+	_dimmed.clear()
+	if not has_room() or (key >= 1.0 and lamps >= 1.0):
+		return
+	var lamp_nodes: Array = room.flares.map(func(f: Dictionary) -> Node: return f.node)
+	var flickering: Array = []
+	for f in room._flickers:
+		var light: Variant = f.light
+		if not is_instance_valid(light):
+			continue
+		flickering.append(light)
+		var factor: float = key if light == room._key_light else (lamps if lamp_nodes.has(light) else 1.0)
+		if factor < 1.0:
+			_dimmed.append({"entry": f, "base": f.base})
+			f.base = float(f.base) * factor
+	for light in lamp_nodes:
+		if is_instance_valid(light) and not flickering.has(light):
+			_dimmed.append({"light": light, "energy": (light as Light3D).light_energy})
+			(light as Light3D).light_energy *= lamps
+
+func _hide_glow_for(eye: Vector3, look: Vector3, more: Array = [], why: String = "business") -> void:
+	## The chamber keeps glowing props (lava, crystals, caps) out of the interface's corners and
+	## from under the dock as the fight's camera sees the room (chamber.gd `_clear_interface`). A
+	## business that stands the camera elsewhere (the merchant's counter, nearer) hides what
+	## would sit there from its own eye, with the lamps at them. Hidden, not freed: the party
+	## walks on from the room's home once the business has gone (`_unhide_glow`).
+	if not has_room():
+		return
+	var view := Transform3D(Basis.looking_at(look - eye, Vector3.UP), eye).affine_inverse()
+	var lens := Projection.create_perspective(Chamber.FIGHT_FOV, 16.0 / 9.0, 0.05, 200.0)
+	var zones: Array = Chamber.INTERFACE_ZONES.duplicate()
+	zones[1] = Rect2(0.66, 0.0, 0.34, float(room.biome.get("card_zone", 0.26)))
+	zones.append_array(more)
+	var gone: Array = []
+	for child in room.get_children():
+		var node := child as GeometryInstance3D
+		if node == null or not node.visible:
+			continue
+		var paint: Material = node.material_override
+		var hot: bool = paint is ShaderMaterial and (paint as ShaderMaterial).shader != null and (paint as ShaderMaterial).shader in [Chamber._lava_shader, Chamber._lavafall_shader]
+		if not hot and not (paint is StandardMaterial3D and (paint as StandardMaterial3D).emission_enabled):
+			continue
+		if node is MultiMeshInstance3D and (node as MultiMeshInstance3D).multimesh != null:
+			var multi: MultiMesh = (node as MultiMeshInstance3D).multimesh
+			var box: AABB = multi.mesh.get_aabb()
+			for i in range(multi.instance_count):
+				var at: Transform3D = node.transform * multi.get_instance_transform(i)
+				if Chamber._in_zone(view, lens, at, box, zones):
+					gone.append(at.origin)
+					_hidden_glow.append({"multi": multi, "index": i, "transform": multi.get_instance_transform(i), "why": why})
+					multi.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.0001), multi.get_instance_transform(i).origin))
+		elif node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+			if Chamber._in_zone(view, lens, node.transform, (node as MeshInstance3D).mesh.get_aabb(), zones):
+				gone.append(node.position)
+				_hidden_glow.append({"node": node, "why": why})
+				node.visible = false
+	for f in room.flares:
+		var light: Variant = f.node
+		if is_instance_valid(light) and (light as Node3D).visible and gone.any(func(at: Vector3) -> bool: return (light as Node3D).position.distance_to(at) < 5.0):
+			_hidden_glow.append({"node": light, "why": why})
+			(light as Node3D).visible = false
+
+func _unhide_glow(why: String = "business") -> void:
+	## Shows again what was hidden for `why` (a business gone); what the forks hid stays hidden.
+	var kept: Array = []
+	for was in _hidden_glow:
+		if str(was.get("why", "business")) != why:
+			kept.append(was)
+		elif was.has("multi"):
+			(was.multi as MultiMesh).set_instance_transform(int(was.index), was.transform)
+		elif is_instance_valid(was.node):
+			(was.node as Node3D).visible = true
+	_hidden_glow = kept
+
 func _retire(done: Node3D) -> float:
 	## The business goes its own way down (a vein, a hoard, an altar know how to `collapse`),
 	## or sinks; either way nothing stands at the arena any more. Returns how long to wait.
+	_dim_room(1.0, 1.0)
+	_unhide_glow()
 	## Its words go at once: drawn flat over the room, they would sink with it and float over
 	## the floor (a stall's "Sell" and "Appraise" did, review card X15).
 	for spot in get_tree().get_nodes_in_group(NAME_GROUP) if is_inside_tree() else []:
@@ -905,6 +1052,29 @@ func open_ways(entries: Array) -> void:
 			mouth.configure(entries[index])
 	_open_mouths()
 	_mouths_live = true
+	_light_ways(WAYS_LAMP_LANDING)
+
+func _light_ways(share: float) -> void:
+	## The far wall's lamp (see WAYS_LAMP), made once for the room and brought up over a moment.
+	if not has_room():
+		return
+	var lamp: Variant = room.get_meta("ways_lamp") if room.has_meta("ways_lamp") else null
+	if lamp == null or not is_instance_valid(lamp):
+		var made := SpotLight3D.new()
+		made.light_color = room.biome.get("lit", room.biome.key)
+		made.light_energy = 0.0
+		made.spot_range = 32.0
+		made.spot_angle = 50.0
+		made.spot_angle_attenuation = 3.0
+		made.shadow_enabled = false
+		made.light_volumetric_fog_energy = 0.2
+		var from := Vector3(0.0, 6.5, -8.0)
+		made.transform = Transform3D(Basis.looking_at(Vector3(0.0, 2.0, Chamber.Z_FAR) - from, Vector3.UP), from)
+		room.add_child(made)
+		room.set_meta("ways_lamp", made)
+		lamp = made
+	var goal: float = float(room.biome.get("key_energy", 5.0)) * share
+	(lamp as SpotLight3D).create_tween().tween_property(lamp, "light_energy", goal, 1.2)
 
 func ways_live() -> bool:
 	## Whether the ways on can be chosen from where the party stands, without walking up.
@@ -1035,7 +1205,7 @@ func well() -> Node3D:
 	made.position = Chamber.ARENA + Vector3(0, 0, -1.2)
 	set_business(key, made, 1.6)
 	var built := WishingWell.new()
-	built.build(room_seed(place) + 53, DeepUi.INFO)
+	built.build(room_seed(place) + 53, DeepUi.INFO, room.biome)
 	built.rest_light(1.1)
 	built.scale = Vector3.ONE * 1.7
 	made.add_child(built)
@@ -1090,9 +1260,7 @@ func shrine(glyph: String, color: Color, card: String = "") -> Node3D:
 	_lead_eye(room_look("oddity"))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = room_seed(place) + 31
-	var rock := StandardMaterial3D.new()
-	rock.vertex_color_use_as_albedo = true
-	rock.roughness = 0.8
+	var rock: Material = RoomLook.cel(room.biome, "rock")
 	var plinth := MeshInstance3D.new()
 	plinth.mesh = Lowpoly.column(rng, Color(room.biome.rock).lightened(0.25), 6, 0.7, 1.0)
 	plinth.material_override = rock
@@ -1272,6 +1440,12 @@ func stall(stock: Array, appraise_cost: int, cap: int = 0, heaviest: int = 0) ->
 		made.position = Chamber.ARENA + Vector3(0, 0, 1.9)
 		set_business(key, made, Stall.WIDTH * 0.5 + 0.3)
 		made.build(room.biome, stock, room_seed(place) + 23)
+		_dim_room(STALL_KEY, STALL_LAMPS)
+		## The rock behind the stall lit in the mine's colour (the far wall's lamp), so the stall
+		## is never a dark hole in a mine with no lanterns of its own.
+		_light_ways(WAYS_LAMP)
+		## And nothing glowing stands among the goods: a crystal behind the counter outshone them.
+		_hide_glow_for(room_eye("merchant"), room_look("merchant"), [STALL_GOODS_ZONE])
 		_lead_eye(room_look("merchant"))
 	var counter: Node3D = business()
 	counter.set_context(cap, heaviest)
@@ -1617,7 +1791,7 @@ func walk(p: Dictionary, exit_index: int, arrive: Callable = Callable(), halfway
 	_travel = {"kind": "walk", "path": path, "length": path.get_baked_length(), "seconds": WALK_SECONDS, "t": 0.0,
 		"look_from": camera.home_look, "look_end": origin + room_look(str(p.get("kind", ""))), "tunnel": tunnel, "ahead": ahead, "ahead_env": ahead_env,
 		"place": p, "origin": origin, "arrive": arrive, "halfway": halfway, "told": false, "rested": false,
-		"env_from": _env_values(env), "env_to": _env_values(ahead_env), "key_from": Color(room.biome.key), "key_to": Color(ahead.biome.key),
+		"env_from": _env_values(env), "env_to": _env_values(ahead_env), "key_from": Color(room.biome.get("lit", room.biome.key)), "key_to": Color(ahead.biome.get("lit", ahead.biome.key)),
 		"portal": path.get_closest_offset(mouth_at + Vector3.UP * EYE), "entrance": path.get_closest_offset(origin + Vector3(0, EYE, Chamber.Z_NEAR)), "last": 0.0}
 	_at = "walking"
 	camera.settle(0.4)
@@ -2056,7 +2230,8 @@ func announce(stone: Dictionary, finder: String = "", across: float = 0.5) -> vo
 	if DeepStone.is_geode(stone):
 		tint = load("res://view/gems/geode.gd").theme_tone(stone.geode)
 	var banner := PanelContainer.new()
-	banner.add_theme_stylebox_override("panel", DeepUi.raised(Color(0.03, 0.035, 0.05, 0.82), Color(tint, 0.85), 14, 12, 0.6))
+	## Facet: an opaque ink plate, the find's tint in a bar along its top (the kit's `raised`).
+	banner.add_theme_stylebox_override("panel", DeepUi.raised(DeepUi.INK, tint, 14, 12, 0.6))
 	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(banner)
 	## Drawn over 'Put the pick down', which sits at the same height; clicks still pass
@@ -2145,7 +2320,8 @@ func _process(delta: float) -> void:
 	if not _travel.is_empty() and not frozen:
 		_advance(delta)
 	_lantern_level = move_toward(_lantern_level, _lantern_goal, delta * (1.6 if _lantern_goal > _lantern_level else 0.9))
-	_lantern.light_energy = 2.4 * _lantern_level
+	## Brighter than it was (2.4): the cel steps took a violet or blue lantern's tunnel to black.
+	_lantern.light_energy = 3.2 * _lantern_level
 	_lantern_fill.light_energy = 0.45 * _lantern_level
 	_lantern.visible = _lantern_level > 0.01
 	_lantern_fill.visible = _lantern_level > 0.01
@@ -2161,8 +2337,19 @@ func _process(delta: float) -> void:
 ## optionally `tone` (Color), `font_size` (canvas pixels) and `alpha` (0-1, for fading) as
 ## metas. The landing's names (lift_hall.gd) and a hoard's pedestals (hoard.gd) are. A spot
 ## may also carry a `plate` (StyleBox) its word sits on and a `font` of its own: a stall's
-## name tags (stall.gd) do.
+## grade rows and pills (stall.gd) do.
+##
+## A spot with a `mark` (a glyph) or `ware` set is a Facet name tag (`FacetTag`, the owner's
+## boards X-Landing, X-Merchant and X-Tunnels): a leaning ink plate with a block of its `tone`
+## at the left holding the mark, or for a stall's goods (`ware`) a bar of the tone along its
+## top and its `price` under the name; its name in the display face. It may also say `shut`
+## (nothing in it for this player: the block greys), `hot` (pointed at: it lifts and lights),
+## `price` and `price_tone` (a fee after a station's name, a figure under a ware's), and `mouth`
+## (the index of a way on it names: shown only while the ways can be chosen, and on the phone
+## a tap on it falls through to the mouth under it).
 const NAME_GROUP := "stage_name"
+## How much a pointed-at tag lifts (F7: no more than a hover lift).
+const TAG_LIFT: float = 1.06
 
 func _sync_names() -> void:
 	## Every named spot in this room, its word placed over where the spot is seen this frame
@@ -2190,10 +2377,32 @@ func _sync_names() -> void:
 				var plate: Variant = spot.get_meta("plate") if spot.has_meta("plate") else null
 				if plate is StyleBox:
 					label.add_theme_stylebox_override("normal", plate)
-				if DeepUi.phone:
+				elif spot.has_meta("mark") or bool(spot.get_meta("ware", false)):
+					## A Facet name tag: the display face in capitals, leaning, on its own plate.
+					var tag := FacetTag.new()
+					tag.ware = bool(spot.get_meta("ware", false))
+					tag.phone = DeepUi.phone
+					label.add_theme_stylebox_override("normal", tag)
+					label.add_theme_font_override("font", DeepUi.display_font())
+					label.set_meta("tag", tag)
+					## Written as given, not in capitals: the boards' signposts read "A hard fight".
+					label.uppercase = false
+					label.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+					if not _headless:
+						label.material = DeepUi.lean_material()
+						tag.leaned = true
+				if spot.has_meta("mouth"):
+					## A way on's tag: a tap or a hold on it is the mouth's own, under it.
+					label.set_meta("mouth", true)
+					label.set_meta("mouth_index", int(spot.get_meta("mouth")))
+				if spot.has_meta("in_tag"):
+					## A row laid inside a ware's card (its grade row): placed from the card's own
+					## rect once both are laid out (`_lay_rows`).
+					label.set_meta("in_tag", spot.get_meta("in_tag"))
+				elif DeepUi.phone:
 					_phone_name(label, spot)
 				if spot.has_meta("stagger"):
-					label.set_meta("stagger", true)
+					label.set_meta("stagger", spot.get_meta("stagger"))
 				if spot.has_meta("under_tags"):
 					label.set_meta("under_tags", true)
 				if spot.has_meta("pair"):
@@ -2206,40 +2415,198 @@ func _sync_names() -> void:
 			## The phone's names stand larger: its canvas is twice the desk's to a word.
 			if DeepUi.phone:
 				font_size = int(round(font_size * 1.6))
+			var resized: bool = false
 			if int(label.get_meta("font_size", -1)) != font_size:
 				label.set_meta("font_size", font_size)
 				label.add_theme_font_size_override("font_size", font_size)
 				## A word on a plate of its own needs no outline to stand off the rock.
 				label.add_theme_constant_override("outline_size", 0 if label.has_theme_stylebox_override("normal") else maxi(4, font_size / 4))
+				resized = true
+			var tag: Variant = label.get_meta("tag") if label.has_meta("tag") else null
 			var tone: Color = spot.get_meta("tone", DeepUi.PAPER)
-			if not label.has_meta("tone") or Color(label.get_meta("tone")) != tone:
+			if spot.has_meta("mouth"):
+				## A way on's tag points at its plaque from beside it, or down at it from over it.
+				spot.set_meta("point", "left" if bool(spot.get_meta("beside", false)) and not _mouth_tags_over else "down")
+			if tag is FacetTag:
+				## A tag's words are paper on its ink plate (grey while shut); a ware's name stands
+				## on its band, in the band's own ink.
+				var shut: bool = bool(spot.get_meta("shut", false))
+				var ink: Color = DeepUi.MUTED if shut else DeepUi.PAPER
+				if (tag as FacetTag).ware and not shut:
+					ink = DeepUi.family(spot.get_meta("tone", DeepUi.PAPER)).ink
+				if not label.has_meta("tone") or Color(label.get_meta("tone")) != ink:
+					label.set_meta("tone", ink)
+					label.add_theme_color_override("font_color", ink)
+				if (tag as FacetTag).read_spot(spot, font_size, str(spot.get_meta("text", ""))):
+					resized = true
+			elif not label.has_meta("tone") or Color(label.get_meta("tone")) != tone:
 				label.set_meta("tone", tone)
 				label.add_theme_color_override("font_color", tone)
 			if label.text != str(spot.get_meta("text", "")):
 				label.text = str(spot.get_meta("text", ""))
-				label.size = label.get_combined_minimum_size()
+				resized = true
 			elif bool(spot.get_meta("relayout", false)):
 				## Its plate changed width (a stall stone's grade row gained or lost its arrow).
 				spot.set_meta("relayout", false)
+				resized = true
+			if resized:
 				label.size = label.get_combined_minimum_size()
+				label.pivot_offset = label.size * 0.5
 			var point: Vector3 = spot.global_position
 			var alpha: float = float(spot.get_meta("alpha", 1.0))
+			if bool(label.get_meta("mouth", false)) and not (_mouths_open() and (_at == "crossroads" or not DeepUi.phone)):
+				## A way on is named only while it can be taken: not on the walk down it. The
+				## phone names them at the crossroads only (X-TunnelsPhone): from beside a
+				## landing's lift its far mouths stand among the stations' own tags.
+				alpha = 0.0
 			label.visible = spot.is_visible_in_tree() and alpha > 0.01 and not camera.is_position_behind(point)
 			if label.visible:
 				var at: Vector2 = camera.unproject_position(point) * view_scale() + frame.position
 				label.position = (at - label.size * 0.5).round()
-				label.modulate.a = alpha
+				if label.has_meta("mouth_index"):
+					_place_mouth_tag(label, spot, point)
+				elif tag is FacetTag and (tag as FacetTag).point == "down":
+					## A signpost over its thing: its pointer's tip at the spot, the tag above. The
+					## phone keeps its plate centred where the tag stood, the pointer and the edge
+					## hanging under it (raised, a landing's cage tag went under the room's line).
+					if DeepUi.phone:
+						label.position.y = round(at.y - (label.size.y - (tag as FacetTag)._edge() - (tag as FacetTag)._tip()) * 0.5)
+					else:
+						label.position.y = round(at.y - label.size.y)
+				## Another way pointed at or chosen dims this one (board tunnels_picked).
+				var dim: bool = bool(spot.get_meta("dim", false))
+				label.modulate = Color(0.55, 0.55, 0.62, alpha) if dim else Color(1, 1, 1, alpha)
+				if tag is FacetTag:
+					## Pointed at, a tag lifts by the kit's lift and comes to the front.
+					var lift: float = (DeepUi.LIFT + 1.0) * (DeepUi.PT if DeepUi.phone else 1.0) if (tag as FacetTag).hot else 0.0
+					label.position.y -= round(lift)
+					label.z_index = 1 if (tag as FacetTag).hot or (tag as FacetTag).picked else 0
 	## Every name was put where it stands just above: a step down is taken from there, once.
 	if DeepUi.phone and _laid_out():
 		_stagger_names()
 	if _laid_out():
 		_lay_pairs()
+		_lay_mouth_tags()
+		_clear_head()
+		_lay_rows()
+		_note_tag_hits()
 	for key in _names.keys():
 		if not seen.has(key):
 			var gone: Variant = _names[key]
 			if gone is Node and is_instance_valid(gone):
 				(gone as Node).queue_free()
 			_names.erase(key)
+
+## How far right of a way on's plaque middle its tag's pointer starts (the plaque is 1.35 wide).
+const PLAQUE_SIDE: float = 0.78
+## How far over a plaque's middle a tag over it stands (the plaque is 1.1 tall).
+const PLAQUE_TOP: float = 0.62
+
+func _place_mouth_tag(label: Label, spot: Node3D, point: Vector3) -> void:
+	## A way on's tag beside its plaque, its pointer at it (board tunnels_chart), or, where the
+	## ways stand too close for that (or at a landing, where it carries "A way down"), over the
+	## plaque with its pointer down at it. Never over the plaque's own mark.
+	var basis: Basis = spot.global_transform.basis
+	if bool(spot.get_meta("beside", false)) and not _mouth_tags_over:
+		var edge: Vector2 = camera.unproject_position(point + basis.x.normalized() * PLAQUE_SIDE) * view_scale() + frame.position
+		label.position.x = round(edge.x)
+	else:
+		var top: Vector2 = camera.unproject_position(point + basis.y.normalized() * PLAQUE_TOP) * view_scale() + frame.position
+		label.position.y = round(top.y - label.size.y)
+
+func _lay_mouth_tags() -> void:
+	## Beside their plaques, the ways' tags must not run into another way, another tag or off the
+	## view: where one would, they all stand over their plaques instead, for as long as this room
+	## stands (so they do not hop between the two as the camera breathes).
+	if not has_room():
+		return
+	if room.get_instance_id() != _mouth_tags_room:
+		_mouth_tags_room = room.get_instance_id()
+		_mouth_tags_over = false
+	if _mouth_tags_over:
+		return
+	var tags: Array = []
+	for key in _names:
+		var label: Variant = _names[key]
+		if label is Label and is_instance_valid(label) and (label as Label).visible and (label as Label).has_meta("mouth_index"):
+			var spot: Object = instance_from_id(key)
+			if spot is Node3D and bool((spot as Node3D).get_meta("beside", false)):
+				tags.append(label)
+	for label in tags:
+		var own: int = int((label as Label).get_meta("mouth_index"))
+		var box := Rect2((label as Label).position, (label as Label).size)
+		var crowded: bool = box.end.x > _names_layer.size.x - 8.0
+		for index in range(_entries.size()):
+			if index != own and mouth_rect(index).intersects(box):
+				crowded = true
+		for other in tags:
+			if other != label and Rect2((other as Label).position, (other as Label).size).intersects(box):
+				crowded = true
+		if crowded:
+			_mouth_tags_over = true
+			return
+
+## The room's head (its banner, line and the rows under them) in the stage's coordinates, set by
+## the screen every frame: no tag stands under it (`_clear_head`). Empty for none.
+var tags_clear: Array = []
+
+func _clear_head() -> void:
+	## A tag the room's head would cover (its banner, its line, a button under them) steps down
+	## below it (the smallest window's larger line of help came down onto the ways' tags).
+	if tags_clear.is_empty():
+		return
+	for key in _names:
+		var label: Variant = _names[key]
+		if label is Label and is_instance_valid(label) and (label as Label).visible and (label as Label).has_meta("tag"):
+			for part in tags_clear:
+				if Rect2((label as Label).position, (label as Label).size).intersects(part as Rect2):
+					(label as Label).position.y = round((part as Rect2).end.y + 4.0)
+
+func _lay_rows() -> void:
+	## A ware's grade row stands inside its card's body, at the right (board merchant.png). The
+	## phone keeps it under the card, where it stood: inside, the cards grew wider than the goods
+	## stand apart and stepped down under the dock.
+	if DeepUi.phone:
+		return
+	for key in _names:
+		var row: Variant = _names[key]
+		if not (row is Label and is_instance_valid(row) and (row as Label).has_meta("in_tag")):
+			continue
+		var owner_spot: Variant = (row as Label).get_meta("in_tag")
+		if not is_instance_valid(owner_spot) or not (owner_spot is Node3D):
+			continue
+		var card: Variant = _names.get((owner_spot as Node3D).get_instance_id(), null)
+		if not (card is Label and is_instance_valid(card) and (card as Label).has_meta("tag")):
+			continue
+		var tag: FacetTag = (card as Label).get_meta("tag")
+		if tag.set_aside((row as Label).size):
+			(card as Label).size = (card as Label).get_combined_minimum_size()
+		(row as Label).visible = (row as Label).visible and (card as Label).visible
+		(row as Label).position = ((card as Label).position + tag.aside_spot(Rect2(Vector2.ZERO, (card as Label).size))).round()
+		(row as Label).modulate = (card as Label).modulate
+		(row as Label).z_index = (card as Label).z_index
+
+func _note_tag_hits() -> void:
+	## Where each tag stands this frame, and what it names: pointing at or pressing a tag is
+	## pointing at or pressing the thing (board tunnels_chart: "hovering or pressing a tag").
+	_tag_hits.clear()
+	for key in _names:
+		var label: Variant = _names[key]
+		if not (label is Label and is_instance_valid(label) and (label as Label).visible and (label as Label).modulate.a > 0.5 and (label as Label).has_meta("tag")):
+			continue
+		var box := Rect2((label as Label).position, (label as Label).size)
+		if (label as Label).has_meta("mouth_index"):
+			_tag_hits.append({"rect": box, "mouth": int((label as Label).get_meta("mouth_index")), "pick": ""})
+			continue
+		var spot: Object = instance_from_id(key)
+		var id: String = _pick_of(spot as Node3D) if spot is Node3D else ""
+		if not id.is_empty():
+			_tag_hits.append({"rect": box, "mouth": -1, "pick": id})
+
+func tag_rects() -> Array:
+	## Every tag standing over the room now, in the stage's own coordinates: what a plate hung
+	## over the room keeps clear of.
+	return _tag_hits.map(func(hit: Dictionary) -> Rect2: return hit.rect)
 
 func _lay_pairs() -> void:
 	## Words that stand at one spot side by side (a stall stone's two pills on the desktop):
@@ -2272,33 +2639,52 @@ func _lay_pairs() -> void:
 func _stagger_names() -> void:
 	## On the phone the names under a stall's goods stand closer than they are long: where two
 	## would overlap, every other one steps down a line (November 9, 2026: "Lucky Seven" ran
-	## under "Tempo").
-	var row: Array = []
+	## under "Tempo"). Each row staggers on its own: the stall's goods (`stagger` true) and the
+	## tags over the ways on ("mouths").
+	var rows: Dictionary = {}
 	for key in _names:
 		var label: Variant = _names[key]
-		if label is Label and is_instance_valid(label) and (label as Label).visible and bool((label as Label).get_meta("stagger", false)):
-			row.append(label)
-	if row.size() < 2:
-		return
-	row.sort_custom(func(a: Label, b: Label) -> bool: return a.position.x < b.position.x)
-	var crowded: bool = false
-	for index in range(1, row.size()):
-		var before: Label = row[index - 1]
-		if before.position.x + before.size.x + DeepUi.pt(3) > (row[index] as Label).position.x:
-			crowded = true
-	if not crowded:
-		return
-	var step: float = 0.0
-	for index in range(1, row.size(), 2):
-		var label: Label = row[index]
-		label.position.y += label.size.y + DeepUi.pt(2)
-		step = maxf(step, label.size.y + DeepUi.pt(2))
-	## A stall stone's grade row (CounterMarks) hangs under its tag: the rows step down past
-	## the second line, so a row never sits beside a tag stepped down.
-	for key in _names:
-		var mark: Variant = _names[key]
-		if mark is Label and is_instance_valid(mark) and (mark as Label).visible and bool((mark as Label).get_meta("under_tags", false)):
-			(mark as Label).position.y += step
+		if label is Label and is_instance_valid(label) and (label as Label).visible and (label as Label).has_meta("stagger"):
+			var group: String = str((label as Label).get_meta("stagger"))
+			if not rows.has(group):
+				rows[group] = []
+			rows[group].append(label)
+	for group in rows:
+		var row: Array = rows[group]
+		if row.size() < 2:
+			continue
+		row.sort_custom(func(a: Label, b: Label) -> bool: return a.position.x < b.position.x)
+		var crowded: bool = false
+		for index in range(1, row.size()):
+			var before: Label = row[index - 1]
+			if before.position.x + before.size.x + DeepUi.pt(3) > (row[index] as Label).position.x:
+				crowded = true
+		if not crowded:
+			continue
+		var step: float = 0.0
+		for index in range(1, row.size(), 2):
+			var label: Label = row[index]
+			label.position.y += label.size.y + DeepUi.pt(2)
+			step = maxf(step, label.size.y + DeepUi.pt(2))
+		var marks: Array = []
+		if group == "true":
+			## A stall stone's grade row (CounterMarks) hangs under its tag: the rows step down past
+			## the second line, so a row never sits beside a tag stepped down.
+			for key in _names:
+				var mark: Variant = _names[key]
+				if mark is Label and is_instance_valid(mark) and (mark as Label).visible and bool((mark as Label).get_meta("under_tags", false)):
+					(mark as Label).position.y += step
+					marks.append(mark)
+		## The stepped line never runs under the dock (the room's foot clips it): the whole row
+		## lifts as far as it would (verify-b, November 30, 2026: a d8's "Trade one" tag lost its
+		## price under the phone's dock).
+		var foot: float = size.y - DeepUi.pt(2)
+		var lowest: float = -INF
+		for label in row + marks:
+			lowest = maxf(lowest, (label as Label).position.y + (label as Label).size.y)
+		if lowest > foot:
+			for label in row + marks:
+				(label as Label).position.y -= lowest - foot
 
 func shrine_rect() -> Rect2:
 	## Where the mark over an oddity's plinth floats on the screen, its bob included, in the
@@ -2327,17 +2713,19 @@ func _phone_name(label: Label, spot: Node3D) -> void:
 	## On the phone a name in the room is a button where it stands (board run-landing): a
 	## capsule, and a tap on it does what a tap on the thing it names does.
 	if not label.has_theme_stylebox_override("normal"):
-		var plate := StyleBoxFlat.new()
-		plate.bg_color = Color(0.03, 0.04, 0.06, 0.82)
-		plate.border_color = Color(DeepUi.PAPER, 0.4)
-		plate.set_border_width_all(int(DeepUi.pt(1)))
-		plate.set_corner_radius_all(int(DeepUi.pt(16)))
+		## Facet: a leaning ink strip, opaque, with no outline of its own. A spot with a mark has
+		## its tag (`FacetTag`) already, sized to these same rules.
+		var plate: StyleBoxFlat = DeepUi.lean(DeepUi.flat(DeepUi.INK, Color(0, 0, 0, 0), 0, 0), DeepUi.LEAN_STRIP)
 		plate.content_margin_left = DeepUi.pt(12)
 		plate.content_margin_right = DeepUi.pt(12)
 		plate.content_margin_top = DeepUi.pt(2)
 		plate.content_margin_bottom = DeepUi.pt(2)
 		label.add_theme_stylebox_override("normal", plate)
-	label.mouse_filter = Control.MOUSE_FILTER_STOP
+	## A way on's tag passes the finger on to the stage under it, which takes a tap or a hold on
+	## a tag as on its mouth (`_mouth_at` reads `_tag_hits`). Stopped here, a tap on it found no
+	## pick near the mouth and did nothing, though the room's line says "Tap a tunnel or its tag
+	## to take it" (verify-b's real taps, November 30, 2026).
+	label.mouse_filter = Control.MOUSE_FILTER_PASS if label.has_meta("mouth") else Control.MOUSE_FILTER_STOP
 	var held: WeakRef = weakref(spot)
 	label.gui_input.connect(func(event: InputEvent) -> void:
 		if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _at in ["home", "crossroads"]:
@@ -2410,6 +2798,9 @@ func _set_quality(level: int) -> void:
 	quality = level
 	if fx != null:
 		fx.quality = quality
+	if look != null:
+		## The Rift's Void stands still at the lowest quality.
+		look.quality = quality
 	if has_room() and env != null:
 		room.set_quality(quality, env)
 	if viewport != null:
@@ -2625,3 +3016,365 @@ func _warm_in_view() -> void:
 		await get_tree().process_frame
 	if is_instance_valid(speck):
 		speck.queue_free()
+
+# --- the name tags (Facet) -----------------------------------------------------------------------
+
+class FacetTag extends StyleBox:
+	## A name tag standing over something in the room: the poster's signpost (KIT.md `signpost`;
+	## boards QF-Landing, QF-Merchant, QF-Tunnels), drawn as the plate of the Label the stage moves
+	## with the room every frame (the kit's Signpost is a Container: these follow a point in the
+	## room and pass the pointer through to it, so they stay a StyleBox drawn by the same rules).
+	## The label leans its words with `DeepUi.lean_material`; the plates here are drawn against
+	## that lean (`_up`), so they stand square under leaning words, as the boards have them.
+	## - A station's tag (a landing's lift, fire, bench and well, a stall's Scales and Lens, a way
+	##   on): a square block of its tone with dots and its mark in the tone's ink, an ink plate with
+	##   an optional kicker over the name ("A WAY DOWN", "SCALES") and a line under it ("a raw
+	##   stone"), any fee after the name in gold, a hard edge of its tone along its right and foot,
+	##   and a pointer in the tone at what it names (`point`: "down", "up", "left", "right", "").
+	##   `picked` puts the check badge on its corner (the way this player chose).
+	## - A ware's tag (`ware`, a stall's goods): a headed card. The head is a band of the goods'
+	##   own color with dots and the name on it in the band's ink; the ink body under it holds the
+	##   price, a large figure with the pyrite mark (coral when the purse cannot meet it), and at
+	##   its right the grade row (`aside`, the room kept for it) or a line (`sub`); the pointer
+	##   points up at the goods.
+	## Every size is read off the label's own font size, so the phone's larger names make larger
+	## tags by the same rules.
+	const Icons = preload("res://view/gems/gem_icons.gd")
+	var tone: Color = DeepUi.PAPER
+	var mark: String = ""
+	var ware: bool = false
+	var phone: bool = false
+	## Whether the label wears the lean material: the plates are drawn against it only then.
+	var leaned: bool = false
+	var price: String = ""
+	var price_tone: Color = DeepUi.ACCENT_HI
+	var kicker: String = ""
+	var sub: String = ""
+	var point: String = ""
+	var picked: bool = false
+	var hot: bool = false
+	var shut: bool = false
+	## Room kept at a ware's body's right for the row the stage lays there (CounterMarks).
+	var aside: Vector2 = Vector2.ZERO
+	var px: int = 20
+	var _name_w: float = 0.0
+	var _text: String = "\u0001"
+
+	func read_spot(spot: Node3D, size: int, text: String) -> bool:
+		## Takes what the spot says now. True when the tag's size changed and it must be laid out
+		## again; a change of color or of state only redraws it.
+		var new_tone: Color = spot.get_meta("tone", DeepUi.PAPER)
+		var new_mark: String = str(spot.get_meta("mark", ""))
+		var new_hot: bool = bool(spot.get_meta("hot", false))
+		var new_shut: bool = bool(spot.get_meta("shut", false))
+		var new_picked: bool = bool(spot.get_meta("picked", false))
+		var new_price: String = str(spot.get_meta("price", ""))
+		var new_price_tone: Color = spot.get_meta("price_tone", DeepUi.ACCENT_HI)
+		var new_kicker: String = str(spot.get_meta("kicker", ""))
+		var new_sub: String = str(spot.get_meta("sub", ""))
+		var new_point: String = str(spot.get_meta("point", "up" if ware else ""))
+		var changed: bool = new_tone != tone or new_mark != mark or new_hot != hot or new_shut != shut or new_price_tone != price_tone or new_picked != picked
+		tone = new_tone
+		mark = new_mark
+		hot = new_hot
+		shut = new_shut
+		picked = new_picked
+		price_tone = new_price_tone
+		var refit: bool = new_price != price or size != px or text != _text or new_kicker != kicker or new_sub != sub or new_point != point
+		if refit:
+			price = new_price
+			kicker = new_kicker
+			sub = new_sub
+			point = new_point
+			px = size
+			_text = text
+			_name_w = DeepUi.display_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+			_fit()
+		if changed or refit:
+			emit_changed()
+		return refit
+
+	func set_aside(room: Vector2) -> bool:
+		## The grade row's size, once the stage has laid it out: the body keeps that much room.
+		if room.is_equal_approx(aside):
+			return false
+		aside = room
+		_fit()
+		emit_changed()
+		return true
+
+	func _edge() -> float:
+		## The tone's hard edge along the right and the foot (the kit's 6 px at a 26 px name).
+		return maxf(3.0, round(float(px) * 0.24))
+
+	func _tip() -> float:
+		## How far the pointer stands out from the plate.
+		return round(float(px) * 0.48)
+
+	func _kicker_px() -> int:
+		return maxi(DeepUi.min_text(), int(round(float(px) * 0.5)))
+
+	func _sub_px() -> int:
+		return maxi(DeepUi.min_text(), int(round(float(px) * 0.6)))
+
+	func _price_px() -> int:
+		return int(round(float(px) * (1.15 if phone else 1.25)))
+
+	func _fee_px() -> int:
+		## A station's fee: bold, a little under the name's size, never under the text floor.
+		return maxi(DeepUi.min_text(), int(round(float(px) * 0.72)))
+
+	func _price_w() -> float:
+		var p: int = _price_px()
+		return float(p) * 0.8 + DeepUi.display_font().get_string_size(price, HORIZONTAL_ALIGNMENT_LEFT, -1, p).x
+
+	func _fee_w() -> float:
+		## The pyrite mark, then the sum and its word a little further apart than Barlow Bold's
+		## narrow space sets them.
+		var bold: Font = DeepUi.bold_font()
+		var wide: float = float(px) * 0.95
+		for word in price.split(" ", false):
+			wide += bold.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, _fee_px()).x + float(px) * 0.22
+		return wide
+
+	func _kicker_w() -> float:
+		return DeepUi._spaced_caps().get_string_size(kicker.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, _kicker_px()).x if not kicker.is_empty() else 0.0
+
+	func _sub_lines() -> PackedStringArray:
+		## A ware's line at its body's right is two short lines ("Trade one of" / "yours").
+		if sub.is_empty():
+			return PackedStringArray()
+		if not ware:
+			return PackedStringArray([sub])
+		var words: PackedStringArray = sub.split(" ", false)
+		if words.size() < 3:
+			return PackedStringArray([sub])
+		var half: int = int(ceil(words.size() * 0.5))
+		return PackedStringArray([" ".join(words.slice(0, half)), " ".join(words.slice(half))])
+
+	func _sub_w() -> float:
+		var face: Font = DeepUi.semibold_font()
+		var wide: float = 0.0
+		for line in _sub_lines():
+			wide = maxf(wide, face.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, _sub_px()).x)
+		return wide
+
+	func _block_w(tall: float) -> float:
+		return round(minf(tall * 0.88, float(px) * 3.0))
+
+	func _body_h() -> float:
+		## A ware's ink body under its band: the price's line and a little air.
+		var face: Font = DeepUi.display_font()
+		var tall: float = face.get_height(_price_px()) * 0.95 + float(px) * (0.3 if phone else 0.55)
+		if not sub.is_empty():
+			tall = maxf(tall, DeepUi.semibold_font().get_height(_sub_px()) * float(_sub_lines().size()) + float(px) * 0.5)
+		return maxf(tall, aside.y + float(px) * 0.5)
+
+	func _fit() -> void:
+		var f: float = float(px)
+		var face: Font = DeepUi.display_font()
+		var line: float = face.get_height(px)
+		## The words are capitals: the room the face keeps under them for descenders is given
+		## back at the top, so they stand in the middle of their band.
+		var low: float = face.get_descent(px) * 0.5
+		var e: float = _edge()
+		var tip: float = _tip()
+		if ware:
+			var band: float = line + f * (0.22 if phone else 0.36)
+			content_margin_top = (tip if point == "up" else 0.0) + (band - line) * 0.5 + low
+			content_margin_left = f * 0.6
+			var body_w: float = (_price_w() if not price.is_empty() else 0.0) + (aside.x + f * 0.7 if aside.x > 0.0 else 0.0) + (_sub_w() + f * 0.7 if not sub.is_empty() else 0.0)
+			var least: float = f * (4.6 if phone else 6.4)
+			var widest: float = maxf(least, maxf(_name_w + f * 1.3, body_w + f * 1.3))
+			content_margin_right = widest - content_margin_left - _name_w + e
+			content_margin_bottom = (band - line) * 0.5 - low + _body_h() + e
+			return
+		var pad_top: float = f * (0.18 if phone else 0.3)
+		var pad_bottom: float = f * (0.22 if phone else 0.34)
+		var kicker_h: float = DeepUi._spaced_caps().get_height(_kicker_px()) if not kicker.is_empty() else 0.0
+		var sub_h: float = DeepUi.semibold_font().get_height(_sub_px()) if not sub.is_empty() else 0.0
+		if kicker.is_empty() and sub.is_empty():
+			pad_top = f * (0.25 if phone else 0.55)
+			pad_bottom = pad_top
+		var tall: float = pad_top + kicker_h + line + sub_h + pad_bottom
+		var block: float = _block_w(tall)
+		content_margin_top = pad_top + kicker_h + low + (tip if point == "up" else 0.0)
+		content_margin_bottom = pad_bottom + sub_h - low + e + (tip if point == "down" else 0.0)
+		content_margin_left = block + f * 0.6 + (tip if point == "left" else 0.0)
+		var inner: float = maxf(_name_w + (_fee_w() + f * 0.4 if not price.is_empty() else 0.0), maxf(_kicker_w(), _sub_w()))
+		content_margin_right = inner - _name_w + f * 0.8 + e + (tip if point == "right" else 0.0)
+
+	func _plate_rect(rect: Rect2) -> Rect2:
+		## The plate itself: the rect less the pointer's room and the hard edge.
+		var tip: float = _tip()
+		var e: float = _edge()
+		var r := Rect2(rect.position, rect.size - Vector2(e, e))
+		match point:
+			"left":
+				r.position.x += tip
+				r.size.x -= tip
+			"right":
+				r.size.x -= tip
+			"up":
+				r.position.y += tip
+				r.size.y -= tip
+			"down":
+				r.size.y -= tip
+		return r
+
+	func _up(points: PackedVector2Array) -> PackedVector2Array:
+		## Drawn against the label's lean (`DeepUi.lean_material`), so the plate stands square.
+		if not leaned:
+			return points
+		var out := PackedVector2Array()
+		for p in points:
+			out.append(Vector2(p.x + (p.y - 14.0) * DeepUi.LEAN_NAME, p.y))
+		return out
+
+	func _box(ci: RID, r: Rect2, color: Color) -> void:
+		RenderingServer.canvas_item_add_polygon(ci, _up(PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])), PackedColorArray([color]))
+
+	func _dots(ci: RID, r: Rect2) -> void:
+		var corners := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
+		var uvs := PackedVector2Array()
+		for point_at in corners:
+			uvs.append(point_at / DeepUi.DOT_CELL)
+		RenderingServer.canvas_item_add_polygon(ci, _up(corners), PackedColorArray([Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE]), uvs, DeepUi.poster_dots().get_rid())
+
+	func _icon(ci: RID, glyph: String, middle: Vector2, edge: float, color: Color) -> void:
+		## A mark drawn upright under the lean.
+		var art: Texture2D = Icons.texture(glyph, Icons.baked_size(edge * 1.5))
+		var r := Rect2(middle - Vector2.ONE * edge * 0.5, Vector2.ONE * edge)
+		var corners := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
+		RenderingServer.canvas_item_add_polygon(ci, _up(corners), PackedColorArray([color, color, color, color]),
+			PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]), art.get_rid())
+
+	func _pointer(ci: RID, plate: Rect2, at_x: float, color: Color) -> void:
+		var tip: float = _tip()
+		var half: float = tip * 0.95
+		var tri := PackedVector2Array()
+		match point:
+			"down":
+				tri = PackedVector2Array([Vector2(at_x - half, plate.end.y), Vector2(at_x + half, plate.end.y), Vector2(at_x, plate.end.y + tip)])
+			"up":
+				tri = PackedVector2Array([Vector2(at_x - half, plate.position.y), Vector2(at_x, plate.position.y - tip), Vector2(at_x + half, plate.position.y)])
+			"left":
+				var mid: float = plate.get_center().y
+				tri = PackedVector2Array([Vector2(plate.position.x, mid - half), Vector2(plate.position.x, mid + half), Vector2(plate.position.x - tip, mid)])
+			"right":
+				var mid: float = plate.get_center().y
+				var x: float = plate.end.x + _edge()
+				tri = PackedVector2Array([Vector2(x, mid - half), Vector2(x + tip, mid), Vector2(x, mid + half)])
+		if not tri.is_empty():
+			RenderingServer.canvas_item_add_polygon(ci, _up(tri), PackedColorArray([color]))
+
+	func _family_now() -> Dictionary:
+		var fam: Dictionary = DeepUi.family(tone)
+		if shut:
+			var grey: Color = tone.lerp(DeepUi.SLATE_HI, 0.72)
+			return {"field": grey, "shadow": grey.darkened(0.3), "ink": DeepUi.MUTED, "hi": grey}
+		if hot:
+			return {"field": fam.hi, "shadow": fam.field, "ink": fam.ink, "hi": fam.hi}
+		return fam
+
+	func _draw(ci: RID, rect: Rect2) -> void:
+		var fam: Dictionary = _family_now()
+		var field: Color = fam.field
+		var plate: Rect2 = _plate_rect(rect)
+		var e: float = _edge()
+		var f: float = float(px)
+		## The tone's hard edge, set down and right under the whole plate.
+		_box(ci, Rect2(plate.position + Vector2(e, e), plate.size), Color(field, 0.55 if shut else 1.0))
+		if ware:
+			_draw_ware(ci, rect, plate, fam)
+			return
+		var tall: float = plate.size.y
+		var block_w: float = _block_w(tall)
+		var block := Rect2(plate.position, Vector2(block_w, tall))
+		_box(ci, block, field)
+		_dots(ci, block)
+		_box(ci, Rect2(plate.position.x + block_w, plate.position.y, plate.size.x - block_w, tall), DeepUi.INK)
+		if not mark.is_empty():
+			_icon(ci, mark, block.get_center(), minf(block_w, tall) * 0.5, Color(fam.ink, 0.6 if shut else 1.0))
+		var left: float = plate.position.x + block_w + f * 0.6
+		var face: Font = DeepUi.display_font()
+		if not kicker.is_empty():
+			var caps: Font = DeepUi._spaced_caps()
+			var k: int = _kicker_px()
+			var top: float = rect.position.y + content_margin_top - face.get_descent(px) * 0.5 - caps.get_height(k)
+			caps.draw_string(ci, Vector2(left, top + caps.get_ascent(k)), kicker.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, k, Color(DeepUi.PAPER, 0.6 if shut else 0.9))
+		if not sub.is_empty():
+			var s: int = _sub_px()
+			var semi: Font = DeepUi.semibold_font()
+			var base: float = rect.end.y - content_margin_bottom + face.get_descent(px) * 0.5 + semi.get_ascent(s)
+			semi.draw_string(ci, Vector2(left, base), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, s, DeepUi.MUTED)
+		if not price.is_empty():
+			## The fee after the name: the pyrite mark and the sum, bold, in gold.
+			var size: int = _fee_px()
+			var bold: Font = DeepUi.bold_font()
+			var x: float = left + _name_w + f * 0.4
+			var mid: float = rect.position.y + content_margin_top - face.get_descent(px) * 0.5 + face.get_height(px) * 0.5
+			var edge: float = f * 0.62
+			var dull: float = 0.55 if shut else 1.0
+			_icon(ci, "coin", Vector2(x + edge * 0.5, mid), edge, Color(DeepUi.ORE, dull))
+			var at := Vector2(x + edge + f * 0.2, mid + (bold.get_ascent(size) - bold.get_descent(size)) * 0.5)
+			for word in price.split(" ", false):
+				bold.draw_string(ci, at, word, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(price_tone, price_tone.a * dull))
+				at.x += bold.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + f * 0.22
+		var plate_mid: float = plate.position.x + block_w + (plate.size.x - block_w) * 0.5
+		_pointer(ci, plate, plate_mid if point in ["down", "up"] else 0.0, field)
+		if picked:
+			_check(ci, plate)
+
+	func _check(ci: RID, plate: Rect2) -> void:
+		## The way this player chose: an ink disc in a paper ring on the plate's top right corner,
+		## a check in it (board tunnels_picked).
+		var r: float = round(float(px) * 0.55)
+		var middle := Vector2(plate.end.x - r * 0.2, plate.position.y + r * 0.1)
+		if leaned:
+			middle.x += (middle.y - 14.0) * DeepUi.LEAN_NAME
+		RenderingServer.canvas_item_add_circle(ci, middle, r + maxf(2.0, round(r * 0.16)), DeepUi.PAPER)
+		RenderingServer.canvas_item_add_circle(ci, middle, r, DeepUi.INK)
+		_icon(ci, "check", middle - (Vector2((middle.y - 14.0) * DeepUi.LEAN_NAME, 0.0) if leaned else Vector2.ZERO), r * 1.15, DeepUi.PAPER)
+
+	func _draw_ware(ci: RID, rect: Rect2, plate: Rect2, fam: Dictionary) -> void:
+		## The headed card: the band of the goods' color with dots, the ink body, the price.
+		var f: float = float(px)
+		var face: Font = DeepUi.display_font()
+		var line: float = face.get_height(px)
+		var band_h: float = line + f * (0.22 if phone else 0.36)
+		var band := Rect2(plate.position, Vector2(plate.size.x, band_h))
+		var body := Rect2(plate.position.x, plate.position.y + band_h, plate.size.x, plate.size.y - band_h)
+		_box(ci, body, DeepUi.INK)
+		_box(ci, band, fam.field)
+		_dots(ci, band)
+		_pointer(ci, plate, plate.get_center().x, fam.field)
+		var x: float = plate.position.x + content_margin_left - f * 0.1
+		if not price.is_empty():
+			## The price: the pyrite mark and a large figure in the display face, gold within the
+			## purse and coral beyond it.
+			var p: int = _price_px()
+			var mid: float = body.get_center().y
+			var base: float = mid + (face.get_ascent(p) - face.get_descent(p)) * 0.5
+			var edge: float = float(p) * 0.55
+			var dear: bool = price_tone != DeepUi.ACCENT_HI
+			_icon(ci, "coin", Vector2(x + edge * 0.5, mid), edge, Color(DeepUi.ORE, 0.55 if dear else 1.0))
+			face.draw_string(ci, Vector2(x + edge + float(p) * 0.34, base), price, HORIZONTAL_ALIGNMENT_LEFT, -1, p, DeepUi.DANGER if dear else DeepUi.GOLD_HI)
+		if not sub.is_empty():
+			var s: int = _sub_px()
+			var semi: Font = DeepUi.semibold_font()
+			var lines: PackedStringArray = _sub_lines()
+			var step: float = semi.get_height(s)
+			var y: float = body.get_center().y - step * float(lines.size()) * 0.5 + semi.get_ascent(s)
+			for said in lines:
+				var w: float = semi.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, s).x
+				semi.draw_string(ci, Vector2(body.end.x - f * 0.55 - w, y), said, HORIZONTAL_ALIGNMENT_LEFT, -1, s, DeepUi.MUTED)
+				y += step
+
+	func aside_spot(rect: Rect2) -> Vector2:
+		## Where the row laid in a ware's body stands, from the label's own rect (its top left).
+		var plate: Rect2 = _plate_rect(rect)
+		var f: float = float(px)
+		var band_h: float = DeepUi.display_font().get_height(px) + f * (0.22 if phone else 0.36)
+		var body_mid: float = plate.position.y + band_h + (plate.size.y - band_h) * 0.5
+		return Vector2(plate.end.x - f * 0.5 - aside.x, body_mid - aside.y * 0.5)

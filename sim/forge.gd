@@ -239,6 +239,19 @@ static func batch_tiers() -> Dictionary:
 			out[str(skill)] = int(def.get("tier", 1))
 	return out
 
+static var _owners: Dictionary = {}
+
+static func batch_owners() -> Dictionary:
+	## skill -> the mine whose batch holds it (where a run first finds it, docs/RUN_SHAPE.md).
+	if not _owners.is_empty() and str(_owners.get("@pack", "")) == str(DeepContent.section("mines").hash()):
+		return _owners
+	var out: Dictionary = {"@pack": str(DeepContent.section("mines").hash())}
+	for key in DeepContent.section("mines"):
+		for skill in DeepContent.mine(str(key)).get("batch", []):
+			out[str(skill)] = str(key)
+	_owners = out
+	return out
+
 static func home_batch(mine: Dictionary) -> Array:
 	return mine.get("batch", [])
 
@@ -533,10 +546,14 @@ static func band_for(mine: Dictionary, depth: int) -> Dictionary:
 		chosen = mine.bands[0]
 	return chosen
 
-static func encounter(rng: RandomNumberGenerator, mine: Dictionary, depth: int, elite: bool = false) -> Array:
+static func encounter(rng: RandomNumberGenerator, mine: Dictionary, depth: int, elite: bool = false, brute: bool = false) -> Array:
 	## Creature keys for a fight, bought against a threat budget that grows with depth. A
 	## party meets the same number a lone delver does: each creature is bred tougher for it
 	## instead (DeepCreatures.make). An elite fight has half again the budget.
+	## Since December 2026 (docs/RUN_SHAPE.md, review card R5) a fight holds at most two kinds
+	## of creature (`fight_kinds`), as many of each as the budget buys up to `pack_most`; a
+	## brute fight (`brute`, decided by the caller: `brute_pct`) is one creature, or two of the
+	## same when the budget runs to it, bred stronger where the fight is laid out.
 	var band: Dictionary = band_for(mine, depth)
 	var table: Dictionary = {}
 	for key in band.get("creatures", {}):
@@ -546,15 +563,29 @@ static func encounter(rng: RandomNumberGenerator, mine: Dictionary, depth: int, 
 	var budget: float = 3.0 + float(depth) * 0.6
 	if elite:
 		budget *= 1.5
-	var most: int = 3
+	if brute:
+		var key: String = DeepRng.weighted_key(rng, table)
+		var threat: float = float(DeepContent.creature(key).get("threat", 1))
+		return [key, key] if threat * 2.0 <= budget * float(DeepContent.constant("brute_pair_budget", 0.75)) else [key]
+	var most: int = maxi(1, int(DeepContent.constant("pack_most", 3)))
+	var kinds_most: int = maxi(1, int(DeepContent.constant("fight_kinds", 2)))
 	var picked: Array = []
+	var kinds: Array = []
 	var guard: int = 0
 	while picked.size() < most and guard < 20:
 		guard += 1
 		var key: String = DeepRng.weighted_key(rng, table)
+		if kinds.size() >= kinds_most and not kinds.has(key):
+			## A third kind is not drawn: one of the two already here comes again instead.
+			var narrowed: Dictionary = {}
+			for kind in kinds:
+				narrowed[kind] = table[kind]
+			key = DeepRng.weighted_key(rng, narrowed)
 		var threat: float = float(DeepContent.creature(key).get("threat", 1))
 		if picked.is_empty() or threat <= budget:
 			picked.append(key)
+			if not kinds.has(key):
+				kinds.append(key)
 			budget -= threat
 		else:
 			break

@@ -15,7 +15,11 @@ export const TERMS = ['rolled', 'value', 'second', 'count', 'high', 'low', 'tota
 	// What the variant Birthstones read (sim/rules.gd): the dice that match another, a Renown's
 	// Trophies, the owner's Envenomed, the sizes over a d4 of the dice on a crown or on a 1, the 1s
 	// a Bloodroot has counted this fight, the Curse on whoever is aimed at, the colors fired.
-	'matched', 'trophies', 'envenom', 'crown_steps', 'one_steps', 'fight_ones', 'fresh_ones', 'target_curse', 'colors'];
+	'matched', 'trophies', 'envenom', 'crown_steps', 'one_steps', 'fight_ones', 'fresh_ones', 'target_curse', 'colors',
+	// What the dice rerolled this turn show, added up (Fury).
+	'rerolled_total'];
+// What a count_at_least may count among (`of`; sim/rules.gd COUNT_OF).
+export const COUNT_OF = ['even', 'odd', 'held', 'rerolled'];
 export const RANKS = ['carat', 'cut', 'clarity'];
 export const EFFECT_KINDS = ['damage', 'block', 'heal', 'gold', 'poison', 'stun', 'remove_block', 'cleanse', 'revive',
 	'curse', 'amplify_next', 'cut_step_next', 'raise_low', 'raise_high', 'set_match', 'flip_high', 'flip_low',
@@ -79,7 +83,9 @@ export const EFFECT_OPTIONS = ['chain_on_kill', 'missing_hp_bonus', 'from_result
 	'best_read', 'overflow_carat', 'lit_double', 'every', 'all_in', 'each', 'stolen_phantoms', 'grow_self', 'plague',
 	// The variant Birthstones': a kill that is a Trophy, max health that comes empty, and `until`
 	// "next_turn", a status its owner holds up only until their next turn opens.
-	'trophy', 'empty', 'until'];
+	'trophy', 'empty', 'until',
+	// Barrage's: a hit for each die in the straight (sim/rules.gd resolve_effect).
+	'per_die'];
 // How an effect that works on one die or one gem chooses it, and how an absorb_color picks its color.
 export const PICKS = ['high', 'low', 'random', 'heaviest', 'hardest', 'best', 'usable', 'showing', 'all'];
 export const ABSORB_PICKS = ['random', 'most_used'];
@@ -119,6 +125,26 @@ export function amount(expr, c) {
 		case 'pct': return values.length > 1 ? satFloor((values[0] * values[1]) / 100) : values[0];
 	}
 	return 0;
+}
+
+// The dice showing `floor` or more, a Twin twice and every wild among them; `of` keeps only the
+// even or odd ones (a wild is both), or the held or rerolled ones. After an Equinox every die is
+// of either parity, that many times over (sim/rules.gd count_at_least).
+export function countAtLeast(a, floor, of = '') {
+	const parity = of === 'even' || of === 'odd';
+	if (parity && I(a.both_parities) > 0) return Hand.weigh(a, Hand.matching(a, (v) => v >= floor)) * I(a.both_parities);
+	let dice;
+	if (parity) {
+		const odd = of === 'odd';
+		dice = Hand.matching(a, (v) => v >= floor && (v % 2 === 1) === odd);
+	} else {
+		dice = Hand.matching(a, (v) => v >= floor);
+		if (of === 'held' || of === 'rerolled') {
+			const among = a[`${of}_ids`] || [];
+			dice = dice.filter((id) => among.includes(id));
+		}
+	}
+	return Hand.weigh(a, dice);
 }
 
 export function term(name, node, c) {
@@ -179,7 +205,8 @@ export function term(name, node, c) {
 		case 'dice': return I(a.dice_count);
 		case 'count_value': { const w = I(node.value); return Hand.weigh(a, Hand.matching(a, (v) => v === w)); }
 		case 'count_at_most': { const w = I(node.value); return Hand.weigh(a, Hand.matching(a, (v) => v <= w)); }
-		case 'count_at_least': { const w = I(node.value); return Hand.weigh(a, Hand.matching(a, (v) => v >= w)); }
+		case 'count_at_least': return countAtLeast(a, I(node.value), String(node.of || ''));
+		case 'rerolled_total': return I(a.rerolled_total);
 		case 'run_high': return I((a.straight || {}).high);
 		case 'run_length': return I((a.straight || {}).length);
 		case 'set_value': return I((a.best_set || {}).value);
@@ -274,11 +301,31 @@ export function resolveEffect(def, c, magnitude, hostileSide = 'enemy') {
 		if (raw > 0 && share > 0) final = Math.max(1, final);
 		raw = satFloor(raw * share / 100);
 	}
-	const repeat = Math.max(0, Math.min(amount(def.repeat ?? { const: 1 }, c), MAX_REPEAT));
+	let repeat = Math.max(0, Math.min(amount(def.repeat ?? { const: 1 }, c), MAX_REPEAT));
+	// Barrage: a hit for each die in the straight, that die's number in the run plus the amount,
+	// weighed one hit at a time; the amount is their average (sim/rules.gd resolve_effect).
+	const perDie = String(def.per_die || '') === 'straight';
+	const hits = [];
+	let hitsRaw = 0;
+	if (perDie) {
+		const run = (c.a || {}).straight || {};
+		let added = 0;
+		for (let index = 0; index < Math.min((run.dice || []).length, MAX_REPEAT); index++) {
+			const each = satAdd(I(run.low) + index, raw);
+			const landed = scale === 'carat' || scale === 'steps' ? satFloor(each * weight) : each;
+			hits.push(landed);
+			added = satAdd(added, landed);
+			hitsRaw = satAdd(hitsRaw, each);
+		}
+		repeat = hits.length;
+		final = Math.trunc(added / Math.max(1, hits.length));
+		raw = Math.trunc(hitsRaw / Math.max(1, hits.length));
+	}
 	const proc = scale === 'carat' || 'scale' in def ? { procs: 1, chance: 0 } : caratProcs(magnitude);
 	// No cap short of the ceiling.
 	const out = { kind, target: String(def.target || defaultTarget(kind, hostileSide)), amount: sat(final),
 		raw, repeat, scaled: scale === 'carat', procs: proc.procs, proc_chance: proc.chance, dice: ((c.trig || {}).dice || []).slice() };
+	if (perDie) { out.per_hit = hits; out.per_hit_ref = out.amount; out.per_hit_raw = hitsRaw; }
 	// A Mosaic works out each go itself: it needs the stone's weight and Cut to do it.
 	if (kind === 'mosaic') { out.weight = magnitude; out.cut_step = I(c.cut); }
 	// A face raised by one proc is judged again by the next, against the line the trigger drew.
@@ -292,13 +339,34 @@ export function resolveEffect(def, c, magnitude, hostileSide = 'enemy') {
 	return out;
 }
 
+// What one go of an effect lands: a Barrage (`per_die`) hits with each die of its straight in turn,
+// and whatever changed the amount since changes every hit in proportion (sim/rules.gd hit_amount).
+export function hitAmount(effect, count) {
+	const hits = effect.per_hit || [];
+	if (!hits.length) return I(effect.amount);
+	const each = I(hits[count % hits.length]);
+	const ref = I(effect.per_hit_ref);
+	if (ref <= 0 || I(effect.amount) === ref) return each;
+	return satFloor(each * I(effect.amount) / ref);
+}
+
+// Every go of an effect added up: its amount times its repeats, or a Barrage's hits each.
+export function effectTotal(effect) {
+	const times = Math.max(1, I(effect.repeat));
+	if (!(effect.per_hit || []).length) return I(effect.amount) * times;
+	let total = 0;
+	for (let index = 0; index < times; index++) total = satAdd(total, hitAmount(effect, index));
+	return total;
+}
+
 // What the numbers in a rule mean, in words, for a table cell.
 export function amountWords(expr, cutStep = null) {
 	if (typeof expr === 'number') return String(Math.trunc(expr));
 	if (!expr || typeof expr !== 'object') return '0';
 	if ('const' in expr) return String(expr.const);
 	if ('term' in expr) {
-		const names = { rolled: 'rolled value', value: 'matched value', second: 'second value', count: 'dice matched', high: 'highest die', low: 'lowest die', total: 'dice total',
+		if (expr.term === 'count_at_least' && expr.of) return `${expr.of} dice showing ${expr.value}+`;
+		const names = { rerolled_total: 'the rerolled dice added up', rolled: 'rolled value', value: 'matched value', second: 'second value', count: 'dice matched', high: 'highest die', low: 'lowest die', total: 'dice total',
 			sum_low: `sum of lowest ${expr.value || 1}`, sum_high: `sum of highest ${expr.value || 1}`, block: 'current block', block_lost: 'block lost', healed: 'healing done',
 			enemy_poison: 'enemy poison', fizzles: 'unpaid fizzles', resonance: 'Resonance', pyrite: 'pyrite', odd: 'odd dice', even: 'even dice', distinct: 'distinct values', held: 'held dice', rerolled: 'rerolled dice',
 			swell: 'its swelling', held_gems: 'gems it holds', biggest_hit: 'hardest hit on it this turn', party_heaviest_carat: "heaviest gem's carats",

@@ -267,11 +267,11 @@ static func fill(parent: Node, foe: Dictionary, spec: Dictionary, width: float, 
 	for item in spec.get("items", []):
 		match str(item.kind):
 			"caption":
-				var cap := DeepUi.label(box, str(item.text).to_upper(), NOTE_TEXT - 1, DeepUi.MUTED)
-				cap.add_theme_font_override("font", DeepUi.bold_font())
+				## Which die: its words on an ink strip. What lands on no face of its own is
+				## headed in the colour of a foe, ink on it.
+				section_strip(box, str(item.text).to_upper(), NOTE_TEXT - 1, Color("c9d3ea"), DeepUi.INK)
 			"section":
-				var head := DeepUi.label(box, str(item.text).to_upper(), NOTE_TEXT - 1, DeepUi.ACCENT)
-				head.add_theme_font_override("font", DeepUi.bold_font())
+				section_strip(box, str(item.text).to_upper(), NOTE_TEXT - 1, DeepUi.INK, COLOR_FOE)
 			"face":
 				var entry: Dictionary = item.entry
 				var move: Dictionary = DeepCreatures.move_in(DeepCreatures.moves_for(foe), str(entry.move))
@@ -321,9 +321,9 @@ static func row_style(kind: String, lit: bool) -> StyleBoxFlat:
 static func move_row(parent: Node, foe: Dictionary, move: Dictionary, width: float, lit: bool = false, pips: int = 0, faces: int = 0, note: String = "", when: String = "") -> PanelContainer:
 	## One move as the battle's ledger draws it (`Look.row`), with its number beside its name,
 	## its pips in a column of their own so the words line up, and for a move on no face of its
-	## own `when` it comes ("when it dies", "from Snatch").
-	return Look.row(parent, foe, move, pips, faces, note, false, lit,
-		{"figure": number(foe, move), "when": when, "right": RIGHT, "width": words_width(width), "mark": MARK, "idle": IDLE})
+	## own `when` it comes ("when it dies", "from Snatch"). In the Facet look (`facet_row`).
+	return facet_row(Look.row(parent, foe, move, pips, faces, note, false, lit,
+		{"figure": number(foe, move), "when": when, "right": RIGHT, "width": words_width(width), "mark": MARK, "idle": IDLE})) as PanelContainer
 
 static func trait_row(parent: Node, foe: Dictionary, key: String, value: Variant, width: float) -> VBoxContainer:
 	## A trait: its mark and name in violet with "always", and what it means.
@@ -405,3 +405,78 @@ class MarkChip extends Control:
 
 ## A move's share of its die, one dot a face: the battle's.
 const Pips = Look.Pips
+
+# --- the Facet look --------------------------------------------------------------------------
+
+## A move's row in the Facet look (the owner's boards, X-Battle), wherever a creature's moves
+## are read (the fight's ledger, its die window, the close look, the Bestiary): an ink row with a
+## bar of its kind's colour down its left edge, its faces as small leaning marks. The row keeps
+## its own style box (`Look.row_style`: clear, or washed in the colour of a blow when its face
+## has just landed; its rule in its kind's ink), which is what says it is lit, and the look is
+## drawn over it, so a row lit again by `Look.set_lit` keeps the look.
+const BAR_PX: float = 4.0
+const COLOR_FOE := Color("ff7a6b")
+const COLOR_FOE_LIT := Color("ff9c90")
+
+static func facet_row(box: Control) -> Control:
+	if box == null or box.has_meta("facet"):
+		return box
+	box.set_meta("facet", true)
+	box.draw.connect(func() -> void: _paint_row(box))
+	for node in box.find_children("*", "Control", true, false):
+		if node is Look.Pips:
+			lean_pips(node as Control)
+	box.queue_redraw()
+	return box
+
+static func _paint_row(box: Control) -> void:
+	## Over the row's own box: the ink, a lit row's wash over it, and the bar of its kind's
+	## colour down its left edge (wider while lit).
+	var flat: StyleBoxFlat = box.get_theme_stylebox("panel") as StyleBoxFlat
+	var rect := Rect2(Vector2.ZERO, box.size)
+	box.draw_rect(rect, DeepUi.INK)
+	var lit: bool = flat != null and flat.bg_color.a > 0.05
+	if lit:
+		box.draw_rect(rect, flat.bg_color)
+	var tone: Color = flat.border_color if flat != null else Look.ink(str(box.get_meta("kind", "attack")))
+	var bar: float = (DeepUi.pt(2.0) if DeepUi.phone else BAR_PX) + (2.0 if lit else 0.0)
+	box.draw_rect(Rect2(Vector2.ZERO, Vector2(bar, box.size.y)), tone)
+
+static func lean_pips(pips: Control) -> void:
+	## A move's share of its die as small leaning marks: drawn over the round pips, which stay
+	## (unseen) for what reads them.
+	if pips.has_node("Lean"):
+		return
+	pips.self_modulate.a = 0.0
+	var marks := LeanPips.new(pips)
+	marks.name = "Lean"
+	pips.add_child(marks)
+
+static func section_strip(parent: Node, text: String, size: int, ink: Color, fill: Color) -> PanelContainer:
+	## A heading as a word on a leaning strip, as wide as its word.
+	var strip := DeepUi.facet_strip(parent, text, size, ink, fill)
+	strip.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var style: StyleBox = strip.get_theme_stylebox("panel")
+	if style is StyleBoxFlat:
+		(style as StyleBoxFlat).content_margin_top = 2
+		(style as StyleBoxFlat).content_margin_bottom = 2
+	return strip
+
+class LeanPips extends Control:
+	## A move's faces, one small leaning mark each, six to a line, where its pips stand.
+	var source: Control
+	func _init(of: Control) -> void:
+		source = of
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	func _draw() -> void:
+		if source == null or not is_instance_valid(source):
+			return
+		var count: int = int(source.get("count"))
+		var tone: Color = source.get("tone")
+		var dot: float = Look.Pips.DOT
+		var gap: float = Look.Pips.GAP
+		var tilt: float = dot * 0.34
+		for i in range(count):
+			var at := Vector2(float(i % Look.Pips.PER_LINE) * (dot + gap), float(i / Look.Pips.PER_LINE) * (dot + gap))
+			draw_colored_polygon(PackedVector2Array([at + Vector2(tilt, 0), at + Vector2(dot, 0), at + Vector2(dot - tilt, dot), at + Vector2(0, dot)]), tone)

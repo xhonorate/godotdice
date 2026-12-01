@@ -67,7 +67,11 @@ func _init() -> void:
 	## has no Odds button of its own any more.
 	app.home.open("market", true)
 	await _frames(2)
-	check(_find_lamp(app.home) != null and _find_button(app.home, "Odds") == null, "the Market shows the case's stones, and no Odds button")
+	## The Poster counter (November 27, 2026): each stone of the case on a card of its own, its
+	## picture on the card (a photograph that comes alive under the pointer, not a lamp).
+	var case_card: Node = app.home.find_child("CaseCard", true, false)
+	var pictured: bool = case_card != null and case_card.find_children("*", "Control", true, false).any(func(n: Node) -> bool: return n.get_script() == load("res://view/gems/thumbs.gd").GemThumb)
+	check(pictured and _find_button(app.home, "Odds") == null and _find_button(app.home, "Inside") == null, "the Market shows the case's stones, and no Odds button")
 	## Each shelf Geode is a 3D world of its own: kept from one visit to the next, not built again.
 	var geode_view: Script = load("res://view/gems/geode_view.gd")
 	var shelf_ids := func() -> Array:
@@ -320,7 +324,7 @@ func _init() -> void:
 	app.descent.handle({"kind": "staked", "unit": mine_id, "finished": true, "boons": ["COST_CHIPPED", "REWARD_CARATS"], "message": "Strike is now judged Rough. Strike weighs 9 carats now.",
 		"made": [], "dice": [], "changed": picked_stones.slice(0, 1)})
 	app.descent.show_state(head_state)
-	check(str(app.descent._hold.get("kind", "")) == "stake" and _count_text(app.descent._page_holder, "Onward") == 1, "a stake left to chance holds its result up")
+	check(str(app.descent._hold.get("kind", "")) == "stake" and _count_text(app.descent._page_holder, "ONWARD") == 1, "a stake left to chance holds its result up")
 	app.descent._hold = {}
 	await _nov5_c1(app)
 	await _deep_start(app)
@@ -555,24 +559,13 @@ func _deep_start(app: Control) -> void:
 	descent._hold = {}
 	descent._landing_view = ""
 	descent._stake_choosing = ""
-	for entry in [["WARRENS", 3], ["SEEPS", 1]]:
-		var state: Dictionary = DeepDescent.new_run(_deep_config(4242, str(entry[0]), me_id))
-		var unit: Dictionary = DeepDescent.player(state, me_id)
-		var k: int = int(entry[1])
-		check(int(state.get("deep_start", 0)) == k and str(state.phase) == "grubstake" and DeepDescent.temporary_left(unit) == 0 and DeepDescent.dice_offers_left(unit) == 0,
-			"a %s start is %d mines deep, with no temporary stones and no dice to swap" % [str(entry[0]), k])
+	## Deep starts are gone (December 2026): a run the rules set down deeper (a test's) deals no
+	## deep cards, and the page never says which mines it skipped.
+	for entry in ["WARRENS", "SEEPS"]:
+		var state: Dictionary = DeepDescent.new_run(_deep_config(4242, str(entry), me_id))
+		check(int(state.get("deep_start", 0)) == 0, "a run set down in %s is no deep start" % str(entry))
 		descent.show_state(state)
-		var page: Node = descent._page_holder
-		var offers: Array = state.grubstake.offers[me_id]
-		check(_label_count(page, "The Grubstake") >= 1 and _label_count(page, "Temporary stones") == 0 and _label_count(page, "Dice for the deep") == 0 and _count_choices(page) == 3,
-			"a %s start shows the Grubstake's three cards first" % str(entry[0]))
-		var ribbons: int = _named_count(page, "DeepRibbon")
-		var better: int = _named_count(page, "BetterTag")
-		## Every depth shows two deep cards and one better stake (November 6, 2026).
-		check(ribbons == 2 and better == 1, "the %s's cards wear 2 Deep ribbons and 1 Better tag (got %d and %d)" % [str(entry[0]), ribbons, better])
-		check(offers.all(func(o: Dictionary) -> bool: return o.texts.all(func(t: Variant) -> bool: return _label_count(page, str(t)) >= 1)),
-			"every card shows its own filled words")
-		check(page.find_child("DeepStart", true, false) != null, "the page says which mines a deep start skips")
+		check(descent._page_holder.find_child("DeepStart", true, false) == null, "and no page says which mines it skipped")
 	## Each card that is chosen on a page of its own: built from the rules' own offers.
 	var state: Dictionary = DeepDescent.new_run(_deep_config(77, "WARRENS", me_id))
 	var unit: Dictionary = DeepDescent.player(state, me_id)
@@ -623,7 +616,7 @@ func _deep_start(app: Control) -> void:
 	check(bag_row != null and bag_row.get_child_count() == hand[1].picks.size() and own_row != null and own_row.get_child_count() == unit.dice.size(),
 		"the Bag of Dice shows your %d dice and the bag's %d" % [unit.dice.size(), hand[1].picks.size()])
 	go = descent._page_holder.find_child("BagTake", true, false)
-	check(go != null and go.text == "Keep my dice", "with nothing traded, its button keeps your dice")
+	check(go != null and go.text.to_lower() == "keep my dice", "with nothing traded, its button keeps your dice")
 	check(_label_count(descent._page_holder, "instead of your") == 0 and _label_count(descent._page_holder, "click to swap here") == 0, "no die says what it would replace")
 	var own_ids: Array = unit.dice.map(func(d: Dictionary) -> String: return str(d.id))
 	var bag_ids: Array = hand[1].picks.map(func(d: Dictionary) -> String: return str(d.id))
@@ -638,7 +631,7 @@ func _deep_start(app: Control) -> void:
 	descent._bag_click("hand", 1)
 	check(descent.bag_hand_ids()[1] == own_ids[1], "a die of yours put in the bag can come back out")
 	go = descent._page_holder.find_child("BagTake", true, false)
-	check(go != null and go.text == "Take these dice", "with a die traded, the button takes these dice (got '%s')" % (go.text if go != null else ""))
+	check(go != null and go.text.to_lower() == "take these dice", "with a die traded, the button takes these dice (got '%s')" % (go.text if go != null else ""))
 	var wanted_hand: Array = own_ids.duplicate()
 	wanted_hand[3] = bag_ids[0]
 	sent.clear()
@@ -657,7 +650,7 @@ func _deep_start(app: Control) -> void:
 	sent.clear()
 	if go != null:
 		go.pressed.emit()
-	check(go != null and go.text == "Keep my dice" and sent.size() == 1 and sent[0].get("payload", {}) == {"hand": own_ids}, "traded back, it keeps your dice and sends them: %s" % str(sent))
+	check(go != null and go.text.to_lower() == "keep my dice" and sent.size() == 1 and sent[0].get("payload", {}) == {"hand": own_ids}, "traded back, it keeps your dice and sends them: %s" % str(sent))
 	## One Material: one of three, each on one of your dice.
 	descent._stake_choosing = "stake2"
 	descent.show_state(state)
@@ -824,41 +817,59 @@ func _percent_labels(node: Node, out: Array) -> void:
 func _player_name(app: Control) -> void:
 	check(app.profile.name == "Player" and app.settings.player_name == "Player", "new players start as Player")
 	var character: String = str(app.profile.current_character)
-	await _open_name_editor(app)
-	check(app.home.tab == "profile", "clicking the corner name opens the profile page")
-	check(app.menu.is_open() and app.menu._name_field.text == "Player", "the profile's Change name opens an editor with the current name")
+	## The Player page changes the name in place (player_edit.png, November 27, 2026): NAME, the
+	## field, Save and a cross, where Change name stood.
+	var field: LineEdit = await _open_name_editor(app)
+	check(app.home.tab == "profile", "Player opens the profile page")
+	check(field != null and field.text == "Player" and not app.menu.is_open(), "the profile's Change name opens an editor in place with the current name")
+	if field == null:
+		return
+	check(root.gui_get_focus_owner() == field, "the name's field takes the keyboard")
 	var speed: float = app.session.speed
 	var typed := InputEventKey.new()
 	typed.keycode = KEY_F
 	typed.unicode = 70
 	typed.pressed = true
 	root.push_input(typed)
-	check(app.menu._name_field.text == "F" and app.session.speed == speed, "typing reaches the name field without triggering game shortcuts")
-	app.menu._name_field.text = "   "
-	app.menu._name_field.text_changed.emit("   ")
-	var save: Button = app.menu._body.find_child("SavePlayerName", true, false)
-	check(save.disabled, "a blank player name cannot be saved")
-	app.menu._name_field.text_submitted.emit("   ")
-	check(app.menu.is_open() and app.profile.name == "Player", "Enter cannot submit a blank name")
-	app.menu._name_field.text = "  Ada the Delver  "
-	app.menu._name_field.text_submitted.emit(app.menu._name_field.text)
-	check(not app.menu.is_open() and app.profile.name == "Ada the Delver", "Enter saves a name and trims surrounding spaces")
-	check(app.home._bar.get_node("PlayerName").text == "Ada the Delver" and app.session.local_member().name == "Ada the Delver", "the corner and current lobby show the saved name")
+	check(field.text == "F" and app.session.speed == speed and not app.menu.is_open(), "typing reaches the name field without triggering game shortcuts")
+	field.text = "   "
+	field.text_changed.emit("   ")
+	var save: Button = app.home.find_child("SaveName", true, false)
+	check(save != null and save.disabled, "a blank player name cannot be saved")
+	field.text_submitted.emit("   ")
+	check(app.home.find_child("NameField", true, false) != null and app.profile.name == "Player", "Enter cannot submit a blank name")
+	field.text = "  Ada the Delver  "
+	field.text_submitted.emit(field.text)
+	await process_frame
+	check(app.home.find_child("NameField", true, false) == null and app.profile.name == "Ada the Delver", "Enter saves a name and trims surrounding spaces")
+	var big: Node = app.home.find_child("BigName", true, false)
+	var chip: Node = app.home.find_child("PlayerName", true, false)
+	check(big is Label and (big as Label).text == "Ada the Delver" and chip is Button and (chip as Button).text == "Ada the Delver" and app.session.local_member().name == "Ada the Delver",
+		"the page, the rail's Player and the current lobby show the saved name")
 	check(app.saves.load_profile().name == "Ada the Delver" and app.saves.load_settings().player_name == "Ada the Delver", "the name persists in the profile and settings")
 	check(app.profile.current_character == character, "renaming the player preserves their chosen lapidary")
-	await _open_name_editor(app)
-	check(app.menu._name_field.text == "Ada the Delver", "reopening the editor shows the saved name")
-	app.menu._name_field.text = "Discard this"
+	field = await _open_name_editor(app)
+	check(field != null and field.text == "Ada the Delver", "reopening the editor shows the saved name")
+	if field == null:
+		return
+	field.text = "Discard this"
 	var escape := InputEventKey.new()
 	escape.keycode = KEY_ESCAPE
 	escape.pressed = true
 	root.push_input(escape)
-	check(not app.menu.is_open() and app.profile.name == "Ada the Delver", "Escape cancels editing without reopening the menu")
-	await _open_name_editor(app)
-	app.menu._name_field.text = "W".repeat(100)
-	check(app.menu._name_field.text.length() == DeepProfile.NAME_LIMIT, "the name editor limits long names")
-	app.menu.close()
-	check(app.saves.load_profile().name == "Ada the Delver", "closing the editor discards unsaved changes")
+	await process_frame
+	check(app.home.find_child("NameField", true, false) == null and not app.menu.is_open() and app.profile.name == "Ada the Delver", "Escape cancels editing without opening the menu")
+	field = await _open_name_editor(app)
+	field.text = "W".repeat(100)
+	check(field.text.length() == DeepProfile.NAME_LIMIT, "the name editor limits long names")
+	(app.home.find_child("CancelName", true, false) as Button).pressed.emit()
+	await process_frame
+	check(app.home.find_child("NameField", true, false) == null and app.saves.load_profile().name == "Ada the Delver", "the cross discards unsaved changes")
+	field = await _open_name_editor(app)
+	app.home.open("descend")
+	app.home.open("profile")
+	await process_frame
+	check(app.home.find_child("NameField", true, false) == null and app.profile.name == "Ada the Delver", "leaving the page puts the editor away unsaved")
 
 func _key(keycode: int) -> void:
 	var press := InputEventKey.new()
@@ -870,14 +881,20 @@ func _key(keycode: int) -> void:
 	lift.pressed = false
 	root.push_input(lift)
 
-func _open_name_editor(app: Control) -> void:
-	## The corner chip opens the profile page; its Change name button opens the editor.
-	app.home._bar.get_node("PlayerName").pressed.emit()
+func _open_name_editor(app: Control) -> LineEdit:
+	## Player at the rail's foot opens the profile page; its Change name button opens the editor
+	## in place.
+	var chip: Node = app.home.find_child("PlayerName", true, false)
+	if chip is Button:
+		(chip as Button).pressed.emit()
 	await process_frame
 	var rename: Node = app.home.find_child("Rename", true, false)
 	if rename is Button:
 		(rename as Button).pressed.emit()
 	await process_frame
+	await process_frame
+	var field: Node = app.home.find_child("NameField", true, false)
+	return field as LineEdit
 
 func _loadout_drags(app: Control) -> void:
 	## The loadout is rearranged with the mouse: a set stone dragged into the vault comes out,
@@ -1276,10 +1293,10 @@ func _bestiary(app: Control) -> void:
 	await _frames(2)
 	check(app.home._bestiary_pick == "THE_FOREMAN" and not bool(DeepBestiary.entry(app.profile, "THE_FOREMAN").get("fresh", false)), "picking a creature shows it and takes its new mark off")
 	check(drawn != null and is_instance_valid(drawn) and drawn.is_inside_tree(), "picking one leaves the list as it was, scrolled where it was")
-	check(_find_label(app.home, str(DeepContent.creature("THE_FOREMAN").get("name", "The Foreman"))) != null and app.home.find_child("BestiaryLeaves", true, false) != null, "the picked creature is named, with its pages")
+	check(_big_name(app.home) == str(DeepContent.creature("THE_FOREMAN").get("name", "The Foreman")) and app.home.find_child("BestiaryLeaves", true, false) != null, "the picked creature is named, with its pages")
 	BestiaryPage.call("pick", app.home, "THE_DRILL")
 	await _frames(2)
-	check(_find_label(app.home, "The Drill") == null and _find_label(app.home, "???") != null, "a creature not met has no name")
+	check(_big_name(app.home) != "The Drill" and _find_label(app.home, "Drill") == null and _find_label(app.home, "???") != null, "a creature not met has no name")
 	## A boss's phases are a surprise the first time (owner, November 18, 2026): met but never
 	## watched getting back up, its page says nothing of them; once it has been, the page says
 	## how many it has and what each rise gives it.
@@ -1288,11 +1305,17 @@ func _bestiary(app: Control) -> void:
 	DeepBestiary.merge(app.profile, {"THE_DRILL": {"met": 1, "slain": 0, "lost": 1, "mines": {"QUARRY": 16}}})
 	app.home.open("bestiary", true)
 	await _frames(2)
-	check(_find_label(app.home, "The Drill") != null and not DeepBestiary.seen_rising(app.profile, "THE_DRILL"), "the Drill is met, and has not been seen to rise")
+	check(_big_name(app.home) == "The Drill" and not DeepBestiary.seen_rising(app.profile, "THE_DRILL"), "the Drill is met, and has not been seen to rise")
 	check(app.home.find_child("BestiaryPhases", true, false) == null and _find_label(app.home, rise_line) == null and BestiaryPage.call("phase_lines", app.profile, "THE_DRILL").is_empty(),
 		"a boss not yet seen to rise says nothing of its phases")
 	DeepBestiary.merge(app.profile, {"THE_DRILL": {"met": 1, "slain": 1, "lost": 0, "risen": 1, "mines": {"QUARRY": 16}}})
 	app.home.open("bestiary", true)
+	await _frames(2)
+	## Its phases are on its field notes, the card's Notes page (the Poster Bestiary, November 27, 2026).
+	var notes: Node = app.home.find_child("Leaf_Notes", true, false)
+	check(notes is Button, "a boss's card has a Notes page")
+	if notes is Button:
+		(notes as Button).pressed.emit()
 	await _frames(2)
 	check(rise_line.begins_with("Redline: Gains Molten.") and _find_label(app.home, rise_line) != null, "a boss seen to rise lists what its rise gives it (%s)" % rise_line)
 	check(_find_label(app.home, "Two phases, each with %d%% of its health." % int(DeepContent.creature("THE_DRILL").rising.health_pct)) != null, "and how many phases it has, with the share of its health in each")
@@ -1310,6 +1333,11 @@ func _bestiary(app: Control) -> void:
 	## The Drill goes back to not met, as the suites after this one found it.
 	app.profile.bestiary.erase("THE_DRILL")
 	app.home._bestiary_pick = ""
+
+func _big_name(home: Node) -> String:
+	## The panel's big name, whole: a name that begins with "The " has its THE set apart (the Poster Bestiary).
+	var big: Node = home.find_child("BigName", true, false)
+	return str(big.get_meta("full_name", (big as Label).text)) if big is Label else ""
 
 func _find_label(node: Node, text: String) -> Label:
 	if node is Label and (node as Label).text == text and (node as Label).is_visible_in_tree():
@@ -1366,18 +1394,15 @@ func _worn_stone(app: Control) -> void:
 	home.open("descend")
 	check(_worn_said(home, "WornStone") == "Renown", "the way down names the Birthstone worn (%s)" % _worn_said(home, "WornStone"))
 	check(home.find_child("StartWith", true, false) == null, "the first mine gives no head start")
+	## Every run starts at the Quarry (December 2026): no way down offers a deep start or a mine to pick.
 	lobby.mine = "WARRENS"
 	home.refresh(app.profile, lobby, "hosting", true, me_id, false, app.settings, "")
 	home.open("descend")
-	var given: Dictionary = DeepDescent.birthstone_head_start({"birthstone": DeepContent.birthstone_def("ARDOR", "RENOWN")}, "WARRENS")
-	var purse: int = int(DeepContent.mine("WARRENS").get("start_pyrite", 0))
-	check(int(given.get("trophies", 0)) > 0 and _worn_said(home, "StartWith") == "start with %d pyrite and %d Trophies" % [purse, int(given.get("trophies", 0))],
-		"a deeper mine says what Renown opens with: '%s'" % _worn_said(home, "StartWith"))
-	var start_tip: String = str((home.find_child("StartWith", true, false) as Control).tooltip_text) if home.find_child("StartWith", true, false) != null else ""
-	check(start_tip.contains("Renown opens with %d Trophies." % int(given.get("trophies", 0))), "and its tip names the stone")
+	check(home.find_child("StartWith", true, false) == null and home.find_child("Stops", true, false) == null and home.find_child("Records", true, false) != null,
+		"the way down offers no deep start and no mine to pick, only the record of mines beaten")
 	app.profile.characters.ARDOR.birthstone = "RAMPART"
 	home.open("descend")
-	check(_worn_said(home, "WornStone") == "Rampart" and _worn_said(home, "StartWith") == "start with %d pyrite" % purse, "Rampart is named, and opens a deep start with nothing more")
+	check(_worn_said(home, "WornStone") == "Rampart", "Rampart is named")
 	app.profile.characters.ARDOR.birthstone = ""
 	home.open("descend")
 	check(_worn_said(home, "WornStone") == str(DeepStone.birthstone("ARDOR").name), "the first stone is named when it is the one worn")
@@ -1415,15 +1440,27 @@ func _worn_stone(app: Control) -> void:
 	home.open("profile")
 	var dug: Array = home.find_children("DugAs", "Label", true, false).map(func(l: Node) -> String: return (l as Label).text)
 	check(dug == ["Ardor · Rampart", "Ardor"], "the ledger's runs name the stone worn, newest first: %s" % str(dug))
-	var marks: Array = home.find_children("*", "Control", true, false).filter(func(n: Node) -> bool: return is_instance_of(n, profile_page.StoneMarks))
+	## The mine on show carries its conquests (November 27, 2026: the others are chips that show
+	## theirs on a press): each open mine with a bottom, shown in turn.
 	var met: int = DeepProfile.unlocked_characters(app.profile).size()
-	var bottoms: int = DeepContent.mines_in_order().filter(func(k: Variant) -> bool:
-		return bool(app.profile.mines.get(str(k), {}).get("unlocked", false)) and not DeepContent.is_endless(str(k))).size()
-	check(marks.size() == met * bottoms, "every open mine with a bottom has a column of marks for every delver met (%d, wanted %d x %d)" % [marks.size(), met, bottoms])
+	var bottoms: Array = DeepContent.mines_in_order().filter(func(k: Variant) -> bool:
+		return bool(app.profile.mines.get(str(k), {}).get("unlocked", false)) and not DeepContent.is_endless(str(k)))
+	var counted: int = 0
 	var lit: int = 0
-	for mark in marks:
-		lit += int(mark.lit_count())
-	check(lit == 1 and marks.all(func(m: Node) -> bool: return m.marks.size() == 3), "three marks a delver, and the one conquest lit (%d lit)" % lit)
+	var threes: bool = true
+	for key in bottoms:
+		home.set_meta("player_mine", str(key))
+		home.open("profile")
+		await _frames(1)
+		var shown: Array = home.find_children("*", "Control", true, false).filter(func(n: Node) -> bool: return is_instance_of(n, profile_page.StoneMarks))
+		check(shown.size() == met, "%s on show has a column of marks for every delver met (%d, wanted %d)" % [str(key), shown.size(), met])
+		counted += shown.size()
+		for mark in shown:
+			lit += int(mark.lit_count())
+			threes = threes and mark.marks.size() == 3
+	home.remove_meta("player_mine")
+	check(not bottoms.is_empty() and counted == met * bottoms.size(), "every open mine with a bottom has a column of marks for every delver met (%d, wanted %d x %d)" % [counted, met, bottoms.size()])
+	check(lit == 1 and threes, "three marks a delver, and the one conquest lit (%d lit)" % lit)
 	for key in app.profile.keys():
 		app.profile.erase(key)
 	app.profile.merge(kept, true)

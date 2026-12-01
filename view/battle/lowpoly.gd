@@ -213,3 +213,70 @@ static func hex_dome(radius: float = 1.0) -> ArrayMesh:
 		var p1 := Vector3(cos(a1), sin(a1), 0) * radius
 		tri(surface, centre, p0, p1, Color.WHITE.darkened(0.1 * float(i % 2)), Vector3(0, 0, 1))
 	return surface.commit()
+
+# --- the poster look: the cel material (November 27, 2026) -----------------------------------
+##
+## The room's rock, floor and timber are drawn in flat bands of light, not smooth shading: each
+## light is taken in a few hard steps, so the lit floor is a flat field of the mine's color with
+## a hard edge, and the shadow under it is the room's navy ambient, which the post pass dots
+## (looks.gd, "poster"). Band edges follow each light's real falloff and shadow, not the tone of
+## each facet, so they stay clean. No specular, no texture reads: it costs less than the
+## standard material it replaces. Every room builder takes its rock, floor and timber from
+## `cel()`, or a walk from one room into the next changes style.
+
+const CEL_SHADER := """shader_type spatial;
+render_mode cull_back, specular_disabled;
+
+uniform vec4 tint : source_color = vec4(1.0);
+// The light level (a white surface, linear) where each step starts, and what each band is lit to.
+uniform vec3 band_at = vec3(0.03, 0.14, 0.9);
+uniform vec4 band_to = vec4(0.0, 0.3, 0.55, 1.3);
+// The width of each step's edge, relative to where it starts. Only the first is soft: a hard
+// edge there draws a hard ring round every lamp's reach.
+uniform vec3 band_soft = vec3(0.5, 0.06, 0.06);
+
+void fragment() {
+	ALBEDO = COLOR.rgb * tint.rgb;
+	ROUGHNESS = 0.9;
+}
+
+float step_at(float x, float at, float soft) {
+	return smoothstep(at * (1.0 - soft), at * (1.0 + soft), x);
+}
+
+void light() {
+	float ndl = max(dot(NORMAL, LIGHT), 0.0);
+	float peak = max(LIGHT_COLOR.r, max(LIGHT_COLOR.g, LIGHT_COLOR.b));
+	float x = ndl * ATTENUATION * peak / PI;
+	float b = band_to.x
+		+ step_at(x, band_at.x, band_soft.x) * (band_to.y - band_to.x)
+		+ step_at(x, band_at.y, band_soft.y) * (band_to.z - band_to.y)
+		+ step_at(x, band_at.z, band_soft.z) * (band_to.w - band_to.z);
+	DIFFUSE_LIGHT += LIGHT_COLOR / max(peak, 0.0001) * b;
+}
+"""
+
+## The bands a room takes when its biome names none (biomes.gd `cel`): recipe B, the wide light.
+const CEL_AT := Vector3(0.03, 0.14, 0.9)
+const CEL_TO := Vector4(0.0, 0.3, 0.55, 1.3)
+const CEL_SOFT := Vector3(0.5, 0.06, 0.06)
+
+static var _cel_shader: Shader = null
+
+static func cel(biome: Dictionary = {}, part: String = "rock", tint: Color = Color.WHITE) -> ShaderMaterial:
+	## A cel material for one part of a room ("rock", "floor", "timber", "stem"), banded as the
+	## biome says. The geometry keeps its vertex colors: the material only changes how light
+	## falls on them. `tint` multiplies them, for a part that should not take the palette as built.
+	if _cel_shader == null:
+		_cel_shader = Shader.new()
+		_cel_shader.code = CEL_SHADER
+	var made := ShaderMaterial.new()
+	made.shader = _cel_shader
+	var bands: Dictionary = biome.get("cel", {})
+	made.set_shader_parameter("band_at", bands.get("at", CEL_AT))
+	made.set_shader_parameter("band_to", bands.get("to", CEL_TO))
+	## The rock may take a harder first step than the floor (a lamp on a wall is a shape; on the
+	## floor it is a ring round every light).
+	made.set_shader_parameter("band_soft", bands.get("soft_" + part, bands.get("soft", CEL_SOFT)))
+	made.set_shader_parameter("tint", tint)
+	return made

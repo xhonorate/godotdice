@@ -14,15 +14,35 @@ const FOOTER: String = "Right-click · everything"
 const FACE_MARK: float = 30.0
 
 static func head(box: Control, title: String, small: String, tone: Color = DeepUi.PAPER) -> HBoxContainer:
-	## The title line: the name in bold, and after it what kind of thing it is, in small capitals.
+	## The title line: the name in the display face, leaning, over a hard shadow of its own color
+	## in the dark, and after it what kind of thing it is, in small capitals.
 	var row := DeepUi.hbox(box, 8)
-	var name_label := DeepUi.label(row, title, 17, tone)
-	name_label.add_theme_font_override("font", DeepUi.bold_font())
+	var name_label := DeepUi.facet_name(row, title, 17, tone, tone.darkened(0.62))
+	name_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var room: float = box.custom_minimum_size.x if box.custom_minimum_size.x > 0.0 else WIDTH
 	if not small.is_empty():
 		var kind := DeepUi.label(row, small.to_upper(), 11, DeepUi.MUTED)
 		kind.add_theme_font_override("font", DeepUi.bold_font())
 		kind.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		## The display face in capitals runs wider than the words did: where the name and its kind
+		## no longer share the plate's width, the kind goes under the name.
+		if _text_wide(name_label) + 8.0 + _text_wide(kind) > room:
+			row.remove_child(kind)
+			box.add_child(kind)
+	## A name wider than the plate on its own wraps inside it.
+	if _text_wide(name_label) > room:
+		name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		name_label.custom_minimum_size.x = maxf(80.0, room)
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return row
+
+static func _text_wide(l: Label) -> float:
+	## How wide a label's words stand on one line, read off its own face and size (its minimum
+	## size is not known until the frame it is laid out in), with its shadow's offset.
+	var font: Font = l.get_theme_font(&"font")
+	var px: int = l.get_theme_font_size(&"font_size")
+	var said: String = l.text.to_upper() if l.uppercase else l.text
+	return font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x + float(l.get_theme_constant(&"shadow_offset_x"))
 
 static func section(box: Control, words: String) -> Label:
 	var l := DeepUi.heading(box, words, 10, Color("ffc247"))
@@ -623,4 +643,339 @@ static func grade(stone: Dictionary, footer_words: String = "") -> Control:
 	DeepUi.wrap(box, "Clarity scores how far it sits from Clear, either way. Clear itself scores 0.", 11, DeepUi.MUTED)
 	if not footer_words.is_empty():
 		footer(box, footer_words)
+	return box
+
+# --- the Facet look, drawn by hand ---------------------------------------------------------------
+##
+## The kit's own plates (a StyleBoxFlat) lean a little and stop there. The sheets that open over
+## the game want more of the Facet look than a style box draws: a color field across a sheet's
+## head, a bar in more than one color along a card's top, a paper sliver off a slanted edge, a
+## slab that slides inside a hit area that stays put. `Back` draws all of that behind any
+## control, from that control's own size.
+
+## How far a plate's top is set right of its foot, as a share of its height: a sheet or a card,
+## and a slab that is pressed. A card leans by a fixed few pixels instead (`CARD_LEAN`), less
+## than the room kept before its name, so the name on the field clears the slanted edge however
+## tall the card grows (leaning by a share of its height, a tall card's edge ran over the name).
+const SLOPE_PLATE: float = 0.05
+const CARD_LEAN: float = 10.0
+const SLOPE_SLAB: float = 0.23
+## The wheel a Rainbow socket's bar runs through.
+const WHEEL: Array = [Color("ff8f8f"), Color("ffd76a"), Color("a4f5c6"), Color("a6ccff"), Color("d6bcff")]
+
+static func mine_tone(mine_key: String) -> Color:
+	## A mine's own tint as a Facet color field wears it: the color its rock is tinted with,
+	## lifted to a flat, bright block, the way the run's strip lifts it (descent_screen.gd
+	## `_mine_tone`). The Quarry's is gold.
+	var raw := Color(str(DeepContent.mine(mine_key).get("palette", "c9a26b")))
+	return Color.from_hsv(raw.h, clampf(raw.s * 1.45, 0.0, 0.76), maxf(raw.v, 0.89))
+
+static func socket_bar(socket: String) -> Array:
+	## The colors of the bar on a socket's card: its own, a two-tone's two, or the whole wheel.
+	if DeepContent.is_rainbow(socket):
+		return WHEEL
+	var out: Array = []
+	for key in DeepContent.socket_colors(socket):
+		out.append(DeepUi.color(str(key)))
+	return out if not out.is_empty() else [DeepUi.LINE_HI]
+
+class Back extends Node2D:
+	## A leaning plate drawn behind the control it is given to (`Plates.back`): everything else
+	## the control holds stands on it. Its shape follows the control's size.
+	var fill: Color = DeepUi.INK
+	## How far the top is set right of the foot, as a share of the height; or, where `lean_px`
+	## is not negative, by that many pixels whatever the height (a card whose words must clear
+	## its slanted edge at the top, however tall it grows).
+	var slope: float = 0.05
+	var lean_px: float = -1.0
+	## A color field `band` pixels tall across the head, in `tone`.
+	var band: float = 0.0
+	var tone: Color = DeepUi.ACCENT
+	## The bar along the top edge: one color, a pair side by side, or more run together.
+	var bar: Array = []
+	var bar_width: float = 5.0
+	## A leaning bar down the left edge.
+	var side: Color = Color(0, 0, 0, 0)
+	var side_width: float = 6.0
+	## An outline just inside the edge (the one picked, the keyboard's focus).
+	var edge: Color = Color(0, 0, 0, 0)
+	var edge_width: float = 3.0
+	## A paper sliver standing off the left edge, this wide.
+	var sliver: float = 0.0
+	## A hard shadow: the plate again, set off by this much.
+	var shadow: Vector2 = Vector2.ZERO
+	var shadow_tone: Color = Color(DeepUi.LEDGER_SHADOW, 0.8)
+	## Pale halftone dots over the whole plate (a tray), this strong.
+	var dots: float = 0.0
+	## Slid sideways inside the control, and kept narrower than it by `room` so it has
+	## somewhere to slide to (a menu's slab under the pointer).
+	var slide: float = 0.0
+	var room: float = 0.0
+	## Kept clear at each side of the control, for a plate drawn inside its control's edges.
+	var inset: Vector2 = Vector2.ZERO
+
+	static var _pale_dots: ImageTexture = null
+
+	static func pale_dots() -> ImageTexture:
+		## The kit's halftone again in paper, for a dark tray: one faint dot in a 16 pixel square.
+		if _pale_dots == null:
+			var image := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+			image.fill(Color(DeepUi.PAPER, 0.0))
+			for y in 16:
+				for x in 16:
+					var d: float = Vector2(x + 0.5, y + 0.5).distance_to(Vector2(8, 8))
+					image.set_pixel(x, y, Color(DeepUi.PAPER, clampf(2.4 - d, 0.0, 1.0)))
+			_pale_dots = ImageTexture.create_from_image(image)
+		return _pale_dots
+
+	func _init() -> void:
+		show_behind_parent = true
+		texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+
+	func _ready() -> void:
+		var host := get_parent() as Control
+		if host != null and not host.resized.is_connected(queue_redraw):
+			host.resized.connect(queue_redraw)
+
+	func put(values: Dictionary) -> Back:
+		## Sets several of its properties at once and draws again.
+		for key in values:
+			set(str(key), values[key])
+		queue_redraw()
+		return self
+
+	func outline() -> PackedVector2Array:
+		var host := get_parent() as Control
+		if host == null:
+			return PackedVector2Array()
+		var w: float = host.size.x - room - inset.x * 2.0
+		var h: float = host.size.y - inset.y * 2.0
+		var lean: float = lean_px if lean_px >= 0.0 else h * slope
+		var o := Vector2(slide + inset.x, inset.y)
+		return PackedVector2Array([o + Vector2(lean, 0), o + Vector2(w, 0), o + Vector2(w - lean, h), o + Vector2(0, h)])
+
+	func _cut(points: PackedVector2Array, from: float, to: float) -> PackedVector2Array:
+		## The part of the plate between two heights, its ends following the plate's lean.
+		var h: float = maxf(points[3].y - points[0].y, 1.0)
+		var a: float = clampf(from / h, 0.0, 1.0)
+		var b: float = clampf(to / h, 0.0, 1.0)
+		return PackedVector2Array([points[0].lerp(points[3], a), points[1].lerp(points[2], a), points[1].lerp(points[2], b), points[0].lerp(points[3], b)])
+
+	func _draw() -> void:
+		var points := outline()
+		if points.size() < 4 or points[1].x - points[3].x < 2.0 or points[3].y - points[0].y < 2.0:
+			return
+		var h: float = points[3].y - points[0].y
+		if shadow != Vector2.ZERO:
+			var cast := PackedVector2Array()
+			for point in points:
+				cast.append(point + shadow)
+			draw_colored_polygon(cast, shadow_tone)
+		if sliver > 0.0:
+			var gap: float = sliver + 2.0
+			draw_colored_polygon(PackedVector2Array([points[0] - Vector2(gap + sliver, 0), points[0] - Vector2(gap, 0), points[3] - Vector2(gap, 0), points[3] - Vector2(gap + sliver, 0)]), DeepUi.PAPER)
+		if fill.a > 0.0:
+			draw_colored_polygon(points, fill)
+			## A soft line over the slanted edges, which a bare polygon leaves stepped.
+			var closed := PackedVector2Array(points)
+			closed.append(points[0])
+			draw_polyline(closed, fill, 1.0, true)
+		if dots > 0.0:
+			var uvs := PackedVector2Array()
+			for point in points:
+				uvs.append(point / 16.0)
+			var faint := Color(1, 1, 1, dots)
+			draw_polygon(points, PackedColorArray([faint, faint, faint, faint]), uvs, pale_dots())
+		if band > 0.0:
+			var head := _cut(points, 0.0, band)
+			var shades: Array = DeepUi.tones(tone)
+			draw_polygon(head, PackedColorArray([shades[0], shades[1], shades[2], shades[1]]))
+			var head_uvs := PackedVector2Array()
+			for point in head:
+				head_uvs.append(point / 16.0)
+			draw_polygon(head, PackedColorArray([Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE]), head_uvs, DeepUi.halftone())
+		if not bar.is_empty():
+			var strip := _cut(points, 0.0, bar_width)
+			if bar.size() == 1:
+				draw_colored_polygon(strip, bar[0])
+			elif bar.size() == 2:
+				## A two-tone socket: its two colors side by side, cut on the plate's own lean.
+				var top_mid: Vector2 = strip[0].lerp(strip[1], 0.5)
+				var foot_mid: Vector2 = strip[3].lerp(strip[2], 0.5)
+				draw_colored_polygon(PackedVector2Array([strip[0], top_mid, foot_mid, strip[3]]), bar[0])
+				draw_colored_polygon(PackedVector2Array([top_mid, strip[1], strip[2], foot_mid]), bar[1])
+			else:
+				var last: int = bar.size() - 1
+				for index in range(last):
+					var a: float = float(index) / float(last)
+					var b: float = float(index + 1) / float(last)
+					draw_polygon(PackedVector2Array([strip[0].lerp(strip[1], a), strip[0].lerp(strip[1], b), strip[3].lerp(strip[2], b), strip[3].lerp(strip[2], a)]),
+						PackedColorArray([bar[index], bar[index + 1], bar[index + 1], bar[index]]))
+		if side.a > 0.0:
+			draw_colored_polygon(PackedVector2Array([points[0], points[0] + Vector2(side_width, 0), points[3] + Vector2(side_width, 0), points[3]]), side)
+		if edge.a > 0.0:
+			## Drawn inside the plate, so a picked card is no bigger than the one beside it.
+			var half: float = edge_width * 0.5
+			var lean: float = points[0].x - points[3].x
+			var ring := PackedVector2Array([points[0] + Vector2(half + lean * half / h, half), points[1] + Vector2(-half, half),
+				points[2] + Vector2(-half - lean * half / h, -half), points[3] + Vector2(half, -half)])
+			ring.append(ring[0])
+			draw_polyline(ring, edge, edge_width, true)
+
+static func back(control: Control, values: Dictionary = {}) -> Back:
+	## Gives a control a hand-drawn Facet plate to stand on (see `Back`): the control's own style
+	## box should be empty, or its fill will cover it.
+	var under := Back.new()
+	under.name = "Back"
+	control.add_child(under)
+	control.move_child(under, 0)
+	return under.put(values)
+
+static func card(parent: Node, tone: Color, pad: int = 12, fill: Color = DeepUi.SLATE, slope: float = DeepUi.LEAN_PLATE) -> PanelContainer:
+	## A card in the Facet look: a leaning slate plate whose head is a field of `tone`, the color
+	## of whatever the card is about, with that thing's name written on it (`card_name`). Its
+	## metas: `head`, the row on the field; `body`, the column under it; `back`, the plate.
+	var box := PanelContainer.new()
+	box.add_theme_stylebox_override("panel", bare())
+	box.mouse_filter = Control.MOUSE_FILTER_PASS
+	parent.add_child(box)
+	var under := back(box, {"fill": fill, "slope": slope, "lean_px": CARD_LEAN, "tone": tone, "band": 1.0})
+	var frame := DeepUi.vbox(box, 0)
+	var top := MarginContainer.new()
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_theme_constant_override("margin_left", maxi(pad + 4, int(CARD_LEAN) + 6))
+	top.add_theme_constant_override("margin_right", pad)
+	top.add_theme_constant_override("margin_top", maxi(4, pad / 2 - 1))
+	top.add_theme_constant_override("margin_bottom", maxi(4, pad / 2 - 1))
+	frame.add_child(top)
+	var head := DeepUi.hbox(top, 8)
+	## The field is as tall as what is written on it, however its name wraps.
+	top.resized.connect(func() -> void: under.put({"band": top.size.y}))
+	var room := MarginContainer.new()
+	room.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for side in ["left", "right", "bottom"]:
+		room.add_theme_constant_override("margin_" + side, pad)
+	room.add_theme_constant_override("margin_top", maxi(6, pad - 2))
+	room.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	frame.add_child(room)
+	var body := DeepUi.vbox(room, 8)
+	box.set_meta("head", head)
+	box.set_meta("body", body)
+	box.set_meta("back", under)
+	return box
+
+static func card_name(card_box: Control, text: String, size: int = 18, wraps: bool = true) -> Label:
+	## The name on a card's field (`card`): a Facet name in ink, or in paper where the field
+	## is too dark for ink, over a hard shadow of the other.
+	var under: Back = card_box.get_meta("back")
+	var ink: Color = DeepUi.on_field(under.tone)
+	var said := DeepUi.facet_name(card_box.get_meta("head"), text, size, ink, Color(DeepUi.PAPER if ink == DeepUi.INK else DeepUi.INK, 0.55))
+	said.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	said.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if wraps:
+		said.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return said
+
+static func fit_name(parent: Node, text: String, size: int, color: Color, width: float, shade: Color = Color(0, 0, 0, 0), least: int = 13) -> Label:
+	## A name in the display face, capitals, leaning, stepped down until it fits `width` (and
+	## trimmed at `least`, where the face stops reading). With a `shade` it stands over a hard
+	## shadow as a Facet name does; without one it is the bare leaning name a small card wears.
+	var l := DeepUi.label(parent, text, size, color, HORIZONTAL_ALIGNMENT_CENTER)
+	return name_fitted(l, size, width, shade, least)
+
+static func name_fitted(l: Label, size: int, width: float, shade: Color = Color(0, 0, 0, 0), least: int = 13) -> Label:
+	## Dresses a label that is already there as `fit_name` makes one.
+	var said: String = l.text.to_upper()
+	var asked: int = size
+	while asked > least:
+		var px: int = DeepUi.readable(asked) if DeepUi.phone else asked
+		if DeepUi.title_font(px).get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x * 1.04 <= width:
+			break
+		asked -= 1
+	DeepUi.set_text_size(l, asked)
+	l.uppercase = true
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_override("font", DeepUi.title_font(DeepUi.readable(asked) if DeepUi.phone else asked))
+	l.custom_minimum_size.x = width
+	l.clip_text = true
+	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	if shade.a > 0.0:
+		DeepUi.name_look(l, asked, shade)
+	elif not DeepUi.headless():
+		l.material = DeepUi.lean_material()
+	return l
+
+class Meter extends Control:
+	## A number as a leaning bar: ink behind, its color filled to its share, the figure on it.
+	var share: float = 1.0
+	var tone: Color = DeepUi.GOOD
+	var back: Color = DeepUi.INK
+	var text: String = ""
+	var ink: Color = DeepUi.INK
+
+	func _init(height: float = 20.0) -> void:
+		custom_minimum_size = Vector2(60, height)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func put(new_share: float, new_text: String = "") -> void:
+		share = clampf(new_share, 0.0, 1.0)
+		text = new_text
+		queue_redraw()
+
+	func _draw() -> void:
+		var lean: float = minf(size.y * 0.3, 8.0)
+		draw_colored_polygon(PackedVector2Array([Vector2(lean, 0), Vector2(size.x, 0), Vector2(size.x - lean, size.y), Vector2(0, size.y)]), back)
+		var w: float = (size.x - lean) * share
+		if w > 1.0:
+			draw_colored_polygon(PackedVector2Array([Vector2(lean, 0), Vector2(lean + w, 0), Vector2(w, size.y), Vector2(0, size.y)]), tone)
+		if not text.is_empty() and size.y >= 12.0:
+			var font: Font = DeepUi.bold_font()
+			var px: int = int(size.y * 0.72)
+			var wide: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+			var at := Vector2((size.x - wide) * 0.5, size.y * 0.5 + font.get_ascent(px) * 0.5 - font.get_descent(px) * 0.5)
+			## Ink where the figure sits on the fill, paper where the bar under it is empty.
+			draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, ink if share >= 0.5 else DeepUi.PAPER)
+
+static func meter(parent: Node, share: float, text: String = "", tone: Color = DeepUi.GOOD, height: float = 20.0, back_tone: Color = DeepUi.INK) -> Meter:
+	var m := Meter.new(height)
+	m.tone = tone
+	m.back = back_tone
+	m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(m)
+	m.put(share, text)
+	return m
+
+static func strip_tab(b: Button, active: bool, fill_on: Color = DeepUi.INK, ink_on: Color = DeepUi.PAPER, fill_off: Color = Color(DeepUi.INK, 0.6), ink_off: Color = DeepUi.PAPER) -> Button:
+	## Dresses a kit tab as a leaning strip where the kit's own (the accent, or nothing) would
+	## not read: on a color field, the open tab is ink and the rest ink seen through.
+	var fill: Color = fill_on if active else fill_off
+	var ink: Color = ink_on if active else ink_off
+	var normal := DeepUi.button_style(fill, Color(0, 0, 0, 0), 10)
+	b.add_theme_stylebox_override("normal", normal)
+	b.add_theme_stylebox_override("hover", normal if active else DeepUi.button_style(Color(fill_on, 0.85), Color(0, 0, 0, 0), 10))
+	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(key, ink)
+	return b
+
+static func pan(tone: Color, pad: int = 14, fill: Color = DeepUi.SLATE, bar: int = 5) -> StyleBoxFlat:
+	## A panel's plate in the Facet look: opaque slate, its ends leaning, and nothing of an
+	## outline but a bar of `tone` along its top. (The kit's `card` keeps a colored line all the
+	## way round; this is the mockups' panel.)
+	var box := StyleBoxFlat.new()
+	box.bg_color = fill
+	box.border_color = tone
+	box.border_width_top = bar if tone.a > 0.0 else 0
+	box.set_corner_radius_all(0)
+	box.set_content_margin_all(pad)
+	box.content_margin_top = pad + (bar if tone.a > 0.0 else 0)
+	box.anti_aliasing = true
+	return DeepUi.lean(box)
+
+static func bare(pad_x: float = 0.0, pad_y: float = 0.0) -> StyleBoxEmpty:
+	## An empty style box that only pads: what a panel standing on a `Back` wears.
+	var box := StyleBoxEmpty.new()
+	box.content_margin_left = pad_x
+	box.content_margin_right = pad_x
+	box.content_margin_top = pad_y
+	box.content_margin_bottom = pad_y
 	return box

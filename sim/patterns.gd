@@ -603,7 +603,7 @@ static func words(trigger: Dictionary, cut_step: int) -> String:
 		"kills": return "At least %d %s died this turn." % [maxi(1, need), "creature has" if maxi(1, need) == 1 else "creatures have"]
 		"below": return "At least one die showing less than %d." % need
 		"at_most": return "At least one die showing %d or less." % need
-		"at_least": return "Your highest die shows %d or more." % need
+		"at_least": return "A die showing at least %d." % need
 		"total_pct_at_least": return "Your total is at least %d%% of the most your dice could roll." % need
 		"total_pct_at_most": return "Your total is at most %d%% of the most your dice could roll." % need
 		"high_pct_at_least": return "One die showing at least %d%% of its size (a 6 on a d6 is 100%%)." % need

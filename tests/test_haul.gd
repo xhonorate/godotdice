@@ -223,7 +223,11 @@ func _test_table() -> void:
 	check(table != null, "coming home lays the haul on the table")
 	if table == null:
 		return
-	check(str(table.phase) == "laid" and table.get("_cards").size() == tray.size(), "every stone lies on it before the crack (%d cards)" % table.get("_cards").size())
+	## The Poster seat (November 27, 2026) lays a page of twelve on the desk: every stone is on the
+	## table's pages, the first page full.
+	var per_page: int = int(table.call("_per_page"))
+	check(str(table.phase) == "laid" and table.get("_cards").size() == mini(tray.size(), per_page) and int(table.call("pages")) == ceili(float(tray.size()) / float(per_page)),
+		"every stone lies on it before the crack (%d cards, %d pages)" % [table.get("_cards").size(), int(table.call("pages"))])
 	check(str(table.order.back()) == "tgeo" and str(table.order[0]) == "weak_strike", "read stones first, Geodes last")
 	var crack: Node = app.home.find_child("CrackAll", true, false)
 	check(crack is Button and not (crack as Button).disabled, "Crack all is on the bar")

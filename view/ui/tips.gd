@@ -238,10 +238,11 @@ static func open_sheet(control: Control) -> bool:
 	var sheet := PanelContainer.new()
 	sheet.name = "Sheet"
 	sheet.mouse_filter = Control.MOUSE_FILTER_STOP
+	## An ink card in the Facet look, a bar of the accent down the edge it stands out from.
 	var style := StyleBoxFlat.new()
-	style.bg_color = DeepUi.LEDGER_FILL
-	style.border_color = DeepUi.ACCENT_DIM
-	style.border_width_left = int(DeepUi.pt(1.5))
+	style.bg_color = DeepUi.INK
+	style.border_color = DeepUi.ACCENT
+	style.border_width_left = int(DeepUi.pt(3))
 	style.shadow_color = Color(DeepUi.LEDGER_SHADOW, 0.9)
 	style.shadow_size = 0
 	style.shadow_offset = Vector2(-DeepUi.pt(3), 0)
@@ -321,11 +322,9 @@ static func _fit_sheet(sheet: PanelContainer, said: Control, foot: Control, cont
 	sheet.anchor_bottom = 0.0
 	sheet.offset_top = y
 	sheet.offset_bottom = y + tall
-	## A card that no longer runs from edge to edge is a card: closed top and foot, round inner corners.
-	style.border_width_top = int(DeepUi.pt(1.5))
-	style.border_width_bottom = int(DeepUi.pt(1.5))
-	style.corner_radius_top_left = int(DeepUi.pt(8))
-	style.corner_radius_bottom_left = int(DeepUi.pt(8))
+	## A card that no longer runs from edge to edge is a card: a bar of the accent along its top
+	## as well, square corners.
+	style.border_width_top = int(DeepUi.pt(3))
 	if DeepUi.headless():
 		sheet.modulate.a = 1.0
 		return
@@ -406,7 +405,7 @@ static func show_word(from: Control, at: Vector2, meaning: String) -> void:
 	var card := PanelContainer.new()
 	card.name = "Word"
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_theme_stylebox_override("panel", DeepUi.ledger(DeepUi.LEDGER_FILL, DeepUi.INFO, 10, int(DeepUi.pt(7)), 3, 4))
+	card.add_theme_stylebox_override("panel", Plate.facet_style(DeepUi.INFO, DeepUi.pt(7)))
 	layer.add_child(card)
 	var words := DeepUi.wrap(card, meaning, 12, DeepUi.PAPER)
 	words.custom_minimum_size.x = DeepUi.pt(240) if DeepUi.phone else 280.0
@@ -458,7 +457,7 @@ static func show_sub(from: Control, build: Callable) -> void:
 		if not made is Control:
 			return
 		var panel := PanelContainer.new()
-		panel.add_theme_stylebox_override("panel", DeepUi.ledger(DeepUi.LEDGER_FILL, DeepUi.LEDGER_LINE, 10, 12, 3, 4))
+		panel.add_theme_stylebox_override("panel", Plate.facet_style(DeepUi.LINE_HI))
 		panel.mouse_filter = Control.MOUSE_FILTER_STOP
 		_sheet.get_parent().add_child(panel)
 		panel.add_child(made as Control)

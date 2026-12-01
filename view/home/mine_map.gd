@@ -178,11 +178,15 @@ func _get_tooltip(at_position: Vector2) -> String:
 	return "%s\n%s" % [str(mine.get("name", over)), str(mine.get("text", ""))]
 
 static func sealed_hint(key: String, tier: int = 0) -> String:
-	## What opens a sealed mine: the final boss of the mine above it, on this tier.
-	for other in DeepContent.mines_in_order():
-		if str(DeepContent.mine(str(other)).get("next", "")) == key:
-			return "Beat the bottom of %s%s to open it." % [DeepContent.mine_name(str(other)), " on Hazard %d" % tier if tier > 0 else ""]
-	return "It has not been found."
+	## How a mine not reached yet is reached (December 2026, docs/RUN_SHAPE.md): every run starts
+	## at the Quarry; the middle mines are offered at the forks after a boss; the Rift opens
+	## once a run's last mine is beaten.
+	var on: String = " on Hazard %d" % tier if tier > 0 else ""
+	if DeepContent.is_endless(key):
+		return "It opens once a run's %s mine is beaten%s." % ["third" if DeepDescent.run_mines() == 3 else "last", on]
+	if key == DeepContent.starter_mine():
+		return "Every run starts here."
+	return "Not reached yet%s: it is offered at the fork after a mine's boss." % on
 
 static func numeral(key: String) -> String:
 	if DeepContent.is_endless(key):
@@ -239,17 +243,13 @@ func _draw_earth() -> void:
 	_twinkles.clear()
 	_lanterns.clear()
 	_cage = Vector2(-1, -1)
-	var frame := StyleBoxFlat.new()
-	frame.bg_color = Color("07080b")
-	frame.set_corner_radius_all(16)
-	DeepUi.facet(frame)
-	frame.border_color = Color(DeepUi.LINE_HI, 0.6)
-	frame.set_border_width_all(1)
-	canvas.draw_style_box(frame, Rect2(Vector2.ZERO, size))
+	## The Facet look: a square plate of ink with no outline; the marks on it are leaning
+	## diamonds, strips and bars (`_diamond`, `_strip`, `_lean_string`).
+	canvas.draw_rect(Rect2(Vector2.ZERO, size), Color("07080b"))
 	var surface_y: float = clampf(size.y * 0.13, 70.0, 110.0)
 	var glow: Texture2D = DeepUi.glow_texture()
 	## Sky: a deep dusk over the workshop, with a few stars.
-	canvas.draw_rect(Rect2(Vector2(1, 1), Vector2(size.x - 2, surface_y)), Color("121a2c"))
+	canvas.draw_rect(Rect2(Vector2.ZERO, Vector2(size.x, surface_y)), Color("121a2c"))
 	canvas.draw_texture_rect(glow, Rect2(Vector2(size.x * 0.5 - size.x * 0.6, surface_y - size.y * 0.25), Vector2(size.x * 1.2, size.y * 0.5)), false, Color("e2b23a", 0.12))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 42
@@ -289,7 +289,16 @@ func _draw_earth() -> void:
 		var bottom: float = top + band_h
 		var rect := Rect2(Vector2(0, top), Vector2(size.x, band_h))
 		_bands[key] = rect
+		var tone: Color = Color(str(mine.get("palette", "c9a26b")))
+		var chosen_one: bool = key == selected
+		var hovered: bool = key == _hover and _choosable(key)
+		## The chosen mine is a brighter band (and a bar of the accent, drawn once every band is
+		## down); the one under the pointer is a little brighter than the rest.
 		var rock: Color = Color(biome.rock).darkened(0.3 if open else (0.58 if ahead else 0.72))
+		if chosen_one:
+			rock = Color(biome.rock).darkened(0.08).lerp(tone, 0.12)
+		elif hovered:
+			rock = Color(biome.rock).darkened(0.2)
 		var poly := PackedVector2Array()
 		var steps := 14
 		for i in range(steps + 1):
@@ -302,13 +311,10 @@ func _draw_earth() -> void:
 		if open:
 			for i in range(3):
 				_twinkles.append({"at": Vector2(rng.randf_range(SHAFT_X + 40.0, size.x), rng.randf_range(top + 6.0, bottom - 6.0)), "r": 1.8, "color": Color(biome.accent, 0.9), "rate": 1.5, "phase": float(i + index)})
-		var tone: Color = Color(str(mine.get("palette", "c9a26b")))
-		var chosen_one: bool = key == selected
-		var hovered: bool = key == _hover and _choosable(key)
 		if chosen_one or hovered:
-			## Outlined once every band is down (below), or the next band's ragged top covers
-			## the bottom edge of this one.
-			outlines.append([rect, DeepUi.ACCENT if chosen_one else Color(tone, 0.8)])
+			## Barred once every band is down (below), or the next band's ragged top covers the
+			## foot of this one's bar.
+			outlines.append([rect, DeepUi.ACCENT if chosen_one else tone, chosen_one])
 		## The shaft through this stratum: lit if the mine is open, rubble and a lock where the
 		## way down is still shut.
 		var shaft := Rect2(Vector2(SHAFT_X - SHAFT_WIDTH * 0.5, top), Vector2(SHAFT_WIDTH, band_h))
@@ -326,17 +332,20 @@ func _draw_earth() -> void:
 			for i in range(7):
 				canvas.draw_circle(Vector2(SHAFT_X + rng.randf_range(-8, 8), top + 6.0 + float(i) * 5.0), rng.randf_range(3, 5.5), Color("4a4038"))
 		if not open and not ahead:
-			canvas.draw_circle(Vector2(SHAFT_X, (top + bottom) * 0.5), 13.0, Color(0.03, 0.035, 0.05, 0.9))
-			_glyph(canvas, "lock", Vector2(SHAFT_X, (top + bottom) * 0.5), 14.0, DeepUi.DIM)
-		## The mine's numeral and name.
+			_diamond(canvas, Vector2(SHAFT_X, (top + bottom) * 0.5), 14.0, DeepUi.INK)
+			_glyph(canvas, "lock", Vector2(SHAFT_X, (top + bottom) * 0.5), 13.0, DeepUi.DIM)
+		## The mine's numeral, in a leaning diamond of its tint (ink on it once the mine is open),
+		## and its name: the display face in capitals, leaning, over a hard shadow of the tint.
 		var mid: float = (top + bottom) * 0.5
 		var badge := Vector2(SHAFT_X + 44.0, mid)
-		canvas.draw_circle(badge, 15.0, Color(0, 0, 0, 0.35))
-		canvas.draw_arc(badge, 15.0, 0, TAU, 28, Color(tone, 1.0 if open else 0.4), 1.5, true)
 		var lit_name: bool = open or ahead
-		canvas.draw_string(DeepUi.caps_font(), badge + Vector2(-15, 4), numeral(key), HORIZONTAL_ALIGNMENT_CENTER, 30, DeepUi.caps_size(12), Color(tone, 1.0 if open else (0.7 if ahead else 0.45)))
-		var name_x: float = badge.x + 26.0
-		canvas.draw_string(DeepUi.display_font(), Vector2(name_x, mid - 2), str(mine.get("name", key)), HORIZONTAL_ALIGNMENT_LEFT, 230, 19, DeepUi.PAPER if open else (DeepUi.MUTED if ahead else DeepUi.DIM))
+		_diamond(canvas, badge + Vector2(2, 3), 17.0, Color(DeepUi.INK, 0.85))
+		_diamond(canvas, badge, 17.0, tone if open else DeepUi.SLATE_HI.lerp(tone, 0.25 if ahead else 0.1))
+		canvas.draw_string(DeepUi.caps_font(), badge + Vector2(-15, 4), numeral(key), HORIZONTAL_ALIGNMENT_CENTER, 30, DeepUi.caps_size(12),
+			DeepUi.on_field(tone) if open else Color(tone.lightened(0.2), 0.9 if ahead else 0.6))
+		var name_x: float = badge.x + 28.0
+		_lean_string(canvas, DeepUi.display_font(), Vector2(name_x, mid - 1), str(mine.get("name", key)).to_upper(), 20,
+			DeepUi.PAPER if open else (DeepUi.MUTED if ahead else DeepUi.DIM), Color(tone.darkened(0.15), 1.0 if open else (0.5 if ahead else 0.3)), 236.0)
 		var under: String = ("SEALED" if not open else ("BEATEN" if bool(record.get("boss", false)) else "OPEN"))
 		if daily:
 			## Short, to fit beside the longest biome's name: the whole map is today's.
@@ -357,15 +366,11 @@ func _draw_earth() -> void:
 		var chip_size: int = DeepUi.readable(12)
 		var chip_face: Font = DeepUi.text_face(chip_size)
 		var chip := Rect2(Vector2(chip_x, mid - 12), Vector2(maxf(86.0, 35.0 + chip_face.get_string_size(chip_words, HORIZONTAL_ALIGNMENT_LEFT, -1, chip_size).x), 24))
-		var chip_box := StyleBoxFlat.new()
-		chip_box.bg_color = Color(0, 0, 0, 0.38)
-		## A Hazard tier's heavier rock rings its chip in gold.
+		## A leaning strip of ink. A Hazard tier's heavier rock stands it on a bar of gold.
 		var heavier: bool = DeepForge.hazard_carats(mine, hazard) > 0
-		chip_box.border_color = Color(DeepUi.ACCENT, 0.8 if open else 0.3) if heavier else Color(tone, 0.5 if open else 0.2)
-		chip_box.set_border_width_all(1)
-		chip_box.set_corner_radius_all(DeepUi.end_corner(chip.size.y))
-		DeepUi.facet(chip_box)
-		canvas.draw_style_box(chip_box, chip)
+		if heavier:
+			_strip(canvas, Rect2(chip.position + Vector2(-1.0, 3.0), chip.size), Color(DeepUi.ACCENT, 1.0 if open else 0.35))
+		_strip(canvas, chip, DeepUi.INK if open or heavier else Color(DeepUi.INK, 0.6))
 		_glyph(canvas, "gem", chip.position + Vector2(15, 12), 12.0, Color(tone, 1.0 if open else 0.45))
 		canvas.draw_string(chip_face, chip.position + Vector2(25, 12 + chip_size * 0.36), chip_words, HORIZONTAL_ALIGNMENT_LEFT, chip.size.x - 28.0, chip_size, (DeepUi.ACCENT_HI if heavier else DeepUi.PAPER) if open else DeepUi.DIM)
 		_hotspots.append({"at": chip.get_center(), "radius": 30.0, "text": _carat_tip(key)})
@@ -384,13 +389,12 @@ func _draw_earth() -> void:
 		if chosen_one:
 			_cage = Vector2(SHAFT_X, top + 4.0)
 	for line in outlines:
-		var outline := StyleBoxFlat.new()
-		outline.draw_center = false
-		outline.border_color = line[1]
-		outline.set_border_width_all(2)
-		outline.set_corner_radius_all(6)
-		DeepUi.facet(outline)
-		canvas.draw_style_box(outline, (line[0] as Rect2).grow_individual(-3, -1, -3, -1))
+		## A hard bar down each end of the band: the accent, heavier, for the chosen mine; the
+		## mine's own tint for the one under the pointer.
+		var band: Rect2 = line[0]
+		var bar_w: float = 8.0 if bool(line[2]) else 4.0
+		canvas.draw_rect(Rect2(band.position + Vector2(0, -2.0), Vector2(bar_w, band.size.y + 6.0)), line[1])
+		canvas.draw_rect(Rect2(Vector2(band.end.x - bar_w, band.position.y - 2.0), Vector2(bar_w, band.size.y + 6.0)), line[1])
 	if daily:
 		## The rest of the day's route: a dashed line of light down the shaft below the
 		## strata today's digs have reached.
@@ -408,8 +412,41 @@ func _draw_earth() -> void:
 	var home := _home
 	canvas.draw_colored_polygon(PackedVector2Array([home + Vector2(-46, 0), home + Vector2(-46, -34), home + Vector2(0, -62), home + Vector2(46, -34), home + Vector2(46, 0)]), Color("241c16"))
 	canvas.draw_rect(Rect2(home + Vector2(22, -64), Vector2(10, 22)), Color("241c16"))
-	canvas.draw_string(DeepUi.caps_font(), home + Vector2(60, -10), "THE WORKSHOP", HORIZONTAL_ALIGNMENT_LEFT, -1, DeepUi.caps_size(12), DeepUi.ACCENT)
+	var shop_size: int = DeepUi.caps_size(12)
+	var shop_w: float = DeepUi.caps_font().get_string_size("THE WORKSHOP", HORIZONTAL_ALIGNMENT_LEFT, -1, shop_size).x
+	_strip(canvas, Rect2(home + Vector2(54, -25), Vector2(shop_w + 20.0, 20.0)), DeepUi.INK)
+	canvas.draw_string(DeepUi.caps_font(), home + Vector2(64, -10), "THE WORKSHOP", HORIZONTAL_ALIGNMENT_LEFT, -1, shop_size, DeepUi.ACCENT)
 	queue_redraw()
+
+func _strip(canvas: CanvasItem, rect: Rect2, fill: Color, lean_by: float = -1.0) -> void:
+	## A leaning strip: `rect` with its top slid right and its foot left, by `lean_by` in all
+	## (a third of its height unless told).
+	if rect.size.x < 1.0 or rect.size.y < 1.0:
+		return
+	var by: float = (rect.size.y * 0.32 if lean_by < 0.0 else lean_by) * 0.5
+	canvas.draw_colored_polygon(PackedVector2Array([rect.position + Vector2(by, 0), Vector2(rect.end.x + by, rect.position.y),
+		rect.end - Vector2(by, 0), Vector2(rect.position.x - by, rect.end.y)]), fill)
+
+static func diamond_points(centre: Vector2, half: float) -> PackedVector2Array:
+	## A leaning diamond: its top set right of its foot, as every Facet mark leans.
+	var by: float = half * 0.28
+	return PackedVector2Array([centre + Vector2(by, -half), centre + Vector2(half, 0), centre + Vector2(-by, half), centre + Vector2(-half, 0)])
+
+func _diamond(canvas: CanvasItem, centre: Vector2, half: float, fill: Color, rim: Color = Color(0, 0, 0, 0), rim_width: float = 2.0) -> void:
+	## A leaning diamond, flat, with a hard rim of `rim` round it when one is given.
+	if rim.a > 0.0:
+		canvas.draw_colored_polygon(diamond_points(centre, half + rim_width), rim)
+	canvas.draw_colored_polygon(diamond_points(centre, half), fill)
+
+func _lean_string(canvas: CanvasItem, font: Font, at: Vector2, text: String, px: int, color: Color, shade: Color = Color(0, 0, 0, 0), width: float = -1.0) -> void:
+	## Words the Facet way, drawn by hand: leaning from their baseline at `at`, over a hard
+	## shadow of `shade` set down and right.
+	canvas.draw_set_transform_matrix(Transform2D(Vector2(1, 0), Vector2(-DeepUi.LEAN_NAME, 1), at))
+	if shade.a > 0.0:
+		var depth: float = maxf(2.0, roundf(float(px) * 0.085))
+		canvas.draw_string(font, Vector2(depth, depth), text, HORIZONTAL_ALIGNMENT_LEFT, width, px, shade)
+	canvas.draw_string(font, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, width, px, color)
+	canvas.draw_set_transform_matrix(Transform2D.IDENTITY)
 
 static func mastery(of: Dictionary, mine_key: String) -> Dictionary:
 	## The mastery diamond (K3): the delver going down, in the Birthstone they wear, against this
@@ -439,14 +476,14 @@ static func mastered_in(of: Dictionary, character_key: String, key: String) -> S
 
 static func draw_mastery(canvas: CanvasItem, centre: Vector2, half: float, tint: Color, won: bool) -> void:
 	## One cut diamond: filled in the stone's color once mastered, an empty setting until then.
-	var cut := PackedVector2Array([centre + Vector2(0, -half), centre + Vector2(half, 0), centre + Vector2(0, half), centre + Vector2(-half, 0)])
+	## The Facet look: a leaning diamond, flat, with a hard rim: lit in the stone's color under a
+	## pale rim once won, ink under a quiet one until then.
 	if won:
-		canvas.draw_colored_polygon(cut, tint.lightened(0.15))
-		cut.append(cut[0])
-		canvas.draw_polyline(cut, tint.lightened(0.55), 1.5, true)
+		canvas.draw_colored_polygon(diamond_points(centre, half + 1.5), tint.lightened(0.6))
+		canvas.draw_colored_polygon(diamond_points(centre, half), tint.lightened(0.15))
 	else:
-		cut.append(cut[0])
-		canvas.draw_polyline(cut, Color(DeepUi.LINE_HI, 0.85), 1.2, true)
+		canvas.draw_colored_polygon(diamond_points(centre, half + 1.5), DeepUi.LINE_HI)
+		canvas.draw_colored_polygon(diamond_points(centre, half), DeepUi.INK)
 
 class MasteryMark extends Control:
 	## The diamond as a control, for rows laid out by containers (the phone's mine list).
@@ -469,18 +506,20 @@ func _draw_track(canvas: CanvasItem, key: String, record: Dictionary, at: Vector
 	var deepest: int = int(record.get("deepest", 0))
 	var beaten: Array = record.get("wardens", [])
 	var line_y: float = at.y - 4.0
-	canvas.draw_rect(Rect2(Vector2(at.x, line_y - 3), Vector2(width, 6)), Color(0, 0, 0, 0.5))
+	## A hard bar of ink, leaning at its ends, lit in the accent as far as the player has been.
+	_strip(canvas, Rect2(Vector2(at.x, line_y - 4), Vector2(width, 8)), DeepUi.INK, 5.0)
 	if bottom <= 0:
 		var reach: float = clampf(float(deepest) / 64.0, 0.0, 1.0)
 		if deepest > 0:
-			canvas.draw_rect(Rect2(Vector2(at.x, line_y - 3), Vector2(width * reach, 6)), Color(DeepUi.ACCENT, 0.85))
+			_strip(canvas, Rect2(Vector2(at.x, line_y - 4), Vector2(width * reach, 8)), DeepUi.ACCENT, 5.0)
 		canvas.draw_string(DeepUi.text_face(DeepUi.readable(11)), Vector2(at.x, at.y + 16), "Endless  ·  deepest %d  ·  a Warden every %d" % [deepest, DeepDescent.warden_every(mine)], HORIZONTAL_ALIGNMENT_LEFT, width + 60.0, DeepUi.readable(11), DeepUi.MUTED)
 		if deepest > 0:
 			_lanterns.append(Vector2(at.x + width * reach, line_y) if chosen_one else Vector2(-1, -1))
 		return
 	var lit: float = clampf(float(deepest) / float(bottom), 0.0, 1.0)
 	if deepest > 0:
-		canvas.draw_rect(Rect2(Vector2(at.x, line_y - 3), Vector2(width * lit, 6)), Color(DeepUi.ACCENT, 0.9))
+		_strip(canvas, Rect2(Vector2(at.x, line_y - 4), Vector2(width * lit, 8)), DeepUi.ACCENT, 5.0)
+		_strip(canvas, Rect2(Vector2(at.x + 1.5, line_y - 4), Vector2(maxf(0.0, width * lit - 1.0), 2.5)), DeepUi.ACCENT_HI, 1.5)
 		if chosen_one:
 			_lanterns.append(Vector2(at.x + width * lit, line_y))
 	var crowns: Array = mine.get("warden_depths", []).duplicate()
@@ -531,14 +570,16 @@ func _draw_track(canvas: CanvasItem, key: String, record: Dictionary, at: Vector
 				else "%s already travels with you." % DeepContent.character_title(lapidary))
 			_hotspots.append({"at": spot, "radius": face_r, "text": "Depth %d: %s%s. %s%s" % [depth, who, " (beaten)" if won else "", joins, pays]})
 			continue
-		canvas.draw_circle(spot, radius, Color(0.05, 0.05, 0.07))
-		canvas.draw_arc(spot, radius, 0, TAU, 24, DeepUi.ACCENT if won else DeepUi.BAD, 2.0, true)
-		_glyph(canvas, "crown", spot, radius * 1.2, DeepUi.ACCENT if won else DeepUi.BAD)
-		if won and not boss and not daily:
-			var tick := spot + Vector2(radius * 0.85, -radius * 0.85)
-			canvas.draw_circle(tick, 6.0, DeepUi.GOOD)
-			canvas.draw_arc(tick, 6.0, 0, TAU, 16, Color(0.03, 0.035, 0.05), 1.5, true)
-			_glyph(canvas, "check", tick, 8.0, Color(0.03, 0.035, 0.05))
+		## A crown is a leaning diamond: ink under a coral rim with a coral crown while it stands,
+		## gold with ink on it once it has fallen. A Warden fallen (and so paid) wears a tick where
+		## its crown was; the bottom keeps its crown.
+		var half: float = radius + 3.0
+		if won:
+			_diamond(canvas, spot, half, DeepUi.ACCENT_HI, DeepUi.INK, 2.0)
+			_glyph(canvas, "crown" if boss or daily else "check", spot, radius * 1.15, DeepUi.INK)
+		else:
+			_diamond(canvas, spot, half - 2.0, DeepUi.INK, DeepUi.BAD, 2.0)
+			_glyph(canvas, "crown", spot, radius * 1.15, DeepUi.BAD)
 		_hotspots.append({"at": spot, "radius": radius, "text": "Depth %d: %s%s%s" % [depth, who, " (beaten)" if won else "", pays]})
 	var wardens_won: int = beaten.size()
 	canvas.draw_string(DeepUi.text_face(DeepUi.readable(11)), Vector2(at.x, at.y + 16), "deepest %d of %d  ·  %d of %d crowns" % [deepest, bottom, mini(wardens_won, crowns.size()), crowns.size()],
@@ -560,13 +601,8 @@ func _purse_tag(canvas: CanvasItem, centre: Vector2, gold: int, tip: String) -> 
 	var face: Font = DeepUi.text_face(text_size)
 	var width: float = face.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, text_size).x + 28.0
 	var rect := Rect2(centre - Vector2(width, 16.0) * 0.5, Vector2(width, 16.0))
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color(0.03, 0.035, 0.05, 0.88)
-	box.border_color = Color(DeepUi.ACCENT, 0.85)
-	box.set_border_width_all(1)
-	box.set_corner_radius_all(DeepUi.end_corner(rect.size.y))
-	DeepUi.facet(box)
-	canvas.draw_style_box(box, rect)
+	## A leaning strip of ink, the coin and the sum in gold on it.
+	_strip(canvas, rect.grow_individual(1.0, 1.0, 1.0, 1.0), DeepUi.INK)
 	_glyph(canvas, "coin", rect.position + Vector2(11.0, rect.size.y * 0.5), 10.0, DeepUi.ACCENT)
 	canvas.draw_string(face, rect.position + Vector2(19.0, rect.size.y * 0.5 + text_size * 0.36), words, HORIZONTAL_ALIGNMENT_LEFT, -1, text_size, DeepUi.ACCENT_HI)
 	_hotspots.append({"rect": rect, "text": tip})
@@ -605,8 +641,10 @@ func _draw_hazard_gauge(canvas: CanvasItem, surface_y: float) -> void:
 	var adds: Dictionary = DeepContent.hazard_tier(hazard)
 	var head: String = "HAZARD %d" % hazard if hazard > 0 else "NO HAZARD"
 	var font: Font = DeepUi.caps_font()
-	canvas.draw_string(font, Vector2(left, label_y), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, DeepUi.BAD if hazard > 0 else DeepUi.MUTED)
-	var head_w: float = font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	## The tier on a leaning strip: coral with ink on it once a tier is picked, slate until then.
+	var head_w: float = font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 16.0
+	_strip(canvas, Rect2(Vector2(left - 2.0, label_y - 15.0), Vector2(head_w + 2.0, 20.0)), DeepUi.BAD if hazard > 0 else DeepUi.SLATE_HI)
+	canvas.draw_string(font, Vector2(left + 7.0, label_y), head, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, DeepUi.INK if hazard > 0 else DeepUi.MUTED)
 	var said: String = "The ordinary map. Pick a tier to make it harder."
 	if hazard > 0:
 		said = str(adds.get("name", "")) + (", and %d more" % (hazard - 1) if hazard > 1 else "")
@@ -619,27 +657,23 @@ func _draw_hazard_gauge(canvas: CanvasItem, surface_y: float) -> void:
 		var on: bool = tier == hazard
 		var lit: bool = tier > 0 and tier <= hazard
 		var hover: bool = tier == _pip_hover and _pickable(tier)
-		var r: float = 7.5 if tier % 5 == 0 and tier > 0 else 6.0
-		if on:
-			canvas.draw_texture_rect(DeepUi.glow_texture(), Rect2(centre - Vector2(18, 18), Vector2(36, 36)), false, Color(DeepUi.BAD if tier > 0 else DeepUi.MUTED, 0.55))
+		var r: float = 8.0 if tier % 5 == 0 and tier > 0 else 6.5
+		## Every pip is a leaning diamond with a hard rim. The party's tier is filled and rimmed
+		## in paper, the tiers under it are filled darker, the rest are ink in a coral rim, and a
+		## tier not open (or not everyone's) is ink in a quiet one.
 		var edge: Color = DeepUi.BAD if tier > 0 else DeepUi.MUTED
 		if not open or not within:
-			edge = Color(DeepUi.DIM, 0.6)
+			edge = DeepUi.LINE
 		if hover:
 			edge = edge.lightened(0.35)
-		var fill: Color = Color(0.04, 0.05, 0.08, 0.85)
+		var fill: Color = DeepUi.INK
 		if on:
 			fill = DeepUi.BAD if tier > 0 else DeepUi.MUTED
+			edge = DeepUi.PAPER
+			r += 1.5
 		elif lit:
-			fill = Color(DeepUi.BAD, 0.35)
-		if tier == 0:
-			canvas.draw_circle(centre, r, fill)
-			canvas.draw_arc(centre, r, 0, TAU, 20, edge, 1.5, true)
-		else:
-			var shape := PackedVector2Array([centre + Vector2(0, -r), centre + Vector2(r, 0), centre + Vector2(0, r), centre + Vector2(-r, 0)])
-			canvas.draw_colored_polygon(shape, fill)
-			shape.append(shape[0])
-			canvas.draw_polyline(shape, edge, 1.5, true)
+			fill = DeepUi.BAD.darkened(0.45)
+		_diamond(canvas, centre, r, fill, edge, 2.0)
 		var hit := Rect2(centre - Vector2(step * 0.5, 12.0), Vector2(step, 24.0))
 		_pips.append({"rect": hit, "tier": tier})
 		_hotspots.append({"rect": hit, "text": _pip_tip(tier, open, within)})

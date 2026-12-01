@@ -387,8 +387,16 @@ func _build() -> void:
 		_block.queue_free()
 	_slot_boxes.clear()
 	var tone: Color = Color(spec.get("tone", DeepUi.ACCENT))
+	## The sheet in the Poster look (the kit's ink plate): opaque ink, its ends leaning, a hard
+	## shadow in the room's own shade; its name stands on a dotted field of that color at its head.
 	_block = PanelContainer.new()
-	_block.add_theme_stylebox_override("panel", DeepUi.ledger(DeepUi.LEDGER_FILL, tone, 14, int(DeepUi.pt(6)) if DeepUi.phone else 18, 3, 5))
+	var pad: float = DeepUi.pt(6) if DeepUi.phone else 18.0
+	var room := DeepUi.plate_style(tone, pad, DeepUi.pt(5) if DeepUi.phone else 10.0)
+	room.content_margin_left = pad + (DeepUi.pt(4) if DeepUi.phone else 12.0)
+	room.content_margin_right = room.content_margin_left
+	room.content_margin_top = pad + (DeepUi.pt(1) if DeepUi.phone else -2.0)
+	room.content_margin_bottom = pad
+	_block.add_theme_stylebox_override("panel", room)
 	_block.mouse_filter = Control.MOUSE_FILTER_STOP
 	## On the phone it is as wide as the room left of the bag allows (up to 420 points), so its
 	## words take fewer lines: at 318 it stood taller than the room and over the rail's rings it
@@ -401,11 +409,26 @@ func _build() -> void:
 	add_child(_block)
 	var box := DeepUi.vbox(_block, int(DeepUi.pt(3)) if DeepUi.phone else 12)
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	var head := DeepUi.hbox(box, 10)
+	## Its name: a Facet name in ink (or paper, on a dark color) on a leaning field of the
+	## room's color, its mark beside it.
+	var band := PanelContainer.new()
+	var family: Dictionary = DeepUi.family(tone)
+	var band_pad := DeepUi.poster_box(tone, family.shadow, DeepUi.pt(3) if DeepUi.phone else 6.0, DeepUi.pt(5) if DeepUi.phone else 12.0, 0.0)
+	band_pad.dots = true
+	band_pad.content_margin_left = DeepUi.pt(12) if DeepUi.phone else 26.0
+	band_pad.content_margin_right = band_pad.content_margin_left
+	band_pad.content_margin_top = DeepUi.pt(2) if DeepUi.phone else 6.0
+	band_pad.content_margin_bottom = band_pad.content_margin_top
+	band.add_theme_stylebox_override("panel", band_pad)
+	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	band.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(band)
+	var ink: Color = DeepUi.on_field(tone)
+	var head := DeepUi.hbox(band, 10)
 	head.alignment = BoxContainer.ALIGNMENT_CENTER
 	if not str(spec.get("glyph", "")).is_empty():
-		DeepUi.icon(head, str(spec.glyph), DeepUi.glyph_px(15) if DeepUi.phone else 24.0, tone).size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var title := DeepUi.title(head, str(spec.get("title", "")), 19 if DeepUi.phone else 22, DeepUi.PAPER)
+		DeepUi.icon(head, str(spec.glyph), DeepUi.glyph_px(15) if DeepUi.phone else 24.0, ink).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var title := DeepUi.facet_name(head, str(spec.get("title", "")), 19 if DeepUi.phone else 22, ink, Color(DeepUi.PAPER if ink == DeepUi.INK else DeepUi.INK, 0.55))
 	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	if not str(spec.get("text", "")).is_empty():
 		var words := DeepUi.wrap(box, str(spec.text), 12 if DeepUi.phone else 13, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER, wide - DeepUi.pt(22) if DeepUi.phone else 440.0)
@@ -450,12 +473,14 @@ func _build() -> void:
 	if chisel.is_empty():
 		var buttons := DeepUi.hbox(box, 12)
 		buttons.alignment = BoxContainer.ALIGNMENT_CENTER
-		var never := DeepUi.icon_button(buttons, "cross_out", "Never mind", cancel, 13 if DeepUi.phone else 14, DeepUi.MUTED)
-		DeepUi.ledger_button(never, DeepUi.SLATE_LOW, DeepUi.LEDGER_LINE, 9, DeepUi.MUTED)
-		never.custom_minimum_size = Vector2(0, DeepUi.pt(36) if DeepUi.phone else 40.0)
-		_confirm = DeepUi.primary(buttons, str(spec.get("confirm_glyph", "check")), str(spec.get("confirm", "Do it")), _do, 14 if DeepUi.phone else 16, tone)
-		DeepUi.ledger_primary(_confirm, tone)
-		_confirm.custom_minimum_size = Vector2(DeepUi.pt(130), DeepUi.pt(36)) if DeepUi.phone else Vector2(180, 40)
+		## The way back a quiet slab, the deed the one green action (the Poster's rule).
+		var never := DeepUi.quiet_button(buttons, "cross_out", "Never mind", cancel, false, 13 if DeepUi.phone else 15)
+		never.name = "NeverMind"
+		never.custom_minimum_size = Vector2(0, DeepUi.pt(DeepUi.FINGER_LEAST) if DeepUi.phone else 48.0)
+		DeepUi.voice(never, "ui_back")
+		_confirm = DeepUi.primary(buttons, str(spec.get("confirm_glyph", "check")), str(spec.get("confirm", "Do it")), _do, 14 if DeepUi.phone else 17)
+		_confirm.name = "DoIt"
+		_confirm.custom_minimum_size = Vector2(DeepUi.pt(130), DeepUi.pt(DeepUi.FINGER_LEAST)) if DeepUi.phone else Vector2(200, 48)
 		_confirm.disabled = payload().is_empty() or not str(spec.get("blocked", "")).is_empty() or not hp_short.is_empty()
 		_confirm.mouse_entered.connect(func() -> void: hp_preview.emit(_hp_cost()))
 		_confirm.mouse_exited.connect(func() -> void: hp_preview.emit(0))
@@ -612,7 +637,14 @@ func _slot(parent: Control, slot: Dictionary, tone: Color) -> void:
 		return data is Dictionary and str(data.get("kind", "")) == kind and eligible(kind).has(str(data.get(wanted, ""))),
 		func(_at: Vector2, data: Variant) -> void: take(kind, str(data.get(wanted, ""))))
 	var capsule := PanelContainer.new()
-	capsule.add_theme_stylebox_override("panel", DeepUi.capsule(capsule, DeepUi.LEDGER_SHADOW, tone if not item.is_empty() else DeepUi.LEDGER_LINE, 2, 16, 2))
+	var tag := DeepUi.poster_box(DeepUi.SLATE, Color(0, 0, 0, 0), 0.0, 6.0, 0.0)
+	tag.line = tone if not item.is_empty() else Color(0, 0, 0, 0)
+	tag.line_width = 2.0
+	tag.content_margin_left = 16
+	tag.content_margin_right = 16
+	tag.content_margin_top = 3
+	tag.content_margin_bottom = 3
+	capsule.add_theme_stylebox_override("panel", tag)
 	capsule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	capsule.custom_minimum_size.x = SLOT_EDGE + 24.0
 	capsule.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -722,7 +754,7 @@ func _extras(tone: Color) -> void:
 			for key in keys:
 				var inclusion: Dictionary = DeepContent.inclusion(str(key))
 				var pick := PanelContainer.new()
-				pick.add_theme_stylebox_override("panel", DeepUi.ledger(Color(DeepUi.INFO, 0.25) if str(key) == chosen else DeepUi.SLATE_LOW, DeepUi.INFO if str(key) == chosen else DeepUi.LEDGER_LINE, 6, 6, 2, 0))
+				pick.add_theme_stylebox_override("panel", pick_box(str(key) == chosen, DeepUi.INFO, 6.0))
 				pick.mouse_filter = Control.MOUSE_FILTER_STOP
 				pick.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 				pick.tooltip_text = str(inclusion.get("text", ""))
@@ -762,7 +794,7 @@ func _extras(tone: Color) -> void:
 			if _confirm != null and is_instance_valid(_confirm):
 				_confirm.disabled = payload().is_empty())
 		var top := DeepUi.icon_button(row, "rise", "Max", func() -> void: slider.value = most, 12, DeepUi.ORE)
-		DeepUi.ledger_button(top, DeepUi.SLATE_LOW, DeepUi.LEDGER_LINE, 6)
+		slab_keys(top, false, DeepUi.ORE)
 
 func _face_count(tone: Color) -> void:
 	## Faces chosen several at a time: how many of the most, and each one chosen as a chip naming
@@ -790,7 +822,7 @@ func _face_count(tone: Color) -> void:
 			continue
 		var face: Dictionary = list[at]
 		var chip := PanelContainer.new()
-		chip.add_theme_stylebox_override("panel", DeepUi.capsule(chip, Color(tone, 0.18), tone, 2, 8, 2))
+		chip.add_theme_stylebox_override("panel", DeepUi.capsule(chip, DeepUi.SLATE_LOW.lerp(tone, 0.22), tone, 2, 8, 2))
 		chip.mouse_filter = Control.MOUSE_FILTER_STOP
 		chip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		chip.tooltip_text = "Click to put it back"
@@ -878,7 +910,7 @@ func _lay_faces() -> void:
 		var value: int = int(group.value)
 		var lit: bool = indices.has(chosen) or indices.any(func(i: Variant) -> bool: return chosen_here.has(int(i)))
 		var pick := PanelContainer.new()
-		pick.add_theme_stylebox_override("panel", DeepUi.ledger(Color(tone, 0.25) if lit else DeepUi.SLATE_LOW, tone if lit else DeepUi.LEDGER_LINE, 6, int(FACE_PAD), 2, 0))
+		pick.add_theme_stylebox_override("panel", pick_box(lit, tone, float(int(FACE_PAD))))
 		pick.mouse_filter = Control.MOUSE_FILTER_STOP
 		pick.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		pick.set_meta("faces", indices)
@@ -1094,7 +1126,7 @@ func _chisel_switch(tone: Color) -> void:
 			DeepAudio.play("ui_toggle", {"volume": 0.6})
 			extras["way"] = to
 			_build(), 13 if DeepUi.phone else 14, tone if on else DeepUi.MUTED)
-		DeepUi.ledger_button(button, Color(tone, 0.22) if on else DeepUi.SLATE_LOW, tone if on else DeepUi.LEDGER_LINE, 8, DeepUi.PAPER if on else DeepUi.MUTED)
+		slab_keys(button, on, tone)
 		button.custom_minimum_size = Vector2(DeepUi.pt(84), DeepUi.pt(30)) if DeepUi.phone else Vector2(120, 36)
 	## The phone says what a tap does beside the keys, in a short room; the desk under them.
 	if DeepUi.phone:
@@ -1169,7 +1201,7 @@ class ChiselMeter extends Control:
 				draw_colored_polygon(shape, Color(hue, 0.85))
 				draw_polyline(rim, DeepUi.PAPER, 1.5, true)
 			else:
-				draw_colored_polygon(shape, Color(hue, 0.12))
+				draw_colored_polygon(shape, DeepUi.INK.lerp(hue, 0.16))
 				draw_polyline(rim, Color(hue, 0.55), 1.0, true)
 
 class SlotRing extends Control:
@@ -1186,7 +1218,7 @@ class SlotRing extends Control:
 	func _draw() -> void:
 		var centre := size * 0.5
 		var radius: float = minf(size.x, size.y) * 0.47
-		draw_circle(centre, radius, Color(tone, 0.12 if filled else 0.05))
+		draw_circle(centre, radius, DeepUi.INK.lerp(tone, 0.12 if filled else 0.05))
 		if filled:
 			draw_arc(centre, radius, 0.0, TAU, 64, tone, 3.0, true)
 			draw_arc(centre, radius * 0.86, 0.0, TAU, 64, Color(tone, 0.3), 1.0, true)
@@ -1194,3 +1226,25 @@ class SlotRing extends Control:
 		for arc in range(10):
 			var angle: float = TAU * float(arc) / 10.0
 			draw_arc(centre, radius, angle, angle + TAU / 16.0, 10, Color(tone, 0.6), 2.5, true)
+
+static func pick_box(lit: bool, tone: Color, pad: float) -> StyleBox:
+	## A face, an inclusion or a way to pick on the sheet: the Poster's slate slab, lifted on a hard
+	## shadow and outlined in its tone when chosen (verify-b, November 30, 2026: the old ledger tile).
+	var box: DeepUi.PosterBox = DeepUi.poster_box(DeepUi.SLATE_HI if lit else DeepUi.SLATE_LO, DeepUi.family(tone).shadow if lit else Color(0, 0, 0, 0), 4.0 if lit else 0.0, 4.0, pad)
+	if lit:
+		box.line = tone
+		box.line_width = 2.0
+	return box
+
+static func slab_keys(button: Button, on: bool, tone: Color) -> void:
+	## A small key on the sheet (Max, Raise, Lower) on the Poster's slabs: slate, lighter under the
+	## pointer, outlined in its tone while it is the one set, the paper ring for the focus.
+	for state in ["normal", "disabled"]:
+		button.add_theme_stylebox_override(state, pick_box(on, tone, 8.0))
+	for state in ["hover", "pressed", "hover_pressed"]:
+		var hot: DeepUi.PosterBox = pick_box(on, tone, 8.0)
+		hot.fill = DeepUi.LINE if not on else hot.fill
+		button.add_theme_stylebox_override(state, hot)
+	button.add_theme_stylebox_override("focus", DeepUi.focus_box(4.0))
+	button.add_theme_color_override("font_color", DeepUi.PAPER if on else DeepUi.MUTED)
+	button.add_theme_color_override("font_hover_color", DeepUi.PAPER)

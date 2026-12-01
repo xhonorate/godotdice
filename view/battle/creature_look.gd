@@ -398,6 +398,94 @@ class Pips extends Control:
 			var at := Vector2(float(i % PER_LINE) * (DOT + GAP), float(i / PER_LINE) * (DOT + GAP)) + Vector2.ONE * DOT * 0.5
 			draw_circle(at, DOT * 0.5, tone, true, -1.0, true)
 
+class FaceDice extends Pips:
+	## A move's share of its die as the Poster ledger draws it (lane foes, November 27, 2026; the
+	## mockup's `faces`): one small face a face of the die that carries it, each in the face's
+	## own paint with its mark, as the die wears it, a hard ink shadow under it. The one the die
+	## shows now (`ring_at`, -1 for none) is ringed in gold with a gold pointer over it. It is a
+	## Pips (its `count` is what is read), drawn as faces.
+	const FACE_INK := Color("f2ead8")
+	const DUD_INK := Color("1c2232")
+	var mark_name: String = ""
+	## The mark's picture, handed in by whoever makes it (`small_faces`): an inner class cannot
+	## call this script's statics by name.
+	var texture: Texture2D = null
+	var kind: String = "attack"
+	var edge: float = 26.0
+	var gap: float = 6.0
+	var per_line: int = 6
+	var ring_at: int = -1:
+		set(value):
+			if value != ring_at:
+				ring_at = value
+				queue_redraw()
+	## The room kept over the faces for the gold pointer (none on the phone's tight rows).
+	var room: float = 0.0
+	func _init(faces: int, color: Color, mark_key: String = "", move_kind: String = "attack", big: float = 26.0, pointer: bool = true) -> void:
+		super(faces, color)
+		mark_name = mark_key
+		kind = move_kind if FACE.has(move_kind) else "attack"
+		## Three faces or fewer at their full size; more step down, six to a line.
+		edge = big if faces <= 3 else (big * 0.78 if faces <= 5 else big * 0.6)
+		gap = maxf(2.0, roundf(edge * 0.22))
+		var across: int = mini(count, per_line)
+		var lines: int = ceili(float(count) / float(per_line))
+		room = roundf(edge * 0.42) if pointer else 0.0
+		custom_minimum_size = Vector2(float(across) * edge + float(maxi(0, across - 1)) * gap + 3.0, float(lines) * edge + float(maxi(0, lines - 1)) * gap + room + 3.0)
+		size = custom_minimum_size
+		update_minimum_size()
+	func _draw() -> void:
+		var paint: Color = FACE.get(kind, FACE.attack)
+		var ink: Color = DUD_INK if kind == "dud" else FACE_INK
+		var shade: float = maxf(2.0, roundf(edge * 0.1))
+		for i in range(count):
+			var at := Vector2(float(i % per_line) * (edge + gap), room + float(i / per_line) * (edge + gap))
+			var box := Rect2(at, Vector2(edge, edge))
+			var face := StyleBoxFlat.new()
+			face.set_corner_radius_all(maxi(2, int(edge * 0.22)))
+			face.bg_color = DeepUi.INK_DEEP
+			draw_style_box(face, Rect2(box.position + Vector2(shade, shade), box.size))
+			face.bg_color = paint
+			face.border_color = paint.darkened(0.3)
+			face.border_width_bottom = int(shade)
+			draw_style_box(face, box)
+			if texture != null:
+				draw_texture_rect(texture, box.grow(-edge * 0.16), false, ink)
+			if i == ring_at:
+				## The face the die shows: a gold ring with an ink gap, a gold pointer over it.
+				var ring := StyleBoxFlat.new()
+				ring.draw_center = false
+				ring.set_corner_radius_all(maxi(3, int(edge * 0.3)))
+				ring.border_color = DeepUi.GOLD_HI
+				ring.set_border_width_all(maxi(2, int(edge * 0.09)))
+				draw_style_box(ring, box.grow(maxf(2.0, edge * 0.12)))
+				if room > 0.0:
+					var w: float = edge * 0.5
+					var tip_y: float = box.position.y - maxf(3.0, edge * 0.14)
+					draw_colored_polygon(PackedVector2Array([Vector2(box.get_center().x - w * 0.5, tip_y - room * 0.5), Vector2(box.get_center().x + w * 0.5, tip_y - room * 0.5), Vector2(box.get_center().x, tip_y)]), DeepUi.GOLD_HI)
+
+static func small_faces(faces: int, mark_key: String, kind: String, edge: float, pointer: bool = true) -> FaceDice:
+	## A move's faces as small faces of its die, its mark's picture handed in.
+	var dice := FaceDice.new(faces, ink(kind), mark_key, kind, edge, pointer)
+	dice.texture = mark_texture(mark_key) if not mark_key.is_empty() else null
+	return dice
+
+static func set_shown(box: Control, ring: bool) -> void:
+	## Rings (or not) the first face of a row's move: the face its die shows now.
+	if box == null or not is_instance_valid(box):
+		return
+	for node in box.find_children("*", "Control", true, false):
+		if node is FaceDice:
+			(node as FaceDice).ring_at = 0 if ring else -1
+
+## The Poster ledger's rows (`row` with `opts.poster`): the name in the display face, the words
+## in muted text under it, the faces at the right of the name's line. Desk pixels.
+const POSTER_NAME: int = 22
+const POSTER_WORDS: int = 15
+const POSTER_MARK: float = 20.0
+const POSTER_FACE: float = 24.0
+const POSTER_FACE_DENSE: float = 16.0
+
 static func row_style(kind: String, lit: bool, dense: bool = false, idle: Color = Color(0, 0, 0, 0)) -> StyleBoxFlat:
 	## A move's row: a rule in its kind's ink down its left edge, lit with a wash of the colour of
 	## a blow, else `idle` (the close look's rows wear the faintest fill).
@@ -506,6 +594,108 @@ static func row(parent: Node, foe: Dictionary, move: Dictionary, pips: int, face
 			aside.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return box
 
+static func poster_style(kind: String, lit: bool, dense: bool = false) -> StyleBoxFlat:
+	## A Poster ledger row's box: no fill but a lit row's wash, and its kind's ink kept as its
+	## border colour (with no width: the row's rule is painted, `poster_paint`). Its margins hold
+	## the row off the rule over it.
+	var style := StyleBoxFlat.new()
+	style.bg_color = LIT if lit else Color(0, 0, 0, 0)
+	style.border_color = ink(kind)
+	var phone: bool = DeepUi.phone
+	style.content_margin_left = 4 if lit else 0
+	style.content_margin_right = 0
+	style.content_margin_top = 3 if dense or phone else 9
+	style.content_margin_bottom = 3 if dense or phone else 10
+	return style
+
+static func poster_paint(box: Control) -> void:
+	## Over the row's box: a hairline of slate along its top (the mockup's rule between moves),
+	## and while it is lit a bar of its kind's colour down its left edge.
+	box.draw_rect(Rect2(0, 0, box.size.x, 1.0 if not DeepUi.phone else DeepUi.pt(0.5)), DeepUi.SLATE_HI)
+	var flat: StyleBoxFlat = box.get_theme_stylebox("panel") as StyleBoxFlat
+	if flat != null and flat.bg_color.a > 0.05:
+		box.draw_rect(Rect2(0, 1, DeepUi.pt(1.5) if DeepUi.phone else 3.0, box.size.y - 1.0), flat.border_color)
+
+static func poster_row(parent: Node, foe: Dictionary, move: Dictionary, pips: int, note: String = "", dense: bool = false, lit: bool = false, width: float = 0.0) -> PanelContainer:
+	## One move as the Poster ledger reads it (the mockup's `move`): its mark in its kind's ink
+	## (a blow's in the colour of harm), its name in the display face, and at the right of that
+	## line its faces as small faces of its die (or when it comes, for a move on no face); its
+	## words under them in muted text, keywords explained on hover. `dense`: one line a move,
+	## the name in bold before the words, smaller faces.
+	var kind: String = kind_of(move)
+	var box := PanelContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_PASS
+	box.add_theme_stylebox_override("panel", poster_style(kind, lit, dense))
+	box.set_meta("move", str(move.get("name", "")))
+	box.set_meta("kind", kind)
+	box.set_meta("dense", dense)
+	box.set_meta("idle", Color(0, 0, 0, 0))
+	box.set_meta("poster", true)
+	box.draw.connect(func() -> void: poster_paint(box))
+	parent.add_child(box)
+	var stack := DeepUi.vbox(box, 4)
+	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var top := DeepUi.hbox(stack, 8)
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tint: Color = DeepUi.DANGER if kind == "attack" else ink(kind)
+	var mark_edge: float = 16.0 if dense else POSTER_MARK
+	var marked := mark(top, str(move.get("mark", "")), mark_edge, tint)
+	marked.size_flags_vertical = Control.SIZE_SHRINK_CENTER if not dense else Control.SIZE_SHRINK_BEGIN
+	var words_said: String = text(foe, move)
+	var right_w: float = 0.0
+	var right: Control = null
+	if pips > 0:
+		## One line a move rings the face it shows without the pointer over it (no room for one).
+		right = small_faces(pips, str(move.get("mark", "")), kind, POSTER_FACE_DENSE if dense else POSTER_FACE, not dense)
+		right_w = right.get_combined_minimum_size().x + 8.0
+	elif not note.is_empty():
+		right_w = DeepUi.bold_font().get_string_size(note, HORIZONTAL_ALIGNMENT_LEFT, -1, DeepUi.readable(NOTE_SIZE + 2)).x + 8.0
+	if dense:
+		## One line: the name in bold, its words after it.
+		var rtl := rich(top, WORD_SIZE + 1, DeepUi.MUTED, maxf(0.0, width - mark_edge - 8.0 - right_w) if width > 0.0 else 0.0)
+		rtl.push_font(DeepUi.bold_font())
+		rtl.push_color(DeepUi.PAPER if kind != "dud" else INK.dud)
+		rtl.add_text(str(move.get("name", "")))
+		rtl.pop()
+		rtl.pop()
+		if not words_said.is_empty():
+			rtl.add_text("  ")
+			write(rtl, words_said, foe)
+	else:
+		var named := DeepUi.label(top, str(move.get("name", "")), POSTER_NAME, DeepUi.PAPER if kind != "dud" else INK.dud)
+		named.add_theme_font_override("font", DeepUi.display_font())
+		named.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		named.clip_text = true
+		named.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		named.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if not DeepUi.headless():
+			named.material = DeepUi.lean_material()
+	if right == null and not note.is_empty():
+		right = DeepUi.label(top, note, NOTE_SIZE + 2, DeepUi.DIM, HORIZONTAL_ALIGNMENT_RIGHT)
+		(right as Label).add_theme_font_override("font", DeepUi.bold_font())
+	elif right != null:
+		top.add_child(right)
+	if right != null:
+		right.size_flags_vertical = Control.SIZE_SHRINK_CENTER if not dense else Control.SIZE_SHRINK_BEGIN
+	if dense and width > 0.0:
+		## The one line's words take exactly what the mark, the gaps and the faces leave of the
+		## row (a rich label beside sized siblings needs its width told to it).
+		## Summed by hand: the row's own minimum is not brought up to date until the next frame.
+		var others: float = float(top.get_theme_constant(&"separation")) * float(maxi(0, top.get_child_count() - 1))
+		var words_box: RichTextLabel = null
+		for child in top.get_children():
+			if child is RichTextLabel:
+				words_box = child
+			elif child is Control:
+				## Its own minimum and the size asked of it (the combined one is cached until
+				## the next frame: a FaceDice still read as the Pips it was made from).
+				others += maxf((child as Control).custom_minimum_size.x, (child as Control).get_minimum_size().x)
+		if words_box != null:
+			words_box.custom_minimum_size.x = maxf(60.0, width - others)
+	if not dense and not words_said.is_empty():
+		words(stack, words_said, POSTER_WORDS, DeepUi.MUTED, width, foe)
+	return box
+
 static func line_row(parent: Node, foe: Dictionary, move: Dictionary, pips: int, faces: int, note: String = "") -> PanelContainer:
 	## One move on two lines, for the phone's ledger (docs/PHONE_UI.md; H1, November 13, 2026):
 	## its rule and mark in its kind's ink, its name and its pips, then its words under them,
@@ -515,31 +705,36 @@ static func line_row(parent: Node, foe: Dictionary, move: Dictionary, pips: int,
 	var kind: String = kind_of(move)
 	var box := PanelContainer.new()
 	box.mouse_filter = Control.MOUSE_FILTER_PASS
-	box.add_theme_stylebox_override("panel", row_style(kind, false, true))
+	## The Poster look (lane foes, November 27, 2026): a hairline over it, the mark in its kind's
+	## ink (a blow's in harm's colour), its faces as small faces of its die, its words muted.
+	box.add_theme_stylebox_override("panel", poster_style(kind, false, true))
 	box.set_meta("move", str(move.get("name", "")))
 	box.set_meta("kind", kind)
 	box.set_meta("dense", true)
 	box.set_meta("idle", Color(0, 0, 0, 0))
+	box.set_meta("poster", true)
+	box.draw.connect(func() -> void: poster_paint(box))
 	parent.add_child(box)
 	var stack := DeepUi.vbox(box, 0)
 	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var line := DeepUi.hbox(stack, int(DeepUi.pt(4)))
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var tint: Color = ink(kind)
+	var tint: Color = DeepUi.DANGER if kind == "attack" else ink(kind)
 	var marked := mark(line, str(move.get("mark", "")), DeepUi.pt(12), tint)
 	marked.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var named := DeepUi.label(line, str(move.get("name", "")), 12, DeepUi.PAPER if kind != "dud" else INK.dud)
 	named.add_theme_font_override("font", DeepUi.bold_font())
 	named.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var said: String = text(foe, move)
-	var words := _two_lines(stack, said.trim_suffix("."), ROW_TEXT)
+	var words := _two_lines(stack, said.trim_suffix("."), DeepUi.MUTED)
 	words.name = "Words"
 	if pips > 0:
-		var dots := Pips.new(pips, tint)
+		var dots := small_faces(pips, str(move.get("mark", "")), kind, DeepUi.pt(10), false)
+		dots.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		dots.tooltip_text = "%d of its %d faces" % [pips, faces] if faces > 0 else ""
 		line.add_child(dots)
 	elif not note.is_empty():
-		var aside := DeepUi.label(line, note, 11, DeepUi.MUTED)
+		var aside := DeepUi.label(line, note, 11, DeepUi.DIM)
 		aside.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	return box
 
@@ -557,6 +752,10 @@ static func _two_lines(parent: Node, said: String, tone: Color) -> Label:
 
 static func set_lit(box: Control, lit: bool) -> void:
 	if box == null or not is_instance_valid(box):
+		return
+	if bool(box.get_meta("poster", false)):
+		box.add_theme_stylebox_override("panel", poster_style(str(box.get_meta("kind", "attack")), lit, bool(box.get_meta("dense", false))))
+		box.queue_redraw()
 		return
 	box.add_theme_stylebox_override("panel", row_style(str(box.get_meta("kind", "attack")), lit, bool(box.get_meta("dense", false)), box.get_meta("idle", Color(0, 0, 0, 0))))
 

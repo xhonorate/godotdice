@@ -16,6 +16,7 @@ const GemView = preload("res://view/gems/gem_view.gd")
 const GemMesh = preload("res://view/gems/gem_mesh.gd")
 const Inspector = preload("res://view/inspect/inspector.gd")
 const StoneCard = preload("res://view/gems/stone_card.gd")
+const Plates = preload("res://view/ui/plates.gd")
 
 ## "next" (moved on), "skip" (Escape: the rest are closed too) or "action".
 signal done(how: String)
@@ -36,6 +37,8 @@ var _lamp: TextureRect
 var _stage: Control
 var _view: Control
 var _head: Label
+## The banner the headline stands on (a field of its color), faded in with it.
+var _head_box: Control
 var _stamp: Control
 var _foot: Control
 var _tone: Color = Color.WHITE
@@ -131,9 +134,7 @@ func _build_desk(frame: MarginContainer, grade: Dictionary) -> void:
 	var column := DeepUi.vbox(frame, 8)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var said: Array = _headline()
-	_head = DeepUi.title(column, str(said[0]), 56, said[1], HORIZONTAL_ALIGNMENT_CENTER)
-	_head.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	_head.add_theme_constant_override("outline_size", 12)
+	_head = _banner(column, str(said[0]), said[1], 52, true)
 	DeepUi.label(column, str(said[2]), 17, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	var row := DeepUi.hbox(column, 40)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -157,13 +158,23 @@ func _build_phone(frame: MarginContainer, grade: Dictionary) -> void:
 	right.alignment = BoxContainer.ALIGNMENT_CENTER
 	right.custom_minimum_size.x = DeepUi.pt(380)
 	var said: Array = _headline()
-	_head = DeepUi.title(right, str(said[0]), 28, said[1])
-	_head.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	_head.add_theme_constant_override("outline_size", 8)
+	_head = _banner(right, str(said[0]), said[1], 26, false)
 	_words(right, grade, 32, 12, 24, false)
 	_corner_card(12)
 	_foot = DeepUi.vbox(right, int(DeepUi.pt(3)))
 	_fill_foot(_foot, 13)
+
+func _banner(parent: Control, words: String, tone: Color, size: int, centred: bool) -> Label:
+	## The headline as the Facet's banner: a Facet name in ink on a leaning field of its color,
+	## a paper sliver off the field's left edge.
+	## The Poster look (November 27, 2026): the kit's banner for the moment a name is read, its
+	## diamond badge carrying the grade's star. `size` is the desk's ask; the banner sets its own.
+	var banner: DeepUi.Banner = DeepUi.banner(parent, words, tone, "star")
+	banner.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if centred else Control.SIZE_SHRINK_BEGIN
+	if size < 40:
+		DeepUi.set_text_size(banner.name_label, size)
+	_head_box = banner
+	return banner.name_label
 
 func _stage_in(parent: Control, edge: float) -> void:
 	## The stone itself, turning in a pool of its grade's light.
@@ -186,7 +197,8 @@ func _stage_in(parent: Control, edge: float) -> void:
 func _words(parent: Control, grade: Dictionary, name_size: int, tag_size: int, stamp_size: int, centred: bool = true) -> void:
 	## Its name in its own color, what it is, and the grade stamped under it.
 	var align: int = HORIZONTAL_ALIGNMENT_CENTER if centred else HORIZONTAL_ALIGNMENT_LEFT
-	DeepUi.title(parent, DeepUi.skill_name(stone), name_size, GemMesh.tint(stone).lightened(0.35), align)
+	## Its name a Facet name: paper over a hard shadow of the stone's own color.
+	DeepUi.facet_name(parent, DeepUi.skill_name(stone), name_size, DeepUi.PAPER, GemMesh.tint(stone).darkened(0.15), align)
 	var tags := DeepUi.hbox(parent, 6)
 	tags.alignment = BoxContainer.ALIGNMENT_CENTER if centred else BoxContainer.ALIGNMENT_BEGIN
 	StoneCard.rarity_tag(tags, str(DeepStone.skill_of(stone).get("rarity", "COMMON")), tag_size, false)
@@ -217,7 +229,10 @@ func _corner_card(size: int) -> void:
 	if not _has_side():
 		return
 	var top: bool = DeepUi.phone and not actions.is_empty()
-	var side := DeepUi.card(_root, Color(DeepUi.LINE, 0.9), int(DeepUi.pt(8)) if DeepUi.phone else 16, Color(0.05, 0.065, 0.11, 0.9))
+	## A slate panel under a bar of the grade's color.
+	var side := PanelContainer.new()
+	side.add_theme_stylebox_override("panel", DeepUi.plate_style(_tone, DeepUi.pt(8) if DeepUi.phone else 18.0, DeepUi.pt(5) if DeepUi.phone else 12.0))
+	_root.add_child(side)
 	side.name = "SpotCorner"
 	side.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_side(DeepUi.vbox(side, int(DeepUi.pt(3)) if DeepUi.phone else 8), size)
@@ -260,10 +275,9 @@ func _side(box: VBoxContainer, size: int) -> void:
 		var have: Array = slot.get("color", [0, 1])
 		var hue: Color = DeepUi.color(color)
 		DeepUi.title(box, "%s · %d of %d" % [str(DeepContent.color(color).get("name", color.capitalize())), int(have[0]) + 1, maxi(1, int(have[1]))], size + 5, hue.lightened(0.25))
-		var meter := DeepUi.bar(box, DeepUi.pt(6) if DeepUi.phone else 8.0, hue, Color(DeepUi.INK, 0.9))
+		var meter := Plates.meter(box, float(int(have[0]) + 1) / float(maxi(1, int(have[1]))), "", hue, DeepUi.pt(7) if DeepUi.phone else 10.0)
 		meter.custom_minimum_size.x = DeepUi.pt(150) if DeepUi.phone else 220.0
 		meter.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		meter.call("set_values", float(int(have[0]) + 1) / float(maxi(1, int(have[1]))))
 		var vault: Array = slot.get("vault", [0, 1])
 		DeepUi.label(box, "Vault %d of %d" % [int(vault[0]) + 1, int(vault[1])], size, DeepUi.MUTED)
 	elif not owned.is_empty():
@@ -315,12 +329,14 @@ func _action_button(row: HBoxContainer, action: Dictionary, size: int) -> void:
 	var button: Button
 	var press := func() -> void: _choose(action)
 	if bool(action.get("main", false)) and not risky:
-		button = DeepUi.primary(box, str(action.get("glyph", "check")), str(action.get("label", "")), press, size, DeepUi.coin_safe(tone))
+		## The one green action.
+		button = DeepUi.primary(box, str(action.get("glyph", "check")), str(action.get("label", "")), press, size, DeepUi.GO)
 	else:
-		button = DeepUi.icon_button(box, str(action.get("glyph", "check")), str(action.get("label", "")), press, size - 1, DeepUi.BAD if risky else (DeepUi.MUTED if bool(action.get("dismiss", false)) else tone))
-		var edge: Color = DeepUi.BAD if risky else Color(tone, 0.8)
-		button.add_theme_stylebox_override("normal", DeepUi.button_style(DeepUi.SLATE, edge, 12))
-		button.add_theme_stylebox_override("hover", DeepUi.button_style(DeepUi.SLATE_HI, edge.lightened(0.3), 12))
+		## The others quiet slate keys; one that gives up the finer stone says so in coral.
+		button = DeepUi.quiet_button(box, str(action.get("glyph", "check")), str(action.get("label", "")), press, false, size - 1)
+		if risky:
+			button.add_theme_color_override("font_color", DeepUi.DANGER)
+			button.add_theme_color_override("icon_normal_color", DeepUi.DANGER)
 	button.custom_minimum_size = Vector2(DeepUi.pt(96), DeepUi.pt(44)) if DeepUi.phone else Vector2(200, 50)
 	if not str(action.get("price", "")).is_empty():
 		DeepUi.priced(button, str(action.price))
@@ -357,10 +373,11 @@ func play() -> void:
 			if is_instance_valid(_view):
 				_view.call("set_spin", v), 9.0, 0.6, 1.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	if _head != null:
-		_head.modulate.a = 0.0
+		var banner: Control = _head_box if _head_box != null else _head
+		banner.modulate.a = 0.0
 		var drop := create_tween()
 		drop.tween_interval(0.12)
-		drop.tween_property(_head, "modulate:a", 1.0, 0.3)
+		drop.tween_property(banner, "modulate:a", 1.0, 0.3)
 	var land := create_tween()
 	land.tween_interval(0.62)
 	land.tween_callback(_land_stamp)
@@ -384,7 +401,8 @@ func _land_stamp() -> void:
 	var tween := create_tween()
 	tween.tween_property(_stamp, "modulate:a", 1.0, 0.08)
 	tween.parallel().tween_property(_stamp, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tween.parallel().tween_property(_stamp, "rotation", -0.04, 0.24)
+	## It slams in turned and lands square: nothing written rests rotated (F7).
+	tween.parallel().tween_property(_stamp, "rotation", 0.0, 0.24)
 	var tier: String = str(DeepStone.grade(stone).tier)
 	DeepAudio.play(DeepSoundBank.grade_sound(tier), {"volume": 0.95})
 	if tier in ["EXQUISITE", "PEERLESS"] or DeepStone.is_opal(stone):

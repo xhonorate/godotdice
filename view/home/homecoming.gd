@@ -20,19 +20,23 @@ static func bar(home: Control, bar: HBoxContainer) -> void:
 	var last: Dictionary = history.back() if not history.is_empty() else {}
 	var row := DeepUi.hbox(bar, 12)
 	var outcome: String = str(last.get("outcome", "extracted"))
-	DeepUi.title(row, ("Salvaged from %s" if outcome == "fallen" else "Back from %s") % DeepContent.mine_name(str(last.get("mine", DeepContent.starter_mine()))), 20, DeepUi.PAPER)
+	## Where the run came back from, on a field of the accent (coming home's color), where the
+	## tabs stand on any other day.
+	HomeParts.head(row, ("Salvaged from %s" if outcome == "fallen" else "Back from %s") % DeepContent.mine_name(str(last.get("mine", DeepContent.starter_mine()))), DeepUi.ACCENT, 20)
 	var words: String = {"fallen": "fell at depth %d", "conquered": "conquered it, depth %d"}.get(outcome, "rode the lift at depth %d") % int(last.get("depth", 0))
 	DeepUi.pill(row, {"fallen": "skull", "conquered": "crown"}.get(outcome, "lift"), words, DeepUi.BAD if outcome == "fallen" else DeepUi.GOOD, 12)
 	vault_mark(home, row, 12)
 	if not home.profile.get("tray", []).is_empty():
 		DeepUi.icon(row, "lock", 16, DeepUi.DIM, "The workshop opens once the haul is settled")
 
-static func vault_mark(home: Control, parent: Node, size: int) -> Control:
+static func vault_mark(home: Control, parent: Node, size: int, short: bool = false) -> Control:
 	## How full the vault is: what a kept stone flies into on the table, counting up as it lands.
+	## `short`: the mark and the count alone (the phone's rail, the desk's rail).
 	var owned: int = home.profile.get("vault", {}).size()
 	var total: int = DeepProfile.known_skills(home.profile).size()
 	var mark: Control
-	if DeepUi.phone:
+	short = short or DeepUi.phone
+	if short:
 		mark = DeepUi.stat(parent, "chest", "%d" % owned, StoneCard.PIP_NEW, size, "Vault: %d of %d gems" % [owned, total])
 	else:
 		mark = DeepUi.pill(parent, "chest", "Vault %d of %d" % [owned, total], StoneCard.PIP_NEW, size, "Gems in your vault, of every one there is to find")
@@ -47,7 +51,7 @@ static func vault_mark(home: Control, parent: Node, size: int) -> Control:
 			var tween := mark.create_tween()
 			tween.tween_interval(0.2)
 			tween.tween_method(func(v: float) -> void:
-				value.text = ("%d" % int(round(v))) if DeepUi.phone else ("Vault %d of %d" % [int(round(v)), total]), float(from), float(owned), 0.8)
+				value.text = ("%d" % int(round(v))) if short else ("Vault %d of %d" % [int(round(v)), total]), float(from), float(owned), 0.8)
 			tween.tween_callback(func() -> void: DeepUi.pulse(mark, 1.25, 0.35))
 	home.set_meta("vault_seen", owned)
 	return mark

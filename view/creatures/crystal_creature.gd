@@ -46,6 +46,32 @@ const VARIANTS: Dictionary = {
 	"GILDED_MAGPIE": {"of": "MAGPIE", "tint": "ffd04a", "accent": "fff6c0"},
 	"AMETHYST_WYRM": {"of": "GLASS_WYRM", "tint": "9b5ad8", "accent": "d8b0ff"},
 }
+## The poster look's recolors (November 27, 2026): a creature that sank into its mine's new
+## light takes a color that stands off it, wherever it is met (`tint` the body, `accent` the
+## glowing details, `body_energy` its glow taken up). The Rail Rat was tan on a gold floor, the
+## Seeps' three teal on a teal pool, the Warrens' two green on green, the Furnace's two red on
+## orange, the Will-o-Wisp magenta in rose crystals, the Rift Shifter indigo on blue. The Null
+## Shade's indigo keeps it off the Rift's black until the Rift's own treatment.
+const RECOLORS: Dictionary = {
+	"RAIL_RAT": {"tint": "6f80a8", "body_energy": 1.3},
+	"SEEP_EEL": {"tint": "28305a", "accent": "c8fff0"},
+	"DROWNED_MINER": {"tint": "ffa830", "accent": "fff0a0"},
+	"LAMPREY_KNOT": {"tint": "f08aa8", "body_energy": 2.0},
+	"WILL_O_WISP": {"tint": "8ff0ff"},
+	"SPORE_SLIME": {"tint": "d070e0", "accent": "ffb0f0"},
+	"MYCEL_WEAVER": {"tint": "d8d0b8", "accent": "ff8ad8"},
+	"SALAMANDER": {"tint": "2a2226", "accent": "ffd06a"},
+	"FORGE_IMP": {"tint": "a01830", "accent": "ffe060"},
+	"RIFT_SHIFTER": {"tint": "c8c0f0", "accent": "40f0ff"},
+	"NULL_SHADE": {"tint": "3a3478"},
+	## The later stretches (checked November 27, 2026): orange on the Furnace's orange, green on
+	## the Warrens' green.
+	"FIRE_TICK": {"tint": "2a2226", "accent": "ffd06a"},
+	"CINDER_MOTH": {"tint": "3a2a30", "accent": "ffe08a"},
+	"MYCEL_WRAITH": {"tint": "c8b0f0", "accent": "e8ff8a"},
+	## Teal on the Black Sump's teal pool; pale, it reads on the Quarry's gold as well.
+	"VEIN_WRAITH": {"tint": "dcd4f8"},
+}
 const FALLBACK_SCENE: String = "res://view/creatures/scenes/crystal_cluster.tscn"
 ## The ghostly palette a Void Echo wears over whatever it copies.
 const ECHO_TINT := Color("8b7dff")
@@ -204,7 +230,15 @@ static func make(creature_key: String, is_warden: bool = false, echo_of: String 
 		creature.normal_tint = Color(str(VARIANTS[looks].tint))
 		creature.normal_accent = Color(str(VARIANTS[looks].get("accent", VARIANTS[looks].tint)))
 		creature._apply_palette(creature.normal_tint, creature.normal_accent)
+	if RECOLORS.has(looks) and path != FALLBACK_SCENE:
+		var recolor: Dictionary = RECOLORS[looks]
+		creature.normal_tint = Color(str(recolor.tint))
+		if recolor.has("accent"):
+			creature.normal_accent = Color(str(recolor.accent))
+		creature._apply_palette(creature.normal_tint, Color(str(recolor.accent)) if recolor.has("accent") else Color(0, 0, 0, 0))
 	creature._configure_warden(is_warden)
+	if RECOLORS.has(looks) and path != FALLBACK_SCENE:
+		creature.body_material.emission_energy_multiplier *= float(RECOLORS[looks].get("body_energy", 1.0))
 	if VARIANTS.has(looks) and path != FALLBACK_SCENE:
 		## A grey shell split open on a colored heart: a Geode Golem is not a Prism Golem.
 		if VARIANTS[looks].has("core"):
@@ -272,6 +306,9 @@ func _stand_in_room() -> void:
 	_shadow.material_override = _floor_shadow()
 	_shadow.scale *= 1.3
 	_light.light_volumetric_fog_energy *= 0.3
+	## Its own glow lights itself (and any creature beside it), never the room: through the
+	## room's banded rock it drew a hard bright disc on the floor that the creature sank into.
+	_light.light_cull_mask = LAYER
 	if accent_material != null:
 		_base_accent_emission *= 1.3
 

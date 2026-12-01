@@ -273,7 +273,10 @@ func _bag(app: Control, descent: Control) -> void:
 	var party_rect: Rect2 = dock._drawer.get_global_rect()
 	var party_spill: Array = []
 	_scan(dock._drawer, party_rect, party_spill)
-	check(dock._tab_bar.visible and party_rect.end.y <= tabs_top + 0.5, "in a party the column's foot stands above the seat tabs (%d, tabs at %d)" % [int(party_rect.end.y), int(tabs_top)])
+	## The seat tabs stack up from the slab at the left edge on the desk (the owner's hotbar J1),
+	## away from the bag on the right: the column clears them, above them or beside them.
+	var tabs_rect: Rect2 = dock._tab_bar.get_global_rect()
+	check(dock._tab_bar.visible and (party_rect.end.y <= tabs_top + 0.5 or not party_rect.grow(-0.5).intersects(tabs_rect)), "in a party the column clears the seat tabs (column %s, tabs %s)" % [str(party_rect), str(tabs_rect)])
 	check(party_spill.is_empty() and dock.per_page() >= 2, "in a party the column still holds its rows (%d a page): %s" % [dock.per_page(), "; ".join(party_spill.slice(0, 3))])
 	var party_tile: float = float(dock.get_meta("bag_tile", 0.0))
 	check(me.haul.size() < dock.per_page() or _band(dock) <= party_tile * 0.5, "in a party no more than half a tile of empty column stands under the last row (%d px, tile %d)" % [int(_band(dock)), int(party_tile)])
@@ -825,6 +828,11 @@ func _worn_stone(app: Control, descent: Control) -> void:
 	check(roster.unit_named(unit) == "Ardor · Rampart" and roster.unit_named(DeepDescent.player(state, "worn_bo")) == DeepContent.character_title("ARDOR"), "and named apart")
 	var strip_faces: Array = descent._strip.find_children("*", "Control", true, false).filter(func(n: Node) -> bool: return is_instance_of(n, plate_class))
 	check(strip_faces.size() == 2 and strip_faces.any(func(f: Node) -> bool: return str(f.worn.get("id", "")) == "birthstone_ARDOR_RAMPART"), "the strip's faces wear their stones too (%d faces)" % strip_faces.size())
+	## The run's shape on the strip (review page S5): its places as marks, and where it stands.
+	var route_marks: Node = descent._strip.find_child("RouteMarks", true, false)
+	check(route_marks != null and route_marks.get_child_count() >= DeepDescent.run_mines(), "the strip marks the run's mines, done, here and left")
+	var placed: Array = descent._strip.find_children("*", "Label", true, false).filter(func(l: Node) -> bool: return (l as Label).text.contains("I of III"))
+	check(not placed.is_empty(), "and says which mine of the run it is in")
 	## Its tip and its sheet: Rampart, with no count to keep.
 	var tip: Control = dock._birth_plate(unit, DeepStone.birthstone_for(unit))
 	check(_label_count(tip, "Rampart") == 1 and tip.find_child("BirthCount", true, false) == null and tip.find_child("BirthOpened", true, false) == null, "Rampart's tip names it and keeps no count")
@@ -850,7 +858,8 @@ func _worn_stone(app: Control, descent: Control) -> void:
 	var plain: Dictionary = DeepDescent.new_run(_worn_config("WARRENS", me_id, "RAMPART"))
 	descent.show_state(plain)
 	await _frames(2)
-	check(descent._page_holder.find_child("DeepStart", true, false) != null and descent._page_holder.find_child("HeadStart", true, false) == null, "a deep start in Rampart says no head start")
+	## Deep starts are gone (December 2026): no page says which mines a start skipped.
+	check(descent._page_holder.find_child("DeepStart", true, false) == null and descent._page_holder.find_child("HeadStart", true, false) == null, "a run set down deeper in Rampart says no head start")
 	## A Renown that starts deep: its head start at the shaft head, its Trophies on tip and sheet.
 	var deep: Dictionary = DeepDescent.new_run(_worn_config("WARRENS", me_id, "RENOWN"))
 	var knight: Dictionary = DeepDescent.player(deep, me_id)
@@ -910,8 +919,15 @@ func _chart_matches(descent: Control, where: String) -> void:
 	var chart: Rect2 = (descent._map as Control).get_global_rect()
 	var column: Rect2 = descent._run_dock._drawer.get_global_rect()
 	var dock_rect: Rect2 = descent._run_dock._dock.get_global_rect()
-	check(absf(chart.position.y - column.position.y) <= 1.0 and absf(chart.end.y - column.end.y) <= 1.0, "%s the chart stands as tall as the bag column (chart %s, column %s)" % [where, str(chart), str(column)])
+	## Poster (run-b): the chart lies down the left, so its foot stands over the delver's slab
+	## and the tabs stacked on it (`RunDock.left_foot`), the bag's over the dock (`side_foot`):
+	## the same top as the column, its foot higher by the difference, to the pixel.
+	var lift: float = descent._run_dock.left_foot() - descent._run_dock.side_foot()
+	check(absf(chart.position.y - column.position.y) <= 1.0 and absf(chart.end.y - (column.end.y - lift)) <= 1.0, "%s the chart stands from the bag column's top to the left side's foot (chart %s, column %s, %d higher)" % [where, str(chart), str(column), int(lift)])
 	check(not chart.intersects(dock_rect) and (not descent._run_dock._tab_bar.visible or chart.end.y <= descent._run_dock._tab_bar.get_global_rect().position.y + 0.5), "%s the chart's foot clears the dock and the tabs" % where)
+	if not DeepUi.phone:
+		var rise: float = float(descent._run_dock.left_rise())
+		check(chart.end.y <= dock_rect.position.y - rise + 0.5, "%s the chart's foot clears the chips over the dock's left end (chart foot %d, their top %d)" % [where, int(chart.end.y), int(dock_rect.position.y - rise)])
 
 func _band(dock: Control) -> float:
 	## The empty column between the last row of tiles and the foot: the tiles' room as laid out,

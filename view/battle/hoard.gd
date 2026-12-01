@@ -31,9 +31,8 @@ var _rise: float = RISE_DESK
 func build(biome: Dictionary, stones: Array, seed_value: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
-	var rock := StandardMaterial3D.new()
-	rock.vertex_color_use_as_albedo = true
-	rock.roughness = 0.85
+	## The poster look: the pedestals are the room's own rock, banded (room_look.gd).
+	var rock: Material = load("res://view/battle/room_look.gd").cel(biome, "rock")
 	_rise = RISE_PHONE if DeepUi.phone else RISE_DESK
 	## What the columns stand above the old 1.2: buried that much deeper as they come up.
 	var extra: float = maxf(0.0, _rise - 1.2)
@@ -77,6 +76,10 @@ func build(biome: Dictionary, stones: Array, seed_value: int) -> void:
 		if sealed_geode:
 			## A Geode is a rock of its mine's, or of one color: its own glow, not a stone's.
 			tone = load("res://view/gems/geode.gd").theme_tone(stone.geode)
+		## Should the pedestal's name ever be said again, it is a Facet tag (MineStage.FacetTag):
+		## its beam's color in the block, a gem (or a geode) for its mark.
+		size.set_meta("tone", tone)
+		size.set_meta("mark", "geode" if sealed_geode else "gem")
 		var spinner := Node3D.new()
 		spinner.position = Vector3(0, _rise + STONE_OVER, 0)
 		stand.add_child(spinner)

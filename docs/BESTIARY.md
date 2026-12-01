@@ -607,6 +607,9 @@ bookkeeping fix); every number changed is listed in build/nov10/balance/CHANGES.
 - **Damage through block, about a fifth more:** Vein and Mycel Wraith Wail 7, the Drill's
   Overdrive 30, Sluice 12, Requiem Chorus 24, the Undertow's Slam 11, Shard Wyrm Shatterbreath 14,
   Lancet 12, Slag Hound Maul 4, Shatter 18, Lavafall 17, Collapse 7, Singularity 22.
+  (December 1, 2026: all of these 30% lower again for the branching runs, review card R11: Wail 5,
+  Overdrive 21, Sluice 8, Requiem Chorus 17, Slam 8, Shatterbreath 10, Lancet 8, Maul 3, Shatter 13,
+  Lavafall 12, Collapse 5, Singularity 15. See docs/RUN_SHAPE.md.)
 - **Block, about a quarter more:** every guard face (Gather 15, Fortify 13, Shore Up 15, Shell 10,
   Brace 15, Dam 8, Anneal 10, Thorns 10, Slag Armour 10, the Anvil Knight's Bulwark 14, Shut 10,
   Balance 10, Case 10, the Hollow Crown's Bulwark 13) and the block every creature walks in
@@ -894,3 +897,30 @@ Heartrot 85% to 62%, the Kiln Dragon 63% to 32%. The five Wardens that took a tr
   for each rise.
 - Scratch tools: `build/phases/flow.gd` plays and shoots a fall and a rise on the real screen
   (desktop or phone), `build/phases/looks.gd` shoots every look.
+
+## 16. The Poster look on the creatures (November 30, 2026)
+
+Nothing a creature does changed; how it is shown did (docs/POSTER.md).
+- **Colour.** A foe is coral everywhere on the interface (`DeepUi.CORAL*`, `HP_WELL`). In the room
+  the creatures wear the flat cel bands of the wide light; ten were recoloured to read against it
+  (`crystal_creature.gd` `RECOLORS`: among them the Fire Tick, Cinder Moth charcoal, Mycel Wraith
+  lilac, Vein Wraith pale, the Null Shade indigo). In the Rift a creature against the Void gets a
+  pale outline and patch from the look pass, not a rim (a rim greyed the Null Shade's and the
+  Entropy Eye's black facets).
+- **The tag** (`creature_tag.gd`): an ink plate leaning, a coral hard shadow, the coral "Your
+  target" head with a pointer to the creature, its dice at the left end (one 55 px; a fan for
+  more), its name as written, its health number on the name's line and the coral bar under it
+  (block hatched at the end), its moves as kit chips (names while the row stays narrow, else
+  numbers; a Warden's while under `NAMED_MOST`), block as a chip on its corner, statuses under it.
+  It takes the keyboard's focus (Enter targets it); right-click or a hold opens its die window.
+- **The ledger** (`enemy_panel.gd`): coral head (target), slate (looking) or gold (acting), the
+  name in display capitals, its still die and dice words, the bar and number, one poster row a
+  move with its faces as small dice. It stands on the side away from the creature it reads, and
+  takes the near side when the far one would stand over another creature's tag and the near one
+  over none (verify-b: with the chart open the far side buried a tag, which then took no press).
+  With four creatures it may still stand over the outermost one; pointing at that creature sends
+  it across (the owner, October 30).
+- **The die window and the close look** (`creature_die_window.gd`, `inspector.gd`): kit plates
+  with coral top bars, kit tabs a die. The close look on the busiest Warden (two dice) fits at
+  1600x900, at the smallest window and on the phone (pictures in
+  `build/poster_impl/lanes/verify-b/shots/foes/inspect_warden_*.png`).

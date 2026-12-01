@@ -17,6 +17,8 @@ extends RefCounted
 ## one. See `DeepDice.preference`.
 ##
 ##   values, total, max_total, high, low, high_pct, held, rerolled, phantoms, dice_count
+##   held_ids, rerolled_ids   the dice not thrown again this turn, and the ones that were
+##   rerolled_total   what the rerolled dice show, added up (a Twin twice, a wild its top: Fury)
 ##   groups        [{value, count, dice}] sorted by count then value, wilds included
 ##   plain_groups  the same sets before any wild joins one
 ##   best_set      the first group
@@ -68,6 +70,9 @@ static func analyze(hand: Array, colors: Array = []) -> Dictionary:
 	var max_total: int = 0
 	var held: int = 0
 	var rerolled: int = 0
+	var held_ids: Array = []
+	var rerolled_ids: Array = []
+	var rerolled_total: int = 0
 	var phantoms: int = 0
 	var phantom_ids: Array = []
 	var high: int = 0
@@ -119,8 +124,12 @@ static func analyze(hand: Array, colors: Array = []) -> Dictionary:
 			phantom_ids.append(id)
 		if DeepDice.held_for_patterns(roll):
 			held += weight
+			held_ids.append(id)
 		if int(roll.get("rerolls", 0)) > 0:
 			rerolled += weight
+			rerolled_ids.append(id)
+			## A wild shows its top, a blank nothing; a Twin face is two dice showing it.
+			rerolled_total += (top if kind == "wild" else (0 if kind == "blank" else value)) * weight
 		if kind == "wild":
 			## Any value at all: its top for the high end, and low for a gem that wants low dice.
 			wilds.append(id)
@@ -222,7 +231,7 @@ static func analyze(hand: Array, colors: Array = []) -> Dictionary:
 			even_values += 1
 	return {"values": values, "wilds": wilds, "wild_tops": wild_tops, "wild_total": wild_total, "rank": rank, "total": total, "max_total": maxi(1, max_total),
 		"high": maxi(high, wild_top), "low": low if low > 0 else wild_top, "high_pct": high_pct,
-		"held": held, "rerolled": rerolled, "phantoms": phantoms, "phantom_ids": phantom_ids, "dice_count": hand.size() - numbed + twin_ids.size(),
+		"held": held, "rerolled": rerolled, "held_ids": held_ids, "rerolled_ids": rerolled_ids, "rerolled_total": rerolled_total, "phantoms": phantoms, "phantom_ids": phantom_ids, "dice_count": hand.size() - numbed + twin_ids.size(),
 		"twin_ids": twin_ids,
 		"groups": groups, "plain_groups": plain_groups, "best_set": groups[0] if groups.size() > 0 else {"value": 0, "count": 0, "dice": []},
 		"pairs": pairs, "straight": _straight(counts.keys(), wilds, ids_by_value, hand.size(), wild_top),

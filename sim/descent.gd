@@ -92,17 +92,22 @@ static func new_run(config: Dictionary) -> Dictionary:
 	if tier > 0:
 		state.hazard = tier
 		state.hazard_mods = DeepContent.hazard_keys(tier)
-	state.schedule = plan_shaft(streams.tunnels, mine_def)
-	## Every lapidary goes down with the sockets they have opened filled from the vault, in any
-	## mine. A party that starts in a deeper mine rather than fighting down to it starts with
-	## the mine's purse, and its shaft head shows each player the deep start's hand instead of
-	## the Quarry's stakes (`DeepBoons.deep_offer`, docs/DEEP_START.md): `deep_start` is how many
-	## mines it skipped. Since November 2026 it is lent no temporary stones and offered no dice
-	## swaps: the deep cards stand in for both. A Draft day still drafts its temporary stones.
-	## The daily dig lends every socket and a set of dice already: nothing is offered for the deep.
-	var deeper: bool = mine_key != DeepContent.starter_mine() and daily.is_empty()
-	if deeper:
-		state.deep_start = mines_skipped(mine_key)
+	## The run's shape (December 2026, docs/RUN_SHAPE.md): the Quarry, then two mines chosen at
+	## forks, then the Rift, each mine tuned by its place in the run (`run_slot`). A run saved
+	## before it has no `shape` and keeps going down the old chain, every mine as written.
+	## `slot_from` is for a run set down in a later mine than the first (the balance runs and
+	## tests): which place in the run that mine stands for. Players always start at the top.
+	state.shape = "branch"
+	var slot_from: int = int(config.get("slot", 0))
+	if slot_from <= 0:
+		slot_from = 1 if mine_key == DeepContent.starter_mine() else (run_mines() + 1 if bool(mine_def.get("endless", false)) else 2)
+	if slot_from > 1:
+		state.slot_from = slot_from - 1
+	state.schedule = plan_shaft(streams.tunnels, mine_of(state))
+	## Every lapidary goes down with the sockets they have opened filled from the vault. A Draft
+	## day still drafts its temporary stones; the daily dig lends every socket and a set of dice.
+	## Deep starts are gone (owner, December 1, 2026: every run starts at the Quarry); a run
+	## set down deeper for a test plays that mine as its `slot_from` place, with no deep cards.
 	var temps: RandomNumberGenerator = DeepRng.streams(seed_value, ["temps"]).temps
 	var seat: int = 0
 	## The bosses anyone going down has watched get back up (their Bestiary's `risen`): their
@@ -701,11 +706,155 @@ static func _take_dice_offer(state: Dictionary, unit: Dictionary, index: int, pi
 		offer.chosen = pick
 	return {"ok": true, "event": _event(state, "dice_offer", {"unit": unit.id, "index": index, "pick": pick, "die": unit.dice[at].duplicate(true), "left": dice_offers_left(unit)})}
 
+# --- the run's shape: three mines, chosen at forks (docs/RUN_SHAPE.md) ----------------------
+
+## Shaped mines already worked out, by mine, place in the run and the mines visited: a shaped
+## mine is read many times an action and never changes while those three stand.
+static var _shaped: Dictionary = {}
+
+static func run_mines() -> int:
+	## How many mines a run goes through before the Rift: the Quarry and the ones chosen.
+	return maxi(1, int(DeepContent.constant("run_mines", 3)))
+
+static func branching(state: Dictionary) -> bool:
+	## A run that chooses its mines at forks (every run since December 2026). One saved before
+	## goes on down the old chain.
+	return str(state.get("shape", "")) == "branch"
+
+static func run_slot(state: Dictionary) -> int:
+	## Which place in the run the mine the party is in stands: 1 for the first, run_mines() + 1
+	## for the Rift. A run set down deeper for a test counts from its `slot_from`.
+	return int(state.get("slot_from", 0)) + state.get("mines_done", []).size() + 1
+
+static func slot_tuning(slot: int) -> Dictionary:
+	## What a place in the run sets for whichever mine stands there (`run_slots`): its length,
+	## Warden depths, creature strength, carats, luck and purses. The last entry stands for
+	## every place past the list.
+	var slots: Array = DeepContent.constant("run_slots", [])
+	if slots.is_empty():
+		return {}
+	var entry: Variant = slots[clampi(slot - 1, 0, slots.size() - 1)]
+	return entry if entry is Dictionary else {}
+
+static func visited_mines(state: Dictionary) -> Array:
+	## The mines this run has been in, the one it is in last.
+	var out: Array = state.get("mines_done", []).map(func(m: Dictionary) -> String: return str(m.get("mine", "")))
+	out.append(str(state.get("mine", "")))
+	return out
+
+static func middle_mines() -> Array:
+	## The mines a fork can offer: every one but the first and the endless.
+	return DeepContent.mines_in_order().filter(func(k: Variant) -> bool: return str(k) != DeepContent.starter_mine() and not DeepContent.is_endless(str(k)))
+
+static func endless_mine() -> String:
+	for key in DeepContent.mines_in_order():
+		if DeepContent.is_endless(str(key)):
+			return str(key)
+	return ""
+
+static func passed_by(state: Dictionary) -> Array:
+	## The middle mines this run did not go into (once it is past its last fork).
+	var been: Array = visited_mines(state)
+	return middle_mines().filter(func(k: Variant) -> bool: return not been.has(str(k)))
+
+static func shaped_mine(state: Dictionary, def: Dictionary) -> Dictionary:
+	## The mine as this run meets it: its own creatures, look and rooms, with what its place in
+	## the run sets (`slot_tuning`) laid over it. Its creature bands are stretched to its new
+	## length. Its gems are the run's: the first mine's, those of every mine this run has
+	## entered, and anything no mine has in its batch; in the Rift, every gem. The Rift's
+	## Wardens are the bosses of the mines the run passed by, then every boss in turn.
+	var slot: int = run_slot(state)
+	var been: Array = visited_mines(state)
+	var key: String = "%s|%d|%s" % [str(def.get("key", state.get("mine", ""))), slot, ",".join(been)]
+	if _shaped.has(key):
+		return _shaped[key]
+	var mine: Dictionary = def.duplicate(true)
+	var tuning: Dictionary = slot_tuning(slot)
+	var endless: bool = bool(def.get("endless", false))
+	for field in ["hp_mult", "damage_mult", "warden_hp", "warden_damage", "boss_hp", "boss_damage", "carat", "luck", "first_conquest_gold", "geode_gold"]:
+		if tuning.has(field):
+			mine[field] = tuning[field].duplicate(true) if tuning[field] is Dictionary or tuning[field] is Array else tuning[field]
+	if not endless:
+		var written: int = maxi(1, int(def.get("depth", 24)))
+		var depth: int = int(tuning.get("depth", written))
+		mine.depth = depth
+		if tuning.has("warden_depths"):
+			mine.warden_depths = tuning.warden_depths.duplicate()
+		var bands: Array = []
+		for band in def.get("bands", []):
+			var stretched: Dictionary = band.duplicate(true)
+			stretched.from_depth = maxi(1, int(round(float(int(band.get("from_depth", 1)) - 1) * float(depth) / float(written))) + 1)
+			bands.append(stretched)
+		mine.bands = bands
+		## Where the way goes from the bottom of this mine: a fork (decided there) or, past the
+		## last of them, the Rift.
+		mine.next = endless_mine() if slot >= run_mines() else ""
+	else:
+		var wardens: Array = []
+		for passed in passed_by(state):
+			var boss: String = str(DeepContent.mine(str(passed)).get("boss", ""))
+			if not boss.is_empty() and not wardens.has(boss):
+				wardens.append(boss)
+		for listed in def.get("wardens", []):
+			if not wardens.has(str(listed)):
+				wardens.append(str(listed))
+		mine.wardens = wardens
+	var owner: Dictionary = DeepForge.batch_owners()
+	var pool: Array = []
+	for skill in DeepContent.section("skills").keys():
+		if DeepContent.is_transcendent(str(skill)):
+			continue
+		var home: String = str(owner.get(str(skill), ""))
+		if endless or home.is_empty() or home == DeepContent.starter_mine() or been.has(home):
+			pool.append(str(skill))
+	pool.sort()
+	mine.skills = pool
+	if _shaped.size() > 64:
+		_shaped.clear()
+	_shaped[key] = mine
+	return mine
+
+static func fork_offers(state: Dictionary) -> Array:
+	## The mines on offer from the bottom of this one: `fork_offers` of the middle mines this run
+	## has not been in, drawn from the run's seed alone (a day's dig shows everyone the same),
+	## or past the last fork the Rift alone. An endless mine has no bottom and no fork. A run
+	## from before forks goes on down its mine's `next`.
+	var mine: Dictionary = mine_of(state)
+	if bool(mine.get("endless", false)):
+		return []
+	if not branching(state):
+		return [str(mine.next)] if not str(mine.get("next", "")).is_empty() else []
+	if run_slot(state) >= run_mines():
+		return [endless_mine()] if not endless_mine().is_empty() else []
+	var been: Array = visited_mines(state)
+	var left: Array = middle_mines().filter(func(k: Variant) -> bool: return not been.has(str(k)))
+	var draw := RandomNumberGenerator.new()
+	draw.seed = hash("fork:%d:%d:%s" % [int(state.get("seed", 0)), run_slot(state), ",".join(been)])
+	for index in range(left.size() - 1, 0, -1):
+		var other: int = draw.randi_range(0, index)
+		var held: Variant = left[index]
+		left[index] = left[other]
+		left[other] = held
+	var offered: Array = left.slice(0, maxi(1, int(DeepContent.constant("fork_offers", 2))))
+	var order: Array = DeepContent.mines_in_order()
+	offered.sort_custom(func(a: Variant, b: Variant) -> bool: return order.find(str(a)) < order.find(str(b)))
+	return offered
+
+static func run_won(state: Dictionary) -> bool:
+	## The last mine of the run has fallen: whatever comes next, the run is won.
+	if not branching(state):
+		return false
+	if run_slot(state) > run_mines():
+		return true
+	return run_slot(state) == run_mines() and bool(state.get("records", {}).get("boss", false))
+
 static func mine_of(state: Dictionary) -> Dictionary:
 	var mine: Dictionary = DeepContent.mine(str(state.get("mine", "")))
 	if not mine.has("key"):
 		mine = mine.duplicate()
 		mine.key = str(state.get("mine", ""))
+	if branching(state):
+		mine = shaped_mine(state, mine)
 	var hazard: int = int(state.get("hazard", 0))
 	if state.get("daily", {}).is_empty() and hazard <= 0:
 		return mine
@@ -1372,11 +1521,14 @@ static func _start_fight(state: Dictionary, streams: Dictionary, elite: bool, wa
 	var mine: Dictionary = mine_of(state)
 	## Old Blood breeds every creature further down than the floor it stands on.
 	var threat: int = int(state.depth) + int(state.get("heat", 0)) + int(DeepContent.hazard_param("OLD_BLOOD", "heat", 10)) * mod_count(state, "OLD_BLOOD")
-	var keys: Array = [warden] if not warden.is_empty() else DeepForge.encounter(streams.creatures, mine, threat, elite)
+	## A brute fight (December 2026, review card R5): one creature, or two of a kind, bred
+	## stronger, in place of a pack. Only ordinary fights, and only in a run that branches.
+	var brute: bool = warden.is_empty() and not elite and branching(state) and DeepRng.chance(streams.creatures, float(DeepContent.constant("brute_pct", 0)))
+	var keys: Array = [warden] if not warden.is_empty() else DeepForge.encounter(streams.creatures, mine, threat, elite, brute)
 	## Crown's Court: the boss above the Rift fights beside one of the bosses the Rift remembers.
 	var court: int = -1
 	if not warden.is_empty() and has_mod(state, "CROWNS_COURT") and warden == str(mine.get("boss", "")) and DeepContent.is_endless(str(mine.get("next", ""))):
-		var remembered_bosses: Array = DeepContent.mine(str(mine.next)).get("wardens", [])
+		var remembered_bosses: Array = DeepContent.mine(str(mine.next)).get("wardens", []).filter(func(k: Variant) -> bool: return str(k) != warden)
 		if not remembered_bosses.is_empty():
 			court = keys.size()
 			keys.append(str(DeepRng.pick(streams.creatures, remembered_bosses)))
@@ -1422,6 +1574,17 @@ static func _start_fight(state: Dictionary, streams: Dictionary, elite: bool, wa
 		scale.hp = float(scale.hp) * (1.0 + tougher)
 	if has_mod(state, "SHARP_CLAWS"):
 		scale.damage = float(scale.damage) * 1.25
+	if brute:
+		scale.hp = float(scale.hp) * float(DeepContent.constant("brute_hp", 1.0))
+		scale.damage = float(scale.damage) * float(DeepContent.constant("brute_damage", 1.0))
+	## A mine's final boss as its place in the run has it (`boss_hp`, `boss_damage` in `run_slots`):
+	## each boss was made for one depth of the old chain and now stands wherever its mine is.
+	if not warden.is_empty():
+		scale.hp = float(scale.hp) * float(mine.get("warden_hp", 1.0))
+		scale.damage = float(scale.damage) * float(mine.get("warden_damage", 1.0))
+	if not warden.is_empty() and warden == str(mine.get("boss", "")):
+		scale.hp = float(scale.hp) * float(mine.get("boss_hp", 1.0))
+		scale.damage = float(scale.damage) * float(mine.get("boss_damage", 1.0))
 	## Pressure Cooker: creatures toughen faster with every floor down.
 	if has_mod(state, "PRESSURE_COOKER"):
 		scale.depth_hp = float(DeepContent.hazard_param("PRESSURE_COOKER", "hp_per_depth", 0.07))
@@ -1455,9 +1618,11 @@ static func _start_fight(state: Dictionary, streams: Dictionary, elite: bool, wa
 			foe.hp = maxi(1, int(foe.hp) / 2)
 	state.chamber.battle = battle
 	state.chamber.kind = "warden" if not warden.is_empty() else ("elite" if elite else "fight")
+	if brute:
+		state.chamber.brute = true
 	state.records.fights = int(state.records.fights) + 1
 	DeepBestiary.met(state, battle.enemies)
-	return _event(state, "battle_begin", {"depth": state.depth, "creatures": keys, "elite": elite, "warden": warden, "soft_rock": soft, "absorbed": absorbed})
+	return _event(state, "battle_begin", {"depth": state.depth, "creatures": keys, "elite": elite, "warden": warden, "soft_rock": soft, "absorbed": absorbed, "brute": brute})
 
 static func _dress_the_fight(state: Dictionary, battle: Dictionary, ordinary: bool, swarm: bool) -> void:
 	## What the day's cards do to a fight once it is laid out.
@@ -2880,7 +3045,10 @@ static func _stall_goods(state: Dictionary, unit: Dictionary, streams: Dictionar
 	## on the counter. A Void can come out of the rock here as it can anywhere down the mine
 	## (the inclusion roll), and is laid out like any other stone.
 	var theirs: Array = []
-	var pools: Array = _stall_pools(unit, mine)
+	var pools: Array = _stall_pools(unit, mine, branching(state))
+	## Never two of one gem on a counter (owner, November 30, 2026): each stone after the
+	## first is drawn from what is not laid out yet, while anything is left.
+	var laid: Array = []
 	for i in range(MERCHANT_STONES):
 		var stone_id: String = _id(state, "st")
 		var luck: float = 2.0 + float(unit.get("loadout_luck", 0.0))
@@ -2888,8 +3056,13 @@ static func _stall_goods(state: Dictionary, unit: Dictionary, streams: Dictionar
 		var lucky: bool = DeepRng.chance(odds, float(DeepContent.constant("stall_lucky_pct", 8.0)))
 		if lucky:
 			luck += float(DeepContent.constant("stall_lucky_luck", 12.0))
+		var pool: Array = pools[0] if i == 0 else pools[1]
+		var fresh: Array = pool.filter(func(k: Variant) -> bool: return not laid.has(str(k)))
+		if not fresh.is_empty():
+			pool = fresh
 		var stone: Dictionary = DeepForge.roll_stone(streams.stones, mine, int(state.depth), luck,
-			{"run": str(state.run_id), "source": "merchant"}, stone_id, pools[0] if i == 0 else pools[1])
+			{"run": str(state.run_id), "source": "merchant"}, stone_id, pool)
+		laid.append(str(stone.get("skill", "")))
 		if lucky:
 			_lucky_find(stone, odds, mine, int(state.depth), luck)
 		_reveal(stone)
@@ -2996,7 +3169,7 @@ static func _held_skills(unit: Dictionary) -> Array:
 			out.append(str(stone.skill))
 	return out
 
-static func _stall_pools(unit: Dictionary, mine: Dictionary) -> Array:
+static func _stall_pools(unit: Dictionary, mine: Dictionary, owned_too: bool = false) -> Array:
 	## What a stall rolls for one player: [the first stone's skills, every other stone's]. No
 	## stone is laid out of a skill the player holds anywhere (`_held_skills`), nor an opal
 	## (nothing sells one); with every skill of the mine held, the rock is drawn as it comes
@@ -3005,7 +3178,10 @@ static func _stall_pools(unit: Dictionary, mine: Dictionary) -> Array:
 	## with none of those left, to the colors their sockets show (a two-tone socket both of
 	## its colors, a Rainbow none in particular); with none of those either, it is drawn as
 	## the rest are.
-	var held: Array = _held_skills(unit)
+	## Since December 2026 (`owned_too`, a run that branches) the counter draws from the run's
+	## whole pool, gems the player holds included: a copy bought is a twin to fuse, and the
+	## counter no longer shows the one gem missing over and over (owner, November 30, 2026).
+	var held: Array = [] if owned_too else _held_skills(unit)
 	var pool: Array = DeepForge.skill_pool(mine).filter(func(k: String) -> bool: return str(DeepContent.skill(k).get("color", "")) != DeepContent.OPAL and not held.has(k))
 	if pool.is_empty():
 		return [[], []]
@@ -3515,6 +3691,9 @@ static func lift_cost(state: Dictionary) -> int:
 	## into the next pays for every floor of the mines above as well.
 	if has_mod(state, "GREASED_WINCH"):
 		return 0
+	## A run won (the last mine's boss dead): the cage up from its hall is free.
+	if run_won(state) and in_boss_hall(state):
+		return 0
 	var floors: int = int(state.get("depth", 1)) + int(state.get("carried", 0))
 	var tight: float = 2.0 if has_mod(state, "TIGHT_WINCH") else 1.0
 	return roundi(float(DeepContent.constant("lift_ore_per_depth", 10.5)) * maxi(1, floors) * maxi(1, living(state).size()) * tight)
@@ -3536,7 +3715,10 @@ static func in_boss_hall(state: Dictionary) -> bool:
 	return bool(landing.get("cleared", false)) and run_is_boss(state, int(landing.get("depth", -1))) and int(landing.get("depth", -1)) == int(state.get("depth", 0))
 
 static func next_mine(state: Dictionary) -> String:
-	return str(mine_of(state).get("next", ""))
+	## The mine below this one's bottom: the first on offer at the fork (`fork_offers`), "" for
+	## none. Which of them the party goes into is its choice at the boss's hall.
+	var offers: Array = fork_offers(state)
+	return str(offers[0]) if not offers.is_empty() else ""
 
 static func _party_ore(state: Dictionary) -> int:
 	var total: int = 0
@@ -3584,6 +3766,14 @@ static func _choose_at_landing(state: Dictionary, unit: Dictionary, choice: Stri
 		return _refuse("today the lift only runs from Warden landings and boss halls")
 	if choice == "descend" and boss_hall and next_mine(state).is_empty():
 		return _refuse("this is the bottom of the mine: the only way is up")
+	## The fork (December 2026): from a boss's hall the way down is into one of the mines on
+	## offer, and each player says which by `via`. With one on offer it goes without saying.
+	if choice == "descend" and boss_hall:
+		var offers: Array = fork_offers(state)
+		if offers.size() == 1 and via.is_empty():
+			via = str(offers[0])
+		if not offers.has(via):
+			return _refuse("choose which mine to go down into: %s" % ", ".join(offers.map(func(k: Variant) -> String: return DeepContent.mine_name(str(k)))))
 	if needs_respite(state, unit):
 		return _refuse("take your respite first: the fire, the bench or the well")
 	if not at_crossroads(state):
@@ -3653,7 +3843,11 @@ static func _close_landing(state: Dictionary, event: Dictionary) -> bool:
 		_finish(state, "conquered" if is_conquered(state) else "extracted")
 		event.finished = str(state.outcome)
 	elif in_boss_hall(state):
-		event.next_mine = _push_on(state, streams)
+		var chosen: Dictionary = _fork_choice(state, streams, party)
+		if not chosen.get("toss", {}).is_empty():
+			event.fork_toss = chosen.toss
+		event.next_mine = _push_on(state, streams, str(chosen.mine))
+		event.into = str(state.mine)
 		state.rng = DeepRng.save(streams)
 		event.tunnels = true
 	elif bool(state.landing.get("warden_next", false)):
@@ -3668,7 +3862,27 @@ static func _close_landing(state: Dictionary, event: Dictionary) -> bool:
 		event.tunnels = true
 	return true
 
-static func _push_on(state: Dictionary, streams: Dictionary) -> String:
+static func _fork_choice(state: Dictionary, streams: Dictionary, party: Array) -> Dictionary:
+	## Which mine the party goes into from a boss's hall: the one most of those going down
+	## named, a tie a coin toss among the tied (never the first seat's say). {mine, toss}.
+	var offers: Array = fork_offers(state)
+	var counts: Dictionary = {}
+	var votes: Dictionary = {}
+	for other in party:
+		var named: String = str(other.get("via", ""))
+		if str(other.get("choice", "")) == "descend" and offers.has(named):
+			counts[named] = int(counts.get(named, 0)) + 1
+			votes[str(other.id)] = named
+	if counts.is_empty():
+		return {"mine": str(offers[0]) if not offers.is_empty() else "", "toss": {}}
+	var most: int = counts.values().max()
+	var tied: Array = offers.filter(func(k: Variant) -> bool: return int(counts.get(str(k), 0)) == most)
+	if tied.size() == 1:
+		return {"mine": str(tied[0]), "toss": {}}
+	var won: String = str(tied[streams.tunnels.randi_range(0, tied.size() - 1)])
+	return {"mine": won, "toss": {"votes": votes, "won": won, "how": "toss", "below": "fork"}}
+
+static func _push_on(state: Dictionary, streams: Dictionary, into: String = "") -> String:
 	## Down out of a beaten mine and into the one below it. Everything carried comes along —
 	## the rail, the haul, the purse, the wounds — and nothing is banked: a fall down here
 	## loses both mines' finds. The new mine starts from its own top floor, its creatures
@@ -3677,7 +3891,7 @@ static func _push_on(state: Dictionary, streams: Dictionary) -> String:
 	state.mines_done.append(mine_record(state))
 	state.carried = int(state.get("carried", 0)) + int(state.depth)
 	state.heat = int(state.get("heat", 0)) + int(DeepContent.constant("chain_heat", 2))
-	state.mine = next_mine(state)
+	state.mine = into if not into.is_empty() else next_mine(state)
 	state.depth = 0
 	state.records.deepest = 0
 	state.records.wardens = []
@@ -3695,8 +3909,12 @@ static func _push_on(state: Dictionary, streams: Dictionary) -> String:
 static func mine_record(state: Dictionary) -> Dictionary:
 	## What the party did in the mine it is in: how deep, which Wardens, and the boss.
 	var records: Dictionary = state.get("records", {})
-	return {"mine": str(state.get("mine", "")), "deepest": int(records.get("deepest", 0)), "wardens": records.get("wardens", []).duplicate(),
+	var out: Dictionary = {"mine": str(state.get("mine", "")), "deepest": int(records.get("deepest", 0)), "wardens": records.get("wardens", []).duplicate(),
 		"boss": bool(records.get("boss", false))}
+	## Its place in a run that branches: the last mine of a run opens the Rift.
+	if branching(state):
+		out.slot = run_slot(state)
+	return out
 
 # --- hoard, salvage, endings ---------------------------------------------------------------
 

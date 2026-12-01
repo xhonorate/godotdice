@@ -117,6 +117,9 @@ func _ready() -> void:
 	_back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_back.draw.connect(_paint_back)
+	## The halftone over the head band tiles.
+	_back.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	add_child(_back)
 	_lamp = DeepUi.icon_button(self, "lantern", "Light the way", func() -> void: light.emit(), 13, DeepUi.ACCENT)
 	_lamp.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 14)
@@ -129,7 +132,8 @@ func _ready() -> void:
 	_zoom.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 8)
 	_zoom.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_zoom.mouse_filter = Control.MOUSE_FILTER_STOP
-	DeepUi.ledger_button(_zoom, DeepUi.SLATE_HI, DeepUi.ACCENT_DIM, 6)
+	## An ink key on the gold head band (board tunnels_chart's "All mines"), its mark in gold.
+	DeepUi.ledger_button(_zoom, DeepUi.INK, DeepUi.LEDGER_LINE, 6)
 	Tips.attach(_zoom, func() -> Control: return Plates.words("This stretch" if zoomed else "All mines",
 		"Back to the stretch you are in, and the ways on from here." if zoomed else "Zoom out: every mine down the shaft, the way the party came and where it stands now.", "lantern" if zoomed else "map", DeepUi.ACCENT))
 	_hall_hot = Control.new()
@@ -269,7 +273,34 @@ func _warden_face(key: String) -> Texture2D:
 # --- layout -----------------------------------------------------------------------------------
 
 func _bottom() -> float:
-	return size.y - (FOOT if _lamp != null and _lamp.visible else 16.0)
+	return size.y - (FOOT if _lamp != null and _lamp.visible else (LEGEND_ROOM if _legend_shown() else 16.0))
+
+func _legend_shown() -> bool:
+	## The legend stands at the foot of the stretch when the lamp's key does not, and on the phone
+	## only where the panel is tall enough to spare it a row.
+	return not zoomed and not run.is_empty() and not run.get("map", {}).is_empty() and (_lamp == null or not _lamp.visible) and size.y >= 360.0
+
+func _draw_legend(kinds: Array) -> void:
+	## What each tile's color and mark is, for the kinds on this stretch (board tunnels_chart):
+	## a small tile and its word each, left to right, as many as the panel's width holds.
+	if not _legend_shown() or kinds.is_empty():
+		return
+	var y: float = size.y - EDGE - LEGEND_ROOM * 0.5
+	var font: Font = DeepUi.semibold_font()
+	var px: int = _text(12)
+	var x: float = _left_at(y) + 16.0
+	var right: float = _right_at(y) - EDGE - 10.0
+	for kind in kinds:
+		var said: String = str(LEGEND_WORDS.get(kind, str(kind).capitalize()))
+		var wide: float = 18.0 + 6.0 + font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+		if x + wide > right:
+			break
+		var tile := Vector2(x + 9.0, y)
+		var tone: Color = DeepUi.CHAMBER_colorS.get(kind, DeepUi.MUTED) if kind != "hidden" else UNSEEN
+		_canvas.draw_colored_polygon(_diamond(tile, 10.0), tone)
+		_glyph("question" if kind == "hidden" else str(DeepUi.CHAMBER_GLYPHS.get(kind, "arch")), tile, 11.0, DeepUi.PAPER if kind == "hidden" else DeepUi.INK)
+		_canvas.draw_string(font, Vector2(x + 24.0, _baseline(font, y, px)), said, HORIZONTAL_ALIGNMENT_LEFT, -1, px, DeepUi.PAPER)
+		x += wide + 14.0
 
 func _centre_y() -> float:
 	## The head of the stretch sits high in the panel: the map is mostly about what lies ahead.
@@ -536,6 +567,102 @@ func _notification(what: int) -> void:
 		_hover = ""
 		_mark()
 
+# --- the Facet look ------------------------------------------------------------------------------
+##
+## The chart in the Facet look (the owner's board X-Tunnels, November 2026): a slate panel whose
+## ends lean, a bar of the mine's own tint along its top, its title a leaning display name, its
+## rows numbered on ink strips, every chamber a leaning diamond in its kind's color with its mark
+## in ink, and the ways between them straight hard lines. `side_plate` stays as it was: it is the
+## bag column's plate too (run_dock.gd).
+
+## How far the panel's top is set right of its foot, as a share of its height, and how far a
+## chamber's diamond leans, as a share of its half.
+const PANEL_LEAN: float = 0.027
+const NODE_LEAN: float = 0.2
+## The head band's height (the title's field) and the tint's hard edge along the right and foot.
+const HEAD_BAND: float = 50.0
+const EDGE: float = 6.0
+## The legend's row at the foot (board tunnels_chart: "Fight, Hard fight, Oddity, Rest, Unknown").
+const LEGEND_ROOM: float = 36.0
+const LEGEND_WORDS: Dictionary = {"fight": "Fight", "elite": "Hard fight", "oddity": "Oddity", "rest_stop": "Rest", "vein": "Vein",
+	"motherlode": "Motherlode", "merchant": "Merchant", "smithy": "Smithy", "carver": "Carver", "well": "Well", "vat": "Vat",
+	"altar": "Altar", "landing": "Landing", "warden": "Warden", "hidden": "Unknown"}
+## The mine's tint along the panel's top, in pixels.
+const TOP_BAR: float = 5.0
+## The chart's slate for a chamber not seen yet, and the dim ways.
+const UNSEEN := Color("2c3858")
+
+func _tint() -> Color:
+	## The mine's own tint, as the run's strip wears it (descent_screen.gd `_mine_tone`): its
+	## palette color lifted to a flat, bright block. The Quarry's is gold.
+	var raw := Color(str(DeepContent.mine(str(run.get("mine", ""))).get("palette", "c9a26b")))
+	return Color.from_hsv(raw.h, clampf(raw.s * 1.45, 0.0, 0.76), maxf(raw.v, 0.89))
+
+func _left_at(y: float) -> float:
+	## Where the panel's leaning left end stands at this height.
+	return size.y * PANEL_LEAN * (1.0 - clampf(y / maxf(1.0, size.y), 0.0, 1.0))
+
+func _right_at(y: float) -> float:
+	return size.x - size.y * PANEL_LEAN * clampf(y / maxf(1.0, size.y), 0.0, 1.0)
+
+func _band(top: float, foot: float) -> PackedVector2Array:
+	## The panel across between two heights, its ends leaning as the panel's do.
+	return PackedVector2Array([Vector2(_left_at(top), top), Vector2(_right_at(top), top), Vector2(_right_at(foot), foot), Vector2(_left_at(foot), foot)])
+
+func _diamond(at: Vector2, half: float) -> PackedVector2Array:
+	## A chamber's tile (Poster, board tunnels_chart): a square leaning as the display face does,
+	## its top slid right of its foot. As wide as the diamond it replaced was tall, near enough.
+	var s: float = half * 0.8
+	var slide: float = s * NODE_LEAN * 0.6
+	return PackedVector2Array([at + Vector2(-s + slide, -s), at + Vector2(s + slide, -s), at + Vector2(s - slide, s), at + Vector2(-s - slide, s)])
+
+func _shadowed(points: PackedVector2Array, tone: Color, fade: float, depth: float = 4.0) -> void:
+	## A tile over its hard shadow, the tone's own shade set down and right.
+	var under := PackedVector2Array()
+	for point in points:
+		under.append(point + Vector2(depth, depth))
+	_canvas.draw_colored_polygon(under, Color(DeepUi.family(tone).shadow, fade))
+	_canvas.draw_colored_polygon(points, Color(tone, fade))
+
+func _dots_over(points: PackedVector2Array, fade: float = 1.0) -> void:
+	## The poster's halftone over a field.
+	var uvs := PackedVector2Array()
+	for point in points:
+		uvs.append(point / DeepUi.DOT_CELL)
+	_canvas.draw_colored_polygon(points, Color(1, 1, 1, fade), uvs, DeepUi.poster_dots())
+
+func _lean_box(box: Rect2, slide: float) -> PackedVector2Array:
+	## A leaning strip over `box`: its top edge set right of its foot by `slide`.
+	var half: float = slide * 0.5
+	return PackedVector2Array([box.position + Vector2(half, 0.0), Vector2(box.end.x + half, box.position.y), box.end - Vector2(half, 0.0), Vector2(box.position.x - half, box.end.y)])
+
+func _lean_from(base_y: float) -> void:
+	## Everything drawn after this leans the way a Facet name does, pivoting on `base_y`.
+	_canvas.draw_set_transform_matrix(Transform2D(Vector2(1.0, 0.0), Vector2(-DeepUi.LEAN_NAME, 1.0), Vector2(DeepUi.LEAN_NAME * base_y, 0.0)))
+
+func _upright() -> void:
+	_canvas.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+func _facet_words(text: String, base: Vector2, px: int, ink: Color, shade: Color) -> void:
+	## A Facet name, drawn: the display face in capitals, leaning, over a hard shadow.
+	var font: Font = DeepUi.display_font()
+	var depth: float = maxf(2.0, round(float(px) * 0.085))
+	_lean_from(base.y)
+	_canvas.draw_string(font, base + Vector2(depth, depth), text.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, px, shade)
+	_canvas.draw_string(font, base, text.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, px, ink)
+	_upright()
+
+func _fit_px(font: Font, text: String, px: int, room: float) -> int:
+	## The largest size up to `px` at which `text` fits `room` across.
+	var wide: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	if wide <= room or wide <= 0.0:
+		return px
+	return maxi(8, int(floor(float(px) * room / wide)))
+
+func _baseline(font: Font, middle: float, px: int) -> float:
+	## The baseline that stands a line of capitals or figures in the middle of `middle`.
+	return middle + (font.get_ascent(px) - font.get_descent(px)) * 0.5 - float(px) * 0.06
+
 # --- drawing ----------------------------------------------------------------------------------
 
 func _glyph(name: String, centre: Vector2, edge: float, tint: Color) -> void:
@@ -546,10 +673,11 @@ func _glow(at: Vector2, extent: Vector2, tint: Color) -> void:
 	_canvas.draw_texture_rect(DeepUi.glow_texture(), Rect2(at - extent * 0.5, extent), false, tint)
 
 func _curve(a: Vector2, b: Vector2) -> PackedVector2Array:
+	## A way between two chambers: a straight hard line (Facet), cut in steps so it can fade at
+	## the chart's edges and carry its sparks.
 	var out := PackedVector2Array()
-	var bend := Vector2(0, (b.y - a.y) * 0.55)
-	for i in range(15):
-		out.append(a.bezier_interpolate(a + bend, b - bend, b, float(i) / 14.0))
+	for i in range(11):
+		out.append(a.lerp(b, float(i) / 10.0))
 	return out
 
 func _stroke(points: PackedVector2Array, tint: Color, width: float) -> void:
@@ -562,8 +690,8 @@ func _flow(points: PackedVector2Array, tint: Color, offset: float) -> void:
 	## Sparks running down a way the party can take.
 	for k in range(3):
 		var t: float = fmod(_clock * 0.45 + float(k) / 3.0 + offset, 1.0)
-		var at: Vector2 = points[int(t * float(points.size() - 1))]
-		_canvas.draw_circle(at, 2.4, Color(tint, 0.9 * _fade(at.y) * sin(t * PI)))
+		var at: Vector2 = points[0].lerp(points[points.size() - 1], t)
+		_canvas.draw_colored_polygon(_diamond(at, 3.2), Color(tint, 0.9 * _fade(at.y) * sin(t * PI)))
 
 func _paint_back() -> void:
 	## The still layer: the panel, the depths, the trail, the ways and the fog.
@@ -572,9 +700,16 @@ func _paint_back() -> void:
 	_spots = _static_spots
 	_flows.clear()
 	_painted = Vector2(_shown, _off())
-	## The bag column's plate (`side_plate`): the two side panels read as one pair. The chart
-	## clips what it draws to its own rect, so it wears the plate without its shadow.
-	_canvas.draw_style_box(side_plate(1.0, 12, false), Rect2(Vector2.ZERO, size))
+	## The Poster panel (board tunnels_chart): an ink plate over a hard edge of the mine's tint
+	## along its right and foot, its head a band of the tint with dots under the title.
+	_canvas.draw_colored_polygon(_band(0.0, size.y), _tint())
+	var e: float = EDGE
+	_canvas.draw_colored_polygon(PackedVector2Array([Vector2(_left_at(0.0), 0.0), Vector2(_right_at(0.0) - e, 0.0),
+		Vector2(_right_at(size.y - e) - e, size.y - e), Vector2(_left_at(size.y - e), size.y - e)]), DeepUi.INK)
+	var head: PackedVector2Array = PackedVector2Array([Vector2(_left_at(0.0), 0.0), Vector2(_right_at(0.0), 0.0),
+		Vector2(_right_at(HEAD_BAND), HEAD_BAND), Vector2(_left_at(HEAD_BAND), HEAD_BAND)])
+	_canvas.draw_colored_polygon(head, _tint())
+	_dots_over(head)
 	if run.is_empty():
 		return
 	if zoomed:
@@ -608,8 +743,17 @@ func _draw() -> void:
 		_draw_loose_offers()
 	else:
 		var laid: Dictionary = _layout(map)
-		_stretch_chambers(map, laid.positions, laid.facts, laid.chambers)
+		## The foot's band first, so a floor standing low over it is drawn whole on it.
 		_draw_more_below(map)
+		_stretch_chambers(map, laid.positions, laid.facts, laid.chambers)
+		var kinds: Array = []
+		for entry in laid.chambers:
+			var kind: String = str(entry.get("kind", "")) if str(entry.draw) == "offer" else (str(entry.get("tone", "")) if str(entry.draw) == "seen" else "hidden")
+			if not kind.is_empty() and kind != "hidden" and not kinds.has(kind):
+				kinds.append(kind)
+		if laid.chambers.any(func(entry: Dictionary) -> bool: return str(entry.draw) in ["unknown", "glint"] or str(entry.get("kind", "")) == "hidden"):
+			kinds.append("hidden")
+		_draw_legend(kinds)
 	_draw_header(map, int(run.get("depth", 0)))
 
 func _draw_more_below(map: Dictionary) -> void:
@@ -622,16 +766,15 @@ func _draw_more_below(map: Dictionary) -> void:
 	var foot: float = _bottom()
 	if _y(deepest) <= foot - 6.0:
 		return
-	var inset: float = float(SIDE_BORDER) + 1.0
-	var fill: Color = DeepUi.LEDGER_FILL
+	## Facet: an ink band across the panel's foot (its ends leaning with the panel's), and the
+	## mine's tint in the chevron on it.
 	var top: float = foot - 22.0
-	_canvas.draw_polygon(PackedVector2Array([Vector2(inset, top), Vector2(size.x - inset, top), Vector2(size.x - inset, foot), Vector2(inset, foot)]),
-		PackedColorArray([Color(fill, 0.0), Color(fill, 0.0), Color(fill, 0.85), Color(fill, 0.85)]))
+	_canvas.draw_colored_polygon(_band(top, foot), DeepUi.INK)
 	var glow: float = 0.65 + 0.35 * sin(_clock * 3.2)
 	for k in range(2):
-		var at := Vector2(size.x * 0.5, foot - 9.0 + float(k) * 6.0)
-		_canvas.draw_polyline(PackedVector2Array([at + Vector2(-7.0, -3.0), at + Vector2(0.0, 3.0), at + Vector2(7.0, -3.0)]),
-			Color(DeepUi.ACCENT, glow * (1.0 if k == 0 else 0.55)), 2.0, true)
+		var at := Vector2(size.x * 0.5, foot - 13.0 + float(k) * 6.0)
+		_canvas.draw_polyline(PackedVector2Array([at + Vector2(-7.0, -3.5), at + Vector2(0.0, 3.5), at + Vector2(7.0, -3.5)]),
+			Color(_tint(), glow * (1.0 if k == 0 else 0.6)), 2.6, true)
 
 func _layout(map: Dictionary) -> Dictionary:
 	## {positions, facts, chambers}, kept while nothing they are worked out from has changed.
@@ -668,25 +811,54 @@ func _caps(points: int) -> int:
 	return maxi(8, int(round(float(DeepUi.caps_size(points)) / maxf(1.0, scale.x))))
 
 func _draw_header(map: Dictionary, depth: int) -> void:
-	var font: Font = DeepUi.caps_font()
 	var key_w: float = _zoom.size.x + 16.0 if _zoom != null and _zoom.visible else 0.0
-	_canvas.draw_string(font, Vector2(18, 28), "EVERY MINE" if zoomed else "THE WAY DOWN", HORIZONTAL_ALIGNMENT_LEFT, maxf(60.0, size.x - 30.0 - key_w), 14, DeepUi.ACCENT)
-	var mine_name: String = str(DeepContent.mine(str(run.get("mine", ""))).get("name", ""))
+	## The title: a Facet name, paper over a hard shadow in the mine's tint, as large as fits
+	## beside the zoom key.
+	var title: String = "Every mine" if zoomed else "The way down"
+	var room: float = maxf(60.0, size.x - 34.0 - key_w)
+	## On the head band: the title in ink over the band's own light (board tunnels_chart).
+	var title_px: int = _fit_px(DeepUi.display_font(), title.to_upper(), _text(26), room)
+	_facet_words(title, Vector2(20, HEAD_BAND * 0.5 + float(title_px) * 0.36), title_px, DeepUi.on_field(_tint()), _tint().lightened(0.42))
 	var small: int = _text(12)
-	_canvas.draw_string(DeepUi.text_face(small), Vector2(18, 46), ("The whole shaft" if zoomed else mine_name), HORIZONTAL_ALIGNMENT_LEFT, maxf(60.0, size.x - 30.0 - key_w), small, DeepUi.MUTED)
 	if map.is_empty() or zoomed:
 		return
 	var lit: bool = DeepDescent.lit_to(run) >= mini(depth + 1, int(map.to))
-	var words: String = "lit to %d" % DeepDescent.lit_to(run) if lit else "sees to %d" % mini(depth + DeepDescent.lantern_reach(run), int(map.to))
-	var tone: Color = DeepUi.ACCENT if lit else DeepUi.MUTED
-	var width: float = DeepUi.text_face(small).get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, small).x
+	var reach: int = DeepDescent.lit_to(run) if lit else mini(depth + DeepDescent.lantern_reach(run), int(map.to))
+	var words: String = "lit to %d" % reach if lit else "sees to %d" % reach
 	var flicker: float = 0.85 + 0.15 * sin(_clock * 9.0) * sin(_clock * 4.3)
-	## Under the zoom key in the top right corner.
-	var lamp_y: float = maxf(46.0, (_zoom.position.y + _zoom.size.y + 14.0) if _zoom != null and _zoom.visible else 46.0)
-	_glyph("lantern", Vector2(size.x - width - 32, lamp_y - 6.0), 16.0, Color(DeepUi.ACCENT, flicker))
-	_canvas.draw_string(DeepUi.text_face(small), Vector2(size.x - width - 18, lamp_y), words, HORIZONTAL_ALIGNMENT_LEFT, -1, small, tone)
-	_spots.append({"at": Vector2(size.x - width * 0.5 - 24, lamp_y - 6.0), "radius": 14.0,
-		"text": "The next floor is lit, including its dark mouths." if lit else "Your lantern shows two floors ahead."})
+	## How far the lamp sees, as a dashed gold line across the chart under the last floor it
+	## shows, the lantern and its words at the line's right end (board tunnels_chart).
+	var line_y: float = _y(float(reach) + 0.45)
+	if reach < int(map.to) and line_y > HEAD_BAND + 10.0 and line_y < _bottom() - 4.0:
+		var fade: float = _fade(line_y)
+		var font: Font = DeepUi.bold_font()
+		var px: int = _text(12)
+		var width: float = font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+		var mark: float = float(px) * 1.15
+		var words_x: float = _right_at(line_y) - EDGE - 12.0 - width
+		var x: float = GUTTER + 8.0
+		while x < words_x - mark - 14.0:
+			_canvas.draw_line(Vector2(x, line_y), Vector2(minf(x + 8.0, words_x - mark - 14.0), line_y), Color(DeepUi.GOLD, 0.9 * fade), 2.0)
+			x += 14.0
+		_glyph("lantern", Vector2(words_x - mark * 0.5 - 6.0, line_y), mark, Color(DeepUi.GOLD_HI, fade * flicker))
+		_canvas.draw_string(font, Vector2(words_x, _baseline(font, line_y, px)), words, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(DeepUi.GOLD_HI, fade))
+		_spots.append({"at": Vector2(words_x + width * 0.5, line_y), "radius": maxf(14.0, float(px)),
+			"text": "The next floor is lit, including its dark mouths." if lit else "Your lantern shows two floors ahead."})
+	else:
+		## The line is past the panel's foot (the phone's short chart, scrolled up): the reach is
+		## said on an ink strip under the head band's right end instead.
+		var font: Font = DeepUi.caps_font()
+		var px: int = _caps(12)
+		var shown: String = words.to_upper()
+		var width: float = font.get_string_size(shown, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+		var mark: float = float(px) * 1.15
+		var tall: float = float(px) * 1.5
+		var strip := Rect2(Vector2(_right_at(HEAD_BAND) - EDGE - width - mark - 30.0, HEAD_BAND + 6.0), Vector2(width + mark + 20.0, tall))
+		_canvas.draw_colored_polygon(_lean_box(strip, tall * DeepUi.LEAN_STRIP), DeepUi.GOLD)
+		_glyph("lantern", Vector2(strip.position.x + 8.0 + mark * 0.5, strip.get_center().y), mark, Color(DeepUi.INK, flicker))
+		_canvas.draw_string(font, Vector2(strip.position.x + 13.0 + mark, _baseline(font, strip.get_center().y, px)), shown, HORIZONTAL_ALIGNMENT_LEFT, -1, px, DeepUi.INK)
+		_spots.append({"at": strip.get_center(), "radius": maxf(14.0, strip.size.y * 0.7),
+			"text": "The next floor is lit, including its dark mouths." if lit else "Your lantern shows two floors ahead."})
 	## The Warden this stretch leads to, named from its first floor (review card W2).
 	var ahead: int = _warden_ahead()
 	_head_drawn = {"depth": -1}
@@ -707,30 +879,56 @@ func _draw_depths() -> void:
 	var last: int = int(ceil(_shown + _off() + (_bottom() - _centre_y()) / _step)) + 1
 	var depth: int = int(run.get("depth", 0))
 	var bottom: int = DeepDescent.bottom_of(run)
+	## What the lantern (or a lit stretch) shows: rows past it are numbered dim.
+	var seen_to: int = maxi(depth + DeepDescent.lantern_reach(run), DeepDescent.lit_to(run))
+	var font: Font = DeepUi.display_font()
+	var px: int = _text(17)
 	for d in range(first, last + 1):
 		var y: float = _y(float(d))
 		var fade: float = _fade(y)
 		if fade <= 0.0:
 			continue
-		var tone: Color = DeepUi.PAPER if d == depth else DeepUi.DIM
-		_canvas.draw_string(DeepUi.text_face(_text(12)), Vector2(8, y + 5), str(d) if d > 0 else "", HORIZONTAL_ALIGNMENT_CENTER, 24, _text(12), Color(tone, fade))
-		_canvas.draw_line(Vector2(GUTTER - 4, y), Vector2(size.x - 12, y), Color(DeepUi.LINE, 0.18 * fade), 1.0)
+		## A rule across the rock at each floor, and its number on an ink strip in the gutter
+		## (Facet): paper as far as the lantern sees, dim past it.
+		_canvas.draw_line(Vector2(GUTTER - 2.0, y), Vector2(_right_at(y) - 10.0, y), Color(DeepUi.SLATE_HI, fade), 2.0)
+		if d > 0:
+			var said: String = str(d)
+			var wide: float = font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+			var tall: float = float(px) * 1.3
+			var strip := Rect2(Vector2(_left_at(y) + 5.0, y - tall * 0.5), Vector2(wide + 12.0, tall))
+			_canvas.draw_colored_polygon(_lean_box(strip, tall * DeepUi.LEAN_STRIP), Color(DeepUi.INK, fade))
+			var tone: Color = DeepUi.PAPER if d <= seen_to else DeepUi.MUTED
+			_lean_from(y)
+			_canvas.draw_string(font, Vector2(strip.position.x + 6.0, _baseline(font, y, px)), said, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(tone, fade))
+			_upright()
 		if bottom > 0 and d == bottom + 1:
 			var below: String = DeepDescent.next_mine(run)
-			## Low under the last floor, clear of the boss's hall halfway down to it.
-			var words: String = ("%s BELOW" % DeepContent.mine_name(below).to_upper()) if not below.is_empty() else "THE BOTTOM"
-			var tint: Color = Color(str(DeepContent.mine(below).get("palette", "b58cff"))) if not below.is_empty() else DeepUi.DIM
+			## Low under the last floor, clear of the boss's hall halfway down to it. At the run's
+			## fork the mine below is the party's choice, not a fixed one (docs/RUN_SHAPE.md).
+			var fork: bool = DeepDescent.fork_offers(run).size() > 1
+			var words: String = ("A FORK BELOW: CHOOSE MINE %s" % (NUMERALS[DeepDescent.run_slot(run)] if DeepDescent.run_slot(run) < NUMERALS.size() else "")) if fork 				else (("%s BELOW" % DeepContent.mine_name(below).to_upper()) if not below.is_empty() else "THE BOTTOM")
+			var tint: Color = DeepUi.ACCENT if fork else (Color(str(DeepContent.mine(below).get("palette", "b58cff"))) if not below.is_empty() else DeepUi.DIM)
 			_canvas.draw_string(DeepUi.caps_font(), Vector2(GUTTER, y - _step * 0.22 + 4), words, HORIZONTAL_ALIGNMENT_LEFT, -1, _caps(11), Color(tint, fade))
 
 func _medallion(at: Vector2, radius: float, kind: String, strength: float, ring: Color = Color(0, 0, 0, 0), mark: String = "") -> void:
 	## A chamber drawn in its kind's color, wearing its kind's mark unless `mark` says otherwise.
+	## Facet: a leaning diamond of the kind's own color, its mark in ink; a chamber out of reach
+	## (a low `strength`) is the same diamond sunk toward the slate, not see-through.
 	var tone: Color = DeepUi.CHAMBER_colorS.get(kind, DeepUi.MUTED)
-	var fade: float = _fade(at.y) * strength
-	_canvas.draw_circle(at, radius, Color(tone.darkened(0.62), 0.96 * fade))
-	_canvas.draw_arc(at, radius, 0, TAU, 32, Color(ring if ring.a > 0.0 else tone, 0.95 * fade), 2.0, true)
+	var fade: float = _fade(at.y)
+	if fade <= 0.0:
+		return
+	var half: float = radius * 1.4
+	var sunk: float = clampf((1.0 - strength) * 0.95, 0.0, 0.8)
+	if ring.a > 0.0:
+		## Picked by you: a frame of the ring's color round it, an ink gap between.
+		_canvas.draw_colored_polygon(_diamond(at, half + 7.0), Color(ring, fade))
+		_canvas.draw_colored_polygon(_diamond(at, half + 3.0), Color(DeepUi.INK, fade))
+	## Poster: the tile over its hard shadow; one out of reach sinks toward the ink, shadow and all.
+	_shadowed(_diamond(at, half), tone.lerp(DeepUi.SLATE, sunk), fade, maxf(2.0, round(half * 0.18)))
 	## A dark mouth wears the "?" its tunnel shows in the room, not an arch (review card X15).
 	var glyph: String = mark if not mark.is_empty() else ("question" if kind == "hidden" else str(DeepUi.CHAMBER_GLYPHS.get(kind, "arch")))
-	_glyph(glyph, at, radius * 1.12, Color(tone.lightened(0.35), fade))
+	_glyph(glyph, at, half * 0.95, Color(DeepUi.INK, fade * (1.0 - sunk * 0.5)))
 
 func _face(kind: String, oddity: String, entered: bool) -> Dictionary:
 	## How a chamber is drawn: {tone (the kind whose color it takes), mark, words}. An oddity
@@ -755,13 +953,15 @@ func _draw_trail(positions: Dictionary) -> void:
 	for i in range(points.size() - 1):
 		## The way into a hall whose Warden still stands is not walked yet.
 		var ahead: bool = str(points[i + 1].kind) == "hall" and not _hall_beaten(int(points[i + 1].depth))
-		_stroke(_curve(points[i].at, points[i + 1].at), Color(DeepUi.CHAMBER_colorS.warden, 0.55) if ahead else Color(DeepUi.ACCENT, 0.7), 2.4 if ahead else 3.0)
+		_stroke(_curve(points[i].at, points[i + 1].at), DeepUi.CHAMBER_colorS.warden.darkened(0.3) if ahead else _tint(), 3.0 if ahead else 4.0)
 	for point in points:
 		var at: Vector2 = point.at
 		if _fade(at.y) <= 0.0:
 			continue
 		if str(point.kind) == "workshop":
-			_glyph("anvil", at, 22.0, Color(DeepUi.ACCENT, _fade(at.y)))
+			## The workshop up top: a diamond of the mine's tint with the anvil in ink.
+			_canvas.draw_colored_polygon(_diamond(at, 16.0), Color(_tint(), _fade(at.y)))
+			_glyph("anvil", at, 17.0, Color(DeepUi.INK, _fade(at.y)))
 			var above: Array = run.get("mines_done", [])
 			var said: String = "The workshop. The lift comes back here."
 			if not above.is_empty():
@@ -788,10 +988,12 @@ func _draw_loose_offers() -> void:
 		var offer: Dictionary = offers[index]
 		var at := Vector2(_x((float(index) + 0.5) / float(offers.size())), _y(float(run.depth) + 1.0))
 		var kind: String = "hidden" if bool(offer.get("hidden", false)) else str(offer.get("kind", "fight"))
-		_stroke(_curve(from, at), Color(DeepUi.CHAMBER_colorS.get(kind, DeepUi.MUTED), 0.7), 2.5)
+		_stroke(_curve(from, at), DeepUi.CHAMBER_colorS.get(kind, DeepUi.MUTED), 4.0)
 		_medallion(at, 17.0, kind, 1.0)
 		_spots.append({"at": at, "radius": 17.0, "text": "Take this tunnel", "offer": str(offer.id)})
-	_draw_party(from)
+	var path: Array = run.get("path", [])
+	var last_kind: String = str((path.back() as Dictionary).get("kind", "fight")) if not path.is_empty() and path.back() is Dictionary else "landing"
+	_draw_party(from, str(DeepUi.CHAMBER_GLYPHS.get(last_kind, "lift")))
 
 func _stretch_ways(map: Dictionary, positions: Dictionary, facts: Dictionary) -> void:
 	var nodes: Dictionary = map.get("nodes", {})
@@ -815,43 +1017,36 @@ func _stretch_ways(map: Dictionary, positions: Dictionary, facts: Dictionary) ->
 			var b: Vector2 = positions.get(str(child), Vector2.ZERO)
 			var line: PackedVector2Array = _curve(a, b)
 			var child_depth: int = int(map.get("to", 0)) if str(child) == "landing" else int(nodes.get(str(child), {}).get("depth", 0))
+			## Facet: straight hard lines, lit in the color of where they lead, slate otherwise.
 			if child_depth > visible_depth:
-				_stroke(line, Color(DeepUi.LINE_HI, 0.16), 1.2)
+				_stroke(line, Color(UNSEEN, 0.55), 2.0)
 				continue
 			var from_here: bool = (id == "head" and here.is_empty()) or id == here
 			var taken: bool = visited.has(str(child)) and (id == "head" or visited.has(str(id)))
+			var node: Dictionary = nodes.get(str(child), {})
+			var kind: String = "landing" if str(child) == "landing" else (str(node.get("kind", "fight")) if DeepDescent.revealed(run, node) else "hidden")
+			var tone: Color = DeepUi.CHAMBER_colorS.get(kind, DeepUi.PAPER)
 			if taken:
-				_stroke(line, Color(DeepUi.ACCENT, 0.8), 3.5)
+				_stroke(line, _tint(), 4.0)
 			elif from_here and bool(facts.choosing):
-				var node: Dictionary = nodes.get(str(child), {})
-				var kind: String = str(node.kind) if DeepDescent.revealed(run, node) else "hidden"
-				var tone: Color = DeepUi.CHAMBER_colorS.get(kind, DeepUi.PAPER)
 				var hot: bool = picked == str(child)
-				_stroke(line, Color(tone, 0.95 if hot else 0.7), 4.0 if hot else 3.0)
-				_flows.append({"line": line, "tone": tone.lightened(0.4), "offset": float(str(child).hash() % 97) / 97.0})
+				_stroke(line, tone if hot else tone.darkened(0.18), 6.0 if hot else 4.0)
+				_flows.append({"line": line, "tone": tone.lightened(0.45), "offset": float(str(child).hash() % 97) / 97.0})
 			elif ahead.has(str(id)) and ahead.has(str(child)):
 				var on_way: bool = lit_way.has(str(id)) and lit_way.has(str(child))
-				_stroke(line, Color(DeepUi.ACCENT, 0.7) if on_way else Color(DeepUi.LINE_HI, 0.45 if lit_way.is_empty() else 0.22), 2.4 if on_way else 1.8)
+				_stroke(line, tone if on_way else Color(UNSEEN, 1.0 if lit_way.is_empty() else 0.6), 4.0 if on_way else 3.0)
 			else:
-				_stroke(line, Color(DeepUi.LINE_HI, 0.1), 1.4)
-	## Fog below what the lantern shows: inside the plate's border and its cut corners, so the
-	## border stands at full strength down to the foot and the corners stay cut (it was a
-	## rectangle to the edge, which dimmed the border and filled the corners at the foot).
+				_stroke(line, Color(UNSEEN, 0.4), 2.0)
+	## Fog below what the lantern shows, inside the panel's leaning ends.
 	if not bool(map.get("lit", false)):
 		var fog_top: float = _fog_top()
 		var fog_full: float = fog_top + _step * 0.7
 		if fog_top < _bottom():
-			var shade := Color(0.02, 0.025, 0.035)
-			var rim: float = float(SIDE_BORDER)
-			var cut: float = float(SIDE_CUT)
-			var poly := PackedVector2Array([Vector2(rim, fog_top), Vector2(size.x - rim, fog_top), Vector2(size.x - rim, fog_full), Vector2(rim, fog_full)])
-			_canvas.draw_polygon(poly, PackedColorArray([Color(shade, 0.0), Color(shade, 0.0), Color(shade, 0.72), Color(shade, 0.72)]))
-			if fog_full < size.y - rim:
-				## The inner edge of the border, its foot's corners cut as the plate's are.
-				var low: float = maxf(fog_full, size.y - cut)
-				var body := PackedVector2Array([Vector2(rim, fog_full), Vector2(size.x - rim, fog_full), Vector2(size.x - rim, low),
-					Vector2(size.x - cut, size.y - rim), Vector2(cut, size.y - rim), Vector2(rim, low)])
-				_canvas.draw_colored_polygon(body, Color(shade, 0.72))
+			var shade := DeepUi.INK
+			var poly: PackedVector2Array = _band(fog_top, fog_full)
+			_canvas.draw_polygon(poly, PackedColorArray([Color(shade, 0.0), Color(shade, 0.0), Color(shade, 0.7), Color(shade, 0.7)]))
+			if fog_full < size.y:
+				_canvas.draw_colored_polygon(_band(fog_full, size.y), Color(shade, 0.7))
 
 func _fog_top() -> float:
 	return _y(float(int(run.get("depth", 0)) + DeepDescent.lantern_reach(run)) + 0.45)
@@ -889,7 +1084,7 @@ func _plan_chambers(map: Dictionary, positions: Dictionary, facts: Dictionary) -
 			var kind: String = str(node.kind) if seen else "hidden"
 			var hot: bool = picked == id
 			out.append({"draw": "offer", "id": id, "at": at, "kind": kind, "tone": DeepUi.CHAMBER_colorS.get(kind, DeepUi.MUTED), "mine": my_vote == id,
-				"hot": hot, "radius": 19.0 if hot else 17.0, "bob": float(id.hash() % 13),
+				"hot": hot, "radius": 19.0 if hot else 17.0,
 				"text": "Depth %d: %s. %s to take this tunnel." % [int(node.depth), _kind_words(kind), "Tap" if DeepUi.phone else "Click"]})
 			continue
 		var entry: Dictionary = {"at": at, "strength": strength}
@@ -911,10 +1106,6 @@ func _stretch_chambers(map: Dictionary, positions: Dictionary, facts: Dictionary
 	var here: String = facts.here
 	var here_at: Vector2 = facts.here_at
 	var ahead: Dictionary = facts.ahead
-	## The lantern's pool, reaching down toward what it can show.
-	var flicker: float = 0.9 + 0.1 * sin(_clock * 7.0) * sin(_clock * 2.9 + 1.0)
-	var reach: float = _step * (float(DeepDescent.lantern_reach(run)) + 0.6)
-	_glow(here_at + Vector2(0, reach * 0.36), Vector2(size.x * 1.25, reach * 1.7) * flicker, Color(DeepUi.ACCENT, 0.1 * _fade(here_at.y)))
 	## Sparks running down the ways the party can take.
 	for flow in _flows:
 		_flow(flow.line, flow.tone, float(flow.offset))
@@ -933,16 +1124,18 @@ func _stretch_chambers(map: Dictionary, positions: Dictionary, facts: Dictionary
 			"unknown":
 				_draw_unknown(at)
 			"offer":
-				at.y += sin(_clock * 2.4 + float(entry.bob)) * 2.0
-				var tone: Color = entry.tone
+				## A way on: its diamond at full color, held still (a target never moves). The one
+				## pointed at stands larger and breathes brighter; the one you picked wears an edge
+				## of the accent.
 				var mine: bool = entry.mine
 				var hot: bool = entry.hot
 				var radius: float = entry.radius
-				_glow(at, Vector2(70, 70) * (1.15 if hot else 1.0), Color(tone, (0.4 if hot else 0.24) * _fade(at.y)))
-				_medallion(at, radius, str(entry.kind), 1.0, DeepUi.ACCENT if mine else Color(0, 0, 0, 0))
-				if mine:
-					_canvas.draw_arc(at, radius + 4.0, 0, TAU, 36, Color(DeepUi.ACCENT, 0.9 * _fade(at.y)), 2.0, true)
-				_draw_voters(str(entry.id), at, radius)
+				if hot:
+					var breath: float = 0.5 + 0.5 * sin(_clock * 7.8)
+					var tone: Color = DeepUi.CHAMBER_colorS.get(str(entry.kind), DeepUi.MUTED)
+					_canvas.draw_colored_polygon(_diamond(at, radius * 1.4 + 3.0), Color(tone.lightened(0.5), 0.35 * breath * _fade(at.y)))
+				_medallion(at, radius, str(entry.kind), 1.0, DeepUi.PAPER if mine else Color(0, 0, 0, 0))
+				_draw_voters(str(entry.id), at, radius * 1.4)
 				_spots.append({"at": at, "radius": radius, "text": entry.text, "offer": entry.id})
 				continue
 			"seen":
@@ -965,10 +1158,17 @@ func _stretch_chambers(map: Dictionary, positions: Dictionary, facts: Dictionary
 			hall_spot.radius = 18.0
 			hall_spot.text += " %s to go down to it." % ("Tap" if DeepUi.phone else "Click")
 			var pulse: float = 1.0 + 0.08 * sin(_clock * 3.0)
-			_canvas.draw_arc(positions.hall, 22.0 * pulse, 0, TAU, 40, Color(DeepUi.CHAMBER_colorS.warden, 0.8 * _fade(positions.hall.y)), 2.0, true)
+			_canvas.draw_arc(positions.hall, 22.0 * pulse, 0, TAU, 40, Color(DeepUi.CHAMBER_colorS.warden, 0.8 * _fade(positions.hall.y)), 3.0, true)
 			_draw_voters("warden", positions.hall, 18.0)
 		_spots.append(hall_spot)
-	_draw_party(here_at)
+	## The party's diamond wears the mark of where it stands.
+	var mark: String = "lift" if int(map.get("from", 0)) > 0 else "anvil"
+	if not here.is_empty():
+		var node: Dictionary = map.get("nodes", {}).get(here, {})
+		mark = str(_face(str(node.get("kind", "fight")), str(node.get("oddity", "")), true).mark)
+	elif _in_hall():
+		mark = "crown"
+	_draw_party(here_at, mark)
 
 # --- every mine (zoomed out) -----------------------------------------------------------------
 
@@ -988,10 +1188,20 @@ func _mine_bands() -> Array:
 			done[str(record.get("mine", ""))] = record
 	var here: String = str(run.get("mine", ""))
 	var ahead: Dictionary = {}
-	var next: String = str(DeepContent.mine(here).get("next", ""))
-	while not next.is_empty() and not ahead.has(next) and next != here:
-		ahead[next] = true
-		next = str(DeepContent.mine(next).get("next", ""))
+	if DeepDescent.branching(run):
+		## A run that chooses its mines at forks: any middle mine it has not been in, while a fork
+		## is still to come, and the Rift at the end. Past the last fork, only the Rift.
+		if DeepDescent.run_slot(run) < DeepDescent.run_mines():
+			for key in DeepDescent.middle_mines():
+				if not done.has(str(key)) and str(key) != here:
+					ahead[str(key)] = true
+		if not DeepDescent.endless_mine().is_empty() and DeepDescent.endless_mine() != here:
+			ahead[DeepDescent.endless_mine()] = true
+	else:
+		var next: String = str(DeepContent.mine(here).get("next", ""))
+		while not next.is_empty() and not ahead.has(next) and next != here:
+			ahead[next] = true
+			next = str(DeepContent.mine(next).get("next", ""))
 	var keys: Array = DeepContent.mines_in_order()
 	var top: float = TOP + 2.0
 	var foot: float = size.y - 16.0
@@ -1066,15 +1276,18 @@ func _paint_mines() -> void:
 		## `Biomes.for_depth` hands its colors back resolved, so the rock is a Color already.
 		var rock_raw: Variant = biome.get("rock", Color("3a3552"))
 		var rock: Color = (rock_raw if rock_raw is Color else Color(str(rock_raw))).darkened(0.45 if walked else (0.62 if state == "ahead" else 0.78))
-		_canvas.draw_rect(rect, Color(rock, 0.92))
-		_canvas.draw_line(Vector2(rect.position.x, rect.position.y), Vector2(rect.end.x, rect.position.y), Color(0, 0, 0, 0.55), 2.0)
+		## Each band its own rock, across the panel between its leaning ends; the one the party is
+		## in edged in the accent, square (Facet).
+		_canvas.draw_colored_polygon(_band(rect.position.y, rect.end.y), rock)
+		_canvas.draw_line(Vector2(_left_at(rect.position.y), rect.position.y), Vector2(_right_at(rect.position.y), rect.position.y), DeepUi.INK, 2.0)
 		if state == "here":
-			var outline := StyleBoxFlat.new()
-			outline.draw_center = false
-			outline.border_color = DeepUi.ACCENT
-			outline.set_border_width_all(2)
-			outline.set_corner_radius_all(4)
-			_canvas.draw_style_box(outline, rect.grow(-2.0))
+			var edge: PackedVector2Array = _band(rect.position.y + 3.0, rect.end.y - 2.0)
+			edge[0].x += 3.0
+			edge[3].x += 3.0
+			edge[1].x -= 3.0
+			edge[2].x -= 3.0
+			edge.append(edge[0])
+			_canvas.draw_polyline(edge, DeepUi.ACCENT, 2.0)
 		## The shaft: lit through every mine walked, down to the party in the one it is in;
 		## faint through the mines still ahead.
 		var track: Dictionary = _track(entry)
@@ -1145,11 +1358,11 @@ func _draw_mines_live() -> void:
 			continue
 		var track: Dictionary = _track(entry)
 		var at := Vector2(_track_x(entry, track, float(run.get("depth", 0))), float(track.y))
-		var pulse: float = 1.0 + 0.1 * sin(_clock * 3.0)
 		var flicker: float = 0.85 + 0.15 * sin(_clock * 9.0) * sin(_clock * 4.3)
-		_glow(at, Vector2(54, 54) * pulse, Color(DeepUi.ACCENT, 0.45 * flicker))
-		_canvas.draw_arc(at, 8.0 * pulse, 0, TAU, 28, Color(DeepUi.ACCENT, 0.95), 2.0, true)
-		_glyph("lantern", at + Vector2(0, -15), 12.0, Color(DeepUi.ACCENT.lightened(0.2), flicker))
+		## The party: a small diamond of the accent on a paper edge, the lantern over it.
+		_canvas.draw_colored_polygon(_diamond(at, 10.0), DeepUi.PAPER)
+		_canvas.draw_colored_polygon(_diamond(at, 7.5), DeepUi.ACCENT)
+		_glyph("lantern", at + Vector2(0, -19), 12.0, Color(DeepUi.ACCENT_HI, flicker))
 		_spots.append({"at": at, "radius": 12.0, "text": "The party is here: depth %d of %s." % [int(run.get("depth", 0)), DeepContent.mine_name(str(entry.key))]})
 
 func _kind_words(kind: String) -> String:
@@ -1174,13 +1387,12 @@ func _draw_glint(at: Vector2, glint: String, strength: float) -> void:
 	var tone: Color = GLINT_TONES.get(glint, DeepUi.MUTED)
 	var fade: float = _fade(at.y) * strength
 	var twinkle: float = 0.5 + 0.5 * sin(_clock * (2.2 + float(int(at.x) % 5) * 0.4) + at.x * 0.13)
-	_canvas.draw_circle(at, 10.0, Color(0.03, 0.035, 0.05, 0.9 * fade))
-	_canvas.draw_arc(at, 10.0, 0, TAU, 24, Color(tone, 0.28 * fade), 1.5, true)
+	## Facet: a slate diamond, its glint's mark in the glint's color.
+	_canvas.draw_colored_polygon(_diamond(at, 16.0), Color(UNSEEN.lerp(DeepUi.SLATE, clampf(1.0 - strength, 0.0, 0.7)), _fade(at.y)))
 	if glint == "dark":
-		_glyph("question", at, 11.0, Color(tone, 0.5 * fade))
+		_glyph("question", at, 15.0, Color(tone.lightened(0.3), 0.7 * fade))
 		return
-	_glow(at, Vector2(34, 34), Color(tone, 0.22 * twinkle * fade))
-	_glyph(str(GLINT_GLYPHS.get(glint, "question")), at, 12.0, Color(tone, (0.35 + 0.45 * twinkle) * fade))
+	_glyph(str(GLINT_GLYPHS.get(glint, "question")), at, 16.0, Color(tone, (0.45 + 0.55 * twinkle) * fade))
 	if glint == "glittering" and twinkle > 0.8:
 		var spark: Vector2 = at + Vector2(7, -7)
 		var arm: float = 5.0 * (twinkle - 0.8) / 0.2
@@ -1193,8 +1405,9 @@ func _draw_voters(id: String, at: Vector2, radius: float) -> void:
 	var count: int = 0
 	for other in run.get("players", []):
 		if _voted(other) == id:
-			var dot: Vector2 = at + Vector2(radius + 8.0, -radius * 0.6 + float(count) * 9.0)
-			_canvas.draw_circle(dot, 3.5, Color(SEATS[int(other.get("seat", 0)) % SEATS.size()], _fade(at.y)))
+			var dot: Vector2 = at + Vector2(radius + 7.0, -radius * 0.55 + float(count) * 10.0)
+			_canvas.draw_colored_polygon(_diamond(dot, 6.0), Color(DeepUi.INK, _fade(at.y)))
+			_canvas.draw_colored_polygon(_diamond(dot, 4.2), Color(SEATS[int(other.get("seat", 0)) % SEATS.size()], _fade(at.y)))
 			count += 1
 
 func _draw_landing(map: Dictionary, positions: Dictionary, reachable: bool) -> void:
@@ -1209,10 +1422,18 @@ func _draw_landing(map: Dictionary, positions: Dictionary, reachable: bool) -> v
 	var tone: Color = DeepUi.CHAMBER_colorS.landing
 	if fade <= 0.0:
 		return
-	_canvas.draw_circle(at, 19.0, Color(tone.darkened(0.65), 0.97 * fade))
-	_canvas.draw_arc(at, 19.0, 0, TAU, 36, Color(tone, (0.95 if reachable else 0.5) * fade), 2.5, true)
-	_glyph("lift", at, 21.0, Color(tone.lightened(0.3), fade))
-	_canvas.draw_string(DeepUi.caps_font(), at + Vector2(26, 5), "LANDING", HORIZONTAL_ALIGNMENT_LEFT, -1, _caps(11), Color(tone, 0.85 * fade))
+	## Facet: the landing's diamond in its teal with the lift in ink, sunk toward the slate while
+	## it cannot be reached yet; its word on an ink strip beside it.
+	var half: float = 25.0
+	_canvas.draw_colored_polygon(_diamond(at, half), Color(tone if reachable else tone.lerp(DeepUi.SLATE, 0.5), fade))
+	_glyph("lift", at, half * 0.95, Color(DeepUi.INK, fade))
+	var font: Font = DeepUi.caps_font()
+	var px: int = _caps(11)
+	var wide: float = font.get_string_size("LANDING", HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	var tall: float = float(px) * 1.45
+	var strip := Rect2(at + Vector2(half + 6.0, -tall * 0.5), Vector2(wide + 14.0, tall))
+	_canvas.draw_colored_polygon(_lean_box(strip, tall * DeepUi.LEAN_STRIP), Color(DeepUi.INK, fade))
+	_canvas.draw_string(font, Vector2(strip.position.x + 7.0, _baseline(font, at.y, px)), "LANDING", HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(tone, fade))
 	var words: String = "Depth %d: a landing with a lift. Rest, appraise or use the well, then go up or down." % landing
 	if positions.has("hall_below"):
 		words += " The %s waits past it." % ("final boss" if DeepDescent.run_is_boss(run, landing) else "Warden")
@@ -1221,8 +1442,10 @@ func _draw_landing(map: Dictionary, positions: Dictionary, reachable: bool) -> v
 		## The last step of a stretch: the landing itself is the way on.
 		spot.offer = "landing"
 		spot.text = words + (" Tap to go down to it." if DeepUi.phone else " Click to go down to it.")
-		var pulse: float = 1.0 + 0.08 * sin(_clock * 3.0)
-		_canvas.draw_arc(at, 24.0 * pulse, 0, TAU, 40, Color(tone, 0.8 * fade), 2.0, true)
+		var pulse: float = 0.5 + 0.5 * sin(_clock * 3.0)
+		var edge: PackedVector2Array = _diamond(at, half + 5.0 + 2.0 * pulse)
+		edge.append(edge[0])
+		_canvas.draw_polyline(edge, Color(tone, (0.55 + 0.4 * pulse) * fade), 3.0)
 	_spots.append(spot)
 
 func _draw_hall(at: Vector2, depth: int, reachable: bool) -> void:
@@ -1257,27 +1480,59 @@ func _draw_hall(at: Vector2, depth: int, reachable: bool) -> void:
 	var named: String = str(DeepContent.creature(key).get("name", "")).to_upper() if not key.is_empty() else ""
 	if named.is_empty():
 		named = "BOSS" if DeepDescent.run_is_boss(run, depth) else "WARDEN"
-	_canvas.draw_string(DeepUi.caps_font(), at + Vector2(radius + 7.0, 5), named, HORIZONTAL_ALIGNMENT_LEFT, maxf(40.0, size.x - at.x - radius - 12.0), _caps(11), Color(tone, 0.85 * fade))
+	## Its name on an ink strip beside the ring (Facet), cut short where the panel ends.
+	var font: Font = DeepUi.caps_font()
+	var px: int = _caps(11)
+	var room: float = maxf(40.0, _right_at(at.y) - at.x - radius - 26.0)
+	var wide: float = minf(room, font.get_string_size(named, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x)
+	var tall: float = float(px) * 1.45
+	var strip := Rect2(at + Vector2(radius + 6.0, -tall * 0.5), Vector2(wide + 14.0, tall))
+	_canvas.draw_colored_polygon(_lean_box(strip, tall * DeepUi.LEAN_STRIP), Color(DeepUi.INK, fade))
+	_canvas.draw_string(font, Vector2(strip.position.x + 7.0, _baseline(font, at.y, px)), named, HORIZONTAL_ALIGNMENT_LEFT, room, px, Color(tone.lightened(0.15), fade))
 	if reachable or int(_hall_drawn.get("depth", -1)) < 0:
 		_hall_drawn = {"depth": depth, "at": at}
 
-func _draw_party(at: Vector2) -> void:
-	## Where the party stands: a lantern's glow and a slow pulse.
+## Where the party stands (Facet): the largest diamond on the chart, the accent on a paper edge
+## with a slate gap between, half this wide.
+const PARTY_HALF: float = 31.0
+
+func _draw_party(at: Vector2, mark: String = "") -> void:
+	## Where the party stands: its diamond, wearing the mark of the chamber it is in, and the
+	## lantern hung over it, flickering.
 	var fade: float = _fade(at.y)
 	if fade <= 0.0:
 		return
-	var pulse: float = 1.0 + 0.1 * sin(_clock * 3.0)
 	var flicker: float = 0.85 + 0.15 * sin(_clock * 9.0) * sin(_clock * 4.3)
-	_glow(at, Vector2(96, 96) * pulse, Color(DeepUi.ACCENT, 0.4 * fade * flicker))
-	_canvas.draw_arc(at, 20.0 * pulse, 0, TAU, 40, Color(DeepUi.ACCENT, 0.9 * fade), 2.0, true)
-	var lamp: Vector2 = at + Vector2(0, -30) + Vector2(sin(_clock * 1.3) * 1.5, 0)
-	_canvas.draw_line(lamp + Vector2(0, -12), lamp + Vector2(0, -7), Color(DeepUi.MUTED, fade), 1.0)
-	_glyph("lantern", lamp, 15.0, Color(DeepUi.ACCENT.lightened(0.2), fade * flicker))
-	_spots.append({"at": at, "radius": 16.0, "text": "The party is here."})
+	## Poster (board tunnels_chart): the gold tile over its hard shadow, and "YOU ARE HERE" on a
+	## gold strip beside it (on its left where the panel's right edge would cut it).
+	var half: float = PARTY_HALF - 6.0
+	_shadowed(_diamond(at, half), DeepUi.GOLD, fade, 5.0)
+	if not mark.is_empty():
+		_glyph(mark, at, half * 0.9, Color(DeepUi.INK, fade))
+	var lamp: Vector2 = at + Vector2(half * NODE_LEAN, -half - 9.0)
+	_glyph("lantern", lamp, 15.0, Color(DeepUi.GOLD_HI, fade * flicker))
+	var font: Font = DeepUi._spaced_caps()
+	var px: int = _caps(11)
+	var said: String = "YOU ARE HERE"
+	var wide: float = font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x + 16.0
+	var tall: float = float(px) * 1.6
+	var x: float = at.x + half + 12.0
+	if x + wide > _right_at(at.y) - EDGE - 4.0:
+		x = at.x - half - 12.0 - wide
+	if x >= _left_at(at.y) + 2.0:
+		var strip := Rect2(Vector2(x, at.y - half + 2.0), Vector2(wide, tall))
+		_canvas.draw_colored_polygon(_lean_box(strip, tall * DeepUi.LEAN_STRIP), Color(DeepUi.GOLD, fade))
+		_canvas.draw_string(font, Vector2(strip.position.x + 8.0, _baseline(font, strip.get_center().y, px)), said, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(DeepUi.INK, fade))
+	_spots.append({"at": at, "radius": 18.0, "text": "The party is here."})
 
 func _draw_unknown(at: Vector2) -> void:
-	## A chamber below the lantern's reach: a dim ring with a question in it.
+	## A chamber below the lantern's reach: a slate diamond with a question in it.
 	var fade: float = _fade(at.y)
-	_canvas.draw_circle(at, 9.0, Color(0.03, 0.035, 0.05, 0.85 * fade))
-	_canvas.draw_arc(at, 9.0, 0, TAU, 24, Color(DeepUi.MUTED, 0.35 * fade), 1.2, true)
-	_glyph("question", at, 10.0, Color(DeepUi.MUTED, 0.6 * fade))
+	if fade <= 0.0:
+		return
+	var half: float = 17.0
+	_canvas.draw_colored_polygon(_diamond(at, half), Color(UNSEEN, fade))
+	var font: Font = DeepUi.display_font()
+	var px: int = int(round(half * 1.05))
+	var wide: float = font.get_string_size("?", HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	_canvas.draw_string(font, Vector2(at.x - wide * 0.5, _baseline(font, at.y, px)), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(DeepUi.PAPER, 0.85 * fade))

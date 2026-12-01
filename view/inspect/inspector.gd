@@ -24,6 +24,7 @@ const ConquestSheet = preload("res://view/inspect/conquest_sheet.gd")
 const Tips = preload("res://view/ui/tips.gd")
 const Plates = preload("res://view/ui/plates.gd")
 const CreatureLedger = preload("res://view/inspect/creature_ledger.gd")
+const Look = preload("res://view/battle/creature_look.gd")
 
 const FACE_TEXT: Dictionary = {
 	"wild": "Wild: counts as any value for patterns, and as the die's top face for totals.",
@@ -38,6 +39,10 @@ const FACE_TEXT: Dictionary = {
 	"blank": "Blank: has no value and doesn't count toward any pattern."}
 ## What the Compare page has room for inside the sheet's own right-hand column.
 const COMPARE_WIDTH := 560.0
+## The sheet in the Facet look: what it keeps clear inside its edges (across, down) and how far
+## its top is set right of its foot, as a share of its height.
+const SHEET_PAD := Vector2(22, 20)
+const SHEET_SLOPE: float = 0.025
 const TERM_WORDS: Dictionary = {"high": "its highest die", "low": "its lowest die", "total": "its total", "value": "the matched value",
 	"second": "the second matched value", "count": "the number of matching dice", "max_total": "the most its dice could roll",
 	"odd": "its odd dice", "even": "its even dice", "distinct": "its different values", "run_high": "the top of its run",
@@ -79,6 +84,8 @@ var _compare_return_page: Control
 var _reveal_tweens: Array = []
 ## Dismissed and fading out: it takes no more input.
 var _closing: bool = false
+## The sheet's hand-drawn plate (Plates.Back): slate, under a bar of the thing's color.
+var _back: Plates.Back
 ## Its buttons are a choice the game waits on: nothing but one of them puts it away.
 var _holds_choice: bool = false
 
@@ -173,7 +180,8 @@ static func conquest(view: Dictionary, actions: Array, footnote: String = "") ->
 	## A mine's final boss is dead: the map of the mines beside the mine below, and the two
 	## ways out of the hall under the sheet. `view` is what ConquestSheet draws.
 	var sheet := _begin(DeepUi.ACCENT_HI, {"title": "%s conquered" % DeepContent.mine_name(str(view.get("mine", ""))), "subtitle": ConquestSheet.subtitle(view),
-		"header": func(column: Control) -> void: ConquestSheet.header(view, column), "actions": actions, "footnote": footnote})
+		"header": func(column: Control) -> void: ConquestSheet.header(view, column), "actions": actions, "footnote": footnote, "title_size": 56,
+		"title_color": DeepUi.ACCENT_HI, "title_shade": DeepUi.family(DeepUi.ACCENT).shadow})
 	if sheet != null:
 		sheet.call("_fill_conquest", view)
 	return sheet
@@ -239,9 +247,8 @@ func _frame(tone: Color, fanfare: Dictionary) -> void:
 	root.add_child(centre)
 	var column := DeepUi.vbox(centre, int(DeepUi.pt(4)) if DeepUi.phone else 14)
 	if not fanfare.is_empty():
-		_title = DeepUi.title(column, str(fanfare.get("title", "")), 36 if DeepUi.phone else 44, tone.lightened(0.35), HORIZONTAL_ALIGNMENT_CENTER)
-		_title.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-		_title.add_theme_constant_override("outline_size", 10)
+		## A won thing's banner: its title as a Facet name in paper over a hard shadow of its color.
+		_title = DeepUi.facet_name(column, str(fanfare.get("title", "")), 36 if DeepUi.phone else int(fanfare.get("title_size", 44)), fanfare.get("title_color", DeepUi.PAPER), fanfare.get("title_shade", tone.darkened(0.15)), HORIZONTAL_ALIGNMENT_CENTER)
 		_cap_line(_title)
 		if not str(fanfare.get("subtitle", "")).is_empty():
 			_cap_line(DeepUi.label(column, str(fanfare.subtitle), 12 if DeepUi.phone else 16, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_CENTER))
@@ -249,10 +256,15 @@ func _frame(tone: Color, fanfare: Dictionary) -> void:
 		var header: Callable = fanfare.get("header", Callable())
 		if header.is_valid():
 			header.call(column)
+	## The sheet in the Poster look: an opaque ink plate, its ends leaning, a bar of the thing's
+	## own color along its top and a hard shadow in that color's shade under it. The thing's name
+	## stands on a dotted field of that color at the head of the words (`_named`).
 	_panel = PanelContainer.new()
-	var style := DeepUi.ledger(DeepUi.LEDGER_FILL, Color(tone, 0.85), 18, 20, 3, 6)
+	var style := Plates.bare(SHEET_PAD.x, SHEET_PAD.y)
+	style.content_margin_top = SHEET_PAD.y + 4.0
 	_panel.add_theme_stylebox_override("panel", style)
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_back = Plates.back(_panel, {"fill": DeepUi.INK, "slope": SHEET_SLOPE, "bar": [tone], "shadow": Vector2(12, 12), "shadow_tone": DeepUi.family(tone).shadow})
 	_panel.gui_input.connect(func(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _close_overlay():
 			return
@@ -282,7 +294,7 @@ func _frame(tone: Color, fanfare: Dictionary) -> void:
 		var area: Vector2 = root.get_viewport_rect().size
 		column.custom_minimum_size = Vector2(area.x - DeepUi.safe_left - DeepUi.safe_right, area.y - DeepUi.pt(8) - DeepUi.safe_bottom)
 		_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		_panel.add_theme_stylebox_override("panel", DeepUi.ledger(DeepUi.LEDGER_FILL, Color(tone, 0.85), 18, int(DeepUi.pt(8)), 3, 6))
+		_phone_sheet()
 		row.add_theme_constant_override("separation", int(DeepUi.pt(12)))
 		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		_stage.custom_minimum_size = Vector2(DeepUi.pt(240), 0)
@@ -312,12 +324,16 @@ func _frame(tone: Color, fanfare: Dictionary) -> void:
 	var foot := DeepUi.hbox(sheet if fanfare.is_empty() else column, 12)
 	foot.alignment = BoxContainer.ALIGNMENT_CENTER
 	if fanfare.is_empty():
-		_close = DeepUi.icon_button(foot, "cross_out", "Close", _dismiss, 15, DeepUi.MUTED)
+		_close = DeepUi.quiet_button(foot, "cross_out", "Close", _dismiss, false, 15)
+		_close.name = "Close"
+		DeepUi.voice(_close, "ui_back")
 		DeepUi.label(foot, "Tap outside to close" if DisplayServer.is_touchscreen_available() else "Esc, right-click or click outside to close", 12, DeepUi.DIM)
 	elif not fanfare.get("actions", []).is_empty():
 		## The stone's own tint makes the main button, unless it is too dark or too grey to read
 		## as one: Ill Omen's grey "Wear it" looked disabled (November 20, 2026).
-		var lead: Color = tone if tone.get_luminance() >= 0.3 and tone.s >= 0.18 else DeepUi.ACCENT
+		## The main one is the green action (the Poster's one green button a screen); an action
+		## that names its own tone keeps it.
+		var lead: Color = DeepUi.GO
 		for action in fanfare.actions:
 			var call: Callable = action.get("call", Callable())
 			var chosen := func() -> void:
@@ -331,16 +347,23 @@ func _frame(tone: Color, fanfare: Dictionary) -> void:
 				if DeepUi.phone:
 					go.custom_minimum_size.y = DeepUi.pt(40)
 			else:
-				go = DeepUi.icon_button(foot, str(action.get("glyph", "cross_out")), str(action.get("label", "")), chosen, 13 if DeepUi.phone else 15, action.get("tone", DeepUi.MUTED))
+				go = DeepUi.quiet_button(foot, str(action.get("glyph", "cross_out")), str(action.get("label", "")), chosen, false, 13 if DeepUi.phone else 15)
+				if action.has("tone"):
+					go.add_theme_color_override("icon_normal_color", Color(action.tone))
 			if action.has("price"):
 				DeepUi.priced(go, str(action.price), -1, str(action.get("price_glyph", "coin")))
+			## A button the sheet speaks to again (the conquest's dig button names the mine chosen).
+			if action.has("name"):
+				go.name = str(action.name)
+			if action.has("height") and not DeepUi.phone:
+				go.custom_minimum_size.y = float(action.height)
 			go.disabled = bool(action.get("disabled", false))
 			if _close == null and not go.disabled:
 				_close = go
 		if not str(fanfare.get("footnote", "")).is_empty():
 			_cap_line(DeepUi.label(column, str(fanfare.footnote), 12 if DeepUi.phone else 14, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	else:
-		_close = DeepUi.primary(foot, "check", str(fanfare.get("button", "Wonderful")), _dismiss, 14 if DeepUi.phone else 18, tone if tone.get_luminance() >= 0.3 and tone.s >= 0.18 else DeepUi.ACCENT)
+		_close = DeepUi.primary(foot, "check", str(fanfare.get("button", "Wonderful")), _dismiss, 14 if DeepUi.phone else 18)
 		_close.custom_minimum_size.x = DeepUi.pt(150) if DeepUi.phone else 240.0
 		if DeepUi.phone:
 			_close.custom_minimum_size.y = DeepUi.pt(40)
@@ -375,6 +398,44 @@ func _frame(tone: Color, fanfare: Dictionary) -> void:
 				if is_instance_valid(_title):
 					_title.add_theme_color_override("font_color", DeepUi.TRANSCENDENT_TONE.lerp(DeepUi.rainbow_at(t, 0.6), 0.6)), 0.0, 1.0, 2.6)
 
+func _phone_sheet() -> void:
+	## The phone's sheet fills the screen inside its safe edges: it leans only a little, keeps
+	## no shadow (there is no room beside it for one) and pads in points.
+	var pad: float = DeepUi.pt(8)
+	var style := Plates.bare(pad + DeepUi.pt(2), pad)
+	style.content_margin_top = pad + DeepUi.pt(2)
+	_panel.add_theme_stylebox_override("panel", style)
+	_back.put({"slope": 0.012, "shadow": Vector2.ZERO, "sliver": DeepUi.pt(2), "bar_width": DeepUi.pt(3)})
+
+func _named(parent: Node, text: String, tone: Color, size: int = 28) -> Label:
+	## A thing's name the Facet way: a Facet name on a leaning field of its own color, in ink
+	## (or paper, where the field is too dark for ink) over a hard shadow of the other. The row
+	## the name stands in is its parent, for a mark or a pill to stand beside it.
+	var box := PanelContainer.new()
+	var pad := Plates.bare(DeepUi.pt(9) if DeepUi.phone else 18.0, DeepUi.pt(2) if DeepUi.phone else 5.0)
+	pad.content_margin_right = DeepUi.pt(6) if DeepUi.phone else 12.0
+	box.add_theme_stylebox_override("panel", pad)
+	box.mouse_filter = Control.MOUSE_FILTER_PASS
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(box)
+	Plates.back(box, {"fill": Color(0, 0, 0, 0), "band": 100000.0, "tone": tone, "slope": 0.28, "dots": 0.12})
+	## The sheet's bar and its shadow wear the name's color too: one color to a sheet.
+	if _back != null:
+		_back.put({"bar": [tone], "shadow_tone": DeepUi.family(tone).shadow})
+	var row := DeepUi.hbox(box, 10)
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	var ink: Color = DeepUi.on_field(tone)
+	var said := DeepUi.facet_name(row, text, size, ink, Color(DeepUi.PAPER if ink == DeepUi.INK else DeepUi.INK, 0.55))
+	said.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	said.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	said.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	said.custom_minimum_size.x = 120
+	return said
+
+static func _name_room() -> Vector2:
+	## What a name's field keeps round its words, across and down (`_named`).
+	return Vector2(DeepUi.pt(15), DeepUi.pt(4)) if DeepUi.phone else Vector2(30, 10)
+
 func _cap_line(line: Label) -> void:
 	## A won thing's line under its title wraps inside the screen instead of running past it
 	## (November 10, 2026: "<a long stone name>, already appraised and in your bag").
@@ -390,8 +451,7 @@ func _phone_frame(root: Control, row: HBoxContainer, tone: Color) -> void:
 	## way out at the top right; words that run long scroll in their column.
 	var area: Vector2 = root.get_viewport_rect().size
 	var edge: float = DeepUi.safe_bottom + DeepUi.pt(4)
-	var style := DeepUi.ledger(DeepUi.LEDGER_FILL, Color(tone, 0.85), 18, int(DeepUi.pt(8)), 3, 6)
-	_panel.add_theme_stylebox_override("panel", style)
+	_phone_sheet()
 	_panel.custom_minimum_size = Vector2(area.x - DeepUi.safe_left - DeepUi.safe_right, area.y - 2.0 * edge)
 	var inner: float = area.y - 2.0 * edge - 2.0 * DeepUi.pt(8)
 	row.add_theme_constant_override("separation", int(DeepUi.pt(12)))
@@ -404,7 +464,7 @@ func _phone_frame(root: Control, row: HBoxContainer, tone: Color) -> void:
 	var top := DeepUi.hbox(right, int(DeepUi.pt(6)))
 	_head = DeepUi.vbox(top, int(DeepUi.pt(3)))
 	_head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_close = DeepUi.icon_button(top, "cross_out", "", _dismiss, 15, DeepUi.MUTED)
+	_close = DeepUi.quiet_button(top, "cross_out", "", _dismiss, false, 15)
 	_close.custom_minimum_size = Vector2(DeepUi.TOUCH * 0.5 + DeepUi.pt(22), DeepUi.TOUCH * 0.5 + DeepUi.pt(22))
 	_close.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_close.tooltip_text = "Close"
@@ -536,6 +596,20 @@ func _cap_pills(row: Control) -> void:
 			(value as Label).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			(value as Label).custom_minimum_size.x = maxf(60.0, most - spare)
 
+static func _rung_style(bar: Color, pad: int = 4) -> StyleBoxFlat:
+	## A line on a page that stands out from the rest (the rung a stone is cut to, a Birthstone's
+	## tier): an opaque leaning plate a step lighter than the sheet, a bar of `bar` down its left.
+	## With no bar it is bare, padded the same, so the lines stand in one column either way.
+	var style := StyleBoxFlat.new()
+	style.bg_color = DeepUi.SLATE_HI if bar.a > 0.0 else Color(0, 0, 0, 0)
+	style.border_color = bar
+	style.border_width_left = 4 if bar.a > 0.0 else 0
+	style.set_corner_radius_all(0)
+	style.set_content_margin_all(pad)
+	style.content_margin_left = pad + 6
+	style.anti_aliasing = true
+	return DeepUi.lean(style)
+
 func _section(glyph: String, text: String, tone: Color = DeepUi.ACCENT) -> VBoxContainer:
 	var box := DeepUi.vbox(_details, 6)
 	DeepUi.section(box, glyph, text, tone, 13)
@@ -557,7 +631,7 @@ func _fill_member(unit: Dictionary, tone: Color) -> void:
 		face.mood = roster.resting_mood(unit)
 		frame.add_child(face)
 	var haul: Array = unit.get("haul", [])
-	DeepUi.title(_head, str(unit.get("name", "A delver")), 30, tone.lightened(0.3))
+	_named(_head, str(unit.get("name", "A delver")), tone, 30)
 	var tags := _tag_row(_head)
 	if not character_key.is_empty():
 		## Named with the Birthstone they wear when it is not their first ("Ardor · Rampart").
@@ -687,7 +761,7 @@ func _fill_geode(shelf_geode: Dictionary, opts: Dictionary) -> void:
 	_stage.add_child(view)
 	view.enable_interaction()
 	var odds: Dictionary = DeepEconomy.geode_odds(shelf_geode)
-	DeepUi.title(_head, Geode.geode_name(shelf_geode), 28, tone.lightened(0.2))
+	_named(_head, Geode.geode_name(shelf_geode), tone)
 	DeepUi.label(_head, Geode.geode_line(shelf_geode), 14, DeepUi.MUTED)
 	var tags := _tag_row(_head)
 	var weekly: bool = bool(shelf_geode.get("weekly", false))
@@ -880,7 +954,7 @@ func _fill_stone(item: Dictionary, opts: Dictionary) -> void:
 	var color_key: String = DeepStone.color(item)
 	var head := _head
 	if not appraised:
-		DeepUi.title(head, DeepStone.raw_name(item), 28, DeepUi.PAPER)
+		_named(head, DeepStone.raw_name(item), DeepUi.color(color_key))
 		DeepUi.wrap(head, "Unappraised, and still half in its rock. Its color shows, and roughly how big it is; its skill, its exact weight, its cut and whatever is frozen inside it do not. A merchant will appraise it for pyrite, a landing will do one for free, or it can wait for the Appraise tab at home.", 14, DeepUi.MUTED)
 		var facts := _tag_row(head, 10)
 		var named: Dictionary = DeepStone.size_class(int(item.get("carat", 1)))
@@ -893,8 +967,7 @@ func _fill_stone(item: Dictionary, opts: Dictionary) -> void:
 	## A reference is a skill, not a stone: nobody owns it, so its grade and its worth are
 	## numbers about a thing that does not exist and are left off the page entirely.
 	var skill: Dictionary = DeepStone.skill_of(item)
-	DeepUi.title(head, str(skill.get("name", item.get("skill", ""))) if reference else DeepStone.name(item), 28,
-		DeepUi.color(color_key).lightened(0.25) if reference else tier)
+	_named(head, str(skill.get("name", item.get("skill", ""))) if reference else DeepStone.name(item), DeepUi.color(color_key))
 	var tags := _tag_row(head)
 	var rarity: String = str(skill.get("rarity", "COMMON"))
 	if not reference:
@@ -997,7 +1070,11 @@ func _fill_stone(item: Dictionary, opts: Dictionary) -> void:
 	for rung in range(5):
 		var described: Dictionary = DeepPatterns.describe(trigger, rung)
 		var here: bool = rung == mini(step, 4)
-		var line := DeepUi.panel(fires, Color(DeepUi.ACCENT, 0.12) if here else Color(0, 0, 0, 0), Color(DeepUi.ACCENT, 0.6) if here else Color(0, 0, 0, 0), 6, 4)
+		## The rung this stone stands on is a leaning plate a step lighter than the sheet, a bar
+		## of the accent down its left; the others stand bare on the slate.
+		var line := PanelContainer.new()
+		line.add_theme_stylebox_override("panel", _rung_style(DeepUi.ACCENT if here else Color(0, 0, 0, 0)))
+		fires.add_child(line)
 		var cells := DeepUi.hbox(line, 10)
 		var name_label := DeepUi.label(cells, DeepContent.cut_name(rung), 13, DeepUi.ACCENT_HI if here else DeepUi.DIM)
 		name_label.custom_minimum_size.x = 64
@@ -1288,7 +1365,7 @@ func _animate_reveal(root: VBoxContainer, item: Dictionary) -> void:
 	finale.modulate.a = 0.0
 	var finale_box := DeepUi.vbox(finale, 6)
 	var tier: Color = DeepUi.tier_color(str(grade.tier))
-	var grade_label := DeepUi.title(finale_box, str(grade.name), 40, tier, HORIZONTAL_ALIGNMENT_CENTER)
+	var grade_label := DeepUi.facet_name(finale_box, str(grade.name), 40, DeepUi.PAPER, tier, HORIZONTAL_ALIGNMENT_CENTER)
 	DeepUi.label(finale_box, "%d gold" % DeepStone.value(item), 18, DeepUi.ACCENT, HORIZONTAL_ALIGNMENT_CENTER)
 	var finale_start: float = total_start + 0.8
 	var t3 := _reveal_tween()
@@ -1330,18 +1407,23 @@ func _reveal_row(parent: Node, glyph: String, name: String, numeric_target: int,
 	label.custom_minimum_size.x = 64
 	var value := DeepUi.title(row, "", 20, DeepUi.PAPER)
 	value.custom_minimum_size.x = 90
-	var meter := DeepUi.bar(row, 10.0, tone, Color(DeepUi.LINE, 0.7))
-	meter.custom_minimum_size = Vector2(160, 10)
+	## The number as a leaning bar on ink, filled to its share as it is counted.
+	var meter := Plates.meter(row, 0.0, "", tone, 12.0)
+	meter.custom_minimum_size = Vector2(160, 12)
 	meter.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	meter.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	meter.set_values(0.0)
 	DeepUi.pop_in(row, delay, 0.9, 0.3)
 	var t := _reveal_tween()
 	t.tween_interval(delay + 0.1)
 	t.tween_callback(func() -> void:
 		if not is_instance_valid(meter) or not is_instance_valid(value):
 			return
-		meter.set_values(clampf(share, 0.0, 1.0))
+		if DeepUi.headless():
+			meter.put(clampf(share, 0.0, 1.0))
+		else:
+			_reveal_tween().tween_method(func(at: float) -> void:
+				if is_instance_valid(meter):
+					meter.put(at), 0.0, clampf(share, 0.0, 1.0), 0.45).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		if numeric_target >= 0:
 			_count_up(value, from_value, numeric_target, 0.5)
 		else:
@@ -1415,7 +1497,7 @@ func _fill_birthstone(item: Dictionary, opts: Dictionary = {}) -> void:
 	var character_key: String = str(item.get("character", ""))
 	var character: Dictionary = DeepContent.character(character_key)
 	var head := _head
-	DeepUi.title(head, str(item.get("name", "")), 28, tint.lightened(0.35))
+	_named(head, str(item.get("name", "")), tint)
 	var tags := _tag_row(head)
 	DeepUi.pill(tags, "crown", "%s's Birthstone" % str(character.get("name", character_key)), tint.lightened(0.3), 13)
 	## Another delver's stone on this one: the day lent it (a Borrowed Birthstone).
@@ -1442,7 +1524,9 @@ func _fill_birthstone(item: Dictionary, opts: Dictionary = {}) -> void:
 	for tier in tiers:
 		var penalty: bool = bool(tier.get("penalty", false))
 		var tone: Color = DeepUi.BAD if penalty else tint.lightened(0.3)
-		var line := DeepUi.panel(box, Color(tone, 0.07), Color(tone, 0.35), 8, 8)
+		var line := PanelContainer.new()
+		line.add_theme_stylebox_override("panel", _rung_style(tone, 8))
+		box.add_child(line)
 		lines.append(line)
 		var cells := DeepUi.hbox(line, 14)
 		var mark := DeepUi.center(cells)
@@ -1530,7 +1614,7 @@ func _fill_die(item: Dictionary, opts: Dictionary) -> void:
 	var faces: Array = item.get("faces", [])
 	var palette: Dictionary = DiceIcons.die_palette(item)
 	var head := _head
-	DeepUi.title(head, DeepDice.describe(item), 28, palette.body.lightened(0.2))
+	_named(head, DeepDice.describe(item), palette.body)
 	var tags := _tag_row(head)
 	var definition: Dictionary = DeepContent.die(str(item.get("key", "")))
 	var shape_word: String = str(item.get("shape", definition.get("shape", "D6"))).to_lower()
@@ -1673,20 +1757,23 @@ func _fill_creature(foe: Dictionary, battle: Dictionary, opts: Dictionary) -> vo
 	_stage.add_child(stage)
 	_stage_default = stage
 	var head := _head
-	var title_row := DeepUi.hbox(head, 10)
-	var title := DeepUi.title(title_row, str(foe.get("name", definition.get("name", key))), 28, Color("ffb0a0") if warden else DeepUi.PAPER)
+	## A foe's name on a field of coral, a Warden's crown beside it.
+	var title := _named(head, str(foe.get("name", definition.get("name", key))), DeepUi.BAD)
+	var crown: float = 0.0
 	if warden:
-		DeepUi.pill(title_row, "crown", "Warden", DeepUi.BAD, 13).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var badge := DeepUi.facet_strip(title.get_parent(), "Warden", 14, DeepUi.PAPER, DeepUi.INK, "crown")
+		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		crown = badge.get_combined_minimum_size().x + 10.0
 	var about := DeepUi.wrap(head, str(definition.get("text", "")), 14, DeepUi.MUTED)
 	## How tall the head stands, worked out from its words: every page stands under it.
-	var head_tall: float = title.get_theme_font(&"font").get_height(title.get_theme_font_size(&"font_size")) + 6.0 + _tall_at(about, HEAD_WIDTH)
+	var head_tall: float = _tall_at(title, HEAD_WIDTH - _name_room().x - crown) + _name_room().y + 6.0 + _tall_at(about, HEAD_WIDTH)
 	if foe.has("hp"):
+		## Its health as a leaning bar: coral on ink, the figure on it.
 		var life := DeepUi.hbox(head, 8)
 		DeepUi.icon(life, "heart", 18, DeepUi.BAD)
-		var bar := DeepUi.bar(life, 16.0, DeepUi.BAD, DeepUi.HP_LOST)
-		bar.custom_minimum_size = Vector2(240, 16)
+		var bar := Plates.meter(life, float(foe.hp) / float(maxi(1, int(foe.get("max_hp", 1)))), "%s / %s" % [DeepUi.number(int(foe.hp)), DeepUi.number(int(foe.get("max_hp", 1)))], DeepUi.BAD, 18.0)
+		bar.custom_minimum_size = Vector2(240, 18)
 		bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		bar.set_values(float(foe.hp) / float(maxi(1, int(foe.get("max_hp", 1)))), "%s / %s" % [DeepUi.number(int(foe.hp)), DeepUi.number(int(foe.get("max_hp", 1)))])
 		head_tall += 6.0 + 18.0
 	## What to remember about it, in a line (docs/BESTIARY.md, section 9), under its health
 	## where every page shows it.
@@ -1712,12 +1799,14 @@ func _fill_creature(foe: Dictionary, battle: Dictionary, opts: Dictionary) -> vo
 	var highlight: String = str(opts.get("move", ""))
 	var tone: Color = DeepUi.BAD if warden else Color("c8a8ff")
 	var opened: String = ""
-	for spec in CreatureLedger.pages(live, COLUMN_HEIGHT - head_tall - TABS_HEIGHT, HEAD_WIDTH):
+	## The pages are measured on the ledger's rows; the Poster rows stand a little taller (their
+	## names in the display face, their faces as small dice), so a page is filled to a share of it.
+	for spec in CreatureLedger.pages(live, (COLUMN_HEIGHT - head_tall - TABS_HEIGHT) * POSTER_ROWS_SHARE, HEAD_WIDTH):
 		_page(str(spec.name), "die" if not spec.group.is_empty() else "book")
 		var view: Control = null
 		if not spec.group.is_empty():
 			view = _stage_die(spec.group.die, tone)
-		CreatureLedger.fill(_details, live, spec, HEAD_WIDTH, {"lit": highlight, "view": view})
+		_poster_rows(_details, live, spec, HEAD_WIDTH, {"lit": highlight, "view": view})
 		if opened.is_empty() and not highlight.is_empty() and CreatureLedger.on_page(spec, highlight):
 			opened = str(spec.name)
 			if view != null:
@@ -1750,6 +1839,51 @@ func _fill_creature(foe: Dictionary, battle: Dictionary, opts: Dictionary) -> vo
 					thrown.add_child(DiceIcons.readable_face(26, int(roll.value), DiceIcons.die_palette(roll).body, str(roll.get("shape", "D6")), true))
 	if not opened.is_empty():
 		show_page(opened)
+
+## How much of a creature page's height its rows are measured into (`_fill_creature`).
+const POSTER_ROWS_SHARE: float = 0.78
+
+func _poster_rows(parent: Node, foe: Dictionary, spec: Dictionary, width: float, opts: Dictionary = {}) -> VBoxContainer:
+	## One page's moves as the Poster ledger reads them (`Look.poster_row`, the rows the Bestiary
+	## and the fight's target panel stand on): a move's mark, its name in the display face, its
+	## faces as small faces of its die at the right, its words under. Captions, sections and
+	## traits as the ledger writes them (CreatureLedger).
+	var box := DeepUi.vbox(parent, CreatureLedger.ROWS_APART)
+	box.custom_minimum_size.x = width
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var view: Control = opts.get("view", null)
+	var lit: String = str(opts.get("lit", ""))
+	var faces: Array = spec.group.die.get("faces", []) if spec.get("group", {}) is Dictionary and spec.group.has("die") else []
+	for item in spec.get("items", []):
+		match str(item.kind):
+			"caption":
+				CreatureLedger.section_strip(box, str(item.text).to_upper(), CreatureLedger.NOTE_TEXT - 1, Color("c9d3ea"), DeepUi.INK)
+			"section":
+				CreatureLedger.section_strip(box, str(item.text).to_upper(), CreatureLedger.NOTE_TEXT - 1, DeepUi.INK, DeepUi.CORAL)
+			"face":
+				var entry: Dictionary = item.entry
+				var move: Dictionary = DeepCreatures.move_in(DeepCreatures.moves_for(foe), str(entry.move))
+				if move.is_empty():
+					move = {"name": str(entry.move), "mark": str(entry.mark), "kind": str(entry.kind)}
+				var row := Look.poster_row(box, foe, move, int(entry.count), "", false, str(item.name) == lit, width)
+				var at: Array = []
+				for index in range(faces.size()):
+					if faces[index] is Dictionary and str(faces[index].get("move", "")) == str(entry.move):
+						at.append(index)
+				CreatureLedger._turns(row, view, at)
+			"match":
+				Look.poster_row(box, foe, item.move, 0, CreatureLedger.match_note(item.move), false, str(item.name) == lit, width)
+			"waiting":
+				var from: String = str(item.get("from", ""))
+				Look.poster_row(box, foe, item.move, 0, ("from " + from) if not from.is_empty() else "no face yet", false, str(item.name) == lit, width)
+			"called":
+				var note: String = {"emerge": "as it comes up", "on_death": "when it dies", "action_begin": "each action"}.get(str(item.move.get("trigger", {}).get("kind", "")),
+					DeepCreatures.trigger_words(item.move, foe).to_lower())
+				Look.poster_row(box, foe, item.move, 0, note, false, str(item.name) == lit, width)
+			"trait":
+				CreatureLedger.trait_row(box, foe, str(item.key), item.value, width)
+	return box
 
 func _stage_die(die: Dictionary, tone: Color) -> Control:
 	## The die of the page just begun, on the stage in the creature's place while its page is
@@ -1890,11 +2024,10 @@ func _fill_lapidary(character_key: String, tone: Color) -> void:
 		gem_holder.add_child(view)
 	## The page: one section at a time, each waiting on the one before it.
 	var reveals: Array = []
-	var name_row := DeepUi.hbox(_head, 10)
-	DeepUi.title(name_row, str(character.get("name", character_key)), 40, tone.lightened(0.4))
+	var name_row: Node = _named(_head, str(character.get("name", character_key)), tone, 40).get_parent()
 	var title: String = str(character.get("title", ""))
 	if not title.is_empty():
-		DeepUi.pill(name_row, "person", title, tone.lightened(0.2), 14).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		DeepUi.facet_strip(name_row, title, 14, DeepUi.PAPER, DeepUi.INK, "person").size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	DeepUi.gap(_head, 2)
 	var blurb := DeepUi.wrap(_head, str(character.get("text", "")), 15, DeepUi.PAPER)
 	blurb.custom_minimum_size.x = 560
@@ -1983,7 +2116,7 @@ func _fill_past_run(run: Dictionary, dig: Callable, tone: Color) -> void:
 	else:
 		DeepUi.icon(frame, "calendar" if daily else "pick", 160, tone.lightened(0.2))
 	var heads: Dictionary = {"fallen": "Fallen in %s", "conquered": "Conquered %s", "extracted": "Back from %s"}
-	DeepUi.title(_head, ("Daily dig · %s" if daily else str(heads.get(outcome, "%s"))) % DeepContent.mine_name(mine_key), 28, tone.lightened(0.25))
+	_named(_head, ("Daily dig · %s" if daily else str(heads.get(outcome, "%s"))) % DeepContent.mine_name(mine_key), tone)
 	var tags := _tag_row(_head)
 	DeepUi.pill(tags, "calendar", str(run.get("date", "")), DeepUi.MUTED, 13)
 	DeepUi.pill(tags, "stairs", "depth %d" % int(run.get("depth", 0)), DeepUi.INFO, 13)
@@ -2049,7 +2182,7 @@ func _fill_gathering(title: String, text: String, glyph: String, stones: Array, 
 	var mark := DeepUi.center(_stage)
 	mark.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	DeepUi.icon(mark, glyph, 160, DeepUi.INFO.lightened(0.2))
-	DeepUi.title(_head, title, 28, DeepUi.PAPER)
+	_named(_head, title, DeepUi.INFO)
 	DeepUi.wrap(_head, text, 14, DeepUi.MUTED).custom_minimum_size.x = 560
 	var count: int = stones.size() + dice.size()
 	var pages: int = maxi(1, int(ceil(float(count) / float(GATHERING_PAGE))))
@@ -2077,13 +2210,42 @@ func _fill_gathering(title: String, text: String, glyph: String, stones: Array, 
 		show_page("1 to %d" % GATHERING_PAGE)
 
 func _fill_conquest(view: Dictionary) -> void:
-	## The mines in place of a thing to turn, and the mine below on the page.
+	## The run's fork in place of a thing to turn: the run down the left, the mine chosen on the
+	## page. A mine's card pressed reads that mine instead, and the dig button names it.
 	_stage_hint.visible = false
 	for child in _stage.get_children():
 		child.queue_free()
-	_stage.custom_minimum_size = Vector2(DeepUi.pt(240), 0) if DeepUi.phone else ConquestSheet.MAP_SIZE
-	ConquestSheet.map(_stage, view)
-	ConquestSheet.below(_page("", ""), view)
+	_stage.custom_minimum_size = Vector2(DeepUi.pt(ConquestSheet.ROUTE_WIDTH_PT), 0) if DeepUi.phone else Vector2(ConquestSheet.ROUTE_WIDTH, ConquestSheet.PAGE_HEIGHT)
+	if not DeepUi.phone and _head != null:
+		(_head.get_parent() as Control).custom_minimum_size = Vector2(ConquestSheet.PAGE_WIDTH, ConquestSheet.PAGE_HEIGHT)
+	var page := _page("", "")
+	page.name = "ConquestPage"
+	page.set_meta("view", view)
+	ConquestSheet.route(_stage, view, _conquest_pick.bind(view, page))
+	ConquestSheet.below(page, view)
+	_conquest_dig(view)
+
+func _conquest_pick(key: String, view: Dictionary, page: VBoxContainer) -> void:
+	## Another mine on offer, read: the column's radio marks, the page and the dig button follow.
+	if _closing or str(view.get("pick", "")) == key:
+		return
+	view.pick = key
+	ConquestSheet.route(_stage, view, _conquest_pick.bind(view, page))
+	ConquestSheet.below(page, view)
+	_conquest_dig(view)
+
+func _conquest_dig(view: Dictionary) -> void:
+	var dig: Button = get_child(0).find_child("Dig", true, false) as Button if get_child_count() > 0 else null
+	if dig != null:
+		dig.text = ConquestSheet.dig_words(view)
+
+func conquest_choose(key: String) -> void:
+	## A mine read from outside (a tunnel mouth in the hall pressed): the sheet turns to it.
+	var page: VBoxContainer = find_child("ConquestPage", true, false) as VBoxContainer
+	if page != null and _stage != null:
+		var view: Variant = page.get_meta("view", null)
+		if view is Dictionary:
+			_conquest_pick(key, view, page)
 
 func _fill_announcement(text: String, glyph: String, tone: Color) -> void:
 	## A mark, not a thing: nothing to turn.

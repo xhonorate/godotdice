@@ -17,9 +17,12 @@ const LEAD_TONE := Color("8f9fb5")
 ## Every shape's body and edge color, and every material's. The 3D view reads both, so a
 ## solid and its icon never disagree. color is the one thing a material always changes:
 ## a plain die wears its size, and a die made of something wears what it is made of.
+## Since the Poster dice (November 27, 2026) the solid wears these exactly, as true colors (a plain
+## die's were read as linear before and came out a pastel of them), so the solid and its flat
+## picture are one color; the d6's paper and the d8's teal are the mockup's.
 const DIE_PALETTE := {
 	"D2": ["e0bc70", "77603b"], "D3": ["91d0de", "38566f"],
-	"D4": ["d9a05b", "6d4a20"], "D6": ["e6e2d4", "7c7565"], "D8": ["5fc7bd", "235e5a"],
+	"D4": ["d9a05b", "6d4a20"], "D6": ["f2ead8", "7c7565"], "D8": ["7fd6cf", "235e5a"],
 	"D10": ["6fa8ff", "27467f"], "D12": ["b98bff", "4a2f7a"], "D20": ["ff8672", "7a2b26"],
 	"D16": ["db8bc4", "70355f"], "D24": ["efb471", "86542e"], "D30": ["82d39b", "326544"],
 	"D40": ["78cce4", "305e78"], "D50": ["a4b8ef", "47577b"], "D60": ["d8a5ed", "6d437f"], "D100": ["f4d98c", "89703c"]}
@@ -175,7 +178,8 @@ class Face extends Control:
 		if filled:
 			_fill = tone
 			_edge = tone.darkened(0.45)
-			_ink = Color("15181f") if tone.get_luminance() > 0.45 else Color("f4f7fb")
+			## The solid's numeral ink (dice_style.gd NUMERAL_INK), so a flat face reads as the die.
+			_ink = Color("0a0d18") if tone.get_luminance() > 0.45 else Color("f4f7fb")
 		else:
 			_fill = Color(tone, 0.18)
 			_edge = Color(tone, 0.9)

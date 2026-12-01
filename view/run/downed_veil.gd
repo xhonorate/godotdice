@@ -55,9 +55,10 @@ func _ready() -> void:
 	_flash.visible = false
 	add_child(_flash)
 	_banner = PanelContainer.new()
-	_banner.add_theme_stylebox_override("panel", DeepUi.raised(Color(0.05, 0.02, 0.03, 0.92), Color(DeepUi.BAD, 0.7), 14, 12, 0.6))
+	_banner.add_theme_stylebox_override("panel", _plate(DeepUi.BAD))
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 18)
+	## Under the run's strip (its middle holds the party's health), over the room.
+	_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, DeepUi.pt(40) if DeepUi.phone else 96.0)
 	_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	add_child(_banner)
 	var row := DeepUi.hbox(_banner, 12)
@@ -66,6 +67,7 @@ func _ready() -> void:
 	_glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var words := DeepUi.vbox(row, 0)
 	_title = DeepUi.title(words, "You are down", 20, DeepUi.BAD)
+	_title.add_theme_font_override("font", DeepUi.display_font())
 	_line = DeepUi.label(words, "The party carries you on. You get back on your feet at the next landing.", 13, DeepUi.MUTED)
 	_show(0.0)
 	_banner.visible = false
@@ -155,7 +157,7 @@ func _revive_fanfare() -> void:
 
 func _set_words(is_down: bool) -> void:
 	var tone: Color = DeepUi.BAD if is_down else DeepUi.GOOD
-	_banner.add_theme_stylebox_override("panel", DeepUi.raised(Color(0.05, 0.02, 0.03, 0.92) if is_down else Color(0.02, 0.05, 0.03, 0.92), Color(tone, 0.7), 14, 12, 0.6))
+	_banner.add_theme_stylebox_override("panel", _plate(tone))
 	_glyph.texture = GemIconsRef.texture("skull" if is_down else "heart", GemIconsRef.baked_size(45.0))
 	_glyph.modulate = tone
 	_title.text = "You are down" if is_down else "Back on your feet"
@@ -164,3 +166,11 @@ func _set_words(is_down: bool) -> void:
 	_title.add_theme_font_size_override("font_size", 20 if is_down else 26)
 
 const GemIconsRef = preload("res://view/gems/gem_icons.gd")
+const DockLook = preload("res://view/battle/dock_look.gd")
+
+func _plate(tone: Color) -> StyleBox:
+	## The Poster plate: opaque ink, leaning ends, a hard shadow in the moment's own tone.
+	var box := DockLook.lean_box(DockLook.INK, DeepUi.pt(6) if DeepUi.phone else 12.0, DeepUi.pt(10) if DeepUi.phone else 22.0, DeepUi.pt(5) if DeepUi.phone else 12.0, tone.darkened(0.35), DeepUi.pt(4) if DeepUi.phone else 9.0)
+	box.line = Color(tone, 0.9)
+	box.line_width = 2.0
+	return box

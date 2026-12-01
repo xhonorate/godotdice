@@ -14,6 +14,19 @@ const GemIcons = preload("res://view/gems/gem_icons.gd")
 const DiceGeometry = preload("res://view/dice/dice_geometry.gd")
 const DiceIcons = preload("res://view/dice/dice_icons.gd")
 const BattleFx = preload("res://view/battle/battle_fx.gd")
+const RoomLook = preload("res://view/battle/room_look.gd")
+const DiceStyle = preload("res://view/dice/dice_style.gd")
+## The poster look (lighting B; the round-11 study, ROOMS11.md): the stall's wood is a slate navy
+## light enough for the room's light to lift it (at the room's timber navy its front was a black
+## slab), its cloth near-black, its lantern a dim amber box that never outshines the goods, and
+## each of the goods lights itself three times as strongly as before: the wares are the
+## brightest things in the room. The stage dims the room's own lamps while a stall stands
+## (MineStage.stall).
+const SHINE: float = 2.1
+## The back board's render layer (see `build`), which the goods' lights do not light.
+const BOARD_LAYER: int = 1 << 12
+const SHINE_HOVER: float = 3.2
+const GOODS_GLOW: float = 2.0
 
 const WIDTH := 7.2
 const TOP := 1.06
@@ -37,14 +50,16 @@ var _lens_cost: int = 0
 var _shut: Dictionary = {}
 ## A price the purse cannot meet.
 const DEARER := Color(0.86, 0.38, 0.33, 0.9)
-## The tag under a price: the goods' name on a small plate edged in their color, as the bag's
-## tiles are, with a pip of that color before it (a gem's diamond, a die's own outline). Two
-## stones of one color look alike from across the room; the name tells them apart without
-## pointing at each one. `TAG_DROP` is how far under the goods it hangs, in room units.
-const TAG_SIZE: int = 15
-const TAG_PIP: float = 12.0
-const TAG_DROP: float = 0.56
-const DIAMOND: Array = [Vector2(0.5, 0.0), Vector2(1.0, 0.5), Vector2(0.5, 1.0), Vector2(0.0, 0.5)]
+## The tag under the goods (Facet, the owner's board X-Merchant; MineStage.FacetTag): an ink
+## plate with a bar of the goods' own color along its top, their name in the display face, and
+## under it the price as a large leaning figure in gold. Two stones of one color look alike from
+## across the room; the name tells them apart without pointing at each one. `TAG_SIZE` is the
+## name's size (the phone's: the stage sets it 1.6 times larger), `TAG_DROP` how far under the
+## goods the tag's middle hangs, in room units.
+const TAG_SIZE: int = 22
+const TAG_SIZE_PHONE: int = 15
+const TAG_DROP: float = 0.42
+const TAG_DROP_PHONE: float = 0.5
 ## What the counter says of each stone without a click (owner's review, db `shop1`, November
 ## 18, 2026; CounterMarks): a grade row under its tag (`ROW_DROP` under it), and over a stone
 ## that stands apart its pills (Void, Flawless or Intricate, Perfect cut, Heavy; at most two),
@@ -53,7 +68,14 @@ const DIAMOND: Array = [Vector2(0.5, 0.0), Vector2(1.0, 0.5), Vector2(0.5, 1.0),
 ## and glints winking round it); a Void stone is drawn as the dark space the dock draws Void
 ## in, its facets lit at the rim. A lucky find is never named: it shows by what it is.
 const MARK_SIZE: int = 14
-const ROW_DROP: float = 0.16
+## Under the middle of the goods' tag: clear of its price line.
+const ROW_DROP: float = 0.28
+## Poster (board merchant.png): what the Scales and the Lens are for, on their signposts (the
+## words the strips under the room's name said before); `say_shut` puts why one is shut there.
+const SCALES_SUB: String = "any stone, read or raw"
+const LENS_SUB: String = "a raw stone"
+## What a die on the counter's card says beside its price.
+const DIE_SUB: String = "Trade one of yours"
 const PILL_RISE: Vector3 = Vector3(0, 0.36, 0.1)
 const PILL_STEP: float = 0.25
 const GLINT_SPOTS: Array = [Vector3(0.27, 0.2, 0.28), Vector3(-0.26, 0.06, 0.28), Vector3(0.1, -0.2, 0.34), Vector3(-0.12, 0.31, 0.22)]
@@ -67,15 +89,19 @@ var _heaviest: int = 0
 func build(biome: Dictionary, stock: Array, seed_value: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
-	var wood := _material(Color("7a5030"), 0.9)
-	wood.vertex_color_use_as_albedo = true
+	var wood: Material = RoomLook.cel(biome, "timber")
+	## Under the room's full lamp the counter's front faces it: its top band is held to a
+	## mid-tone, so it reads as a lit grey-mauve plane (the approved frame), never a bright slab
+	## that outshines the goods on it.
+	var bands: Vector4 = (wood as ShaderMaterial).get_shader_parameter("band_to")
+	(wood as ShaderMaterial).set_shader_parameter("band_to", Vector4(bands.x, bands.y, bands.z, minf(bands.w, 0.8)))
 	var counter := MeshInstance3D.new()
-	counter.mesh = Lowpoly.slab(Vector3(WIDTH, 1.0, 1.0), Color("6a4428"), rng, 0.03)
+	counter.mesh = Lowpoly.slab(Vector3(WIDTH, 1.0, 1.0), _slate(Color("6a4428")), rng, 0.03)
 	counter.material_override = wood
 	counter.position = Vector3(0, 0.5, 0)
 	add_child(counter)
 	var top := MeshInstance3D.new()
-	top.mesh = Lowpoly.slab(Vector3(WIDTH + 0.2, 0.08, 1.15), Color("8a5c36"), rng, 0.01)
+	top.mesh = Lowpoly.slab(Vector3(WIDTH + 0.2, 0.08, 1.15), _slate(Color("8a5c36")), rng, 0.01)
 	top.material_override = wood
 	top.position = Vector3(0, TOP - 0.03, 0)
 	add_child(top)
@@ -83,26 +109,43 @@ func build(biome: Dictionary, stock: Array, seed_value: int) -> void:
 	var sheet := BoxMesh.new()
 	sheet.size = Vector3(4.9, 0.02, 0.85)
 	cloth.mesh = sheet
-	cloth.material_override = _material(Color("5a1f2a"), 0.95)
+	cloth.material_override = RoomLook.cel_flat(biome, RoomLook.CLOTH)
 	cloth.position = Vector3(0, TOP + 0.02, 0)
 	add_child(cloth)
 	## Two posts and a crossbar, and the sign hung from it.
 	for side in [-1.0, 1.0]:
 		var post := MeshInstance3D.new()
-		post.mesh = Lowpoly.slab(Vector3(0.16, 3.3, 0.16), Color("5a3a22"), rng, 0.02)
+		post.mesh = Lowpoly.slab(Vector3(0.16, 3.3, 0.16), _slate(Color("5a3a22")), rng, 0.02)
 		post.material_override = wood
 		post.position = Vector3(side * (WIDTH * 0.5 + 0.05), 1.65, -0.45)
 		add_child(post)
 	var bar := MeshInstance3D.new()
-	bar.mesh = Lowpoly.slab(Vector3(WIDTH + 0.5, 0.14, 0.16), Color("5a3a22"), rng, 0.02)
+	bar.mesh = Lowpoly.slab(Vector3(WIDTH + 0.5, 0.14, 0.16), _slate(Color("5a3a22")), rng, 0.02)
 	bar.material_override = wood
 	bar.position = Vector3(0, 3.25, -0.45)
 	add_child(bar)
 	var sign_board := MeshInstance3D.new()
-	sign_board.mesh = Lowpoly.slab(Vector3(1.5, 0.75, 0.07), Color("7a5a3a"), rng, 0.02)
+	sign_board.mesh = Lowpoly.slab(Vector3(1.5, 0.75, 0.07), _slate(Color("7a5a3a")), rng, 0.02)
 	sign_board.material_override = wood
 	sign_board.position = Vector3(0, 2.72, -0.42)
 	add_child(sign_board)
+	## A back board between the posts, behind the goods, lit by the stall's lamp: the stall's
+	## open back looked onto the far end of the cave, which falls dark by design, and the goods
+	## stood in a black hole (November 30, 2026). A shade darker than the counter, so the goods
+	## and the counter's edge stand off it.
+	var back_board := MeshInstance3D.new()
+	back_board.mesh = Lowpoly.slab(Vector3(WIDTH, 1.3, 0.08), _slate(Color("5a3a22")), rng, 0.02)
+	## Its own bands, held a step under the counter's, so it is a dark mid-tone behind the goods
+	## and never a bright plane filling the view from the counter (the merchant's eye is near).
+	var board_paint: ShaderMaterial = RoomLook.cel(biome, "timber")
+	var board_bands: Vector4 = board_paint.get_shader_parameter("band_to")
+	board_paint.set_shader_parameter("band_to", Vector4(board_bands.x, minf(board_bands.y, 0.25), minf(board_bands.z, 0.35), minf(board_bands.w, 0.4)))
+	back_board.material_override = board_paint
+	back_board.position = Vector3(0, TOP + 0.62, -0.5)
+	## On a layer of its own that the goods' own lights leave out: lit by them it drew a pale
+	## disc behind each stone, brighter than the stone.
+	back_board.layers = BOARD_LAYER
+	add_child(back_board)
 	var mark := Sprite3D.new()
 	mark.texture = GemIcons.texture("purse", 128)
 	mark.pixel_size = 0.55 / float(mark.texture.get_width())
@@ -115,23 +158,30 @@ func build(biome: Dictionary, stock: Array, seed_value: int) -> void:
 	var box := BoxMesh.new()
 	box.size = Vector3(0.24, 0.32, 0.24)
 	lamp.mesh = box
-	var glass := _material(Color("ffb060"), 0.3)
+	var glass := _material(Color("c87830"), 0.3)
 	glass.emission_enabled = true
-	glass.emission = Color("ffb060")
+	glass.emission = Color("c87830")
 	glass.emission_energy_multiplier = 3.0
 	lamp.material_override = glass
 	lamp.position = Vector3(-WIDTH * 0.5 + 0.4, 2.9, -0.2)
 	add_child(lamp)
 	var light := OmniLight3D.new()
-	light.light_color = Color("ffc890")
-	light.light_energy = 2.4
+	light.light_color = RoomLook.lamp(biome, Color("ffc890"))
+	light.light_energy = 0.8
 	light.omni_range = 7.0
-	light.position = Vector3(-1.2, 2.6, 1.2)
+	## Behind the counter's front, so it lights the goods, the counter's top and the posts, and
+	## leaves the front to the room's navy.
+	light.position = Vector3(-1.2, 2.6, -0.2)
 	light.shadow_enabled = false
 	add_child(light)
 	_build_scales(rng)
 	_build_lens()
 	show_stock(stock)
+
+static func _slate(built: Color) -> Color:
+	## The stall's wood in the poster look: slate navy, as light or dark as the piece was built.
+	var k: float = RoomLook.shade_of(built)
+	return Color(RoomLook.SLATE.r * k, RoomLook.SLATE.g * k, RoomLook.SLATE.b * k)
 
 func _material(color: Color, roughness: float) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -194,7 +244,15 @@ func _build_scales(rng: RandomNumberGenerator) -> void:
 		dish.position = Vector3(0, -0.43, 0)
 		pan.add_child(dish)
 		_pans.append(pan)
-	_scales_label = _label("Sell", DeepUi.ORE, 18)
+	## The station's tag (MineStage.FacetTag, the owner's board X-Merchant): the scales on gold.
+	_scales_label = _label("Sell", DeepUi.ACCENT, 20 if DeepUi.phone else 24)
+	_scales_label.set_meta("mark", "scales")
+	## Poster (board merchant.png): "SCALES / Sell / any stone, read or raw", pointing down at them.
+	## The phone keeps its one-line tag (its line under the room's name says what they are for).
+	if not DeepUi.phone:
+		_scales_label.set_meta("kicker", "Scales")
+		_scales_label.set_meta("sub", SCALES_SUB)
+	_scales_label.set_meta("point", "down")
 	_scales_label.position = Vector3(0, 1.02, 0.1)
 	scales.add_child(_scales_label)
 	_glows["scales"] = _glow_light(scales, DeepUi.ORE)
@@ -244,7 +302,14 @@ func _build_lens() -> void:
 	clear.emission_energy_multiplier = 0.25
 	glass.material_override = clear
 	head.add_child(glass)
-	_lens_label = _label("Appraise", DeepUi.INFO, 18)
+	## The lens's tag: the loupe on blue, and its fee after the name (`set_lens_price`).
+	_lens_label = _label("Appraise", DeepUi.INFO, 20 if DeepUi.phone else 24)
+	_lens_label.set_meta("mark", "loupe")
+	## "LENS / Appraise ◎ 25 / a raw stone", pointing down at it.
+	if not DeepUi.phone:
+		_lens_label.set_meta("kicker", "Lens")
+		_lens_label.set_meta("sub", LENS_SUB)
+	_lens_label.set_meta("point", "down")
 	_lens_label.position = Vector3(0, 1.02, 0.1)
 	lens.add_child(_lens_label)
 	_glows["lens"] = _glow_light(lens, DeepUi.INFO)
@@ -270,14 +335,16 @@ func set_scales_price(price: int) -> void:
 	## While a stone is held over the pans they say what it would fetch; the rest of the time
 	## the scales only say what they are for. A negative price is nothing on them.
 	if _scales_label != null:
-		_scales_label.set_meta("text", "Sell" if price < 0 else "Sell · %d pyrite" % price)
-		_scales_label.set_meta("tone", DeepUi.DIM if bool(_shut.get("scales", false)) else DeepUi.ORE)
+		## The sum rides after the name as the tag's fee (MineStage.FacetTag).
+		_scales_label.set_meta("price", "" if price < 0 else "%d pyrite" % price)
+		_scales_label.set_meta("shut", bool(_shut.get("scales", false)))
 
 func set_lens_price(cost: int) -> void:
 	_lens_cost = cost
 	if _lens_label != null:
-		_lens_label.set_meta("text", "Appraise · %d pyrite" % cost)
-		_lens_label.set_meta("tone", DeepUi.DIM if bool(_shut.get("lens", false)) else (DeepUi.INFO if _purse < 0 or _purse >= cost else DEARER))
+		_lens_label.set_meta("price", "%d pyrite" % cost)
+		_lens_label.set_meta("shut", bool(_shut.get("lens", false)))
+		_lens_label.set_meta("price_tone", DeepUi.ACCENT_HI if _purse < 0 or _purse >= cost else DEARER)
 
 func set_shut(which: String, shut: bool) -> void:
 	## Nothing for this player at the lens (no raw stone) or the scales (nothing to sell): its
@@ -288,9 +355,15 @@ func set_shut(which: String, shut: bool) -> void:
 	if which == "lens":
 		set_lens_price(_lens_cost)
 	elif which == "scales" and _scales_label != null:
-		_scales_label.set_meta("tone", DeepUi.DIM if shut else DeepUi.ORE)
+		_scales_label.set_meta("shut", shut)
 	if shut:
 		glow(which, false)
+
+func say_shut(which: String, why: String) -> void:
+	## The line on a station's signpost: what it is for, or why it has nothing for this player.
+	var word: Node3D = _lens_label if which == "lens" else (_scales_label if which == "scales" else null)
+	if word != null and not DeepUi.phone:
+		word.set_meta("sub", why if not why.is_empty() else (LENS_SUB if which == "lens" else SCALES_SUB))
 
 func is_shut(which: String) -> bool:
 	return bool(_shut.get(which, false))
@@ -299,6 +372,10 @@ func glow(which: String, on: bool) -> void:
 	## A drop target lights while something that would go there is dragged, or pointed at.
 	if on and bool(_shut.get(which, false)):
 		return
+	## Its tag lights with it.
+	var word: Node3D = _lens_label if which == "lens" else (_scales_label if which == "scales" else null)
+	if word != null:
+		word.set_meta("hot", on)
 	var light: OmniLight3D = _glows.get(which, null)
 	if light != null:
 		var tween := light.create_tween()
@@ -347,6 +424,11 @@ func show_stock(stock: Array) -> void:
 			shown = GemMesh.solid(stone)
 			shown.scale = Vector3.ONE * 0.68 / float(shown.get_meta("extent", 1.0))
 			shown.rotation = Vector3(deg_to_rad(-60), 0, 0)
+			## Its own glow twice as strong: the goods are the brightest things in the room.
+			for part in shown.find_children("*", "GeometryInstance3D", true, false):
+				var glowing := (part as GeometryInstance3D).material_override as StandardMaterial3D
+				if glowing != null and glowing.emission_enabled:
+					glowing.emission_energy_multiplier *= GOODS_GLOW
 			tone = DeepUi.tier_color(str(DeepStone.grade(stone).tier))
 			if DeepStone.is_slotless(stone):
 				_hollow(shown, stone)
@@ -366,18 +448,24 @@ func show_stock(stock: Array) -> void:
 		holder.add_child(stand)
 		var shine := OmniLight3D.new()
 		shine.light_color = tone
-		shine.light_energy = 0.7
+		shine.light_energy = SHINE
+		shine.light_cull_mask = 0xFFFFF & ~BOARD_LAYER
+		## And the stone's own lamp (GemMesh.solid), likewise.
+		for own in shown.find_children("*", "Light3D", true, false):
+			(own as Light3D).light_cull_mask = 0xFFFFF & ~BOARD_LAYER
 		shine.omni_range = 1.3
 		shine.position = Vector3(0, 0.3, 0.45)
 		shine.shadow_enabled = false
 		holder.add_child(shine)
-		var price := _label("%d" % int(item.get("price", 0)), _price_tone(int(item.get("price", 0))), 20)
-		price.position = Vector3(0, -0.27, 0.6)
-		holder.add_child(price)
+		## One tag under the goods (the owner's board X-Merchant): their name, and their price as
+		## a large figure under it. It stands where the price and the name stood, one under the
+		## other, before (TAG_DROP).
 		var tag := _tag(item)
-		## The phone's names stand larger (mine_stage.gd): a little further under the price.
-		tag.position = Vector3(0, -(TAG_DROP + (0.14 if DeepUi.phone else 0.0)), 0.62)
+		tag.set_meta("price", "%d" % int(item.get("price", 0)))
+		tag.set_meta("price_tone", _price_tone(int(item.get("price", 0))))
+		tag.position = Vector3(0, -(TAG_DROP_PHONE if DeepUi.phone else TAG_DROP), 0.62)
 		holder.add_child(tag)
+		var price: Node3D = tag
 		var stone_now: Dictionary = item.get("stone", {}) if str(item.get("kind", "stone")) != "die" else {}
 		var keys: Array = CounterMarks.pills(stone_now, _cap)
 		var glints: Array = []
@@ -389,6 +477,8 @@ func show_stock(stock: Array) -> void:
 		var row: Node3D = null
 		if not stone_now.is_empty() and bool(stone_now.get("appraised", false)) and not DeepStone.is_birthstone(stone_now):
 			row = _grade_row(stone_now, tag.position)
+			## Poster: the grade row stands inside the ware's card, at its body's right.
+			row.set_meta("in_tag", tag)
 			holder.add_child(row)
 			marks.append(row)
 		_items[id] = {"holder": holder, "spinner": spinner, "shine": shine, "hover": false, "phase": float(index) * 1.3,
@@ -426,7 +516,7 @@ func _grade_row(stone: Dictionary, under: Vector3) -> Node3D:
 	spot.set_meta("plate", plate)
 	spot.set_meta("font", DeepUi.bold_font())
 	spot.set_meta("under_tags", true)
-	spot.position = under - Vector3(0, ROW_DROP + (0.1 if DeepUi.phone else 0.0), 0)
+	spot.position = under - Vector3(0, ROW_DROP + (0.09 if DeepUi.phone else 0.0), 0)
 	return spot
 
 func _pills(keys: Array, holder: Node3D) -> Array:
@@ -532,21 +622,19 @@ func _tag(item: Dictionary) -> Node3D:
 	## The name under the price: a gem's name, or a die's size ("d4"), the way the bag reads them.
 	var words: String = ""
 	var tone: Color = DeepUi.PAPER
-	var outline: Array = DIAMOND
 	if str(item.get("kind", "stone")) == "die":
 		var die: Dictionary = item.get("die", {})
-		var shape: String = str(die.get("shape", "D6"))
-		words = shape.to_lower()
+		words = str(die.get("shape", "D6")).to_lower()
 		tone = Color(DiceIcons.die_palette(die).body)
-		outline = DiceIcons.silhouette(shape).points
 	else:
 		var stone: Dictionary = item.get("stone", {})
 		words = str(DeepStone.skill_of(stone).get("name", DeepStone.name(stone)))
 		tone = DeepUi.color(DeepStone.color(stone))
-	var spot := _label(words, DeepUi.PAPER, TAG_SIZE)
+	var spot := _label(words, tone, TAG_SIZE_PHONE if DeepUi.phone else TAG_SIZE)
+	spot.set_meta("ware", true)
 	spot.set_meta("stagger", true)
-	spot.set_meta("plate", TagPlate.new(tone, outline))
-	spot.set_meta("font", DeepUi.bold_font())
+	if str(item.get("kind", "stone")) == "die":
+		spot.set_meta("sub", DIE_SUB)
 	return spot
 
 func set_purse(ore: int) -> void:
@@ -554,14 +642,16 @@ func set_purse(ore: int) -> void:
 	## in gold, one beyond it in a dull red. The lens says the same of its fee.
 	_purse = ore
 	for id in _items:
+		## The price is the figure on the goods' tag (MineStage.FacetTag).
 		var label: Variant = _items[id].get("price_label", null)
 		if label is Node3D and is_instance_valid(label):
-			(label as Node3D).set_meta("tone", _price_tone(int(_items[id].get("price", 0))))
+			(label as Node3D).set_meta("price_tone", _price_tone(int(_items[id].get("price", 0))))
 	if _lens_label != null:
-		_lens_label.set_meta("tone", DeepUi.DIM if bool(_shut.get("lens", false)) else (DeepUi.INFO if _purse < 0 or _purse >= _lens_cost else DEARER))
+		_lens_label.set_meta("price_tone", DeepUi.ACCENT_HI if _purse < 0 or _purse >= _lens_cost else DEARER)
 
 func _price_tone(price: int) -> Color:
-	return DeepUi.ORE if _purse < 0 or _purse >= price else DEARER
+	## A price within the purse in gold; one beyond it dimmed, in a dull red.
+	return DeepUi.ACCENT_HI if _purse < 0 or _purse >= price else DEARER
 
 func item_node(id: String) -> Node3D:
 	return _items[id].holder if _items.has(id) and is_instance_valid(_items[id].holder) else null
@@ -598,9 +688,23 @@ func take(id: String) -> Node3D:
 	tween.tween_callback(holder.queue_free)
 	return spinner
 
+func set_raised(id: String) -> void:
+	## One ware's card raised over the counter (board merchant_ware_raised): the others' words dim
+	## while it is up; "" brings them all back.
+	for key in _items:
+		var entry: Dictionary = _items[key]
+		var dim: bool = not id.is_empty() and str(key) != id
+		for spot in [entry.get("price_label", null), entry.get("tag", null)] + entry.get("marks", []):
+			if spot is Node3D and is_instance_valid(spot):
+				(spot as Node3D).set_meta("dim", dim)
+
 func set_hover(id: String, on: bool) -> void:
 	if _items.has(id):
 		_items[id].hover = on
+		## Its tag lifts and its bar thickens with it (MineStage.FacetTag).
+		var tag: Variant = _items[id].get("tag", null)
+		if tag is Node3D and is_instance_valid(tag):
+			(tag as Node3D).set_meta("hot", on)
 
 func _process(delta: float) -> void:
 	_clock += delta
@@ -613,11 +717,11 @@ func _process(delta: float) -> void:
 		spinner.position.y = sin(_clock * 1.3 + float(entry.phase)) * 0.025 + (0.06 if bool(entry.hover) else 0.0)
 		var scale_goal: float = 1.18 if bool(entry.hover) else 1.0
 		spinner.scale = spinner.scale.lerp(Vector3.ONE * scale_goal, clampf(delta * 10.0, 0.0, 1.0))
-		(entry.shine as OmniLight3D).light_energy = 1.6 if bool(entry.hover) else 0.7
+		(entry.shine as OmniLight3D).light_energy = SHINE_HOVER if bool(entry.hover) else SHINE
 		if not entry.get("glints", []).is_empty():
 			## A standout stone breathes its pill's tone, and its glints wink in turn round it.
 			var breath: float = 0.5 + 0.5 * sin(_clock * 2.1 + float(entry.phase))
-			(entry.shine as OmniLight3D).light_energy = (1.9 if bool(entry.hover) else 1.0) + 0.6 * breath
+			(entry.shine as OmniLight3D).light_energy = ((1.9 if bool(entry.hover) else 1.0) + 0.6 * breath) * SHINE / 0.7
 			var glints: Array = entry.get("glints", [])
 			for index in range(glints.size()):
 				var glint: Variant = glints[index]
@@ -630,72 +734,7 @@ func _process(delta: float) -> void:
 				(glint as Node3D).scale = Vector3.ONE * (0.04 + 0.3 * wink)
 
 func _faced_die(die: Dictionary) -> Node3D:
-	## The die as it rolls in a hand: each face shaded and numbered, etched faces tinted, so
-	## what is for sale can be read off the counter and not just its outline.
-	var node := Node3D.new()
-	var shape: String = str(die.get("shape", "D6"))
-	var built: Dictionary = DiceGeometry.solid(shape)
-	var frames: Array = built.frames
-	var palette: Dictionary = DiceIcons.die_palette(die)
-	var faces: Array = die.get("faces", [])
-	var colors := PackedColorArray()
-	for index in range(frames.size()):
-		var tone: Color = Color(palette.body).lightened(0.06 * float(index % 3))
-		var kind: String = str(faces[index].get("kind", "plain")) if index < faces.size() and faces[index] is Dictionary else "plain"
-		if kind != "plain":
-			tone = tone.lerp(DiceIcons.face_kind_tint(kind), 0.55)
-		colors.append(tone)
-	for _i in range(frames.size(), built.faces.size()):
-		colors.append(Color(palette.edge).lightened(0.12))
-	var body := MeshInstance3D.new()
-	body.mesh = DiceGeometry.mesh(shape, colors)
-	var material := _material(Color.WHITE, 0.35)
-	material.vertex_color_use_as_albedo = true
-	body.material_override = material
-	node.add_child(body)
-	var numeral: Color = Color("15181f") if Color(palette.body).get_luminance() > 0.45 else Color("f4f7fb")
-	for index in range(frames.size()):
-		var frame: Dictionary = frames[index]
-		var face: Variant = faces[index] if index < faces.size() else index + 1
-		var value: int = int(face.get("value", index + 1)) if face is Dictionary else int(face)
-		var kind: String = str(face.get("kind", "plain")) if face is Dictionary else "plain"
-		var label := Label3D.new()
-		label.text = DiceIcons.face_text(value, kind)
-		label.font_size = 96
-		label.outline_size = 0
-		label.modulate = numeral
-		label.double_sided = false
-		label.shaded = false
-		label.alpha_cut = Label3D.ALPHA_CUT_DISCARD
-		label.pixel_size = float(frame.inradius) * 1.5 / (96.0 * (0.58 * float(maxi(1, label.text.length())) + 0.42))
-		label.transform = Transform3D(Basis(frame.right, frame.up, frame.normal), frame.centre + frame.normal * 0.006)
-		node.add_child(label)
-	return node
+	## The die for sale, drawn as every die in the game is now (dice_style.gd `prop`: flat tones,
+	## ink numerals on every face, an even ink edge), one unit from its middle to a corner.
+	return DiceStyle.prop(die)
 
-class TagPlate extends StyleBox:
-	## A tag's plate (the stage sits the name on it, see `MineStage.NAME_GROUP`): a small Ledger
-	## plate edged in the goods' color, and the pip in its left margin.
-	var _plate: StyleBoxFlat
-	var _pip: PackedVector2Array = PackedVector2Array()
-	var _tone: Color
-
-	func _init(tone: Color, outline: Array) -> void:
-		_tone = tone
-		_plate = DeepUi.ledger(DeepUi.SLATE_LOW, Color(tone, 0.7), 6, 3, 2, 2)
-		for point in outline:
-			_pip.append(Vector2(point))
-		content_margin_left = 8.0 + TAG_PIP + 6.0
-		content_margin_right = 10.0
-		content_margin_top = 2.0
-		content_margin_bottom = 3.0
-
-	func _draw(to_canvas_item: RID, rect: Rect2) -> void:
-		_plate.draw(to_canvas_item, rect)
-		var at := Vector2(rect.position.x + 8.0, rect.position.y + (rect.size.y - TAG_PIP) * 0.5)
-		var shape := PackedVector2Array()
-		for point in _pip:
-			shape.append(at + point * TAG_PIP)
-		RenderingServer.canvas_item_add_polygon(to_canvas_item, shape, PackedColorArray([_tone]))
-		var rim := shape.duplicate()
-		rim.append(shape[0])
-		RenderingServer.canvas_item_add_polyline(to_canvas_item, rim, PackedColorArray([_tone.darkened(0.45)]), 1.0, true)

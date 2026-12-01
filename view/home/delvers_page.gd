@@ -1,8 +1,13 @@
 extends RefCounted
-## Delvers: two views of one delver, each a page of its own. The roster strip over the dossier
-## of the one being looked at (their dice, sockets, passive and Birthstone); and their sockets,
-## filled from the vault. Opening a delver's sockets makes them the one going down: whoever's
-## loadout was changed last is who the Descend button names.
+## Delvers in the Poster look (November 27, 2026; build/poster_impl, boards QF-Delvers): two views
+## of one delver, each a page of its own in the workshop's two areas (lanes/shell/SHELL.md).
+##
+## The dossier: the delver large on a field of their color (the Birthstone they wear), framed,
+## with who they are, their passive, their health, sockets and dice, and the one green action;
+## beside it on ink, the six delvers in a line-up and the Birthstone being read: its tiers, and
+## the three stones to read, unlock and wear. The loadout: their sockets as the fight's own cards
+## on their field, and the vault's stones to set from on ink. Opening a delver's sockets makes
+## them the one going down: whoever's loadout was changed last is who the Descend button names.
 
 const Roster = preload("res://view/home/roster.gd")
 const StoneBrowser = preload("res://view/home/stone_browser.gd")
@@ -11,26 +16,45 @@ const HomeParts = preload("res://view/home/home_parts.gd")
 const DiceIcons = preload("res://view/dice/dice_icons.gd")
 const Thumbs = preload("res://view/gems/thumbs.gd")
 const GemMesh = preload("res://view/gems/gem_mesh.gd")
-const BattleScreen = preload("res://view/battle/battle_screen.gd")
 const Plates = preload("res://view/ui/plates.gd")
 const Tips = preload("res://view/ui/tips.gd")
 const DescendPage = preload("res://view/home/descend_page.gd")
 const MineMap = preload("res://view/home/mine_map.gd")
+const DockLook = preload("res://view/battle/dock_look.gd")
 
 ## The order the socket picker last laid its stones out in, and what for: {key (the delver and
 ## the browser's sort), socket, order (skills)}. Setting a stone does not move the rest under
 ## the pointer; only picking another socket (or another sort) lays them out again (K1).
 static var _pick_order: Dictionary = {}
 
-## How many vault stones the socket picker shows a page: three rows.
+## How many vault stones the socket picker shows a page at most (the room decides: `_per_page`).
 const PICK_PAGE: int = 42
-## How wide the dossier's Birthstone card stands: wide enough that the longest tier's words
-## (Bloodroot's) fit under its three stones at the largest text, with the page's height.
-const BIRTH_WIDE: float = 560.0
 ## When a click set a stone in the picked socket: the grid is drawn again at once, so the
 ## second press of a double-click lands on whatever tile now stands under the pointer, and
 ## must not set that one as well.
 static var _set_at_msec: int = -100000
+
+## The dossier's panel, in the panel's own coordinates (the board's boxes, SHELL.md's rhythm).
+const FRAME_AT := Vector2(26, 332)
+const FRAME := Vector2(236, 300)
+const FRAME_LOCKED := Vector2(300, 424)
+const INFO := Rect2(284, 332, 386, 300)
+const STATS := Rect2(26, 650, 644, 106)
+const WARDEN_TAG_AT := Vector2(40, 612)
+const LOCK_BOX := Rect2(358, 332, 312, 424)
+## The dossier's work area, in the work area's coordinates.
+const COUNT := Rect2(0, 22, 380, 48)
+const LINEUP := Rect2(0, 92, 748, 212)
+const BIRTH := Rect2(0, 330, 748, 530)
+## Inside the Birthstone's part: its head, where its tiers end, and the row of its three stones.
+const BIRTH_HEAD: float = 66.0
+const TIERS_END: float = 434.0
+const STONES_AT: float = 446.0
+const STONES_TALL: float = 84.0
+## The loadout's panel: its socket cards in two rows of four, and the plate under them.
+const CARDS := Rect2(26, 324, 644, 316)
+const CARD_SIZE := Vector2(150, 150)
+const LOAD_INFO := Rect2(26, 656, 644, 104)
 
 static func build(home: Control, content: VBoxContainer) -> void:
 	if DeepUi.phone:
@@ -43,209 +67,856 @@ static func build(home: Control, content: VBoxContainer) -> void:
 	if not unlocked.has(home._roster_pick):
 		home._roster_view = "dossier"
 	if home._roster_view == "sockets":
-		_loadout_head(home, content, home._roster_pick)
-		_sockets_view(home, content, home._roster_pick)
+		_loadout(home, home._roster_pick)
 		return
-	_strip(home, content, current, unlocked)
-	_dossier(home, content, home._roster_pick, unlocked.has(home._roster_pick), home._roster_pick == current)
+	_dossier(home, current, unlocked)
 
-static func _strip(home: Control, content: VBoxContainer, current: String, unlocked_keys: Array) -> void:
-	var order: Array = DeepContent.characters_in_unlock_order()
-	var strip_card := DeepUi.card(content, DeepUi.LINE, 14)
-	var strip_box := DeepUi.vbox(strip_card, 8)
-	var strip_head := DeepUi.hbox(strip_box, 8)
-	DeepUi.section(strip_head, "person", "Delvers").size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	DeepUi.stat(strip_head, "chest", "%d of %d unlocked" % [unlocked_keys.size(), order.size()], DeepUi.MUTED, 13)
-	DeepUi.stat(strip_head, "crown", DeepUi.plural(Roster.wardens_beaten(home.profile), "Warden") + " beaten", DeepUi.MUTED, 13)
-	var strip := DeepUi.hbox(strip_box, 12)
-	strip.alignment = BoxContainer.ALIGNMENT_CENTER
-	var index: int = 0
-	for key in order:
-		var record: Dictionary = home.profile.get("characters", {}).get(str(key), {})
-		var tile := Roster.tile(strip, str(key), str(key) == home._roster_pick, str(key) == current, bool(record.get("unlocked", false)), bool(record.get("fresh", false)))
-		var picked_key: String = str(key)
-		tile.gui_input.connect(func(event: InputEvent) -> void:
-			if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-				DeepAudio.play("ui_tap")
-				home._roster_pick = picked_key
-				home._bench_socket = -1
-				if home.profile.get("characters", {}).has(picked_key) and bool(home.profile.characters[picked_key].get("fresh", false)):
-					home.profile.characters[picked_key].erase("fresh")
-					home.touch()
-				home._render())
-		home.enter(tile, 0.03 * index)
-		index += 1
+# --- the dossier ------------------------------------------------------------------------------------
 
-static func _loadout_head(home: Control, content: VBoxContainer, key: String) -> void:
-	## Over a delver's sockets: the way back, who they are (and that they are the one going
-	## down), and the dice they always take down, which are theirs and not for swapping.
-	var head := DeepUi.card(content, DeepUi.LINE, 10)
-	var row := DeepUi.hbox(head, 14)
-	var left_slot := DeepUi.hbox(row, 0)
-	left_slot.custom_minimum_size.x = 210
-	left_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	## The way back is the key a way back is everywhere (DeepUi.way_out, November 9, 2026), and
-	## it goes back where the page was opened from (`sockets_way`, November 20, 2026).
-	var way: Array = home.sockets_way()
-	var back := DeepUi.way_out(str(way[0]), func() -> void:
-		_pick_order = {}
-		home.sockets_back(), true, str(way[1]), str(way[2]))
-	back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	left_slot.add_child(back)
-	var center_slot := CenterContainer.new()
-	center_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(center_slot)
-	var navigation := DeepUi.hbox(center_slot, 10)
-	var owned: Array = DeepProfile.unlocked_characters(home.profile)
-	var previous := DeepUi.icon_button(navigation, "prev", "", func() -> void: home.step_character(-1), 14, DeepUi.MUTED)
-	previous.tooltip_text = "Previous delver (Q)"
-	previous.disabled = owned.size() < 2
-	previous.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	navigation.add_child(Roster.Portrait.new(key, Vector2(52, 52), false, false, true))
-	var names := DeepUi.vbox(navigation, 0)
-	names.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	DeepUi.title(names, DeepContent.character_title(key), 22, DeepUi.PAPER)
-	var dice := DeepUi.hbox(names, 6)
-	dice.mouse_filter = Control.MOUSE_FILTER_PASS
-	dice.tooltip_text = home.OWN_DICE
-	for die in DeepProfile.loadout(home.profile, key).dice:
-		var die_thumb := Thumbs.DieThumb.new(die, 30)
-		die_thumb.mouse_filter = Control.MOUSE_FILTER_PASS
-		dice.add_child(die_thumb)
-	var next := DeepUi.icon_button(navigation, "next", "", func() -> void: home.step_character(1), 14, DeepUi.MUTED)
-	next.tooltip_text = "Next delver (E)"
-	next.disabled = owned.size() < 2
-	next.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var right_slot := DeepUi.hbox(row, 0)
-	right_slot.custom_minimum_size.x = 210
-	right_slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_slot.alignment = BoxContainer.ALIGNMENT_END
-	var going := DeepUi.pill(right_slot, "check", "Going down", DeepUi.GOOD, 13, "Changing a delver's sockets makes them the one going down.")
-	going.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	home.enter(head)
+static func _dossier(home: Control, current: String, unlocked: Array) -> void:
+	var key: String = home._roster_pick
+	var joined: bool = unlocked.has(key)
+	var character: Dictionary = DeepContent.character(key)
+	var worn: Dictionary = Roster.worn_stone(home.profile, key) if joined else DeepStone.birthstone(key)
+	var tone: Color = Roster.field_tone(worn)
+	var at: Dictionary = home.areas(tone)
+	var panel: Control = at.panel
+	var work: Control = at.work
+	home.panel_name(panel, str(character.get("name", key)))
+	home.panel_strip(panel, str(character.get("title", "")))
+	if joined:
+		_panel_open(home, panel, key, key == current, worn, tone)
+	else:
+		_panel_locked(home, panel, key, worn, tone)
+	_lineup(home, work, current, unlocked)
+	var holder := Control.new()
+	holder.name = "BirthstoneArea"
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.position = BIRTH.position
+	holder.size = BIRTH.size
+	work.add_child(holder)
+	home.region(holder, "birthstone", func(box: Control) -> void: _birth(home, box, key, joined))
+	home.enter(holder, 0.2)
 
-static func _dossier(home: Control, content: VBoxContainer, key: String, unlocked: bool, chosen: bool) -> void:
-	## Everything about one delver: portrait, health, dice, sockets, passive, Birthstone.
+static func _place(node: Control, rect: Rect2) -> void:
+	node.position = rect.position
+	node.custom_minimum_size = rect.size
+	node.size = rect.size
+
+static func _tall(text: String, size: int, width: float, font: Font = null) -> float:
+	## How tall `text` stands wrapped to `width` at `size` (as drawn in this window).
+	var px: int = DeepUi.readable(size)
+	var face: Font = font if font != null else DeepUi.text_face(px)
+	return face.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, width, px).y
+
+static func _wide(text: String, size: int, font: Font) -> float:
+	var px: int = DeepUi.readable(size)
+	return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+
+static func _semibold(label: Label) -> Label:
+	label.add_theme_font_override("font", DeepUi.semibold_font())
+	return label
+
+static func _display(label: Label, shade: Color = Color(0, 0, 0, 0)) -> Label:
+	## A label in the display face, leaning, over a hard shadow when one is given.
+	label.add_theme_font_override("font", DeepUi.display_font())
+	if shade.a > 0.0:
+		DeepUi.name_look(label, label.get_theme_font_size("font_size"), shade)
+	elif not DeepUi.headless():
+		label.material = DeepUi.lean_material()
+	return label
+
+static func _panel_open(home: Control, panel: Control, key: String, chosen: bool, worn: Dictionary, tone: Color) -> void:
+	## A delver who has joined: framed, who they are and their passive beside the frame, their
+	## numbers under both, and the green action at the foot.
+	var character: Dictionary = DeepContent.character(key)
+	var shades: Dictionary = DeepUi.family(tone)
+	var frame := Roster.Frame.new(key, worn, false, tone, FRAME + Vector2(12, 12))
+	frame.name = "DelverFrame"
+	frame.position = FRAME_AT
+	frame.tooltip_text = "%s, wearing %s" % [DeepContent.character_title(key), str(worn.get("name", "their Birthstone"))]
+	panel.add_child(frame)
+	home.enter(frame, 0.18)
+	## Wardens beaten, on a paper tag over the frame's foot (the board's crown tag).
+	var wardens: int = Roster.wardens_beaten(home.profile)
+	if wardens > 0:
+		var tag := PanelContainer.new()
+		tag.name = "WardensTag"
+		var face := DeepUi.poster_box(DeepUi.PAPER, Color(0, 0, 0, 0), 0.0, 6.0, 0.0)
+		face.content_margin_left = 12
+		face.content_margin_right = 14
+		tag.add_theme_stylebox_override("panel", face)
+		tag.mouse_filter = Control.MOUSE_FILTER_PASS
+		tag.tooltip_text = "Wardens and final bosses beaten, in every mine"
+		panel.add_child(tag)
+		var row := DeepUi.hbox(tag, 8)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		DeepUi.icon(row, "crown", 18, DeepUi.INK).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var said := DeepUi.label(row, DeepUi.plural(wardens, "Warden").to_upper() + " BEATEN", 14, DeepUi.INK)
+		said.add_theme_font_override("font", DeepUi.bold_font())
+		said.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tag.position = WARDEN_TAG_AT
+		tag.custom_minimum_size.y = 34
+		home.enter(tag, 0.26)
+	_info_card(home, panel, key, tone)
+	_stats_card(home, panel, key, tone, true)
+	## The one green action: their sockets for the one going down, going down for anyone else.
+	var row: HBoxContainer = home.panel_actions(panel)
+	if chosen:
+		var change := DeepUi.go_button(row, "gem", "Change their sockets", func() -> void: home.edit_loadout(key))
+		change.name = "ChangeSockets"
+		change.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		change.tooltip_text = "Set the stones %s takes down, from the vault" % str(character.get("name", key))
+	else:
+		var picked: String = key
+		var go := DeepUi.go_button(row, "descend", "Go down as %s" % str(character.get("name", key)), func() -> void: home.choose_character(picked))
+		go.name = "GoDownAs"
+		go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		go.tooltip_text = "%s goes down next. Descend sets out with them." % str(character.get("name", key))
+		var change := DeepUi.quiet_button(row, "gem", "Change sockets", func() -> void: home.edit_loadout(key), true)
+		change.name = "ChangeSockets"
+		change.size_flags_vertical = Control.SIZE_FILL
+		change.tooltip_text = "Set the stones they take down. Changing their sockets also makes them the one going down."
+	home.enter(row, 0.3)
+
+static func _info_card(home: Control, panel: Control, key: String, tone: Color) -> void:
+	## Who they are, in a line or three, and their passive on a slate block under it (`.qfd-info`).
 	var character: Dictionary = DeepContent.character(key)
 	var passive: Dictionary = character.get("passive", {})
-	## The stone they wear: the page is tinted by it, and it stands at the end of their sockets.
-	var stone: Dictionary = DeepStone.birthstone(key, DeepProfile.worn_birthstone(home.profile, key))
-	var tint: Color = HomeParts.birth_tone(stone)
-	var card := DeepUi.card(content, Color(tint if unlocked else DeepUi.LINE, 0.5), 18)
-	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	## Who they are and their kit over the page's buttons, and beside all of it, the height of
-	## the page, their Birthstones: three stones and a ladder of up to six tiers want the room.
-	var sides := DeepUi.hbox(card, 24)
-	var box := DeepUi.vbox(sides, 14)
-	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var columns := DeepUi.hbox(box, 24)
-	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var left := DeepUi.vbox(columns, 8)
-	left.custom_minimum_size.x = 250
-	left.add_child(Roster.Portrait.new(key, Vector2(250, 250), not unlocked, false, chosen))
-	DeepUi.title(left, str(character.get("name", key)), 30, DeepUi.PAPER if unlocked else DeepUi.DIM)
-	DeepUi.label(left, str(character.get("title", "")), 15, DeepUi.MUTED)
-	DeepUi.wrap(left, str(character.get("text", "")), 13, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, 250)
-	var middle := DeepUi.vbox(columns, 12)
-	middle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var pills := DeepUi.hbox(middle, 8)
-	DeepUi.pill(pills, "heart", "%d health" % int(character.get("hp", 0)), DeepUi.HP, 13)
-	DeepUi.pill(pills, "gem", DeepUi.plural(character.get("sockets", []).size(), "socket"), DeepUi.INFO, 13)
-	if not unlocked:
-		DeepUi.pill(pills, "lock", Roster.unlock_hint(key), DeepUi.DIM, 13)
-	var dice_head := DeepUi.section(middle, "die", "Their dice")
-	DeepUi.stat(dice_head, "lock", "always their own", DeepUi.DIM, 11, home.OWN_DICE)
-	var dice_row := DeepUi.hbox(middle, 10)
-	var die_index: int = 0
-	for die_key in character.get("dice", []):
-		var die: Dictionary = DeepForge.die_from(die_key, "roster_%s_%d" % [key, die_index])
-		var holder := DeepUi.vbox(dice_row, 3)
-		holder.alignment = BoxContainer.ALIGNMENT_CENTER
-		var thumb := Thumbs.DieThumb.new(die, 46)
-		thumb.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		holder.add_child(thumb)
-		DeepUi.label(holder, DeepDice.describe(die), 11, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_CENTER)
-		home.faces_row(holder, die, 12)
-		die_index += 1
-	DeepUi.section(middle, "gem", "Their sockets")
-	var socket_row := DeepUi.hbox(middle, 10)
-	var open_socket: Callable = func(index: int) -> void: home.edit_loadout(key, index)
-	home.socket_strip(socket_row, key, DeepProfile.loadout(home.profile, key), 46.0, true, open_socket if unlocked else Callable())
-	DeepUi.section(middle, "spark", "Passive")
-	var passive_card := DeepUi.card(middle, Color(DeepUi.ACCENT, 0.35), 12)
-	var passive_box := DeepUi.vbox(passive_card, 3)
-	DeepUi.title(passive_box, str(passive.get("name", "Passive")), 16, DeepUi.ACCENT_HI)
-	DeepUi.wrap(passive_box, str(passive.get("text", "")), 13, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_LEFT, 380)
-	## Their Birthstones, drawn again on their own when another of the three is read.
-	var right := DeepUi.vbox(sides, 10)
-	right.custom_minimum_size.x = BIRTH_WIDE
-	home.region(right, "birthstone", func(holder: Control) -> void: _birth_card(home, holder, key, unlocked))
-	var actions := DeepUi.hbox(box, 12)
-	## The face they pull when the Birthstone fires sits at the foot of the page, beside the
-	## buttons: the Birthstone's column is the tallest on the page and has no line to spare.
-	## The face itself, not words for it (a line of stage directions read as a stray note).
-	## A locked delver's would give their face away, so only an unlocked one shows it.
-	if unlocked and Roster.Portrait.face(key, "birthstone") != null:
-		var face := Roster.Portrait.new(key, Vector2(40, 40))
-		face.mood = "birthstone"
-		face.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		face.tooltip_text = "The face %s pulls when %s fires" % [str(character.get("name", key)), str(stone.get("name", "the Birthstone"))]
-		actions.add_child(face)
-	DeepUi.spacer(actions)
-	if not unlocked:
-		var where: String = DeepProfile.lapidary_boss_mine(key)
-		var sealed: bool = not where.is_empty() and not bool(home.profile.get("mines", {}).get(where, {}).get("unlocked", false))
-		DeepUi.stat(actions, "lock", "%s.%s" % [Roster.unlock_hint(key), " That mine is still sealed." if sealed else ""], DeepUi.DIM, 13)
-	elif chosen:
-		DeepUi.pill(actions, "check", "Going down as %s" % str(character.get("name", key)), DeepUi.GOOD, 14)
-		DeepUi.primary(actions, "gem", "Change their sockets", func() -> void: home.edit_loadout(key), 16)
-	else:
-		DeepUi.icon_button(actions, "gem", "Change their sockets", func() -> void: home.edit_loadout(key), 14, DeepUi.ACCENT).tooltip_text = "Changing their sockets also makes them the one going down."
-		var picked_key: String = key
-		DeepUi.primary(actions, "descend", "Go down as %s" % str(character.get("name", key)), func() -> void: home.choose_character(picked_key), 16)
-	home.enter(card, 0.1)
+	var shades: Dictionary = DeepUi.family(tone)
+	var card := DeepUi.plate(panel, tone, 0.0)
+	card.name = "DelverInfo"
+	var style: StyleBox = card.get_theme_stylebox("panel")
+	style.content_margin_left = 30
+	style.content_margin_right = 26
+	style.content_margin_top = 22
+	style.content_margin_bottom = 22
+	_place(card, INFO)
+	## The words at the board's size, stepped down until the card holds them.
+	var room: float = INFO.size.x - 56.0
+	var sizes: Array = [[20, 32, 16], [18, 28, 15], [17, 26, 14], [15, 24, 13]]
+	var pick: Array = sizes.back()
+	for option in sizes:
+		var tall: float = _tall(str(character.get("text", "")), int(option[0]), room, DeepUi.semibold_font())
+		tall += 16.0 + 14.0 + float(DeepUi.readable(13)) + 9.0 + DeepUi.display_font().get_height(DeepUi.readable(int(option[1]))) + 9.0
+		tall += _tall(str(passive.get("text", "")), int(option[2]), room - 38.0, DeepUi.semibold_font()) + 32.0
+		if tall <= INFO.size.y - 44.0:
+			pick = option
+			break
+	var box := DeepUi.vbox(card, 8)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var blurb := _semibold(DeepUi.wrap(box, str(character.get("text", "")), int(pick[0]), DeepUi.PAPER))
+	blurb.name = "DelverBlurb"
+	DeepUi.spacer(box, false)
+	var block := PanelContainer.new()
+	var slab := DeepUi.poster_box(DeepUi.SLATE, Color(0, 0, 0, 0), 0.0, 6.0, 0.0)
+	slab.content_margin_left = 20
+	slab.content_margin_right = 18
+	slab.content_margin_top = 14
+	slab.content_margin_bottom = 14
+	block.add_theme_stylebox_override("panel", slab)
+	block.mouse_filter = Control.MOUSE_FILTER_PASS
+	box.add_child(block)
+	var inner := DeepUi.vbox(block, 8)
+	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	DeepUi.small_label(inner, "Passive")
+	var named := _display(DeepUi.label(inner, str(passive.get("name", "Passive")), int(pick[1]), shades.hl))
+	named.name = "PassiveName"
+	_semibold(DeepUi.wrap(inner, str(passive.get("text", "")), int(pick[2]), DeepUi.PAPER))
+	home.enter(card, 0.22)
 
-static func _birth_card(home: Control, holder: Control, key: String, unlocked: bool) -> void:
-	## The delver's three Birthstones as small stones, and the one of them being read: its
-	## name, its words and its tiers, so a stone not bought yet is read before it is paid for.
-	## At the card's foot, what is done with it: Wear, or Unlock and its second press
-	## (HomeParts.birth_action). The card stands the height of the page whatever the ladder's
-	## length, so that button never moves from stone to stone.
+static func _stats_card(home: Control, panel: Control, key: String, tone: Color, joined: bool) -> PanelContainer:
+	## Their health, their sockets (a press opens the loadout at that socket) and their own dice,
+	## in a row on an ink card (`.qfd-stats`).
+	var character: Dictionary = DeepContent.character(key)
+	var card := DeepUi.plate(panel, tone, 0.0)
+	card.name = "DelverStats"
+	var style: StyleBox = card.get_theme_stylebox("panel")
+	style.content_margin_left = 24
+	style.content_margin_right = 22
+	style.content_margin_top = 14
+	style.content_margin_bottom = 12
+	_place(card, STATS)
+	var row := DeepUi.hbox(card, 16)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var health := DeepUi.vbox(row, 8)
+	health.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	DeepUi.small_label(health, "Health")
+	var hp := DeepUi.label(health, str(int(character.get("hp", 0))), 32, DeepUi.PAPER)
+	hp.add_theme_font_override("font", DeepUi.bold_font())
+	_rule(row)
+	var sockets: Array = character.get("sockets", [])
+	var socket_box := DeepUi.vbox(row, 8)
+	socket_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	DeepUi.small_label(socket_box, "Sockets · %d" % sockets.size())
+	var rings := DeepUi.hbox(socket_box, 5)
+	rings.name = "DelverSockets"
+	rings.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var edge: float = 32.0 if sockets.size() <= 6 else 28.0
+	var loadout: Dictionary = DeepProfile.loadout(home.profile, key)
+	for index in range(sockets.size()):
+		var set_stone: Variant = loadout.rail[index] if joined and index < loadout.rail.size() else null
+		var locked: bool = not DeepProfile.fillable_socket(home.profile, key, index)
+		var ring := Ring.new(str(sockets[index]), set_stone if set_stone is Dictionary else {}, locked, edge)
+		rings.add_child(ring)
+		var said: String = "%s socket" % DeepContent.socket_name(str(sockets[index]))
+		if locked:
+			said += ", locked: bought with gold, or filled in the mine until then"
+		elif set_stone is Dictionary:
+			said = "%s, in its %s socket" % [DeepStone.name(set_stone), DeepContent.socket_name(str(sockets[index]))]
+		else:
+			said = "An empty %s socket" % DeepContent.socket_name(str(sockets[index]))
+		if joined:
+			var at: int = index
+			ring.mouse_filter = Control.MOUSE_FILTER_STOP
+			ring.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			ring.tooltip_text = said + "\nClick to change it"
+			ring.gui_input.connect(func(event: InputEvent) -> void:
+				if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+					DeepAudio.play("ui_tap")
+					home.edit_loadout(key, at))
+		else:
+			ring.tooltip_text = said
+	var stone: Dictionary = Roster.worn_stone(home.profile, key) if joined else DeepStone.birthstone(key)
+	if not stone.is_empty():
+		var gap := ColorRect.new()
+		gap.color = DeepUi.LINE
+		gap.custom_minimum_size = Vector2(2, 22)
+		gap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rings.add_child(gap)
+		var birth := Ring.new("BIRTHSTONE", stone, false, edge, HomeParts.birth_tone(stone))
+		birth.tooltip_text = "%s, their Birthstone: always set" % str(stone.get("name", "Birthstone"))
+		rings.add_child(birth)
+	_rule(row)
+	var dice_box := DeepUi.vbox(row, 8)
+	dice_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var dice: Array = loadout.get("dice", []) if joined else []
+	if dice.is_empty():
+		var index: int = 0
+		for die_key in character.get("dice", []):
+			dice.append(DeepForge.die_from(die_key, "roster_%s_%d" % [key, index]))
+			index += 1
+	## The board's heading where the row has room for it, a shorter one where it has not.
+	var dice_word: String = "Dice, always their own"
+	var used: float = 70.0 + 2.0 * (2.0 + 32.0) + sockets.size() * (edge + 5.0) + 7.0 + edge
+	var heading: float = _wide(dice_word.to_upper(), 13, DeepUi.bold_font()) * 1.18
+	if used + maxf(heading, dice.size() * 39.0) > STATS.size.x - 46.0:
+		dice_word = "Their dice"
+	DeepUi.small_label(dice_box, dice_word).tooltip_text = home.OWN_DICE
+	var dice_row := DeepUi.hbox(dice_box, 5)
+	dice_row.name = "DelverDice"
+	dice_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for die in dice:
+		var thumb := Thumbs.DieThumb.new(die, 34.0)
+		thumb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		dice_row.add_child(thumb)
+	home.enter(card, 0.26)
+	return card
+
+static func _rule(row: Node) -> void:
+	var rule := ColorRect.new()
+	rule.color = DeepUi.LINE
+	rule.custom_minimum_size = Vector2(2, 50)
+	rule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(rule)
+
+static func _panel_locked(home: Control, panel: Control, key: String, stone: Dictionary, tone: Color) -> void:
+	## A delver not joined yet: a poster in their color, their silhouette in a tall frame, a
+	## padlock and LOCKED beside it, and how they join (`delvers_locked.png`).
+	var frame := Roster.Frame.new(key, stone, true, tone, FRAME_LOCKED + Vector2(12, 12))
+	frame.name = "DelverFrame"
+	frame.position = FRAME_AT
+	frame.tooltip_text = "Locked. " + Roster.unlock_hint(key) + "."
+	panel.add_child(frame)
+	home.enter(frame, 0.18)
+	var column := VBoxContainer.new()
+	column.name = "LockedWord"
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_theme_constant_override("separation", 22)
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(column)
+	_place(column, LOCK_BOX)
+	var pad := Padlock.new(Vector2(132, 150))
+	pad.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	column.add_child(pad)
+	var word := DeepUi.facet_name(column, "Locked", 76, DeepUi.PAPER, DeepUi.INK, HORIZONTAL_ALIGNMENT_CENTER)
+	word.name = "LockedTitle"
+	## How they join, and whether the way there is open yet.
+	var progress: String = Roster.unlock_progress(key, home.profile)
+	var plate := DeepUi.plate(column, tone, 14.0, 8.0)
+	plate.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var lines := DeepUi.vbox(plate, 4)
+	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var how := _semibold(DeepUi.wrap(lines, Roster.unlock_hint(key) + ".", 17, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_CENTER, LOCK_BOX.size.x - 60.0))
+	how.name = "UnlockHint"
+	if not progress.is_empty():
+		DeepUi.wrap(lines, progress + ".", 15, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER, LOCK_BOX.size.x - 60.0).name = "UnlockProgress"
+	home.enter(column, 0.24)
+	## Their numbers, as a joined delver's are read: health, sockets, dice.
+	var stats := _stats_card(home, panel, key, tone, false)
+	stats.position.y = 776.0
+	stats.custom_minimum_size.y = 92.0
+	stats.size.y = 92.0
+
+class Padlock extends Control:
+	## The board's padlock (`.qfd-lockgfx`): a paper body with its shaded half, an ink keyhole, a
+	## shackle, and a hard ink shadow.
+	func _init(least: Vector2) -> void:
+		custom_minimum_size = least
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		var w: float = size.x
+		var h: float = size.y
+		var body := Rect2(Vector2(0, h * 0.42), Vector2(w * 0.94, h * 0.52))
+		var drop := Vector2(8, 8)
+		draw_rect(Rect2(body.position + drop, body.size), DeepUi.INK)
+		draw_arc(Vector2(body.position.x + body.size.x * 0.5, body.position.y) + drop * 0.5, body.size.x * 0.32, PI, TAU, 24, DeepUi.INK, w * 0.11)
+		draw_arc(Vector2(body.position.x + body.size.x * 0.5, body.position.y), body.size.x * 0.32, PI, TAU, 24, DeepUi.MUTED, w * 0.1)
+		draw_rect(Rect2(body.position, Vector2(body.size.x * 0.5, body.size.y)), DeepUi.PAPER)
+		draw_rect(Rect2(body.position + Vector2(body.size.x * 0.5, 0), Vector2(body.size.x * 0.5, body.size.y)), DeepUi.MUTED.lightened(0.15))
+		var key_at := body.position + Vector2(body.size.x * 0.5, body.size.y * 0.38)
+		draw_circle(key_at, body.size.x * 0.07, DeepUi.INK)
+		draw_colored_polygon(PackedVector2Array([key_at + Vector2(-body.size.x * 0.05, 0), key_at + Vector2(body.size.x * 0.05, 0),
+			key_at + Vector2(body.size.x * 0.08, body.size.y * 0.42), key_at + Vector2(-body.size.x * 0.08, body.size.y * 0.42)]), DeepUi.INK)
+
+class Ring extends Control:
+	## A socket at a glance on the dossier's card (`.qfd-ring`): a slate disc in a ring of the
+	## socket's color (two halves for a pair, the wheel for a Rainbow, the stone's tint for the
+	## Birthstone), with the stone set in it, or a lock on one not bought.
+	var socket: String = ""
+	var tint: Color = Color(0, 0, 0, 0)
+	var locked: bool = false
+	func _init(socket_color: String, stone: Dictionary, is_locked: bool, edge: float, birth_tint: Color = Color(0, 0, 0, 0)) -> void:
+		socket = socket_color
+		locked = is_locked
+		tint = birth_tint
+		custom_minimum_size = Vector2(edge, edge)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_PASS
+		if locked:
+			var lock := DeepUi.icon(self, "lock", edge * 0.42, DeepUi.DIM)
+			lock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			lock.position = Vector2.ONE * edge * 0.29
+		elif not stone.is_empty():
+			var thumb := Thumbs.GemThumb.new(stone, edge * 0.82)
+			thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			thumb.position = Vector2.ONE * edge * 0.09
+			add_child(thumb)
+	func _draw() -> void:
+		var r: float = minf(size.x, size.y) * 0.5
+		var c: Vector2 = size * 0.5
+		draw_circle(c, r, DeepUi.SLATE)
+		var colors: Array = [DeepUi.LINE]
+		if not locked:
+			if socket == "BIRTHSTONE":
+				colors = [tint if tint.a > 0.0 else DeepUi.GOLD_HI]
+			else:
+				colors = DockLook.socket_edges(socket)
+		var steps: int = colors.size()
+		for index in range(steps):
+			var from: float = -PI * 0.5 + TAU * float(index) / float(steps)
+			draw_arc(c, r - 1.6, from, from + TAU / float(steps), 24, colors[index], 3.2, true)
+
+# --- the line-up ------------------------------------------------------------------------------------
+
+static func _lineup(home: Control, work: Control, current: String, unlocked: Array) -> void:
+	## How many have joined, and the six of them in a row: the one read is a slab of their color.
+	var order: Array = DeepContent.characters_in_unlock_order()
+	var count := HBoxContainer.new()
+	count.name = "DelverCount"
+	count.add_theme_constant_override("separation", 10)
+	count.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	work.add_child(count)
+	_place(count, COUNT)
+	var big := DeepUi.label(count, "%d of %d" % [unlocked.size(), order.size()], 24, DeepUi.PAPER)
+	big.add_theme_font_override("font", DeepUi.bold_font())
+	big.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_semibold(DeepUi.label(count, "unlocked", 16, DeepUi.MUTED)).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var marks := Marks.new(unlocked.size(), order.size())
+	marks.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	count.add_child(marks)
+	var row := HBoxContainer.new()
+	row.name = "DelverLineup"
+	row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	work.add_child(row)
+	_place(row, LINEUP)
+	var index: int = 0
+	for listed in order:
+		var key: String = str(listed)
+		var record: Dictionary = home.profile.get("characters", {}).get(key, {})
+		var joined: bool = bool(record.get("unlocked", false))
+		var worn: Dictionary = Roster.worn_stone(home.profile, key) if joined else DeepStone.birthstone(key)
+		var tile := Roster.lineup_tile(row, key, key == home._roster_pick, key == current, joined, bool(record.get("fresh", false)), worn,
+			Roster.field_tone(worn), func() -> void: _look_at(home, key))
+		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		home.enter(tile, 0.12 + 0.03 * index)
+		index += 1
+
+static func _look_at(home: Control, key: String) -> void:
+	## Another delver onto the panel (nothing else changes: who goes down is the green action's).
+	if home._roster_pick == key:
+		return
+	home._roster_pick = key
+	home._bench_socket = -1
+	if home.profile.get("characters", {}).has(key) and bool(home.profile.characters[key].get("fresh", false)):
+		home.profile.characters[key].erase("fresh")
+		home.touch()
+	home._render()
+
+class Marks extends Control:
+	## One leaning bar a delver, lit gold for each who has joined (`.qfd-cmarks`).
+	var lit: int = 0
+	var total: int = 6
+	func _init(on: int, all: int) -> void:
+		lit = on
+		total = all
+		custom_minimum_size = Vector2(all * 31.0, 12.0)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		for i in range(total):
+			var x: float = i * 31.0
+			draw_colored_polygon(PackedVector2Array([Vector2(x + 3, 0), Vector2(x + 26, 0), Vector2(x + 23, 12), Vector2(x, 12)]), DeepUi.GOLD if i < lit else DeepUi.SLATE_HI)
+
+# --- the Birthstone being read ----------------------------------------------------------------------
+
+static func _birth(home: Control, holder: Control, key: String, joined: bool) -> void:
+	## The stone being read (one of the delver's three): its name and where it stands, its words,
+	## its tiers, and the three stones to read under them. What is done with it (Wear, or Unlock
+	## and its second press: `_birth_act`) stands at the head's right end.
 	var read: String = home.birth_read(key)
 	var stone: Dictionary = DeepStone.birthstone(key, read)
-	var tint: Color = HomeParts.birth_tone(stone)
-	var birth_card := DeepUi.card(holder, Color(tint, 0.6), 14, Color(0.07, 0.06, 0.09, 0.92))
-	birth_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var birth_box := DeepUi.vbox(birth_card, 6)
-	var birth_head := DeepUi.hbox(birth_box, 14)
-	HomeParts.birth_stones(home, birth_head, key, read, unlocked)
-	var birth_names := DeepUi.vbox(birth_head, 0)
-	birth_names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	DeepUi.label(birth_names, "Birthstone", 11, DeepUi.DIM)
-	DeepUi.title(birth_names, str(stone.get("name", "")), 22, HomeParts.birth_name_tone(stone))
-	## Where it has been mastered: the mines whose final boss fell to them wearing it (K3). Under
-	## its name, beside the stones, so the card stands no taller for it.
-	if unlocked:
-		var won: bool = not DeepProfile.stone_conquests(home.profile, key, read).is_empty()
-		var mastered := DeepUi.label(birth_names, MineMap.mastered_in(home.profile, key, read) if won else "Mastered in: none yet", 11, DeepUi.ACCENT_HI if won else DeepUi.DIM)
-		mastered.name = "MasteredIn"
-		mastered.clip_text = true
-		mastered.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		mastered.custom_minimum_size.x = 120
-		mastered.mouse_filter = Control.MOUSE_FILTER_PASS
-		mastered.tooltip_text = MineMap.mastered_in(home.profile, key, read) + "\nEvery delver and Birthstone has a diamond of its own on each mine's row of the Descend map, lit once its final boss falls to them."
-	HomeParts.stone_words(birth_box, str(stone.get("text", "")), stone, 12, DeepUi.MUTED)
-	HomeParts.birth_ladder(birth_box, stone)
-	DeepUi.spacer(birth_box, false)
-	HomeParts.birth_action(home, birth_box, key, read, unlocked)
+	var state: String = HomeParts.birth_state(home.profile, key, read)
+	if not joined and state == "worn":
+		state = "owned"
+	var asking: bool = joined and state == "locked" and str(home._birth_sure) == read
+	## The head: the stone, BIRTHSTONE over its name and its standing, and what to do with it.
+	var head := HBoxContainer.new()
+	head.name = "BirthHead"
+	head.add_theme_constant_override("separation", 18)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(head)
+	_place(head, Rect2(0, 8, BIRTH.size.x, BIRTH_HEAD))
+	var emblem := Thumbs.GemThumb.new(stone, 62.0)
+	emblem.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	emblem.tooltip_text = str(stone.get("name", "")) + "\nRight-click for details"
+	head.add_child(emblem)
+	var names := DeepUi.vbox(head, 4)
+	names.alignment = BoxContainer.ALIGNMENT_CENTER
+	names.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	DeepUi.small_label(names, "Birthstone")
+	var name_row := DeepUi.hbox(names, 14)
+	name_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var act_wide: float = 0.0 if state == "worn" or asking or not joined else 190.0
+	var tag_wide: float = 120.0
+	var room: float = BIRTH.size.x - 62.0 - 18.0 - tag_wide - 14.0 - act_wide - 18.0
+	var px: int = 50
+	while px > 26 and _wide(str(stone.get("name", "")), px, DeepUi.display_font()) > room:
+		px -= 2
+	var named := _display(DeepUi.label(name_row, str(stone.get("name", "")), px, DeepUi.PAPER), DeepUi.INK_DEEP)
+	named.name = "BirthName"
+	_state_tag(home, name_row, key, read, state, joined)
+	DeepUi.spacer(head)
+	if joined and not asking:
+		_birth_act(home, head, key, read, state)
+	## Under the head: the stone's words, or the question an Unlock's first press asks.
+	var body := VBoxContainer.new()
+	body.name = "BirthBody"
+	body.add_theme_constant_override("separation", 10)
+	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(body)
+	_place(body, Rect2(0, 8 + BIRTH_HEAD + 10, BIRTH.size.x, TIERS_END - 8 - BIRTH_HEAD - 10))
+	var line_size: int = 18
+	var text: String = str(stone.get("text", ""))
+	while line_size > 15 and _tall(text, line_size, BIRTH.size.x - 20.0, DeepUi.semibold_font()) > DeepUi.semibold_font().get_height(DeepUi.readable(line_size)) * 2.2:
+		line_size -= 1
+	var line_tall: float
+	if asking:
+		line_tall = _ask_row(home, body, key, read)
+	else:
+		var words: Control = HomeParts.stone_words(body, text, stone, line_size, DeepUi.MUTED, BIRTH.size.x - 20.0)
+		words.name = "BirthWords"
+		if words is Label:
+			_semibold(words as Label)
+		line_tall = _tall(text, line_size, BIRTH.size.x - 20.0, DeepUi.semibold_font())
+		## Where it has been mastered (K3): said once it has been.
+		if joined and not DeepProfile.stone_conquests(home.profile, key, read).is_empty():
+			var mastered := DeepUi.label(body, MineMap.mastered_in(home.profile, key, read), 13, DeepUi.GOLD_HI)
+			mastered.name = "MasteredIn"
+			mastered.clip_text = true
+			mastered.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			mastered.mouse_filter = Control.MOUSE_FILTER_PASS
+			mastered.tooltip_text = MineMap.mastered_in(home.profile, key, read) + "\nEvery delver and Birthstone has a diamond of its own on each mine's row of the Descend map, lit once its final boss falls to them."
+			line_tall += DeepUi.text_face(DeepUi.readable(13)).get_height(DeepUi.readable(13)) + 10.0
+	_tiers(body, stone, body.size.y - line_tall - 12.0)
+	## The three stones, to read (and so to buy and to wear).
+	var stones_row := birth_row(home, holder, key, read, joined, BIRTH.size.x)
+	_place(stones_row, Rect2(0, STONES_AT, BIRTH.size.x, STONES_TALL))
 
-# --- sockets --------------------------------------------------------------------------------------
+static func _state_tag(home: Control, parent: Node, key: String, read: String, state: String, joined: bool) -> void:
+	## Where the stone read stands, beside its name: worn, owned, or its price.
+	var price: int = DeepContent.birthstone_price(key, read)
+	var words: String = ""
+	var fill: Color = DeepUi.SLATE_HI
+	var ink: Color = DeepUi.PAPER
+	var glyph: String = ""
+	var node_name: String = "BirthTag"
+	match state:
+		"worn":
+			words = "Worn"
+			fill = DeepUi.GO_HI
+			ink = DeepUi.INK
+			glyph = "check"
+			node_name = "Worn"
+		"owned":
+			if joined:
+				words = "Owned"
+				glyph = "gem"
+			elif price <= 0:
+				words = "Their first"
+		"locked":
+			words = HomeParts.gold_words(price) + " gold"
+			glyph = "coin"
+			ink = DeepUi.GOLD_HI if joined else DeepUi.DIM
+	if words.is_empty():
+		return
+	var tag := PanelContainer.new()
+	tag.name = node_name
+	var face := DeepUi.poster_box(fill, Color(0, 0, 0, 0), 0.0, 4.0, 0.0)
+	face.content_margin_left = 10
+	face.content_margin_right = 12
+	face.content_margin_top = 2
+	face.content_margin_bottom = 2
+	tag.add_theme_stylebox_override("panel", face)
+	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tag.mouse_filter = Control.MOUSE_FILTER_PASS
+	if state == "worn":
+		tag.tooltip_text = "%s goes down wearing %s." % [str(DeepContent.character(key).get("name", key)), str(DeepContent.birthstone_def(key, read).get("name", "it"))]
+	elif state == "locked" and not joined:
+		tag.tooltip_text = "A Birthstone is bought once its delver has joined the workshop."
+	parent.add_child(tag)
+	var row := DeepUi.hbox(tag, 6)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if not glyph.is_empty():
+		DeepUi.icon(row, glyph, 14, ink).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var said := DeepUi.small_label(row, words, ink)
+	said.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-static func _sockets_view(home: Control, content: VBoxContainer, character_key: String) -> void:
-	## The rail of one unlocked delver. The sockets they have opened are filled from the vault:
-	## drag a stone onto one, click a socket then a stone, or double-click a stone to set it in
-	## the picked socket (or the first empty one it fits). A set stone dragged back to the vault
-	## comes out. The next locked socket is for sale here, for good.
+static func _birth_act(home: Control, parent: Node, key: String, read: String, state: String) -> void:
+	## What is done with the stone read: Wear one owned; Unlock one not bought, whose first press
+	## turns the line under the head into the question (`_ask_row`). The one worn has nothing.
+	var stone_name: String = str(DeepContent.birthstone_def(key, read).get("name", "Birthstone"))
+	var delver: String = str(DeepContent.character(key).get("name", key))
+	var price: int = DeepContent.birthstone_price(key, read)
+	var gold: int = int(home.profile.get("gold", 0))
+	match state:
+		"owned":
+			var wear := DeepUi.quiet_button(parent, "gem", "Wear it", func() -> void: home.wear_birthstone(key, read))
+			wear.name = "Wear"
+			wear.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			wear.tooltip_text = "%s goes down wearing %s from now on." % [delver, stone_name]
+		"locked":
+			var buy := DeepUi.quiet_button(parent, "lock_open", "Unlock", func() -> void: home.ask_birthstone(read))
+			buy.name = "Unlock"
+			buy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			DeepUi.priced(buy, HomeParts.gold_words(price))
+			buy.disabled = gold < price
+			home.gold_gate(buy, price)
+			buy.tooltip_text = ("Unlock %s for good: %s can wear it on any run from then on." % [stone_name, delver]) if not buy.disabled \
+				else "You have %s gold. %s costs %s." % [HomeParts.gold_words(gold), stone_name, HomeParts.gold_words(price)]
+			## The reason a greyed one gives under the pointer, a held finger gets too.
+			Tips.hold(buy, Callable())
+
+static func _ask_row(home: Control, parent: Node, key: String, read: String) -> float:
+	## The question the first press on Unlock asks, where the stone's words stood, and its two
+	## answers. Anything but Unlock calls it off.
+	var stone_name: String = str(DeepContent.birthstone_def(key, read).get("name", "Birthstone"))
+	var price: int = DeepContent.birthstone_price(key, read)
+	var row := DeepUi.hbox(parent, 12)
+	row.name = "BirthAction"
+	var ask := _semibold(DeepUi.wrap(row, "Unlock %s for %s gold?" % [stone_name, HomeParts.gold_words(price)], 18, DeepUi.GOLD_HI))
+	ask.name = "UnlockAsk"
+	ask.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ask.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var yes := DeepUi.quiet_button(row, "lock_open", "Unlock", func() -> void: home.buy_birthstone(key, read))
+	yes.name = "UnlockYes"
+	yes.add_theme_color_override("font_color", DeepUi.GOLD_HI)
+	DeepUi.voice(yes, "buy")
+	yes.disabled = int(home.profile.get("gold", 0)) < price
+	home.gold_gate(yes, price)
+	var no := DeepUi.quiet_button(row, "cross_out", "Not yet", func() -> void: home.ask_birthstone(""))
+	no.name = "UnlockNo"
+	DeepUi.voice(no, "ui_back")
+	return 48.0
+
+static func _tiers(parent: Node, stone: Dictionary, room: float) -> void:
+	## The stone's tiers as rows (`.qfd-tier`): the tier's name and how many dice it counts on the
+	## left, its words on the right ("A pair:" bold). The board's sizes, stepped down until every
+	## tier fits the room left above the three stones.
+	var tiers: Array = stone.get("tiers", [])
+	var die: String = DiceIcons.ladder_die(tiers)
+	var span: int = DiceIcons.ladder_span(die) if not die.is_empty() else 5
+	var gap: float = 8.0
+	## [name size, words size, least row height, flat]: a flat row has its marks beside its name,
+	## not under it (a ladder of six, High Roller's, at the largest text).
+	var options: Array = [[30, 18, 72.0, false], [28, 17, 64.0, false], [26, 16, 56.0, false], [24, 15, 50.0, false],
+		[24, 16, 44.0, true], [22, 15, 40.0, true], [20, 14, 36.0, true], [18, 13, 32.0, true]]
+	var pick: Array = options.back()
+	var left_w: float = 150.0
+	var mark_w: float = 16.0 * 1.32 * float(span)
+	for option in options:
+		var widest: float = 0.0
+		for tier in tiers:
+			widest = maxf(widest, _wide(str(tier.get("name", "")), int(option[0]), DeepUi.display_font()) + 8.0 + (mark_w + 10.0 if bool(option[3]) else 0.0))
+		var left: float = clampf(widest, 150.0, 300.0 if bool(option[3]) else 250.0)
+		var words_w: float = BIRTH.size.x - 46.0 - left - 20.0
+		var total: float = 0.0
+		var fits: bool = widest <= (300.0 if bool(option[3]) else 250.0)
+		for tier in tiers:
+			var words: float = _tall(str(tier.get("text", "")), int(option[1]), words_w, DeepUi.semibold_font()) * 1.04
+			var name_h: float = DeepUi.display_font().get_height(DeepUi.readable(int(option[0])))
+			var left_h: float = maxf(name_h, 18.0) if bool(option[3]) else name_h + 8.0 + 16.0
+			total += maxf(float(option[2]), maxf(words, left_h) + 16.0)
+		total += gap * maxf(0.0, tiers.size() - 1.0)
+		left_w = left
+		if fits and total <= room:
+			pick = option
+			break
+	var box := VBoxContainer.new()
+	box.name = "BirthLadder"
+	box.add_theme_constant_override("separation", int(gap))
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(box)
+	var words_w: float = BIRTH.size.x - 46.0 - left_w - 20.0
+	var index: int = 0
+	for tier in tiers:
+		var row := PanelContainer.new()
+		row.name = "Tier_%d" % index
+		var rest := DeepUi.poster_box(DeepUi.SLATE, Color(0, 0, 0, 0), 0.0, 7.0, 0.0)
+		rest.content_margin_left = 22
+		rest.content_margin_right = 24
+		rest.content_margin_top = 8
+		rest.content_margin_bottom = 8
+		row.add_theme_stylebox_override("panel", rest)
+		row.custom_minimum_size.y = float(pick[2])
+		row.mouse_filter = Control.MOUSE_FILTER_PASS
+		box.add_child(row)
+		## Under the pointer a tier lifts a shade, so the eye can hold its line across.
+		var lit := rest.duplicate() as StyleBox
+		(lit as DeepUi.PosterBox).fill = DeepUi.SLATE_HI
+		row.mouse_entered.connect(func() -> void: row.add_theme_stylebox_override("panel", lit))
+		row.mouse_exited.connect(func() -> void: row.add_theme_stylebox_override("panel", rest))
+		var line := DeepUi.hbox(row, 20)
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var left: BoxContainer = DeepUi.hbox(line, 10) if bool(pick[3]) else DeepUi.vbox(line, 8)
+		left.alignment = BoxContainer.ALIGNMENT_BEGIN if bool(pick[3]) else BoxContainer.ALIGNMENT_CENTER
+		left.custom_minimum_size.x = left_w
+		left.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var named := _display(DeepUi.label(left, str(tier.get("name", "")), int(pick[0]), DeepUi.PAPER))
+		named.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if bool(pick[3]):
+			## Flat: the names in a column of their own, so every tier's marks start on one line.
+			named.custom_minimum_size.x = maxf(0.0, left_w - mark_w - 10.0)
+			named.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var rung: int = DiceIcons.ladder_rung(tier, die) if not die.is_empty() else 0
+		if rung > 0:
+			var pips := Roster.Pips.new(rung, span, 16.0)
+			pips.tooltip_text = "%d of the five dice" % rung if span == 5 else "%d of the six colors" % rung
+			left.add_child(pips)
+		else:
+			DiceIcons.build(left, DeepPatterns.describe(tier.get("trigger", {"kind": "always"}), 0), 18.0, DeepUi.MUTED, str(tier.get("text", "")))
+		_tier_words(line, str(tier.get("text", "")), stone, int(pick[1]), words_w)
+		index += 1
+
+static func _tier_words(parent: Node, text: String, stone: Dictionary, size: int, width: float) -> void:
+	## A tier's words: what it asks for in paper and bold ("A pair:"), what it does in muted; a
+	## word the stone gives a meaning of its own underlined, its meaning under the pointer.
+	var rtl := RichTextLabel.new()
+	rtl.name = "TierWords"
+	rtl.fit_content = true
+	rtl.scroll_active = false
+	rtl.bbcode_enabled = false
+	rtl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rtl.mouse_filter = Control.MOUSE_FILTER_PASS
+	rtl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rtl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rtl.custom_minimum_size.x = width
+	DeepUi.set_text_size(rtl, size)
+	rtl.add_theme_font_override("normal_font", DeepUi.semibold_font())
+	rtl.add_theme_font_override("bold_font", DeepUi.bold_font())
+	rtl.add_theme_font_size_override("bold_font_size", DeepUi.readable(size))
+	rtl.add_theme_color_override("default_color", DeepUi.MUTED)
+	parent.add_child(rtl)
+	var colon: int = text.find(": ")
+	var body: String = text
+	if colon > 0 and colon < 40:
+		rtl.push_bold()
+		rtl.push_color(DeepUi.PAPER)
+		rtl.add_text(text.substr(0, colon + 1))
+		rtl.pop()
+		rtl.pop()
+		body = text.substr(colon + 1)
+	var keywords: Dictionary = stone.get("keywords", {}) if stone.get("keywords", {}) is Dictionary else {}
+	var found: Array = HomeParts._stone_word_pattern(keywords).search_all(body) if not keywords.is_empty() else []
+	var cursor: int = 0
+	for match_found in found:
+		var m: RegExMatch = match_found
+		if m.get_start() > cursor:
+			rtl.add_text(body.substr(cursor, m.get_start() - cursor))
+		var word: String = m.get_string()
+		var meaning: String = ""
+		for key in keywords:
+			var stem: String = str(key).strip_edges().to_lower()
+			if word.to_lower().begins_with(stem.left(stem.length() - 1) if stem.ends_with("y") else stem):
+				meaning = str(keywords[key])
+				break
+		rtl.push_hint(meaning)
+		rtl.push_underline()
+		rtl.push_color(DeepUi.PAPER)
+		rtl.add_text(word)
+		rtl.pop()
+		rtl.pop()
+		rtl.pop()
+		cursor = m.get_end()
+	if cursor < body.length():
+		rtl.add_text(body.substr(cursor))
+	if not found.is_empty() and (DeepUi.phone or DisplayServer.is_touchscreen_available()):
+		Tips.word_hold(rtl)
+
+static func birth_row(home: Control, holder: Control, key: String, read: String, joined: bool, width: float) -> HBoxContainer:
+	## The delver's three Birthstones side by side (`BirthStones`): their first, then the two bought
+	## with gold. The one read is paper; a press reads another. Each says where it stands: Worn,
+	## Owned, or its price. A crown and a count are the mines conquered wearing it.
+	var phone: bool = DeepUi.phone
+	var sep: float = DeepUi.pt(4) if phone else 12.0
+	var lean: float = DeepUi.pt(3) if phone else 7.0
+	var pad_l: float = DeepUi.pt(6) if phone else 18.0
+	var pad_r: float = DeepUi.pt(4) if phone else 14.0
+	var thumb_edge: float = DeepUi.pt(24) if phone else 52.0
+	var row := HBoxContainer.new()
+	row.name = "BirthStones"
+	row.add_theme_constant_override("separation", int(sep))
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(row)
+	var keys: Array = DeepContent.birthstone_keys(key)
+	var cell_w: float = (width - sep * (keys.size() - 1)) / float(maxi(1, keys.size()))
+	for listed in keys:
+		var stone_key: String = str(listed)
+		var stone: Dictionary = DeepStone.birthstone(key, stone_key)
+		var state: String = HomeParts.birth_state(home.profile, key, stone_key)
+		if not joined and state == "worn":
+			state = "owned"
+		var is_read: bool = stone_key == read
+		var price: int = DeepContent.birthstone_price(key, stone_key)
+		var conquered: Array = DeepProfile.stone_conquests(home.profile, key, stone_key)
+		var b := Button.new()
+		b.name = "Stone_" + (stone_key if not stone_key.is_empty() else "FIRST")
+		b.set_meta("birthstone", stone_key)
+		b.set_meta("read", is_read)
+		b.focus_mode = Control.FOCUS_ALL
+		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var fill: Color = DeepUi.PAPER if is_read else DeepUi.SLATE
+		for look in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+			var lit: bool = look in ["hover", "pressed", "hover_pressed"]
+			b.add_theme_stylebox_override(look, DeepUi.poster_box(fill if not lit else (DeepUi.PAPER.darkened(0.06) if is_read else DeepUi.LINE), Color(0, 0, 0, 0), 0.0, lean, 0.0))
+		b.add_theme_stylebox_override("focus", DeepUi.focus_box(lean, 4.0))
+		if phone:
+			b.custom_minimum_size.y = DeepUi.pt(44)
+		## Each stone stands in a cell of its own (its button first), the row's three cells alike.
+		var cell := MarginContainer.new()
+		cell.name = "Cell_" + (stone_key if not stone_key.is_empty() else "FIRST")
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(cell)
+		cell.add_child(b)
+		var ink: Color = DeepUi.INK if is_read else DeepUi.PAPER
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", int(DeepUi.pt(4)) if phone else 12)
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		line.offset_left = pad_l
+		line.offset_right = -pad_r
+		b.add_child(line)
+		var thumb := Thumbs.GemThumb.new(stone, thumb_edge)
+		thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		thumb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		if state == "locked":
+			thumb.modulate = Color(0.7, 0.7, 0.76, 0.9)
+		line.add_child(thumb)
+		var words := DeepUi.vbox(line, 2)
+		words.alignment = BoxContainer.ALIGNMENT_CENTER
+		words.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var name_room: float = cell_w - pad_l - pad_r - thumb_edge - (DeepUi.pt(4) if phone else 12.0) - 6.0
+		var px: int = 13 if phone else 26
+		while DeepUi.readable(px) > DeepUi.min_text() and _wide(str(stone.get("name", "")), px, DeepUi.display_font()) > name_room:
+			px -= 1
+		var named := _display(DeepUi.label(words, str(stone.get("name", "")), px, ink))
+		named.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var said: Array = [str(stone.get("name", "Birthstone"))]
+		var small: int = 11 if phone else 13
+		var mark: float = DeepUi.pt(10) if phone else 13.0
+		var standing := DeepUi.hbox(words, int(DeepUi.pt(2)) if phone else 5)
+		standing.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		match state:
+			"worn":
+				standing.name = "WornMark"
+				said.append("Worn")
+				DeepUi.icon(standing, "check", mark, DeepUi.GO_LO if is_read else DeepUi.GO_HI).mouse_filter = Control.MOUSE_FILTER_IGNORE
+				DeepUi.label(standing, "Worn", small, DeepUi.GO_LO if is_read else DeepUi.GO_HI).add_theme_font_override("font", DeepUi.bold_font())
+			"locked":
+				said.append("Locked: %s gold" % HomeParts.gold_words(price))
+				var tone: Color = (DeepUi.GOLD_SHADOW if is_read else DeepUi.GOLD_HI) if joined else (DeepUi.SLATE_HI if is_read else DeepUi.DIM)
+				DeepUi.icon(standing, "lock", mark, tone).mouse_filter = Control.MOUSE_FILTER_IGNORE
+				DeepUi.label(standing, "%s gold" % HomeParts.gold_words(price), small, tone).add_theme_font_override("font", DeepUi.bold_font())
+			"owned":
+				if joined:
+					said.append("Owned")
+					DeepUi.label(standing, "Owned · wear it", small, DeepUi.SLATE_HI if is_read else DeepUi.MUTED).add_theme_font_override("font", DeepUi.bold_font())
+				else:
+					DeepUi.label(standing, "Their first", small, DeepUi.SLATE_HI if is_read else DeepUi.DIM).add_theme_font_override("font", DeepUi.bold_font())
+		for node in standing.get_children():
+			(node as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if not conquered.is_empty():
+			var crown := PanelContainer.new()
+			crown.name = "Conquests"
+			var face := DeepUi.poster_box(DeepUi.INK, Color(0, 0, 0, 0), 0.0, 3.0, 0.0)
+			face.content_margin_left = 6
+			face.content_margin_right = 7
+			crown.add_theme_stylebox_override("panel", face)
+			crown.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			b.add_child(crown)
+			var crown_row := DeepUi.hbox(crown, 3)
+			crown_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			DeepUi.icon(crown_row, "crown", 13, DeepUi.GOLD_HI).mouse_filter = Control.MOUSE_FILTER_IGNORE
+			DeepUi.label(crown_row, str(conquered.size()), 12, DeepUi.GOLD_HI).mouse_filter = Control.MOUSE_FILTER_IGNORE
+			crown.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 4)
+			crown.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+			said.append(HomeParts.conquest_words(home.profile, key, stone_key))
+		b.tooltip_text = "\n".join(said) + "\nRight-click for details"
+		var look_close := func() -> void: load("res://view/inspect/inspector.gd").stone(stone)
+		Tips.hold(b, look_close)
+		b.gui_input.connect(func(event: InputEvent) -> void:
+			if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+				look_close.call())
+		b.pressed.connect(func() -> void:
+			## The lift that ends a held finger is not a tap.
+			if not Tips.held(b):
+				DeepAudio.play("ui_tap")
+				home.read_birthstone(key, stone_key))
+	return row
+
+# --- the loadout ------------------------------------------------------------------------------------
+
+static func _loadout(home: Control, character_key: String) -> void:
+	## One delver's sockets. The panel: their name, their sockets as the fight's cards, and how
+	## many are set and what that does to their luck. The work: the way back, and the vault's
+	## stones to set from. Drag a stone onto a socket, click a socket then a stone, or
+	## double-click a stone to set it in the picked socket (or the first empty one it fits). A set
+	## stone dragged back to the vault comes out. The next locked socket is for sale on its card.
 	var character: Dictionary = DeepContent.character(character_key)
 	var record: Dictionary = home.profile.characters.get(character_key, {"rail": [], "dice": []})
 	var sockets: Array = character.get("sockets", [])
@@ -256,59 +927,324 @@ static func _sockets_view(home: Control, content: VBoxContainer, character_key: 
 	for index in range(rail_cap):
 		if home.rail_skill(record, index) != "":
 			filled += 1
-	var rail_card := DeepUi.card(content, DeepUi.LINE, 16)
-	var rail_box := DeepUi.vbox(rail_card, 10)
-	var rail_head := DeepUi.hbox(rail_box, 8)
-	DeepUi.section(rail_head, "gem", "Sockets").size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var price: int = DeepEconomy.socket_price(home.profile, character_key)
-	DeepUi.label(rail_head, "%d of %d set%s" % [filled, rail_cap, "" if price < 0 else "; locked sockets are filled in the mine until bought"], 13, DeepUi.GOOD if filled >= rail_cap else DeepUi.MUTED)
-	DeepUi.gap(rail_head, 10)
-	## Travelling light or heavy: what the count does to the luck of every stone found, why,
-	## and how to lose it (S3), beside the count it comes from. A line of its own under the
-	## sockets ran the page 17 to 26 pixels past the smallest window (November 20, 2026); the
-	## how-to it stands in for went to the picker's own line.
-	var luck: Dictionary = DescendPage.luck_said(filled)
-	if not luck.is_empty():
-		var light := DeepUi.stat(rail_head, "gem", "%s · %s" % [str(luck.word), str(luck.get("why_long", luck.why))], DeepUi.GOOD if DeepDescent.loadout_luck(filled) > 0.0 else DeepUi.BAD, 13, str(luck.tip))
-		light.name = "LuckWhy"
-	else:
-		DeepUi.label(rail_head, _sockets_how(home), 13, DeepUi.MUTED if home._bench_socket < 0 else DeepUi.ACCENT)
-	var fill := DeepUi.icon_button(rail_head, "spark", "Fill empty sockets", func() -> void: fill_empty(home, character_key), 13, DeepUi.ACCENT)
-	fill.tooltip_text = "Puts the best-graded stone that fits into each empty socket."
-	fill.disabled = filled >= rail_cap or home.profile.get("vault", {}).is_empty()
-	var rail_row := DeepUi.hbox(rail_box, 14)
-	rail_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var worn: Dictionary = Roster.worn_stone(home.profile, character_key)
+	var tone: Color = Roster.field_tone(worn)
+	var at: Dictionary = home.areas(tone)
+	var panel: Control = at.panel
+	var work: Control = at.work
+	home.panel_name(panel, str(character.get("name", character_key)))
+	home.panel_strip(panel, "%s's sockets" % str(character.get("name", character_key)))
+	## Their sockets, two rows of four, the Birthstone last.
+	## Placed by hand in their cells (a grid sorted late under a swap hung from its last card).
+	var grid := Control.new()
+	grid.name = "LoadoutSockets"
+	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(grid)
+	grid.position = CARDS.position
+	grid.size = CARDS.size
+	var cell := func(at: int) -> Vector2:
+		return Vector2(float(at % 4) * (CARD_SIZE.x + 14.0), float(at / 4) * (CARD_SIZE.y + 14.0))
 	for index in range(sockets.size()):
 		var skill: String = home.rail_skill(record, index)
 		var stone: Dictionary = DeepProfile.owned(home.profile, skill) if DeepProfile.fillable_socket(home.profile, character_key, index) and skill != "" else {}
-		home.enter(_socket_slot(home, rail_row, index, str(sockets[index]), stone, character_key), 0.05 + 0.04 * index)
+		var card: Control = _socket_card(home, grid, index, str(sockets[index]), stone, character_key)
+		card.position = cell.call(index)
+		card.size = CARD_SIZE
+		home.enter(card, 0.12 + 0.04 * index)
 	## An opal set where it cannot reach the gem beside or behind it says so (B2).
-	RailWarnings.loadout(home, rail_row, character_key)
-	## The Birthstone they wear, at the end of the rail: a click swaps it for another they own.
-	var birth_tile := HomeParts.BirthstoneCard.new(rail_row, character_key, 150.0, false, DeepProfile.worn_birthstone(home.profile, character_key), true)
-	home.enter(birth_tile, 0.05 + 0.04 * sockets.size())
-	HomeParts.swap_tile(home, birth_tile, character_key)
-	## The vault to set from, through the stone browser.
-	var tray_card := DeepUi.card(content, DeepUi.LINE, 14)
-	tray_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var tray_box := DeepUi.vbox(tray_card, 8)
-	var tray_head := DeepUi.hbox(tray_box, 8)
+	RailWarnings.loadout(home, grid, character_key)
+	var birth := _birth_card(home, grid, character_key, worn)
+	birth.position = cell.call(sockets.size())
+	birth.size = CARD_SIZE
+	home.enter(birth, 0.12 + 0.04 * sockets.size())
+	HomeParts.swap_tile(home, birth, character_key)
+	## How many are set, and what that does to the luck of every stone the mine gives them (S3).
+	var info := DeepUi.plate(panel, tone, 0.0)
+	info.name = "LoadoutInfo"
+	var style: StyleBox = info.get_theme_stylebox("panel")
+	style.content_margin_left = 24
+	style.content_margin_right = 22
+	style.content_margin_top = 12
+	style.content_margin_bottom = 12
+	_place(info, LOAD_INFO)
+	var info_row := DeepUi.hbox(info, 18)
+	info_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var said := DeepUi.vbox(info_row, 4)
+	said.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	said.alignment = BoxContainer.ALIGNMENT_CENTER
+	said.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var price: int = DeepEconomy.socket_price(home.profile, character_key)
+	var count_row := DeepUi.hbox(said, 10)
+	count_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var count := DeepUi.label(count_row, "%d of %d set" % [filled, rail_cap], 24, DeepUi.GO_HI if filled >= rail_cap else DeepUi.PAPER)
+	count.name = "SetCount"
+	count.add_theme_font_override("font", DeepUi.bold_font())
+	var going := DeepUi.small_label(count_row, "Going down", DeepUi.GO_HI)
+	going.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	going.mouse_filter = Control.MOUSE_FILTER_PASS
+	going.tooltip_text = "Changing a delver's sockets makes them the one going down."
+	var luck: Dictionary = DescendPage.luck_said(filled)
+	if not luck.is_empty():
+		var light := DeepUi.stat(said, "gem", "%s · %s" % [str(luck.word), str(luck.get("why_long", luck.why))], DeepUi.GO_HI if DeepDescent.loadout_luck(filled) > 0.0 else DeepUi.DANGER, 14, str(luck.tip))
+		light.name = "LuckWhy"
+		Tips.hold(light, Callable())
+		## Wrapped at the room the dice leave it: on one line the long why ("Travelling light · 2
+		## stones loaded (3 is even): +2 luck, 2 for each socket left empty") widened the plate past
+		## the panel's paper edge into the work area (verify-a, November 30, 2026).
+		var dice_count: int = (DeepContent.character(character_key).get("dice", []) as Array).size()
+		for part in light.get_children():
+			if part is Label:
+				(part as Label).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				(part as Label).custom_minimum_size.x = maxf(260.0, LOAD_INFO.size.x - 46.0 - 18.0 - 30.0 - float(dice_count) * 39.0)
+				(part as Label).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	elif price >= 0:
+		_semibold(DeepUi.label(said, "Locked sockets are filled in the mine until bought.", 14, DeepUi.MUTED))
+	var dice_box := DeepUi.vbox(info_row, 8)
+	dice_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	dice_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	DeepUi.small_label(dice_box, "Their dice").tooltip_text = home.OWN_DICE
+	var dice_row := DeepUi.hbox(dice_box, 5)
+	dice_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for die in DeepProfile.loadout(home.profile, character_key).dice:
+		dice_row.add_child(Thumbs.DieThumb.new(die, 34.0))
+	home.enter(info, 0.2)
+	## Step through the delvers here (Q and E), and fill what is empty.
+	var owned: Array = DeepProfile.unlocked_characters(home.profile)
+	var acts: HBoxContainer = home.panel_actions(panel)
+	var previous := DeepUi.quiet_button(acts, "prev", "Previous", func() -> void: home.step_character(-1), true)
+	previous.name = "PrevDelver"
+	previous.disabled = owned.size() < 2
+	previous.tooltip_text = "Previous delver (Q)" if not previous.disabled else "No other delver has joined yet"
+	previous.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var next := DeepUi.quiet_button(acts, "next", "Next", func() -> void: home.step_character(1), true)
+	next.name = "NextDelver"
+	next.disabled = owned.size() < 2
+	next.tooltip_text = "Next delver (E)" if not next.disabled else "No other delver has joined yet"
+	next.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	DeepUi.spacer(acts)
+	var fill := DeepUi.quiet_button(acts, "spark", "Fill empty sockets", func() -> void: fill_empty(home, character_key), true)
+	fill.name = "FillEmpty"
+	fill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	fill.disabled = filled >= rail_cap or home.profile.get("vault", {}).is_empty()
+	fill.tooltip_text = "Puts the best-graded stone that fits into each empty socket." if not fill.disabled else ("Every open socket is set." if filled >= rail_cap else "The vault is empty.")
+	home.enter(acts, 0.24)
+	## The way back, where every page keeps it: the work area's top left (and Escape).
+	var way: Array = home.sockets_way()
+	var back := DeepUi.way_out(str(way[0]), func() -> void:
+		_pick_order = {}
+		home.sockets_back(), true, str(way[1]), str(way[2]))
+	back.name = "LoadoutBack"
+	work.add_child(back)
+	back.position = Vector2(0, 22)
+	_vault_picker(home, work, at.work_box, character_key, record, rail_cap)
+
+static func _socket_card(home: Control, parent: Node, index: int, socket_color: String, stone: Dictionary, character_key: String) -> Control:
+	## One socket of the loadout as the fight's card: a card to click, drag from and drop on; or,
+	## past the sockets the delver has opened, a locked one, the next of them with its price.
+	var phone: bool = DeepUi.phone
+	var locked: bool = not DeepProfile.fillable_socket(home.profile, character_key, index)
+	var chosen: bool = index == home._bench_socket
+	var state: String = "locked" if locked else ("empty" if stone.is_empty() else "rest")
+	if chosen:
+		state = "awake" if not stone.is_empty() else "empty"
+	var card := SocketCard.new({"socket": socket_color, "gem": DeepStone.color(stone) if not stone.is_empty() else "", "state": state, "picked": chosen})
+	card.name = "Socket_%d" % index
+	parent.add_child(card)
+	var spot: Control = card.spot
+	var box: VBoxContainer = card.words
+	if locked:
+		card.tooltip_text = home.MINE_SOCKET
+		var lock := DeepUi.icon(card.middle, "lock", DeepUi.pt(16) if phone else 30.0, DeepUi.MUTED, home.MINE_SOCKET)
+		lock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_display(DeepUi.label(box, DeepContent.socket_name(socket_color), 12 if phone else 18, DeepUi.DIM, HORIZONTAL_ALIGNMENT_CENTER))
+		if index == DeepProfile.open_sockets(home.profile, character_key):
+			var price: int = DeepEconomy.socket_price(home.profile, character_key)
+			var buy := DeepUi.quiet_button(box, "", "" if phone else "Open", func() -> void: home.buy_socket(character_key), false, 11 if phone else 14)
+			buy.name = "BuySocket"
+			DeepUi.priced(buy, HomeParts.gold_words(price))
+			buy.custom_minimum_size = Vector2(0, DeepUi.pt(DeepUi.FINGER_LEAST) if phone else 34.0)
+			buy.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			buy.disabled = int(home.profile.get("gold", 0)) < price
+			home.gold_gate(buy, price)
+			buy.tooltip_text = ("Open this socket for good: it is filled from the vault before every run, in every mine." if not buy.disabled
+				else "You have %s gold. This socket costs %s." % [HomeParts.gold_words(int(home.profile.get("gold", 0))), HomeParts.gold_words(price)])
+			DeepUi.voice(buy, "buy")
+			Tips.hold(buy, Callable())
+		else:
+			DeepUi.label(box, ("open %d first" if phone else "open socket %d first") % (DeepProfile.open_sockets(home.profile, character_key) + 1), 11 if phone else 13, DeepUi.DIM, HORIZONTAL_ALIGNMENT_CENTER)
+		return card
+	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	card.focus_mode = Control.FOCUS_ALL
+	var socket_index: int = index
+	var data: Dictionary = {}
+	if not stone.is_empty():
+		var thumb := StoneCard.mini(card.middle, stone, DeepUi.pt(34) if phone else 62.0, DeepStone.name(stone))
+		thumb.mouse_filter = Control.MOUSE_FILTER_PASS
+		var skill: Dictionary = DeepStone.skill_of(stone)
+		var named := _display(DeepUi.label(box, str(skill.get("name", "")), 12 if phone else 20, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_CENTER))
+		named.clip_text = true
+		named.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		var trigger_row := DeepUi.hbox(box, 0)
+		trigger_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		## When it fires, the only such line under the stone: light, at the text floor.
+		DiceIcons.build(trigger_row, DeepPatterns.describe(skill.get("trigger", {"kind": "always"}), int(DeepStone.effective(stone, {}).cut_step)), DeepUi.pt(11) if phone else 20.0, DeepUi.MUTED)
+		var remove := DeepUi.icon_button(spot, "cross_out", "", func() -> void: home.set_socket(character_key, socket_index, null, ""), 11, DeepUi.PAPER)
+		remove.name = "TakeOut"
+		DeepUi.voice(remove, "ui_back")
+		remove.tooltip_text = "Take the stone out"
+		remove.flat = true
+		if phone:
+			remove.custom_minimum_size = Vector2(DeepUi.pt(DeepUi.FINGER_LEAST), DeepUi.pt(DeepUi.FINGER_LEAST))
+		remove.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE)
+		remove.position += Vector2(4, -4) if not phone else Vector2(DeepUi.pt(4), -DeepUi.pt(4))
+		data = {"kind": "loadout_stone", "skill": str(stone.get("skill", "")), "from_socket": index}
+	else:
+		_display(DeepUi.label(box, DeepContent.socket_name(socket_color), 12 if phone else 18, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+		DeepUi.label(box, ("pick a stone" if phone else "empty · pick a stone") if chosen else "empty", 11 if phone else 13, DeepUi.GOLD_HI if chosen else DeepUi.DIM, HORIZONTAL_ALIGNMENT_CENTER)
+	card.tooltip_text = ("Picked: choose a stone for it from the vault. Click again to put it down." if chosen else "Click to pick this socket, then a stone")
+	var here: String = str(stone.get("skill", ""))
+	home.wire(card, data, func() -> Control: return Thumbs.GemThumb.new(stone, 64),
+		func(incoming: Dictionary) -> bool:
+			var skill: String = str(incoming.get("skill", ""))
+			return str(incoming.get("kind", "")) == "loadout_stone" and skill != here and DeepProfile.rail_refusal(home.profile, character_key, socket_index, skill).is_empty(),
+		func(incoming: Dictionary) -> void:
+			home.set_socket.call_deferred(character_key, socket_index, str(incoming.skill), "dice_lock"),
+		card.ring, socket_refusal(home, character_key, socket_index, here))
+	var toggle := func() -> void:
+		home._bench_socket = -1 if home._bench_socket == socket_index else socket_index
+		DeepAudio.play("ui_tap")
+		home._render.call_deferred()
+	card.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not Tips.held(card):
+			toggle.call()
+		elif event.is_action_pressed("ui_accept"):
+			card.accept_event()
+			toggle.call())
+	return card
+
+static func _birth_card(home: Control, parent: Node, character_key: String, stone: Dictionary) -> Control:
+	## The Birthstone at the end of their sockets, as the fight's card: always set; a press hangs
+	## their three stones under it to put on another (HomeParts.swap_tile).
+	var card := SocketCard.new({"socket": "BIRTHSTONE", "tint": HomeParts.birth_tone(stone), "gem": "", "state": "rest"})
+	parent.add_child(card)
+	if stone.is_empty():
+		return card
+	var thumb := StoneCard.mini(card.middle, stone, DeepUi.pt(34) if DeepUi.phone else 62.0, str(stone.get("name", "")) + "\n" + str(stone.get("text", "")))
+	thumb.mouse_filter = Control.MOUSE_FILTER_PASS
+	var named := _display(DeepUi.label(card.words, str(stone.get("name", "")), 12 if DeepUi.phone else 20, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_CENTER))
+	named.clip_text = true
+	named.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var foot := DeepUi.stat(card.words, "reroll", "Swap" if DeepUi.phone else "Birthstone", DeepUi.GOLD_HI, 11 if DeepUi.phone else 13, DeepUi.phone_words("Click to change the Birthstone they wear"))
+	foot.alignment = BoxContainer.ALIGNMENT_CENTER
+	return card
+
+class SocketCard extends PanelContainer:
+	## A socket on the loadout, drawn as the fight's own card (DockLook.draw_card, QB-Sockets): a
+	## hard shadow, an edge in the socket's color, an ink face, and over its top a picture field in
+	## the gem's color. `spot` is the field (the stone stands in it); `words` the foot under it.
+	## `ring` answers a drag that can land here (`set_ready`), as the fight's socket ring does.
+	var look: Dictionary = {}
+	var spot: Control = null
+	## The middle of the field, where the stone (or a lock) stands.
+	var middle: CenterContainer = null
+	var words: VBoxContainer = null
+	var ring: Control = null
+	var _hot: bool = false
+	func _init(card_look: Dictionary) -> void:
+		look = card_look
+		var phone: bool = DeepUi.phone
+		custom_minimum_size = Vector2(DeepUi.pt(68), DeepUi.pt(96)) if phone else CARD_SIZE
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		var inset: float = DeepUi.pt(3) if phone else 6.0
+		var empty := StyleBoxEmpty.new()
+		empty.content_margin_left = inset
+		empty.content_margin_right = inset + DockLook.CARD_SHADOW
+		empty.content_margin_top = inset
+		empty.content_margin_bottom = inset + DockLook.CARD_SHADOW
+		add_theme_stylebox_override("panel", empty)
+		add_theme_stylebox_override("focus", DeepUi.focus_box(0.0, 3.0))
+		var column := VBoxContainer.new()
+		column.add_theme_constant_override("separation", 2)
+		column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(column)
+		spot = Control.new()
+		spot.name = "Spot"
+		spot.custom_minimum_size = Vector2(0, DeepUi.pt(42) if phone else 74.0)
+		spot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		column.add_child(spot)
+		ring = Ready.new(self)
+		ring.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		spot.add_child(ring)
+		middle = CenterContainer.new()
+		middle.name = "Middle"
+		middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		middle.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		spot.add_child(middle)
+		words = VBoxContainer.new()
+		words.add_theme_constant_override("separation", 2)
+		words.alignment = BoxContainer.ALIGNMENT_CENTER
+		words.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		words.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		column.add_child(words)
+		mouse_entered.connect(func() -> void:
+			_hot = true
+			queue_redraw())
+		mouse_exited.connect(func() -> void:
+			_hot = false
+			queue_redraw())
+	func _draw() -> void:
+		var face := Rect2(Vector2(3, 3), size - Vector2(6, 6) - Vector2(DockLook.CARD_SHADOW, DockLook.CARD_SHADOW))
+		var drawn: Dictionary = look.duplicate()
+		drawn["field"] = spot.size.y + (DeepUi.pt(2) if DeepUi.phone else 4.0)
+		drawn["hot"] = _hot
+		if bool(look.get("ready", false)):
+			drawn["state"] = "awake"
+		DockLook.draw_card(self, face, drawn)
+		if bool(look.get("picked", false)) or bool(look.get("ready", false)):
+			DockLook.outline(self, DockLook.cut_rect(face.grow(4.0), 0.0), DeepUi.GOLD_HI, 3.0)
+	class Ready extends Control:
+		## What a drag lights: the card goes awake while a stone that fits it is held over the page.
+		var shown: int = 1
+		var _card: Control = null
+		func _init(card: Control) -> void:
+			_card = card
+			mouse_filter = Control.MOUSE_FILTER_IGNORE
+		func set_ready(on: bool) -> void:
+			if is_instance_valid(_card):
+				_card.look["ready"] = on
+				_card.queue_redraw()
+
+static func _vault_picker(home: Control, work: Control, box: Rect2, character_key: String, record: Dictionary, rail_cap: int) -> void:
+	## The vault to set from, through the stone browser: the heading (and which socket it is for),
+	## the browser's tools, the stones a page, and how a stone is set.
+	var sockets: Array = DeepContent.character(character_key).get("sockets", [])
+	var tray := VBoxContainer.new()
+	tray.name = "LoadoutVault"
+	tray.add_theme_constant_override("separation", 10)
+	tray.mouse_filter = Control.MOUSE_FILTER_PASS
+	work.add_child(tray)
+	_place(tray, Rect2(box.position.x, box.position.y, box.size.x, box.size.y))
 	var socket_color_now: String = str(sockets[home._bench_socket]) if home._bench_socket >= 0 else ""
 	var suffix: String = ""
 	if DeepContent.is_rainbow(socket_color_now):
 		suffix = ": any stone fits a Rainbow socket"
 	elif not socket_color_now.is_empty():
 		suffix = ": stones a %s socket shows" % DeepContent.socket_name(socket_color_now)
-	DeepUi.section(tray_head, "chest", "From the vault" + suffix).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	StoneBrowser.toolbar(home, tray_head, "sockets", {"compact": true, "rarity": false})
-	home.wire(tray_card, {}, Callable(), func(data: Dictionary) -> bool:
+	var head := DeepUi.small_label(tray, ("From the vault" + suffix) if home._bench_socket < 0 else ("For socket %d%s" % [home._bench_socket + 1, suffix]), DeepUi.GOLD_HI if home._bench_socket >= 0 else DeepUi.DIM, DeepUi.GOLD)
+	head.name = "VaultHead"
+	StoneBrowser.toolbar(home, tray, "sockets", {"compact": true, "rarity": false})
+	## A set stone dragged back here comes out.
+	home.wire(tray, {}, Callable(), func(data: Dictionary) -> bool:
 		return str(data.get("kind", "")) == "loadout_stone" and int(data.get("from_socket", -1)) >= 0,
 		func(data: Dictionary) -> void:
 			home.set_socket.call_deferred(character_key, int(data.from_socket), null, "ui_back"))
 	var flow := HFlowContainer.new()
+	flow.name = "LoadoutStones"
 	flow.add_theme_constant_override("h_separation", 10)
 	flow.add_theme_constant_override("v_separation", 10)
 	flow.mouse_filter = Control.MOUSE_FILTER_PASS
+	flow.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tray.add_child(flow)
 	## Stones that fit the picked socket come first; the rest are dimmed after them.
 	var stones: Array = pick_order(home, character_key, StoneBrowser.sorted(home, home.profile.get("vault", {}).values(), "sockets"))
 	## A stone the Vault sent ("Socket it") goes first, on the first page.
@@ -317,14 +1253,14 @@ static func _sockets_view(home: Control, content: VBoxContainer, character_key: 
 			if str(stones[at].skill) == home._socket_ready:
 				stones.push_front(stones.pop_at(at))
 				break
-	var pager_row := DeepUi.hbox(tray_box, 8)
-	tray_box.add_child(flow)
+	var foot := DeepUi.hbox(tray, 10)
+	foot.name = "VaultFoot"
 	if home.profile.get("vault", {}).is_empty():
-		DeepUi.label(flow, "The vault is empty.", 13, DeepUi.DIM)
+		DeepUi.label(flow, "The vault is empty: stones found down the mine and kept are set from here.", 15, DeepUi.DIM)
 	elif stones.is_empty():
-		DeepUi.label(flow, "No kept stone matches.", 13, DeepUi.DIM)
+		DeepUi.label(flow, "No kept stone matches.", 15, DeepUi.DIM)
 	var against: Dictionary = DeepProfile.owned(home.profile, home.rail_skill(record, home._bench_socket)) if home._bench_socket >= 0 else {}
-	for stone in home.paged(pager_row, "sockets_page", stones, PICK_PAGE):
+	for stone in home.paged(foot, "sockets_page", stones, _per_page(box)):
 		var chosen_key: String = str(stone.skill)
 		var in_rail: bool = false
 		for index in range(rail_cap):
@@ -361,13 +1297,27 @@ static func _sockets_view(home: Control, content: VBoxContainer, character_key: 
 		if fits and home._bench_socket >= 0:
 			tile.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 			DeepUi.juice(tile, 1.06)
-	## The how-to, here when the luck line has its place by the count.
-	if not luck.is_empty():
-		DeepUi.gap(pager_row, 6)
-		DeepUi.label(pager_row, _sockets_how(home), 12, DeepUi.MUTED if home._bench_socket < 0 else DeepUi.ACCENT)
-	DeepUi.spacer(pager_row)
-	DeepUi.label(pager_row, "Double-click a stone to set it · hold Shift to compare", 12, DeepUi.DIM)
-	home.enter(tray_card, 0.1)
+	## How to set one, at the foot beside the pager.
+	DeepUi.gap(foot, 6)
+	var how := DeepUi.label(foot, _sockets_how(home), 14, DeepUi.GOLD_HI if home._bench_socket >= 0 else DeepUi.MUTED)
+	how.name = "SocketsHow"
+	DeepUi.spacer(foot)
+	DeepUi.label(foot, "Double-click to set · hold Shift to compare", 13, DeepUi.DIM)
+	tray.move_child(foot, tray.get_child_count() - 1)
+	home.enter(tray, 0.1)
+
+static func _per_page(box: Rect2) -> int:
+	## As many stones a page as the work area holds below the heading and the tools, in whole rows.
+	var probe_parent := Control.new()
+	var stone: Dictionary = DeepStone.make("STRIKE", 4, 2, 2, [], {"source": "vein"}, "picker_probe")
+	stone.appraised = true
+	var probe := StoneCard.tile(probe_parent, stone, 70)
+	var tile: Vector2 = probe.get_combined_minimum_size()
+	probe_parent.free()
+	var room := Vector2(box.size.x, box.size.y - 34.0 - 54.0 - 54.0 - 30.0)
+	var columns: int = maxi(1, int((room.x + 10.0) / (tile.x + 10.0)))
+	var rows: int = maxi(1, int((room.y + 10.0) / (tile.y + 10.0)))
+	return mini(PICK_PAGE, columns * rows)
 
 static func _sockets_how(home: Control) -> String:
 	## What to do on the sockets page: how a stone is set, or which socket the next one goes in.
@@ -406,13 +1356,13 @@ static func pick_order(home: Control, character_key: String, stones: Array) -> A
 
 static func pick_refusal(home: Control, character_key: String, skill: String) -> String:
 	## Why the picker's stone cannot be set: in the picked socket, or with none picked, a second
-	## opal (one opal a loadout, owner November 17, 2026). "" when it can.
+	## opal or Transcendent (one of either a loadout, owner November 17 and December 1, 2026). "" when it can.
 	if home._bench_socket >= 0:
 		return DeepProfile.rail_refusal(home.profile, character_key, home._bench_socket, skill)
 	return DeepProfile.opal_refusal(home.profile, character_key, -1, skill)
 
 static func mark_opal(home: Control, tile: PanelContainer, character_key: String, skill: String) -> void:
-	## A lock on an opal the loadout will not take while another opal is set, saying why.
+	## A lock on an opal or Transcendent the loadout will not take while another is set, saying why.
 	var why: String = DeepProfile.opal_refusal(home.profile, character_key, int(home._bench_socket), skill)
 	if not why.is_empty():
 		home.tile_mark(tile, "lock", DeepUi.BAD, why.substr(0, 1).to_upper() + why.substr(1))
@@ -448,7 +1398,7 @@ static func pick_plate(home: Control, character_key: String, stone: Dictionary, 
 	if not bool(stone.get("appraised", false)):
 		return null
 	var box: Control = Plates.gem(stone, {}, [], {}, [])
-	## Why it cannot go (a second opal, another socket's color), on the plate in both layouts:
+	## Why it cannot go (a second opal or Transcendent, another socket's color), on the plate in both layouts:
 	## hovered on a desk, held on a phone.
 	var why: String = pick_refusal(home, character_key, str(stone.get("skill", "")))
 	if not why.is_empty():
@@ -461,7 +1411,7 @@ static func pick_plate(home: Control, character_key: String, stone: Dictionary, 
 	return box
 
 static func socket_refusal(home: Control, character_key: String, index: int, here: String) -> Callable:
-	## Why a stone dragged onto a socket is not set there (another color, a second opal), for
+	## Why a stone dragged onto a socket is not set there (another color, a second opal or Transcendent), for
 	## `home.wire` to say out loud; "" for what is not a stone of the vault (November 20, 2026).
 	return func(incoming: Dictionary) -> String:
 		var skill: String = str(incoming.get("skill", ""))
@@ -524,81 +1474,3 @@ static func fill_empty(home: Control, character_key: String) -> void:
 		DeepAudio.play("dice_lock", {"volume": 0.8})
 		home._bench_socket = -1
 		home.profile_changed.emit()
-
-static func _socket_slot(home: Control, parent: Node, index: int, socket_color: String, stone: Dictionary, character_key: String) -> PanelContainer:
-	## One socket of the loadout, as a card to click, drag from and drop on; or, past the
-	## sockets the delver has opened, a locked one, the next of them with its price.
-	var locked: bool = not DeepProfile.fillable_socket(home.profile, character_key, index)
-	var chosen: bool = index == home._bench_socket
-	var tone: Color = DeepUi.socket_tone(socket_color, DeepUi.LINE_HI)
-	var border: Color = DeepUi.LINE if locked else (DeepUi.ACCENT if chosen else Color(tone, 0.45))
-	var card := DeepUi.card(parent, border, 10, Color(0.04, 0.045, 0.06, 0.8) if locked else Color(0.05, 0.06, 0.085, 0.9))
-	card.custom_minimum_size = Vector2(150, 0)
-	var box := DeepUi.vbox(card, 6)
-	var slot := Control.new()
-	slot.custom_minimum_size = Vector2(76, 76)
-	slot.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(slot)
-	var ring := BattleScreen.SocketRing.new(socket_color, stone.is_empty())
-	ring.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	slot.add_child(ring)
-	## At home a stone is only ever set where the socket shows it, so a set socket is lit.
-	if not stone.is_empty():
-		ring.shown = 1
-	if locked:
-		card.tooltip_text = home.MINE_SOCKET
-		ring.modulate = Color(1, 1, 1, 0.45)
-		var lock := DeepUi.icon(slot, "lock", 30, DeepUi.MUTED, home.MINE_SOCKET)
-		lock.position = Vector2(23, 23)
-		DeepUi.label(box, DeepContent.socket_name(socket_color), 13, DeepUi.DIM, HORIZONTAL_ALIGNMENT_CENTER)
-		if index == DeepProfile.open_sockets(home.profile, character_key):
-			var price: int = DeepEconomy.socket_price(home.profile, character_key)
-			var buy := DeepUi.priced(DeepUi.icon_button(box, "lock_open", "", func() -> void: home.buy_socket(character_key), 13, DeepUi.GOOD), str(price))
-			buy.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-			buy.disabled = int(home.profile.get("gold", 0)) < price
-			buy.tooltip_text = ("Open this socket for good: it is filled from the vault before every run, in every mine." if not buy.disabled
-				else "You have %d gold. This socket costs %d." % [int(home.profile.get("gold", 0)), price])
-			DeepUi.voice(buy, "buy")
-			## A locked socket says nothing of luck (owner, November 17, 2026): only the stones
-			## set in open sockets count (DescendPage.loaded), so it has none to cost.
-		else:
-			DeepUi.label(box, "open socket %d first" % (DeepProfile.open_sockets(home.profile, character_key) + 1), 11, DeepUi.DIM, HORIZONTAL_ALIGNMENT_CENTER)
-		return card
-	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	if chosen:
-		ring.set_ready(true)
-	var socket_index: int = index
-	var data: Dictionary = {}
-	if not stone.is_empty():
-		var thumb := StoneCard.mini(slot, stone, 60, DeepStone.name(stone))
-		thumb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 8)
-		thumb.mouse_filter = Control.MOUSE_FILTER_PASS
-		DeepUi.label(box, str(DeepStone.skill_of(stone).get("name", "")), 14, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_CENTER)
-		var trigger_row := DeepUi.hbox(box, 0)
-		trigger_row.alignment = BoxContainer.ALIGNMENT_CENTER
-		## When it fires, the only such line under the stone: light, at the text floor.
-		DiceIcons.build(trigger_row, DeepPatterns.describe(DeepStone.skill_of(stone).get("trigger", {"kind": "always"}), int(DeepStone.effective(stone, {}).cut_step)), 22, DeepUi.PAPER.darkened(0.12))
-		var remove := DeepUi.icon_button(slot, "cross_out", "", func() -> void: home.set_socket(character_key, socket_index, null, ""), 10, DeepUi.MUTED)
-		DeepUi.voice(remove, "ui_back")
-		remove.tooltip_text = "Take the stone out"
-		remove.position = Vector2(66, -6)
-		data = {"kind": "loadout_stone", "skill": str(stone.get("skill", "")), "from_socket": index}
-	else:
-		DeepUi.label(box, DeepContent.socket_name(socket_color), 13, DeepUi.DIM, HORIZONTAL_ALIGNMENT_CENTER)
-		DeepUi.label(box, "empty", 11, DeepUi.DIM, HORIZONTAL_ALIGNMENT_CENTER)
-	DeepUi.juice(card, 1.04)
-	var here: String = str(stone.get("skill", ""))
-	home.wire(card, data, func() -> Control: return Thumbs.GemThumb.new(stone, 64),
-		func(incoming: Dictionary) -> bool:
-			var skill: String = str(incoming.get("skill", ""))
-			return str(incoming.get("kind", "")) == "loadout_stone" and skill != here and DeepProfile.rail_refusal(home.profile, character_key, socket_index, skill).is_empty(),
-		func(incoming: Dictionary) -> void:
-			home.set_socket.call_deferred(character_key, socket_index, str(incoming.skill), "dice_lock"),
-		ring, socket_refusal(home, character_key, socket_index, here))
-	card.gui_input.connect(func(event: InputEvent) -> void:
-		if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			home._bench_socket = -1 if home._bench_socket == socket_index else socket_index
-			DeepAudio.play("ui_tap")
-			home._render.call_deferred())
-	return card

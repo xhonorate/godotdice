@@ -116,7 +116,9 @@ func _test_recipes() -> void:
 	check(str(DeepAltar.recipe_for(five(["LODESTONE", "CRESCENDO", "BARRAGE", "AEGIS", "DREAD"])).get("skill", "")) == "PROCESSION", "Lodestone and Crescendo, straight gems now, can make Procession")
 	check(str(DeepAltar.recipe_for(five(["CRUSH", "SAP", "BASTION", "SHATTER", "JACKPOT"])).get("skill", "")) == "QUINTESSENCE", "the three-of-a-kind gems make Quintessence")
 	check(str(DeepAltar.recipe_for(five(["CLEAVE", "GUARD", "VENOM", "TITHE", "CASCADE"])).get("skill", "")) == "GEMINI", "the common pair gems make Gemini")
-	check(str(DeepAltar.recipe_for(five(["STRIKE", "RIPOSTE", "SIPHON", "MIASMA", "PRISM"])).get("skill", "")) == "CERTAINTY", "the any-hand gems make Certainty")
+	check(str(DeepAltar.recipe_for(five(["STRIKE", "RIPOSTE", "SIPHON", "MIASMA", "THIRST"])).get("skill", "")) == "CERTAINTY", "the any-hand gems make Certainty")
+	## Prism wakes on all-different dice since R12 round 3 (December 1, 2026): it is a Mosaic gem now.
+	check(str(DeepAltar.recipe_for(five(["SPALL", "HONE", "HARDENING", "PROSPECT", "PRISM"])).get("skill", "")) == "MOSAIC", "Prism makes Mosaic with the all-different gems")
 	## A trigger recipe takes any five different gems that wake on it, not one set of five.
 	check(str(DeepAltar.recipe_for(five(["DETONATE", "FLURRY", "SHELTER", "MIST", "APPRAISE"])).get("skill", "")) == "GEMINI", "any five pair gems make Gemini")
 	check(str(DeepAltar.recipe_for(five(["CHAINMAIL", "ETCH", "INVERT", "CLEAVE", "DETONATE"])).get("skill", "")) == "GEMINI", "rare ones among them too")
@@ -581,6 +583,18 @@ func _test_second_five_recipes() -> void:
 	check(str(DeepAltar.recipe_for(five(["TEMPO", "MORTAR", "CROSSCUT", "CALTROP", "BLOOM"])).get("skill", "")) == "EQUINOX", "odd and even gems together make Equinox")
 	check(str(DeepAltar.recipe_for(five(["BLOODLETTING", "TEMPO", "MORTAR", "HEMLOCK", "FERMENT"])).get("skill", "")) == "EQUINOX", "four even and one odd will do")
 	check(DeepAltar.trigger_gems(["even", "odd"]).size() >= 5, "a list of triggers takes the gems of either")
+	## Every Transcendent stays craftable: a trigger change that empties a recipe fails here
+	## (R12, December 1, 2026, moved the high-roll five to `at_least`, and Zenith's recipe with them).
+	for key in DeepContent.transcendents():
+		var recipe: Dictionary = DeepContent.skill(key).get("altar", {})
+		if recipe.has("trigger"):
+			var pool: Array = DeepAltar.trigger_gems(recipe.trigger)
+			check(pool.size() >= 5, "%s's recipe (%s) takes five or more gems: %s" % [key, str(recipe.trigger), str(pool)])
+			check(DeepAltar.recipe_for(five(pool.slice(0, 5))).get("skill", "") == key, "and five of them make %s" % key)
+		else:
+			check(recipe.get("from", []).size() >= 5, "%s's list names five or more gems" % key)
+	var zenith: Array = DeepAltar.trigger_gems(DeepContent.skill("ZENITH").altar.trigger)
+	check(zenith == ["APEX", "BASH", "FACET", "GILDING", "HEX", "REFRACT", "TEMPER", "THRIVE"], "Zenith takes any five gems that want a high die: %s" % str(zenith))
 	for key in DeepContent.transcendents():
 		var def: Dictionary = DeepContent.skill(key)
 		if str(def.color) != DeepContent.OPAL:

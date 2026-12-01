@@ -111,7 +111,7 @@ func counted() -> void:
 	f = setup()
 	check(total_of(fire(f, "CROSSCUT", [1, 3, 5, 7, 9]), "damage") == 2 * total_of(fire(f, "CROSSCUT", [1, 3, 5, 7, 2]), "damage") * 5 / 4, "an all-odd Crosscut deals double")
 	f = setup()
-	check(int(fire(f, "TEMPO", [2, 4, 6, 8, 10]).tally.amount) == 30, "an all-even Tempo gains twice as much: 5 x 2 x 1.5 x 2")
+	check(int(fire(f, "TEMPO", [2, 4, 6, 8, 10]).tally.amount) == 42, "an all-even Tempo gains twice as much: (5 + 2 at 8 or more) x 2 x 1.5 x 2")
 	f = setup()
 	var miasma: Dictionary = fire(f, "MIASMA", [2, 4, 6, 8, 10])
 	check(int(miasma.tally.mults[-1].x) == 2 and int(f.foe.statuses.poison) == 2 * int(fire(setup(), "MIASMA", [2, 4, 6, 8, 11]).effects[0].amount) * 5 / 4, "an all-even Miasma applies double")

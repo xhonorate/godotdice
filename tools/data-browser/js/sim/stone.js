@@ -407,7 +407,7 @@ export function evaluate(stone, hand, c = {}) {
 export function totalAmount(evaluation, kinds = ['damage', 'block', 'heal']) {
 	let total = 0;
 	// A share of what each target has (`of_target`, a Shelter's block) is a percentage until it lands.
-	for (const effect of evaluation.effects || []) if (kinds.includes(effect.kind) && !('of_target' in effect)) total += (I(effect.amount)) * Math.max(1, I(effect.repeat));
+	for (const effect of evaluation.effects || []) if (kinds.includes(effect.kind) && !('of_target' in effect)) total += Rules.effectTotal(effect);
 	return total;
 }
 
@@ -417,7 +417,7 @@ export function totals(evaluation) {
 	for (const effect of evaluation.effects || []) {
 		if ('of_target' in effect) continue;
 		const expectedProcs = effect.scaled ? 1 : effect.procs + effect.proc_chance / 100;
-		const amount = effect.amount * Math.max(1, I(effect.repeat)) * expectedProcs;
+		const amount = (effect.per_hit ? Rules.effectTotal(effect) : effect.amount * Math.max(1, I(effect.repeat))) * expectedProcs;
 		out[effect.kind] = (out[effect.kind] || 0) + amount;
 	}
 	return out;

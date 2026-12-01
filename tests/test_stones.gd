@@ -93,7 +93,9 @@ func _test_evaluation() -> void:
 		"Pristine rings twice and Flawless three times (%d)" % int(cleave_flawless.resonance_gain))
 	check(not DeepStone.evaluate(stone("CLEAVE", 1, 0, 5), hand([4, 4, 2, 5, 6])).active, "clarity no longer loosens the rung: a Poor Flawless Cleave still wants fives")
 	var barrage: Dictionary = DeepStone.evaluate(stone("BARRAGE", 1, 4), hand([1, 2, 3, 6, 6]))
-	check(barrage.active and barrage.effects[0].repeat == 3 and amount_of(barrage, "damage") == 6, "Barrage repeats once per die in the run, for 6 at Perfect")
+	## R12 (December 1, 2026): each die in the straight hits for its own number, plus 2 at Perfect.
+	check(barrage.active and barrage.effects[0].repeat == 3 and barrage.effects[0].per_hit == [3, 4, 5] and amount_of(barrage, "damage") == 4,
+		"Barrage hits once per die in the run, each its value plus 2 at Perfect: %s" % str(barrage.effects[0].get("per_hit", [])))
 	var barrage_flawless: Dictionary = DeepStone.evaluate(stone("BARRAGE", 1, 4, 5), hand([1, 2, 3, 6, 6]))
 	check(str(barrage_flawless.effects[0].target) == "enemy" and int(barrage_flawless.effects[0].repeat) == 3 and int(barrage_flawless.effects[0].ring_past_block) == 1, "Flawless Barrage rings on every hit past Block, not one hit more")
 	var glimmer: Dictionary = DeepStone.evaluate(stone("GLIMMER", 1, 2), hand([1, 2, 3, 4, 5]))
@@ -107,12 +109,12 @@ func _test_evaluation() -> void:
 	var context: Dictionary = {"unit": {"block": 10, "block_lost": 7}}
 	check(amount_of(DeepStone.evaluate(stone("RIPOSTE", 1, 2), a, context), "damage") == 7, "a Good Riposte reads all the block lost")
 	check(amount_of(DeepStone.evaluate(stone("RIPOSTE", 1, 0), a, context), "damage") == 4, "a Poor Riposte reads 60% of it")
-	check(amount_of(DeepStone.evaluate(stone("THRIVE", 1, 2), hand([10, 2, 3, 4, 5], 12), context), "heal") == 5, "a Good Thrive heals half its block")
+	check(amount_of(DeepStone.evaluate(stone("THRIVE", 1, 2), hand([10, 2, 3, 4, 5], 12), context), "heal") == 3, "a Good Thrive heals 30% of its block")
 	var seven: Dictionary = DeepStone.evaluate(stone("LUCKY_SEVEN", 1, 2), hand([7, 7, 1, 2, 3], 8))
 	check(seven.active and seven.effects[0].repeat == 2 and amount_of(seven, "gold") == 3, "two sevens: two hits and two payouts")
 	var fizzle: Dictionary = DeepStone.evaluate(stone("CRUSH", 1, 0), hand([1, 2, 3, 4, 5]))
 	check(not fizzle.active and not fizzle.reason.is_empty(), "a fizzle explains itself: " + fizzle.reason)
-	check(DeepStone.total_amount(strike_perfect) == 18 and DeepStone.total_amount(barrage) == 18, "total_amount sums repeats")
+	check(DeepStone.total_amount(strike_perfect) == 18 and DeepStone.total_amount(barrage) == 12, "total_amount sums repeats, a Barrage's hits each")
 	_test_procs()
 	_test_cut_steps()
 

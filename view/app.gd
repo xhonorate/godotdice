@@ -336,6 +336,19 @@ func _save_touched() -> void:
 		_touch_pending = false
 		saves.save_profile(profile)
 
+## Whether the engine makes mouse events from a finger (the project's default).
+var _touch_as_mouse: bool = bool(ProjectSettings.get_setting("input_devices/pointing/emulate_mouse_from_touch", true))
+
+func _input(event: InputEvent) -> void:
+	## On a touch screen every control here answers the mouse events the engine makes from a
+	## finger. The touch itself is kept from the controls (after every node's own _input has
+	## seen it): it arrives just after the press made from it, so it landed on whatever that
+	## press had just built and not yet laid out, and a button that took it fired when the finger
+	## lifted. A tap that shut the phone's party sheet pressed "Descend as ..." that way and set
+	## out (verify-a, November 30, 2026); controls that heard both acted twice.
+	if _touch_as_mouse and event is InputEventScreenTouch:
+		get_viewport().set_input_as_handled()
+
 func _notification(what: int) -> void:
 	## A phone never sends the close request: the game is put in the background and may be
 	## killed there, so a save waiting on its timer is written the moment the game is paused.
@@ -504,7 +517,7 @@ func _note_conquest(run: Dictionary) -> void:
 	if _conquests.has(key):
 		return
 	_conquests[key] = true
-	var unlocked: Array = DeepProfile.grant_conquest(profile, mine_key, DeepDescent.hazard_tier(run))
+	var unlocked: Array = DeepProfile.grant_conquest(profile, mine_key, DeepDescent.hazard_tier(run), DeepDescent.run_slot(run) if DeepDescent.branching(run) else 0)
 	if not unlocked.is_empty():
 		saves.save_profile(profile)
 	## The first conquest's purse is paid when the run comes home, fall or ride.
@@ -718,10 +731,7 @@ func toast(text: String, color: Color, glyph: String = "") -> void:
 		_toasts.remove_child(oldest)
 		oldest.queue_free()
 	var box := PanelContainer.new()
-	var style := DeepUi.facet_ends(box, DeepUi.raised(Color(0.04, 0.05, 0.07, 0.94), Color(color, 0.6), 18, 8, 0.5))
-	style.content_margin_left = 14
-	style.content_margin_right = 16
-	box.add_theme_stylebox_override("panel", style)
+	box.add_theme_stylebox_override("panel", DeepUi.toast_style(color))
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toasts.add_child(box)
 	var row := DeepUi.hbox(box, 8)
@@ -878,6 +888,14 @@ func _sync_host_lost() -> void:
 			_menu_flagged = false
 			_flag_menu(true)
 
+static func msaa_2d_for(quality: int) -> Viewport.MSAA:
+	## Graphics: 0 Auto, 1 Low, 2 Medium, 3 High.
+	if quality == 1:
+		return Viewport.MSAA_DISABLED
+	if quality == 2 or DeepUi.phone:
+		return Viewport.MSAA_2X
+	return Viewport.MSAA_4X
+
 func _apply_settings(starting: bool = false) -> void:
 	## Take up the settings: at start, and whenever the menu changes one.
 	DeepAudio.levels(settings)
@@ -897,6 +915,10 @@ func _apply_settings(starting: bool = false) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var window: Window = get_window()
+	## The Poster look draws its plates, cards, bars and strips as leaning polygons, whose edges
+	## stair-step without multisampling (the owner, November 30, 2026): the interface is drawn
+	## with 2D MSAA, 4x at Auto and High, 2x at Medium and on a phone, none at Low.
+	window.msaa_2d = msaa_2d_for(int(settings.get("quality", 0)))
 	var fullscreen: bool = bool(settings.get("fullscreen", false))
 	var is_full: bool = window.mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]
 	if fullscreen != is_full and (not starting or fullscreen):

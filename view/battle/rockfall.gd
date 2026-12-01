@@ -17,7 +17,9 @@ var jolt: Callable = Callable()
 var fx: Node3D = null
 
 var _rocks: Array = []
-var _material: StandardMaterial3D
+## The poster look (room_look.gd): the room's own rock, banded; the room is its biome's (the
+## stage adds the fall to the room before building it).
+var _material: Material
 
 func build(tone: Color, seed_value: int, half: float = Tunnel.WIDTH * 0.5 + 0.4, tall: float = Tunnel.HEIGHT + 0.4, count: int = COUNT) -> void:
 	## `half` is how far the pile reaches either side of this node and `tall` how high it
@@ -26,9 +28,8 @@ func build(tone: Color, seed_value: int, half: float = Tunnel.WIDTH * 0.5 + 0.4,
 	## gravel stacked up against one.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
-	_material = StandardMaterial3D.new()
-	_material.vertex_color_use_as_albedo = true
-	_material.roughness = 0.9
+	var look: GDScript = load("res://view/battle/room_look.gd")
+	_material = look.cel(look.biome_of(self), "rock")
 	var shapes: Array = []
 	for i in range(5):
 		shapes.append(Lowpoly.rock(rng, tone.lightened(0.03 * float(i)), 0.52, Vector3(1.0, 0.72, 0.85)))

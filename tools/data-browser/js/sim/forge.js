@@ -398,21 +398,39 @@ export function encounterBudget(depth, _party = 1, elite = false) {
 }
 export const ENCOUNTER_MOST = 3;
 
-export function encounter(rng, mine, depth, party, elite = false) {
+// Since December 2026 (docs/RUN_SHAPE.md, review card R5): at most two kinds of creature in a
+// fight (`fight_kinds`), up to `pack_most` of them; a brute fight (decided by the caller) is one
+// creature, or two of a kind when the budget runs to it, bred stronger where it is laid out.
+export function encounter(rng, mine, depth, party, elite = false, brute = false) {
 	const band = bandFor(mine, depth);
 	const table = {};
 	for (const key in band.creatures || {}) table[key] = Number(band.creatures[key]);
 	if (!Object.keys(table).length) return [];
 	let budget = encounterBudget(depth, party, elite);
-	const most = ENCOUNTER_MOST;
+	if (brute) {
+		const key = rng.weightedKey(table);
+		const threat = Number(C.creature(key).threat ?? 1);
+		return threat * 2 <= budget * Number(C.constant('brute_pair_budget', 0.75)) ? [key, key] : [key];
+	}
+	const most = Math.max(1, Number(C.constant('pack_most', ENCOUNTER_MOST)));
+	const kindsMost = Math.max(1, Number(C.constant('fight_kinds', 2)));
 	const picked = [];
+	const kinds = [];
 	let guard = 0;
 	while (picked.length < most && guard < 20) {
 		guard += 1;
-		const key = rng.weightedKey(table);
+		let key = rng.weightedKey(table);
+		if (kinds.length >= kindsMost && !kinds.includes(key)) {
+			const narrowed = {};
+			for (const kind of kinds) narrowed[kind] = table[kind];
+			key = rng.weightedKey(narrowed);
+		}
 		const threat = Number(C.creature(key).threat ?? 1);
-		if (!picked.length || threat <= budget) { picked.push(key); budget -= threat; }
-		else break;
+		if (!picked.length || threat <= budget) {
+			picked.push(key);
+			if (!kinds.includes(key)) kinds.push(key);
+			budget -= threat;
+		} else break;
 	}
 	return picked;
 }

@@ -40,9 +40,11 @@ var _rainbow: bool = false
 func build(seed_value: int, rock: Color) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
-	var stone := StandardMaterial3D.new()
-	stone.vertex_color_use_as_albedo = true
-	stone.roughness = 0.9
+	## The poster look (room_look.gd): the room's own rock, banded; the room is its biome's
+	## (the stage stands the altar in the room before building it).
+	var look: GDScript = load("res://view/battle/room_look.gd")
+	var biome: Dictionary = look.biome_of(self)
+	var stone: Material = look.cel(biome, "rock")
 	var base := MeshInstance3D.new()
 	base.mesh = Lowpoly.column(rng, rock.darkened(0.15), 8, 0.62, 1.15)
 	base.material_override = stone
@@ -85,9 +87,7 @@ func build(seed_value: int, rock: Color) -> void:
 	ring.material_override = _line_material
 	ring.position = Vector3(0, 0.012, 0)
 	_face.add_child(ring)
-	var cup := StandardMaterial3D.new()
-	cup.albedo_color = rock.darkened(0.55)
-	cup.roughness = 0.6
+	var cup: Material = look.cel_flat(biome, rock.darkened(0.55))
 	for i in range(SOCKETS):
 		var socket := Node3D.new()
 		socket.position = points[i] + Vector3(0, 0.05, 0)

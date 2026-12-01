@@ -333,9 +333,10 @@ func the_rift_wardens() -> void:
 	var deep: Dictionary = {"mine": "RIFT"}
 	check(DeepDescent.warden_key(deep, 4) == "THE_FOREMAN" and DeepDescent.warden_key(deep, 12) == "THE_REGENT" and DeepDescent.warden_key(deep, 20) == "THE_LOCKKEEPER", "the smaller Wardens in order, between the bosses")
 	check(DeepDescent.warden_key(deep, 8) == "THE_DRILL" and DeepDescent.warden_key(deep, 16) == "THE_UNDERTOW" and DeepDescent.warden_key(deep, 40) == "THE_UNMADE", "the bosses where they were")
-	check(DeepDescent.warden_key(deep, 76) == "THE_ANVIL_KNIGHT" and DeepDescent.warden_key(deep, 84) == "THE_FOREMAN", "and round again")
+	check(DeepDescent.warden_key(deep, 56) == "THE_HOLLOW_CROWN" and DeepDescent.warden_key(deep, 64) == "THE_DRILL", "the Hollow Crown is the last boss remembered, then round again")
+	check(DeepDescent.warden_key(deep, 84) == "THE_ASSAYER" and DeepDescent.warden_key(deep, 92) == "THE_COLLECTOR" and DeepDescent.warden_key(deep, 100) == "THE_FOREMAN", "the smaller Wardens go round too, the Hollow's two last")
 	var remembered: Array = DeepContent.mine("RIFT").remembered_wardens
-	check(remembered.size() == 10 and not remembered.has("THE_ASSAYER") and not remembered.has("THE_COLLECTOR"), "ten of them: the Hollow's two stay out")
+	check(remembered.size() == 12 and remembered.has("THE_ASSAYER") and remembered.has("THE_COLLECTOR"), "twelve of them: the Hollow's two among them (December 2026, every mine can be passed by)")
 	check(not DeepDescent.is_warden_depth(4, "QUARRY") and not DeepDescent.is_third_warden({"mine": "RIFT"}, 4), "no other mine, and no third Warden's hoard for them")
 
 func champions() -> void:
@@ -354,16 +355,20 @@ func run_config(seed_value: int, mine: String, seen: Array = []) -> Dictionary:
 func down_a_run() -> void:
 	## The run hands the fight what it needs: three bars and a rolled trait in the Rift, a
 	## smaller Warden between its bosses, and whose bars are shown.
-	var deep: Dictionary = DeepDescent.new_run(run_config(51, "RIFT", ["THE_DRILL"]))
-	check(deep.seen_rise == ["THE_DRILL"], "a run starts knowing who its party has watched get up")
+	## A Rift set down straight (December 2026) has passed every middle mine by: its first boss
+	## is the first of theirs, the Seeps' Undertow.
+	var deep: Dictionary = DeepDescent.new_run(run_config(51, "RIFT", ["THE_UNDERTOW"]))
+	check(deep.seen_rise == ["THE_UNDERTOW"], "a run starts knowing who its party has watched get up")
 	var streams: Dictionary = DeepDescent.streams_of(deep)
 	deep.phase = "chamber"
 	deep.depth = 8
 	deep.chamber = {"kind": "warden", "depth": 8, "settled": false}
+	check(DeepDescent.warden_key(deep, 8) == "THE_UNDERTOW", "the Rift's first boss is the first passed by: %s" % DeepDescent.warden_key(deep, 8))
 	DeepDescent._start_fight(deep, streams, false, DeepDescent.warden_key(deep, 8))
-	var drill: Dictionary = deep.chamber.battle.enemies.filter(func(e: Dictionary) -> bool: return str(e.key) == "THE_DRILL")[0]
-	check(int(drill.bars) == 3 and not str(drill.get("remembered", "")).is_empty() and str(drill.name) != "The Drill" and str(drill.name).ends_with("Drill") and bool(drill.bars_shown),
-		"the Rift's Drill: three bars, a rolled trait in its name, its bars shown: %s" % str(drill.name))
+	var found: Array = deep.chamber.battle.enemies.filter(func(e: Dictionary) -> bool: return str(e.key) == "THE_UNDERTOW")
+	var undertow: Dictionary = found[0] if not found.is_empty() else {}
+	check(int(undertow.get("bars", 0)) == 3 and not str(undertow.get("remembered", "")).is_empty() and str(undertow.get("name", "")) != "The Undertow" and str(undertow.get("name", "")).ends_with("Undertow") and bool(undertow.get("bars_shown", false)),
+		"the Rift's Undertow: three bars, a rolled trait in its name, its bars shown: %s" % str(undertow.get("name", "")))
 	deep.depth = 4
 	deep.chamber = {"kind": "warden", "depth": 4, "settled": false}
 	DeepDescent._start_fight(deep, streams, false, DeepDescent.warden_key(deep, 4))

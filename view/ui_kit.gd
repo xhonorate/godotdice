@@ -15,11 +15,20 @@ const GLASS := Color(0.07, 0.09, 0.16, 0.88)
 const LINE := Color("2c3858")
 const LINE_HI := Color("465783")
 const PAPER := Color("e8edf9")
-const MUTED := Color("8a96b6")
-const DIM := Color("59658a")
+## Secondary words and quiet labels, at the Poster mockups' values (November 27, 2026; they were
+## 8a96b6 and 59658a): the owner liked "the bold colors, large text", and the old pair sank into ink.
+const MUTED := Color("aab4d0")
+const DIM := Color("8a96b6")
 ## The facet: every corner the kit draws is cut straight across instead of rounded.
 ## StyleBoxFlat draws a corner of one segment as a chamfer.
 const FACET_DETAIL: int = 1
+## The Facet look (November 23, 2026; now docs/POSTER.md): how far a plate, a button, a strip and a
+## name lean. The first three are StyleBoxFlat.skew.x (a share of the box's own height); the
+## last is the slope the name's shader shears it by.
+const LEAN_PLATE: float = 0.03
+const LEAN_BUTTON: float = 0.16
+const LEAN_STRIP: float = 0.2
+const LEAN_NAME: float = 0.14
 ## How much of a capsule's height stays as a flat facet at each end (`facet_ends`).
 const END_FACET: float = 0.4
 const ACCENT := Color("e2b23a")
@@ -424,6 +433,10 @@ static func release_fonts() -> void:
 	## The same goes for the shared textures: the glows and the drawn switches.
 	_glow = null
 	_dot = null
+	_lean_material = null
+	_halftone = null
+	_poster_dots = null
+	_caps_spaced = null
 	_switches.clear()
 	_knobs.clear()
 	_shared_theme = null
@@ -499,21 +512,44 @@ static func dot_texture() -> GradientTexture2D:
 	return _dot
 
 static func flat(bg: Color, border: Color = Color(0, 0, 0, 0), radius: int = 8, pad: int = 12, width: int = 1) -> StyleBoxFlat:
+	## The Facet look: a plate has square corners and no outline of its own. A quiet line (the
+	## slate outlines the kit used to draw) is dropped; a line with a color to it (the accent, a
+	## stone's own, a warning) is kept as an edge, and so is the line of a box with no fill,
+	## which is all there is of it. `radius` is kept for the callers and rounds nothing.
 	var box := StyleBoxFlat.new()
 	box.bg_color = bg
 	box.border_color = border
-	box.set_border_width_all(width if border.a > 0.0 else 0)
-	box.set_corner_radius_all(radius)
+	var edged: bool = is_loud(border) or (bg.a < 0.05 and border.a > 0.0)
+	box.set_border_width_all(width if edged else 0)
+	box.set_corner_radius_all(0)
 	box.set_content_margin_all(pad)
 	box.anti_aliasing = true
-	facet(box)
 	return box
 
+static func is_loud(line: Color) -> bool:
+	## Whether a line says something (a color, or white) rather than only edging a plate.
+	if line.a < 0.5:
+		return false
+	return line.v >= 0.6 or line.s >= 0.6
+
 static func facet(box: StyleBoxFlat) -> StyleBoxFlat:
-	## Cuts a box's corners straight across: the shape everything in the kit is drawn in.
-	## A box with its own rounded look (a dot, a gauge) simply never calls this.
-	box.corner_detail = FACET_DETAIL
+	## Kept for its callers: corners are square in the Facet look and nothing is cut.
 	return box
+
+static func lean(box: StyleBoxFlat, by: float = LEAN_PLATE) -> StyleBoxFlat:
+	## Leans a plate the Facet way: its top edge slid right, its foot left.
+	box.skew = Vector2(by, 0.0)
+	return box
+
+static func top_bar(box: StyleBoxFlat, width: int = 2) -> StyleBoxFlat:
+	## A plate that keeps a colored edge wears it heavier along the top: the Facet's color bar.
+	if box.border_width_top > 0:
+		box.border_width_top = maxi(width + 3, 5)
+	return box
+
+static func slab(fill: Color, line: Color, pad: int = 10, shadow: int = 3) -> StyleBoxFlat:
+	## A button's plate: a leaning slab with a hard shadow under it.
+	return lean(drop_shadow(flat(fill, line, 8, pad, 2), shadow), LEAN_BUTTON)
 
 ## The in-run look (docs/UI_REDO.md): opaque plates with a heavy outline and a soft drop shadow.
 const LEDGER_FILL := Color("11141d")
@@ -531,39 +567,39 @@ static func drop_shadow(box: StyleBoxFlat, depth: float, strength: float = DROP_
 	if depth <= 0.0 or box.bg_color.a < 0.95:
 		box.shadow_size = 0
 		return box
-	box.shadow_color = Color(LEDGER_SHADOW, strength)
-	box.shadow_size = roundi(clampf(depth * 2.5, 4.0, 12.0))
-	box.shadow_offset = Vector2(depth * 0.4, depth)
+	## The Facet look: a hard shadow, the plate again a little down and to the right.
+	box.shadow_color = Color(LEDGER_SHADOW, clampf(strength + 0.25, 0.0, 0.9))
+	box.shadow_size = 1
+	box.shadow_offset = Vector2(depth, depth)
 	return box
 
 static func ledger(fill: Color = LEDGER_FILL, line: Color = LEDGER_LINE, cut: int = LEDGER_CUT, pad: int = 12, width: int = 3, shadow: int = 4) -> StyleBoxFlat:
 	## A Ledger plate: opaque, every corner cut straight across by `cut`, outlined `width`
 	## wide, with a soft drop shadow `shadow` pixels deep.
-	return drop_shadow(flat(fill, line, cut, pad, width), shadow)
+	return lean(top_bar(drop_shadow(flat(fill, line, cut, pad, width), shadow), width))
 
 static func capsule(control: Control, fill: Color, line: Color, width: int = 2, pad_x: int = 10, pad_y: int = 3) -> StyleBoxFlat:
 	## A capsule with flat ends: its corners cut as `facet_ends` cuts a pill's, leaving a
 	## facet of the height at each end rather than a point (the shape the workshop's pills
 	## have). The status chips, the dock's badges and the ask's name capsule are all this.
-	var box := flat(fill, line, 20, pad_y, width)
+	var box := lean(flat(fill, line, 20, pad_y, width), LEAN_STRIP)
 	box.content_margin_left = pad_x
 	box.content_margin_right = pad_x
-	facet_ends(control, box)
 	return box
 
 static func ledger_button(b: Button, fill: Color = SLATE_HI, line: Color = LEDGER_LINE, pad: int = 10, text: Color = PAPER) -> Button:
 	## Dresses a button in the Ledger look: chamfered, outlined, a soft shadow under it, and
 	## on hover the outline lights; pressed, the fill goes to the accent.
-	var normal := ledger(fill, line, 8, pad, 2, 3)
+	var normal := slab(fill, line, pad, 3)
 	normal.content_margin_left = pad + 6
 	normal.content_margin_right = pad + 6
-	var hover := ledger(fill.lightened(0.12), LINE_HI, 8, pad, 2, 3)
+	var hover := slab(fill.lightened(0.12), LINE_HI, pad, 3)
 	hover.content_margin_left = pad + 6
 	hover.content_margin_right = pad + 6
-	var pressed := ledger(ACCENT_DIM, ACCENT, 8, pad, 2, 1)
+	var pressed := slab(ACCENT_DIM, ACCENT, pad, 1)
 	pressed.content_margin_left = pad + 6
 	pressed.content_margin_right = pad + 6
-	var disabled := ledger(Color(fill, 0.4), Color(line, 0.4), 8, pad, 2, 0)
+	var disabled := slab(Color(fill, 0.4), Color(line, 0.4), pad, 0)
 	disabled.content_margin_left = pad + 6
 	disabled.content_margin_right = pad + 6
 	b.add_theme_stylebox_override("normal", normal)
@@ -582,10 +618,10 @@ static func ledger_button(b: Button, fill: Color = SLATE_HI, line: Color = LEDGE
 static func ledger_primary(b: Button, tone: Color = ACCENT) -> Button:
 	## The one call to action on a Ledger plate: filled with the accent, ink on it, the same
 	## soft shadow, and no glow.
-	var normal := ledger(tone, tone.lightened(0.3), 8, 10, 2, 3)
-	var hover := ledger(tone.lightened(0.15), Color.WHITE, 8, 10, 2, 3)
-	var pressed := ledger(tone.darkened(0.25), tone, 8, 10, 2, 1)
-	var disabled := ledger(Color(tone.darkened(0.5), 0.5), Color(tone, 0.3), 8, 10, 2, 0)
+	var normal := slab(tone, tone.lightened(0.3), 10, 3)
+	var hover := slab(tone.lightened(0.15), Color.WHITE, 10, 3)
+	var pressed := slab(tone.darkened(0.25), tone, 10, 1)
+	var disabled := slab(Color(tone.darkened(0.5), 0.5), Color(tone, 0.3), 10, 0)
 	for box in [normal, hover, pressed, disabled]:
 		box.content_margin_left = 18
 		box.content_margin_right = 18
@@ -612,12 +648,9 @@ static func end_corner(height: float) -> int:
 static func facet_ends(control: Control, box: StyleBoxFlat) -> StyleBoxFlat:
 	## Keeps a capsule's ends flat at whatever height it is laid out at: its corners are cut at
 	## the radius it was given or `end_corner` of its height, whichever is smaller.
-	facet(box)
-	var asked: int = box.corner_radius_top_left
-	control.resized.connect(func() -> void:
-		var corner: int = mini(asked, end_corner(control.size.y))
-		if box.corner_radius_top_left != corner:
-			box.set_corner_radius_all(corner))
+	## In the Facet look a capsule is a strip and its ends lean; nothing is cut any more.
+	if is_zero_approx(box.skew.x):
+		lean(box, LEAN_STRIP)
 	return box
 
 static func raised(bg: Color, border: Color, radius: int = 10, pad: int = 12, shadow: float = 0.45) -> StyleBoxFlat:
@@ -630,7 +663,7 @@ static func raised(bg: Color, border: Color, radius: int = 10, pad: int = 12, sh
 	var box := flat(fill, border, radius, pad, 2)
 	if shadow > 0.0:
 		drop_shadow(box, clampf(float(radius) / 3.0, 2.0, 4.0), clampf(0.25 + shadow * 0.6, 0.0, 0.8))
-	return box
+	return lean(top_bar(box, 2))
 
 static func button_style(bg: Color, border: Color, pad: int = 10) -> StyleBoxFlat:
 	## Every button in the game: chamfered, a 2 px outline and the Ledger's soft drop shadow.
@@ -639,16 +672,17 @@ static func button_style(bg: Color, border: Color, pad: int = 10) -> StyleBoxFla
 	box.content_margin_right = pad + 6
 	box.content_margin_top = pad - 2
 	box.content_margin_bottom = pad - 2
-	return drop_shadow(box, 3)
+	return lean(drop_shadow(box, 3), LEAN_BUTTON)
 
 static func focus_ring(cut: int = 10, gap: float = 4.0) -> StyleBoxFlat:
 	## Where the keyboard is: a 2 px paper-white outline `gap` pixels outside the control. Gold
 	## means lit or chosen everywhere in the kit (a primary button, an "on" switch, the picked
 	## option), so a gold ring vanished into them; white never does. The engine only draws it
 	## for keyboard and pad focus, not after a click.
-	var box := flat(Color(0, 0, 0, 0), Color(PAPER, 0.95), cut, 0, 2)
+	## The Poster look: 3 pixels of paper, as the mockups' `:focus-visible` outline.
+	var box := flat(Color(0, 0, 0, 0), Color(PAPER, 0.95), cut, 0, 3)
 	box.set_expand_margin_all(gap)
-	return box
+	return lean(box, LEAN_BUTTON)
 
 static func theme(scale: float = 1.0) -> Theme:
 	var t := Theme.new()
@@ -657,7 +691,7 @@ static func theme(scale: float = 1.0) -> Theme:
 	t.set_stylebox("panel", "Panel", flat(SLATE, LINE, 10, 14))
 	t.set_stylebox("panel", "PanelContainer", flat(SLATE, LINE, 10, 14))
 	t.set_stylebox("normal", "Button", button_style(SLATE_HI, LINE))
-	t.set_stylebox("hover", "Button", button_style(Color("252f41"), LINE_HI))
+	t.set_stylebox("hover", "Button", button_style(LINE, LINE_HI))
 	t.set_stylebox("pressed", "Button", button_style(ACCENT_DIM, ACCENT))
 	t.set_stylebox("disabled", "Button", button_style(SLATE_LOW, Color(LINE, 0.5)))
 	t.set_stylebox("focus", "Button", focus_ring())
@@ -693,17 +727,19 @@ static func theme(scale: float = 1.0) -> Theme:
 	## these panels the track vanishes and all that is left is a dot nobody takes for a slider.
 	## Here the track is a slate channel, the part already taken is lit gold, and the knob is
 	## big enough to see and grab.
-	var channel := flat(Color("1b2230"), LINE_HI.lightened(0.15), 5, 0)
-	channel.content_margin_top = 4
-	channel.content_margin_bottom = 4
+	## The Poster look (settings.png): a flat slate channel, the part taken flat gold, the knob a
+	## leaning paper bar.
+	var channel := flat(SLATE_HI, Color(0, 0, 0, 0), 0, 0)
+	channel.content_margin_top = 5
+	channel.content_margin_bottom = 5
 	t.set_stylebox("slider", "HSlider", channel)
-	var taken := flat(Color(ACCENT, 0.92), ACCENT_HI, 5, 0)
-	taken.content_margin_top = 4
-	taken.content_margin_bottom = 4
+	var taken := flat(GOLD, Color(0, 0, 0, 0), 0, 0)
+	taken.content_margin_top = 5
+	taken.content_margin_bottom = 5
 	t.set_stylebox("grabber_area", "HSlider", taken)
-	var taken_hot := flat(ACCENT_HI, ACCENT_HI, 5, 0)
-	taken_hot.content_margin_top = 4
-	taken_hot.content_margin_bottom = 4
+	var taken_hot := flat(GOLD_HI, Color(0, 0, 0, 0), 0, 0)
+	taken_hot.content_margin_top = 5
+	taken_hot.content_margin_bottom = 5
 	t.set_stylebox("grabber_area_highlight", "HSlider", taken_hot)
 	t.set_icon("grabber", "HSlider", slider_knob(false))
 	t.set_icon("grabber_highlight", "HSlider", slider_knob(true))
@@ -735,23 +771,26 @@ static func use_theme(control: Control) -> void:
 
 static func slider_knob(hot: bool, disabled: bool = false) -> Texture2D:
 	## A slider's knob: a round paper button ringed in gold, lit brighter under the pointer.
-	var key: String = "%s%s" % [hot, disabled]
+	## The Poster look (settings.png): a leaning paper bar with an ink edge, white under the
+	## pointer; the phone's is a thumb's size.
+	var key: String = "%s%s%s" % [hot, disabled, phone]
 	if _knobs.has(key):
 		return _knobs[key]
-	var edge: int = 22
-	var image := Image.create(edge, edge, false, Image.FORMAT_RGBA8)
-	var centre := Vector2(edge, edge) * 0.5
-	var radius: float = float(edge) * 0.5 - 1.0
-	var ring: Color = (ACCENT_HI if hot else ACCENT) if not disabled else LINE_HI
+	var w: int = 18 if phone else 12
+	var h: int = 44 if phone else 28
+	var tilt: float = float(h) * 0.12
+	var image := Image.create(w + int(ceilf(tilt)) + 2, h, false, Image.FORMAT_RGBA8)
 	var face: Color = Color.WHITE if hot else PAPER
-	for y in range(edge):
-		for x in range(edge):
-			var d: float = Vector2(x + 0.5, y + 0.5).distance_to(centre)
-			var cover: float = clampf(radius + 0.5 - d, 0.0, 1.0)
+	for y in range(h):
+		## The bar's left edge at this row: slid right toward the top.
+		var left: float = 1.0 + tilt * (1.0 - (float(y) + 0.5) / float(h))
+		for x in range(image.get_width()):
+			var px: float = float(x) + 0.5
+			var cover: float = clampf(px - left + 0.5, 0.0, 1.0) * clampf(left + float(w) - px + 0.5, 0.0, 1.0)
 			if cover <= 0.0:
 				continue
-			var inner: float = clampf(radius - 3.0 + 0.5 - d, 0.0, 1.0)
-			var pixel: Color = ring.lerp(face, inner)
+			var edge_in: float = minf(minf(px - left, left + float(w) - px), minf(float(y) + 0.5, float(h) - float(y) - 0.5))
+			var pixel: Color = INK.lerp(face, clampf(edge_in - 1.5, 0.0, 1.0))
 			pixel.a = cover * (0.5 if disabled else 1.0)
 			image.set_pixel(x, y, pixel)
 	var texture := ImageTexture.create_from_image(image)
@@ -770,9 +809,11 @@ static func switch_icon(on: bool, disabled: bool = false, mirrored: bool = false
 	var image := Image.create(w, h, false, Image.FORMAT_RGBA8)
 	var radius: float = float(h) * 0.5 - 1.0
 	var ends: Array = [Vector2(radius + 1.0, h * 0.5), Vector2(w - radius - 1.0, h * 0.5)]
-	var track: Color = Color(ACCENT, 0.92) if on else Color("1b2230")
-	var edge: Color = ACCENT_HI if on else LINE_HI.lightened(0.15)
-	var knob_tone: Color = PAPER if on else MUTED
+	## The Poster look (settings.png): on, a gold track and an ink knob; off, a slate track and a
+	## pale knob. No edge of a different color.
+	var track: Color = GOLD if on else LINE
+	var edge: Color = track
+	var knob_tone: Color = INK if on else Color("a9b0c4")
 	var knob_at: Vector2 = ends[1] if on != mirrored else ends[0]
 	var fade: float = 0.45 if disabled else 1.0
 	for y in range(h):
@@ -1242,10 +1283,13 @@ static func title(parent: Node, text: String, size: int = 26, color: Color = PAP
 	## A display-face title with a soft shadow, for the name of a place or a moment.
 	var l := label(parent, text, size, color, align)
 	l.add_theme_font_override("font", title_font(size))
-	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
-	l.add_theme_constant_override("shadow_offset_y", 2)
-	l.add_theme_constant_override("shadow_offset_x", 0)
-	return l
+	if size <= SMALL_TITLE:
+		l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
+		l.add_theme_constant_override("shadow_offset_y", 2)
+		l.add_theme_constant_override("shadow_offset_x", 0)
+		return l
+	## The Facet look: the display face leans, over a hard shadow set down and to the right.
+	return name_look(l, size, Color(0.02, 0.03, 0.06, 0.9))
 
 static func heading(parent: Node, text: String, size: int = 13, color: Color = ACCENT) -> Label:
 	var l := label(parent, text.to_upper(), size, color)
@@ -1333,7 +1377,7 @@ static func pill(parent: Node, glyph: String, text: String, color: Color, size: 
 	## Its ends are cut flat (`facet_ends`) rather than to a point, which bit into the mark
 	## and the last digit; a short pill takes a smaller corner still and roomier sides.
 	var short: bool = not rainbow and text.length() <= 3
-	var style := flat(Color(color, 0.12), SLATE_LOW.lerp(color, 0.45), 8 if short else 20, 5)
+	var style := flat(SLATE_LOW.lerp(color, 0.17), Color(0, 0, 0, 0), 8 if short else 20, 5)
 	facet_ends(box, style)
 	## A pill with nothing but a mark in it is padded evenly, so the mark sits in its middle.
 	style.content_margin_left = 9 if not text.is_empty() or rainbow else 8
@@ -1406,20 +1450,41 @@ static func gear_button(parent: Node, callback: Callable) -> Button:
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	return b
 
-static func primary(parent: Node, glyph: String, text: String, callback: Callable = Callable(), size: int = 17, tone: Color = ACCENT) -> Button:
-	## The one call to action on a page: filled with the accent and breathing gently.
+static func primary(parent: Node, glyph: String, text: String, callback: Callable = Callable(), size: int = 17, tone: Color = GO) -> Button:
+	## The one call to action on a page. The Poster look (November 27, 2026): green by default (the
+	## owner: one green main action a screen; it was the gold accent), flat, a hard shadow in its
+	## tone's shade; under the pointer its face lifts LIFT off the shadow and the words go with it,
+	## pressed it sinks onto it. A tone passed in still wins. For the mockups' big leaning capitals
+	## use `go_button`.
 	var b := icon_button(parent, glyph, text, callback, size, INK)
 	b.set_meta("sound", "ui_confirm")
-	## Filled with its tone, a soft shadow under it and no glow: the Ledger's call to action.
-	var normal := button_style(tone, tone.lightened(0.35), 14)
-	var hover := button_style(tone.lightened(0.15), Color.WHITE, 14)
-	var pressed := button_style(tone.darkened(0.25), tone, 14)
-	pressed.shadow_offset = Vector2(1, 1)
+	if size > SMALL_TITLE:
+		b.add_theme_font_override("font", display_font())
+	var shade: Color = family(tone).shadow
+	var face := func(fill: Color, shift: float, depth: float) -> StyleBoxFlat:
+		var box := button_style(fill, Color(0, 0, 0, 0), 14)
+		box.shadow_color = shade
+		box.shadow_size = 1 if depth > 0.0 else 0
+		box.shadow_offset = Vector2(depth, depth) - Vector2(shift, shift)
+		## The face moves by `shift` (up and left when negative) and the words with it; the shadow stays.
+		box.expand_margin_left = -shift
+		box.expand_margin_right = shift
+		box.expand_margin_top = -shift
+		box.expand_margin_bottom = shift
+		box.content_margin_left += shift
+		box.content_margin_right -= shift
+		box.content_margin_top += shift
+		box.content_margin_bottom -= shift
+		return box
+	var normal: StyleBoxFlat = face.call(tone, 0.0, 6.0)
+	var hover: StyleBoxFlat = face.call(tone.lightened(0.08), -LIFT, 6.0)
+	var pressed: StyleBoxFlat = face.call(tone.darkened(0.08), 4.0, 6.0)
 	var disabled := button_style(Color(tone.darkened(0.6), 0.6), Color(tone, 0.25), 14)
 	disabled.shadow_size = 0
 	b.add_theme_stylebox_override("normal", normal)
 	b.add_theme_stylebox_override("hover", hover)
 	b.add_theme_stylebox_override("pressed", pressed)
+	b.add_theme_stylebox_override("hover_pressed", pressed)
 	b.add_theme_stylebox_override("disabled", disabled)
 	for key in ["font_color", "font_hover_color", "font_pressed_color", "icon_normal_color", "icon_hover_color", "icon_pressed_color"]:
 		b.add_theme_color_override(key, INK)
@@ -1463,6 +1528,30 @@ static func priced(b: Button, sum: String, size: int = -1, glyph: String = "coin
 	## Sets a price tag (`price_chip`) at the right end of a button built with its own mark and
 	## words, and widens the button's right margin to make room for it. The tag dims with the
 	## button when it is disabled. `sum` is the number as shown: "240", or "+38" for a payout.
+	var words_row: Node = b.get_node_or_null("Words")
+	if words_row is HBoxContainer and words_row.get_node_or_null("Word") is Label:
+		## A Poster button (go_button, menu_button) draws none of its own text: its words are a row
+		## of their own riding the face. The tag joins that row after the words, in their color,
+		## and follows them when the button is disabled (the tag read from the button's own text
+		## color was invisible: verify-a, November 30, 2026; the Market's go_price did this first).
+		var word: Label = words_row.get_node("Word")
+		var asked: int = size if size > 0 else maxi(12, roundi(float(word.get_meta(&"text_asked", 30)) * 0.88))
+		gap(words_row, gap_px(6))
+		var coin := icon(words_row, glyph, glyph_px(asked, 0), word.get_theme_color("font_color"))
+		coin.name = "PriceMark"
+		coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var said := label(words_row, sum, asked, word.get_theme_color("font_color"))
+		said.name = "Price"
+		said.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		said.add_theme_font_override("font", bold_font())
+		if not headless():
+			said.material = lean_material()
+		b.draw.connect(func() -> void:
+			var tone: Color = word.get_theme_color("font_color")
+			if said.get_theme_color("font_color") != tone:
+				said.add_theme_color_override("font_color", tone)
+				coin.modulate = tone)
+		return b
 	var font_size: int = size if size > 0 else ((int(b.get_meta(&"text_asked", 15)) - 2) if phone else readable(b.get_theme_font_size("font_size") - 2))
 	var chip := price_chip(b, sum, font_size, b.get_theme_color("font_color"), false, glyph)
 	var gap: float = 10.0
@@ -1570,7 +1659,7 @@ static func way_out(text: String, callback: Callable, back: bool = false, tip: S
 	## Lit at rest: the slate key every button is cut as, its outline a step brighter than a
 	## card's, and brighter again under the pointer.
 	ledger_button(b, SLATE_HI, LINE_HI, 0)
-	b.add_theme_stylebox_override("hover", ledger(SLATE_HI.lightened(0.14), WAY_OUT_LIT, 8, 0, 2, 3))
+	b.add_theme_stylebox_override("hover", slab(SLATE_HI.lightened(0.14), WAY_OUT_LIT, 0, 3))
 	b.add_theme_stylebox_override("focus", focus_ring(8))
 	var row := HBoxContainer.new()
 	row.name = "Words"
@@ -1661,20 +1750,61 @@ static func _way_mark(glyph: String, edge: float, tint: Color) -> TextureRect:
 static func tab_button(parent: Node, glyph: String, text: String, active: bool, callback: Callable, size: int = 14, badge: int = 0, rainbow: bool = false) -> Button:
 	## A tab: plain at rest, and when it is the one open, a faint gold wash over a gold rule
 	## along its foot, the facet's way of marking a choice.
-	var b := icon_button(parent, glyph, text if badge <= 0 else "%s  %d" % [text, badge], callback, size, ACCENT if active else MUTED, rainbow)
+	var b := icon_button(parent, glyph, text, callback, size, INK if active else MUTED, rainbow)
 	b.set_meta("sound", "ui_tab")
 	## Which tab of its row is open, for a sideways flick to turn to the next (Swipe.turn_tabs).
 	b.set_meta("tab_on", active)
+	## The Poster look (the mockups' `.§-tab`): a leaning slate strip with muted words, lit under
+	## the pointer; the open tab paper with ink words. No shadow.
+	var tab_style := func(fill: Color) -> StyleBoxFlat:
+		var box := lean(flat(fill, Color(0, 0, 0, 0), 0, 10), LEAN_BUTTON)
+		box.content_margin_left = 16
+		box.content_margin_right = 16
+		box.content_margin_top = 8
+		box.content_margin_bottom = 8
+		return box
 	if active:
-		var on := button_style(Color(ACCENT, 0.12), Color(0, 0, 0, 0), 10)
-		on.border_color = ACCENT
-		on.set_border_width_all(0)
-		on.border_width_bottom = 2
+		var on: StyleBoxFlat = tab_style.call(PAPER)
 		b.add_theme_stylebox_override("normal", on)
 		b.add_theme_stylebox_override("hover", on)
-		b.add_theme_color_override("font_color", ACCENT_HI)
+		b.add_theme_stylebox_override("pressed", on)
+		for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "icon_hover_color", "icon_pressed_color"]:
+			b.add_theme_color_override(key, INK)
 	else:
-		b.add_theme_stylebox_override("normal", button_style(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 10))
+		b.add_theme_stylebox_override("normal", tab_style.call(SLATE))
+		b.add_theme_stylebox_override("hover", tab_style.call(LINE))
+		b.add_theme_stylebox_override("pressed", tab_style.call(LINE))
+		b.add_theme_color_override("font_color", MUTED)
+		b.add_theme_color_override("font_hover_color", PAPER)
+	b.add_theme_stylebox_override("disabled", tab_style.call(Color(SLATE, 0.6)))
+	b.add_theme_stylebox_override("hover_pressed", b.get_theme_stylebox("pressed"))
+	if badge > 0:
+		## The count: a round violet badge at the tab's right end (`count_badge`), room made for it.
+		## A tab's badge is the compact one, and it sits in the tab's own right padding, so a tab
+		## with a count is no wider than it was with "Name  3" in its words (tests/test_fit.gd).
+		var pip := count_badge(b, 0, Color(0, 0, 0, 0), "")
+		pip.ratio = 1.3
+		pip.set_count(badge)
+		pip.name = "Count"
+		pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.set_meta("count", badge)
+		var room: float = pip.custom_minimum_size.x - 4.0
+		for state in ["normal", "hover", "pressed", "disabled", "hover_pressed"]:
+			var box: StyleBox = b.get_theme_stylebox(state)
+			if box == null:
+				continue
+			var wider: StyleBox = box.duplicate()
+			wider.content_margin_right = maxf(0.0, box.get_margin(SIDE_RIGHT)) + room
+			b.add_theme_stylebox_override(state, wider)
+		var place := func() -> void:
+			var want: Vector2 = pip.custom_minimum_size
+			var at := Vector2(b.size.x - want.x - 6.0, (b.size.y - want.y) * 0.5).round()
+			if pip.size != want:
+				pip.size = want
+			if pip.position != at:
+				pip.position = at
+		b.resized.connect(place)
+		place.call()
 	return b
 
 ## The haul is kept in three tabs: stones read and ready to set, stones still in their rock,
@@ -1725,6 +1855,28 @@ static func page_of(items: Array, page: int, per_page: int) -> Array:
 	return items.slice(at * per_page, (at + 1) * per_page)
 
 static func selected_style(button: Button, tone: Color = ACCENT) -> void:
+	## The picked one of a row of choices. Asked for plainly (the accent), the Poster look's: paper
+	## with ink words, as an open tab (settings.png's Auto / High / Medium). A tone of its own keeps
+	## the tinted wash and its outline, which says what the tone means.
+	if tone == ACCENT:
+		var paper := button_style(PAPER, Color(0, 0, 0, 0), 10)
+		paper.shadow_size = 0
+		button.add_theme_stylebox_override("normal", paper)
+		button.add_theme_stylebox_override("hover", paper)
+		var keys: Array = ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "icon_normal_color", "icon_hover_color", "icon_pressed_color"]
+		for key in keys:
+			button.add_theme_color_override(key, INK)
+		## A row that lights another one takes this one's styles off (game_menu.gd `_choice`): the
+		## ink words go with them, or they would be ink on slate.
+		button.set_meta(&"selected_paper", paper)
+		if not button.has_meta(&"selected_watch"):
+			button.set_meta(&"selected_watch", true)
+			button.draw.connect(func() -> void:
+				if button.has_meta(&"selected_paper") and button.get_theme_stylebox("normal") != button.get_meta(&"selected_paper"):
+					button.remove_meta(&"selected_paper")
+					for key in keys:
+						button.remove_theme_color_override(key))
+		return
 	var on := button_style(Color(tone, 0.22), tone, 10)
 	button.add_theme_stylebox_override("normal", on)
 	button.add_theme_stylebox_override("hover", on)
@@ -1756,7 +1908,7 @@ static func rule(parent: Node, color: Color = LINE) -> Control:
 
 static func chip(parent: Node, text: String, color: Color, size: int = 12, rainbow: bool = false) -> PanelContainer:
 	var box := PanelContainer.new()
-	var style := flat(Color(color, 0.16), Color(color, 0.55), 6, 5)
+	var style := lean(flat(SLATE_LOW.lerp(color, 0.2), Color(0, 0, 0, 0), 6, 5), LEAN_STRIP)
 	style.content_margin_left = gap_px(7)
 	style.content_margin_right = gap_px(7)
 	box.add_theme_stylebox_override("panel", style)
@@ -2043,12 +2195,12 @@ static func health_tone(share: float, healthy: Color = HP) -> Color:
 	## Health at a glance: its own green while there is plenty of it, easing to amber by a
 	## quarter and to red by a tenth.
 	const AMBER := Color("e8b04a")
-	const DANGER := Color("e5533d")
+	const LAST_RED := Color("e5533d")
 	if share >= 0.5:
 		return healthy
 	if share >= 0.25:
 		return healthy.lerp(AMBER, (0.5 - share) / 0.25)
-	return AMBER.lerp(DANGER, clampf((0.25 - share) / 0.15, 0.0, 1.0))
+	return AMBER.lerp(LAST_RED, clampf((0.25 - share) / 0.15, 0.0, 1.0))
 
 static func bar(parent: Node, height: float = 10.0, fill: Color = HP, back: Color = HP_LOST) -> Bar:
 	var b := Bar.new(height)
@@ -2200,3 +2352,1870 @@ static func stone_name(stone: Dictionary) -> String:
 
 static func plural(count: int, word: String, many: String = "") -> String:
 	return "%d %s" % [count, word if count == 1 else (many if not many.is_empty() else word + "s")]
+
+# --- the Facet look (the Poster look grew from it; docs/POSTER.md) ------------------------------
+
+static var _lean_material: ShaderMaterial = null
+static var _halftone: ImageTexture = null
+
+static func lean_material() -> ShaderMaterial:
+	## Shears whatever wears it the way a Facet name leans: every point slid left by a share of
+	## how far down it is. One material for the whole game.
+	if _lean_material == null:
+		var shader := Shader.new()
+		shader.code = "shader_type canvas_item;\nvoid vertex() {\n\tVERTEX.x -= (VERTEX.y - 14.0) * %s;\n}\n" % str(LEAN_NAME)
+		_lean_material = ShaderMaterial.new()
+		_lean_material.shader = shader
+	return _lean_material
+
+static func name_look(l: Label, size: int, shade: Color) -> Label:
+	## Dresses a label as a Facet name: leaning, over a hard shadow `shade` set down and right.
+	var depth: int = maxi(2, roundi(float(size) * 0.085 * (PT if phone else 1.0)))
+	l.add_theme_color_override("font_shadow_color", shade)
+	l.add_theme_constant_override("shadow_offset_x", depth)
+	l.add_theme_constant_override("shadow_offset_y", depth)
+	l.add_theme_constant_override("shadow_outline_size", 0)
+	if not headless():
+		l.material = lean_material()
+	return l
+
+static func tones(tone: Color) -> Array:
+	## A color field's three tones: lit, itself, and in shade.
+	return [tone.lightened(0.38), tone, tone.darkened(0.22)]
+
+static func on_field(tone: Color) -> Color:
+	## What is written on a field of `tone`: ink on anything light enough, paper on the rest.
+	return INK if tone.get_luminance() > 0.32 else PAPER
+
+static func halftone() -> ImageTexture:
+	## The dots laid over a color field: one faint ink dot in a 16 pixel square, tiled.
+	if _halftone == null:
+		var image := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+		image.fill(Color(INK, 0.0))
+		for y in 16:
+			for x in 16:
+				var d: float = Vector2(x + 0.5, y + 0.5).distance_to(Vector2(8, 8))
+				image.set_pixel(x, y, Color(INK, 0.17 * clampf(2.4 - d, 0.0, 1.0)))
+		_halftone = ImageTexture.create_from_image(image)
+	return _halftone
+
+class Field extends Control:
+	## A Facet color field: a leaning block of one color, lit at its top left and in shade at
+	## its bottom right, with halftone dots over it. `lean` is how far, in pixels, its top is
+	## set right of its foot at each end that leans.
+	var tone: Color = Color("e2b23a"):
+		set(value):
+			tone = value
+			queue_redraw()
+	var lean: float = 18.0
+	var lean_left: bool = true
+	var lean_right: bool = true
+	var dots: bool = true
+	## The Poster look (November 27, 2026): a field is one flat color with dots, as the mockups'
+	## `--field`. `family_tone` draws the old light-to-shade sweep instead (its family's hi to lo).
+	var family_tone: bool = false:
+		set(value):
+			family_tone = value
+			queue_redraw()
+	## A paper sliver this wide off the field's right edge, leaning with it, a gap of its own width
+	## out (the mockups' white blade beside the menu column and the dock's slab). 0 for none.
+	var sliver: float = 0.0:
+		set(value):
+			sliver = value
+			queue_redraw()
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+
+	func outline() -> PackedVector2Array:
+		var left: float = lean if lean_left else 0.0
+		var right: float = lean if lean_right else 0.0
+		return PackedVector2Array([Vector2(left, 0), Vector2(size.x, 0), Vector2(size.x - right, size.y), Vector2(0, size.y)])
+
+	func _draw() -> void:
+		if size.x < 2.0 or size.y < 2.0:
+			return
+		var points := outline()
+		if family_tone:
+			var shades: Dictionary = DeepUi.family(tone)
+			draw_polygon(points, PackedColorArray([shades.hi, tone, shades.lo, tone]))
+		else:
+			draw_colored_polygon(points, tone)
+		if dots:
+			var uvs := PackedVector2Array()
+			for point in points:
+				uvs.append(point / DeepUi.DOT_CELL)
+			draw_polygon(points, PackedColorArray([Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE]), uvs, DeepUi.poster_dots())
+		if sliver > 0.0:
+			var right: float = lean if lean_right else 0.0
+			var x: float = size.x + sliver
+			draw_colored_polygon(PackedVector2Array([Vector2(x, 0), Vector2(x + sliver, 0), Vector2(x + sliver - right, size.y), Vector2(x - right, size.y)]), DeepUi.PAPER)
+
+static func field(parent: Node, tone: Color, lean_by: float = 18.0, dots: bool = true) -> Field:
+	## A Facet color field under whatever is laid over it (see `Field`).
+	var f := Field.new()
+	f.tone = tone
+	f.lean = lean_by
+	f.dots = dots
+	parent.add_child(f)
+	return f
+
+static func facet_name(parent: Node, text: String, size: int = 30, color: Color = PAPER, shade: Color = ACCENT, align: int = HORIZONTAL_ALIGNMENT_LEFT) -> Label:
+	## A Facet name: the display face in capitals, leaning, over a hard shadow of `shade`. On a
+	## color field pass ink for `color` and a pale paper for `shade`.
+	var l := label(parent, text, size, color, align)
+	l.uppercase = true
+	l.add_theme_font_override("font", display_font())
+	return name_look(l, size, shade)
+
+static func facet_strip(parent: Node, text: String, size: int = 14, ink: Color = PAPER, fill: Color = INK, glyph: String = "") -> PanelContainer:
+	## A word on a leaning strip: the Facet's label. A mark may stand before the word.
+	var box := PanelContainer.new()
+	var style := lean(flat(fill, Color(0, 0, 0, 0), 0, 3), LEAN_STRIP)
+	style.content_margin_left = gap_px(11)
+	style.content_margin_right = gap_px(11)
+	box.add_theme_stylebox_override("panel", style)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(box)
+	var row := hbox(box, gap_px(6))
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if not glyph.is_empty():
+		icon(row, glyph, glyph_px(size, 2), ink).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var word := label(row, text, size, ink)
+	word.name = "Word"
+	word.uppercase = true
+	word.add_theme_font_override("font", title_font(size))
+	return box
+
+# --- the Poster look (docs/POSTER.md) ------------------------------------------------------------
+## November 27, 2026: the owner's approved redesign (build/poster_impl/DECISIONS.md, KIT.md). Flat
+## bold color fields with halftone dots, opaque ink plates with hard shadows, big leaning display
+## type, one green main action a screen. The tokens are the mockups' own (shell.py and ingame.py
+## TOKENS in build/ui_final_nov26/work/R10); `family` gives the tones a page or a card takes, for a
+## named family, a gem's color or any color at all.
+
+const INK_DEEP := Color("05070e")
+const SLATE_LO := Color("0f1424")
+const GOLD := Color("e2b23a")
+const GOLD_HI := Color("ffd76a")
+const GOLD_LO := Color("c79a34")
+const GOLD_SHADOW := Color("8f6a1c")
+## The green main action: one a screen.
+const GO := Color("3fb56b")
+const GO_HI := Color("6fe3b0")
+const GO_LO := Color("33a05d")
+const GO_SHADOW := Color("1d6e40")
+const DANGER := Color("ff7a6b")
+## Creatures: a foe is coral.
+const CORAL := Color("ff7a6b")
+const CORAL_HI := Color("ff9a8d")
+const CORAL_LO := Color("f2665a")
+const CORAL_SHADOW := Color("b8453c")
+const CORAL_TEXT := Color("ffb3a8")
+## Health on a bar, the empty track under it, a creature's empty track.
+const HP_FILL := Color("6fe3b0")
+const HP_TRACK := Color("10231c")
+const HP_WELL := Color("3a1f26")
+## Poison as the bars and badges draw it (the ring's violet). POISON keeps its old green for its callers.
+const POISON_VIOLET := Color("b58cff")
+const BLOCK_HI := Color("a9caff")
+const STUN := Color("ffe27a")
+const TRAIT := Color("c8a8ff")
+const EMBER := Color("ffb35a")
+const RANK := Color("6fe3b0")
+## Resonance at nothing and by five, and the fire past the rail.
+const RES_GREY := Color("59658a")
+const RES_LAV := Color("e4cdff")
+const FIRE: Array = [Color("ffd76a"), Color("ff9a3c"), Color("ff5a4a")]
+## The party's seats (view/run/shaft_map.gd SEATS), and a downed one.
+const SEAT_COLORS: Array = [Color("f0b44c"), Color("5fb8ff"), Color("6fdc8c"), Color("e07ad6")]
+const SEAT_DOWN := Color("6b7390")
+## The player's dice: bone d6, teal d8.
+const BONE := Color("f2ead8")
+const TEAL_HI := Color("c3f1ec")
+const TEAL := Color("7fd6cf")
+const TEAL_LO := Color("55b2aa")
+const VOID_DEEP := Color("060914")
+const VOID_FIELD := Color("111a3a")
+const VOID_STAR := Color("dfe8ff")
+## How far a button's face lifts on hover, and a headed card's (canvas pixels). The face moves,
+## never the control: what is under the pointer stays under it.
+const LIFT: float = 3.0
+const CARD_LIFT: float = 8.0
+const TAKEN_LIFT: float = 18.0
+## A button's hard shadow; plates take 12.
+const DEPTH: float = 8.0
+## The halftone's cell, as the mockups draw it (one dot every 13 pixels).
+const DOT_CELL: float = 13.0
+
+## The tone families the mockups name. field = the flat color; hi / lo = a lit and a shaded facet
+## of it; shadow = its hard shadow; c = five facet tones from lightest to deepest; hl = the color
+## as words on ink.
+const FAMILIES: Dictionary = {
+	"red": {"field": Color("e4515b"), "hi": Color("f2666e"), "lo": Color("d3434f"), "shadow": Color("a82e3d"),
+		"c": [Color("ffc6c8"), Color("fb8790"), Color("d33a4b"), Color("9a2136"), Color("5c1022")], "hl": Color("ff9aa0")},
+	"violet": {"field": Color("8f5bf0"), "hi": Color("a679f6"), "lo": Color("7643dc"), "shadow": Color("4c27a0"),
+		"c": [Color("e4d6ff"), Color("b893fb"), Color("6c3dd0"), Color("48239a"), Color("281161")], "hl": Color("c4a8ff")},
+	"gold": {"field": Color("e2b23a"), "hi": Color("f0c457"), "lo": Color("cf9e2c"), "shadow": Color("8f6a1c"),
+		"c": [Color("fff1c4"), Color("f7d37a"), Color("b5831f"), Color("86621a"), Color("50380b")], "hl": Color("ffd76a")},
+	"blue": {"field": Color("3f8cff"), "hi": Color("5a9dff"), "lo": Color("2f76e6"), "shadow": Color("1f4fa8"),
+		"c": [Color("d3e6ff"), Color("89b9ff"), Color("2a68d6"), Color("1c4aa3"), Color("0f2c69")], "hl": Color("9cc4ff")},
+	"green": {"field": Color("3fb56b"), "hi": Color("57c97f"), "lo": Color("33a05d"), "shadow": Color("1d6e40"),
+		"c": [Color("c9f2d8"), Color("7fdca0"), Color("2c8f52"), Color("1f6b3d"), Color("103f24")], "hl": Color("8fe8b0")},
+	"slate": {"field": Color("3a4870"), "hi": Color("46578a"), "lo": Color("303c5e"), "shadow": Color("1b2440"),
+		"c": [Color("b7c2e2"), Color("6d7fae"), Color("2c3858"), Color("1e2742"), Color("121829")], "hl": Color("aab4d0")},
+	"coral": {"field": Color("ff7a6b"), "hi": Color("ff9a8d"), "lo": Color("f2665a"), "shadow": Color("b8453c"),
+		"c": [Color("ffd6d0"), Color("ffb3a8"), Color("e0564b"), Color("8f3029"), Color("4f1612")], "hl": Color("ffb3a8")},
+	"teal": {"field": Color("7fd6cf"), "hi": Color("a3e6e0"), "lo": Color("55b2aa"), "shadow": Color("2f7f78"),
+		"c": [Color("e1f8f5"), Color("c3f1ec"), Color("4aa39b"), Color("2c6e69"), Color("143c39")], "hl": Color("c3f1ec")},
+	"mint": {"field": Color("6fe3b0"), "hi": Color("8ff0c4"), "lo": Color("57c99a"), "shadow": Color("2d8a5e"),
+		"c": [Color("d6f8e8"), Color("a4f2cc"), Color("46b585"), Color("2a7a55"), Color("12432d")], "hl": Color("a4f2cc")},
+	"white": {"field": Color("c3cbe0"), "hi": Color("e3e8f4"), "lo": Color("aeb8d2"), "shadow": Color("5d6888"),
+		"c": [Color("f4f7ff"), Color("e3e8f4"), Color("9aa5c2"), Color("5d6888"), Color("2f3650")], "hl": Color("f4f7ff")},
+	"opal": {"field": Color("dcd6ef"), "hi": Color("f4f1fb"), "lo": Color("bfb5dd"), "shadow": Color("6c6390"),
+		"c": [Color("fbf9ff"), Color("f4f1fb"), Color("aba0cf"), Color("6c6390"), Color("3a3452")], "hl": Color("efe9ff")},
+}
+## A gem's color key to the family its card and field take.
+const GEM_FAMILIES: Dictionary = {"RED": "red", "BLUE": "blue", "GREEN": "green", "VIOLET": "violet", "WHITE": "white", "GOLD": "gold", "OPAL": "opal"}
+
+static var _families: Dictionary = {}
+static var _poster_dots: ImageTexture = null
+static var _caps_spaced: Font = null
+
+static func family(tone: Variant) -> Dictionary:
+	## The tones a page, a card or a banner takes (KIT.md): {field, hi, lo, shadow, c1..c5, hl, ink}
+	## for a family name ("red", "teal", ...), a gem's color key ("RED", "OPAL", ...) or any Color
+	## (a delver's tint, a mine's, a room kind's). `ink` is what is written on the field. null is
+	## no tone: ink.
+	var key: String = "~ink"
+	if tone is String or tone is StringName:
+		var named: String = str(tone)
+		key = str(GEM_FAMILIES.get(named, named.to_lower()))
+		if not FAMILIES.has(key):
+			return family(color(named))
+	elif tone is Color:
+		var shade: Color = tone
+		key = "#" + shade.to_html(false)
+		for name in FAMILIES:
+			if (FAMILIES[name].field as Color).is_equal_approx(Color(shade, 1.0)):
+				key = name
+				break
+	if _families.has(key):
+		return _families[key]
+	var out: Dictionary = {}
+	if key == "~ink":
+		out = {"field": INK, "hi": SLATE, "lo": INK_DEEP, "shadow": INK_DEEP, "c1": Color("b7c2e2"), "c2": Color("6d7fae"), "c3": LINE,
+			"c4": SLATE_HI, "c5": INK_DEEP, "hl": PAPER}
+	elif FAMILIES.has(key):
+		var named: Dictionary = FAMILIES[key]
+		out = {"field": named.field, "hi": named.hi, "lo": named.lo, "shadow": named.shadow, "hl": named.hl}
+		for i in range(5):
+			out["c%d" % (i + 1)] = named.c[i]
+	else:
+		## Any other color, its tones worked out the way the named families' run.
+		var c: Color = tone
+		c.a = 1.0
+		out = {"field": c, "hi": c.lightened(0.12), "lo": c.darkened(0.08), "shadow": c.darkened(0.34), "c1": c.lerp(Color.WHITE, 0.68),
+			"c2": c.lightened(0.32), "c3": c.darkened(0.1), "c4": c.darkened(0.36), "c5": c.darkened(0.62), "hl": c.lightened(0.4)}
+	out["ink"] = on_field(out.field)
+	_families[key] = out
+	return out
+
+static func tone_of(tone: Variant) -> Color:
+	## A tone's flat color (family(tone).field), or ink for none.
+	return INK if tone == null else (family(tone).field as Color)
+
+static func poster_dots() -> ImageTexture:
+	## The mockups' halftone: one ink dot (about 2 pixels across, 20%) in a 13 pixel square, tiled.
+	if _poster_dots == null:
+		var cell: int = int(DOT_CELL)
+		var image := Image.create(cell, cell, false, Image.FORMAT_RGBA8)
+		image.fill(Color(INK, 0.0))
+		var middle := Vector2(cell, cell) * 0.5
+		for y in cell:
+			for x in cell:
+				var d: float = Vector2(x + 0.5, y + 0.5).distance_to(middle)
+				image.set_pixel(x, y, Color(INK, 0.2 * clampf(2.4 - d, 0.0, 1.0)))
+		_poster_dots = ImageTexture.create_from_image(image)
+	return _poster_dots
+
+static func _spaced_caps() -> Font:
+	## Barlow Bold with air between the letters: the small capital labels ("FIRES ON", "TAKE IT").
+	if _caps_spaced == null:
+		var face := FontVariation.new()
+		face.base_font = bold_font()
+		face.spacing_glyph = 2
+		_caps_spaced = face
+	return _caps_spaced
+
+class PosterBox extends StyleBox:
+	## The Poster look's one drawn box (KIT.md): a flat face whose left and right edges lean
+	## `lean` pixels (its top slid right), or whose corners are cut by `cut`; a hard shadow of
+	## `shadow` `depth` pixels down and right; and as a piece asks, a lighter left share (`sheen`,
+	## the green button's), halftone dots, an outline behind it (`line`), a ring round it (`ring`,
+	## the focus), a bar of color along its top or a leaning slash at its left. `face` moves the
+	## face, never the shadow, for hover and press. Every setting survives `duplicate()`.
+	@export var fill: Color = Color("0a0d18")
+	@export var shadow: Color = Color(0, 0, 0, 0)
+	@export var depth: float = 0.0
+	@export var lean: float = 0.0
+	@export var cut: float = 0.0
+	@export var sheen: Color = Color(0, 0, 0, 0)
+	@export var sheen_share: float = 0.44
+	@export var dots: bool = false
+	@export var dot_alpha: float = 1.0
+	@export var line: Color = Color(0, 0, 0, 0)
+	@export var line_width: float = 0.0
+	@export var ring: float = 0.0
+	@export var ring_gap: float = 4.0
+	@export var top: Color = Color(0, 0, 0, 0)
+	@export var top_width: float = 0.0
+	@export var slash: Color = Color(0, 0, 0, 0)
+	@export var face: Vector2 = Vector2.ZERO
+
+	func shape(r: Rect2) -> PackedVector2Array:
+		## The face's outline in `r`.
+		if cut > 0.0:
+			var c: float = minf(cut, minf(r.size.x, r.size.y) * 0.5)
+			return PackedVector2Array([Vector2(r.position.x + c, r.position.y), Vector2(r.end.x - c, r.position.y), Vector2(r.end.x, r.position.y + c),
+				Vector2(r.end.x, r.end.y - c), Vector2(r.end.x - c, r.end.y), Vector2(r.position.x + c, r.end.y), Vector2(r.position.x, r.end.y - c),
+				Vector2(r.position.x, r.position.y + c)])
+		var l: float = minf(lean, r.size.x * 0.25)
+		return PackedVector2Array([Vector2(r.position.x + l, r.position.y), Vector2(r.end.x, r.position.y), Vector2(r.end.x - l, r.end.y), Vector2(r.position.x, r.end.y)])
+
+	func _draw(to_canvas_item: RID, rect: Rect2) -> void:
+		if rect.size.x < 1.0 or rect.size.y < 1.0:
+			return
+		if depth > 0.0 and shadow.a > 0.0:
+			_poly(to_canvas_item, shape(Rect2(rect.position + Vector2(depth, depth), rect.size)), shadow)
+		var r := Rect2(rect.position + face, rect.size)
+		if line_width > 0.0 and line.a > 0.0 and ring <= 0.0:
+			_poly(to_canvas_item, shape(r.grow(line_width)), line)
+		if fill.a > 0.0:
+			_poly(to_canvas_item, shape(r), fill)
+		if sheen.a > 0.0:
+			var share: float = r.size.x * sheen_share
+			var l: float = minf(lean, r.size.x * 0.25)
+			_poly(to_canvas_item, PackedVector2Array([Vector2(r.position.x + l, r.position.y), Vector2(r.position.x + share, r.position.y),
+				Vector2(r.position.x + share * 0.72, r.end.y), Vector2(r.position.x, r.end.y)]), sheen)
+		if dots:
+			var points: PackedVector2Array = shape(r)
+			var uvs := PackedVector2Array()
+			for point in points:
+				uvs.append((point - r.position) / DeepUi.DOT_CELL)
+			var tones := PackedColorArray()
+			tones.resize(points.size())
+			tones.fill(Color(1, 1, 1, dot_alpha))
+			RenderingServer.canvas_item_set_default_texture_repeat(to_canvas_item, RenderingServer.CANVAS_ITEM_TEXTURE_REPEAT_ENABLED)
+			RenderingServer.canvas_item_add_polygon(to_canvas_item, points, tones, uvs, DeepUi.poster_dots().get_rid())
+		if top_width > 0.0 and top.a > 0.0:
+			var t: float = minf(top_width, r.size.y)
+			var l2: float = minf(lean, r.size.x * 0.25)
+			var drop: float = l2 * t / r.size.y
+			_poly(to_canvas_item, PackedVector2Array([Vector2(r.position.x + l2, r.position.y), Vector2(r.end.x, r.position.y),
+				Vector2(r.end.x - drop, r.position.y + t), Vector2(r.position.x + l2 - drop, r.position.y + t)]), top)
+		if slash.a > 0.0:
+			## The leaning bar before a small label (the mockups' `.ZZ-label::before`): 7 by 16 at 13 pixel words.
+			var h: float = clampf(r.size.y * 0.66, 8.0, 40.0)
+			var w: float = h * 0.44
+			var y0: float = r.position.y + (r.size.y - h) * 0.5
+			_poly(to_canvas_item, PackedVector2Array([Vector2(r.position.x + w * 0.57, y0), Vector2(r.position.x + w, y0),
+				Vector2(r.position.x + w * 0.43, y0 + h), Vector2(r.position.x, y0 + h)]), slash)
+		if ring > 0.0 and line.a > 0.0:
+			var round_points: PackedVector2Array = shape(r.grow(ring_gap + ring * 0.5))
+			round_points.append(round_points[0])
+			RenderingServer.canvas_item_add_polyline(to_canvas_item, round_points, PackedColorArray([line]), ring, true)
+
+	func _poly(item: RID, points: PackedVector2Array, color: Color) -> void:
+		RenderingServer.canvas_item_add_polygon(item, points, PackedColorArray([color]))
+		## A one pixel feather along the edges: polygons are not smoothed, and a leaning edge stairs.
+		var edge := points.duplicate()
+		edge.append(points[0])
+		RenderingServer.canvas_item_add_polyline(item, edge, PackedColorArray([Color(color, color.a * 0.6)]), 1.0, true)
+
+static func poster_box(fill: Color, shadow: Color = Color(0, 0, 0, 0), depth: float = 0.0, lean_px: float = 0.0, pad: float = 12.0) -> PosterBox:
+	## The one drawn box every Poster piece is made of (PosterBox): a flat fill, its left and right
+	## edges leaning `lean_px`, and a hard shadow of `shadow` set `depth` down and right.
+	var box := PosterBox.new()
+	box.fill = fill
+	box.shadow = shadow
+	box.depth = depth
+	box.lean = lean_px
+	box.set_content_margin_all(pad)
+	return box
+
+static func plate_style(tone: Variant = null, pad: float = 16.0, depth: float = 12.0, fill: Color = INK) -> PosterBox:
+	## The ink plate (the mockups' `.§-card`, `ZZ-plate`): opaque, leaning ends, a hard shadow in
+	## its tone's shade (the deepest ink for none).
+	return poster_box(fill, INK_DEEP if tone == null else (family(tone).shadow as Color), depth, 10.0, pad)
+
+static func toast_style(tone: Color) -> PosterBox:
+	## A toast's plate (the workshop's and the run's): the ink plate made small, opaque because it
+	## is read over a busy room, with a hard shadow in the toast's own color, so a refusal reads
+	## coral and a gain gold before the words do.
+	var box := poster_box(INK, family(tone).shadow as Color, 5.0, 8.0, 8.0)
+	box.content_margin_left = 16
+	box.content_margin_right = 18
+	return box
+
+static func plate(parent: Node, tone: Variant = null, pad: float = 16.0, depth: float = 12.0, fill: Color = INK) -> PanelContainer:
+	var box := PanelContainer.new()
+	box.add_theme_stylebox_override("panel", plate_style(tone, pad, depth, fill))
+	box.mouse_filter = Control.MOUSE_FILTER_PASS
+	parent.add_child(box)
+	return box
+
+static func sheet_style(pad: float = 0.0) -> PosterBox:
+	## A sheet over the game (the Menu, Settings, a question): ink inside a thick paper frame.
+	var box := poster_box(INK, INK_DEEP, 14.0, 0.0, pad)
+	box.line = PAPER
+	box.line_width = 6.0
+	return box
+
+static func focus_box(lean_px: float = 0.0, gap: float = 4.0) -> PosterBox:
+	## The keyboard's ring for a Poster piece: 3 pixels of paper `gap` outside its face.
+	var box := PosterBox.new()
+	box.fill = Color(0, 0, 0, 0)
+	box.line = PAPER
+	box.ring = 3.0
+	box.ring_gap = gap
+	box.lean = lean_px
+	return box
+
+static func title_strip(parent: Node, text: String, size: int = 32, fill: Color = INK, ink: Color = PAPER) -> PanelContainer:
+	## The ink strip under a giant name ("the Knight", "Fair Flawless 3-carat"): the display face,
+	## leaning, its words as given.
+	var px: float = float(readable(size))
+	var box := PanelContainer.new()
+	var style := poster_box(fill, Color(0, 0, 0, 0), 0.0, roundf(px * 0.24), 0.0)
+	style.content_margin_left = roundf(px * 0.7)
+	style.content_margin_right = roundf(px * 0.7)
+	style.content_margin_top = roundf(px * 0.1)
+	style.content_margin_bottom = roundf(px * 0.14)
+	box.add_theme_stylebox_override("panel", style)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	parent.add_child(box)
+	var word := label(box, text, size, ink)
+	word.name = "Word"
+	word.add_theme_font_override("font", display_font())
+	if not headless():
+		word.material = lean_material()
+	return box
+
+static func small_label(parent: Node, text: String, color: Color = DIM, slash: Color = Color(0, 0, 0, 0), size: int = 13) -> Label:
+	## The small capital label over a block ("FIRES ON", "CARAT"): bold capitals with air between
+	## them. `slash` sets the leaning bar before it in that color ("/ WHITE GEM").
+	var l := label(parent, text, size, color)
+	l.uppercase = true
+	l.add_theme_font_override("font", _spaced_caps())
+	if slash.a > 0.0:
+		var style := PosterBox.new()
+		style.fill = Color(0, 0, 0, 0)
+		style.slash = slash
+		style.content_margin_left = roundf(float(readable(size)) * 1.1)
+		l.add_theme_stylebox_override("normal", style)
+	return l
+
+# --- Poster buttons --------------------------------------------------------------------------------
+
+static func _face_styles(fill: Color, sheen: Color, shadow: Color, depth: float, lean_px: float, pad_x: float, pad_y: float, lift: float) -> Dictionary:
+	## A Poster button's states: at rest; under the pointer its face lighter and lifted `lift` up
+	## and left off its shadow (the words go with it); pressed, sunk onto its shadow; disabled, dark.
+	var out: Dictionary = {}
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		var box := poster_box(fill, shadow, depth, lean_px, 0.0)
+		box.sheen = sheen
+		var shift := Vector2.ZERO
+		match state:
+			"hover":
+				box.fill = fill.lightened(0.07)
+				if sheen.a > 0.0:
+					box.sheen = sheen.lightened(0.07)
+				shift = Vector2(-lift, -lift)
+			"pressed":
+				shift = Vector2(depth, depth) * 0.75 if depth > 0.0 else Vector2(0, 1)
+				box.fill = fill.darkened(0.06)
+			"disabled":
+				box.fill = fill.darkened(0.55) if fill.get_luminance() > 0.12 else fill
+				box.sheen = Color(0, 0, 0, 0)
+				box.shadow = Color(INK_DEEP, 0.8) if depth > 0.0 else Color(0, 0, 0, 0)
+				box.depth = depth * 0.5
+		box.face = shift
+		box.content_margin_left = pad_x + shift.x
+		box.content_margin_right = pad_x - shift.x
+		box.content_margin_top = pad_y + shift.y
+		box.content_margin_bottom = pad_y - shift.y
+		out[state] = box
+	out["hover_pressed"] = out["pressed"]
+	out["focus"] = focus_box(lean_px, 5.0)
+	return out
+
+static func _wear(b: Button, styles: Dictionary) -> void:
+	for state in styles:
+		b.add_theme_stylebox_override(str(state), styles[state])
+
+static func _poster_button(parent: Node, glyph: String, text: String, callback: Callable, size: int, face: Font, ink: Color, mark_tone: Color,
+		height: float, styles: Dictionary, centred: bool) -> Button:
+	## A Poster button whose words lean: the button keeps its text (for the engine's measure, for
+	## tests, for a screen reader) but draws none, and a row of mark and leaning words over it
+	## follows the face up on hover and down on press.
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_ALL
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	set_text_size(b, size)
+	b.add_theme_font_override("font", face)
+	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color", "font_disabled_color"]:
+		b.add_theme_color_override(key, Color(0, 0, 0, 0))
+	_wear(b, styles)
+	var pad: float = (styles["normal"] as StyleBox).content_margin_left
+	var row := HBoxContainer.new()
+	row.name = "Words"
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.alignment = BoxContainer.ALIGNMENT_CENTER if centred else BoxContainer.ALIGNMENT_BEGIN
+	row.add_theme_constant_override("separation", gap_px(14))
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	b.add_child(row)
+	var mark: TextureRect = null
+	if not glyph.is_empty():
+		mark = icon(row, glyph, glyph_px(size, -float(size) * 0.15), mark_tone)
+		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var words := label(row, text, size, ink)
+	words.name = "Word"
+	words.add_theme_font_override("font", face)
+	if face == display_font() and not headless():
+		words.material = lean_material()
+	var base := Vector2(0.0 if centred else pad, 0.0)
+	var fit := func() -> void:
+		b.custom_minimum_size = Vector2(row.get_combined_minimum_size().x + pad * 2.0 + (0.0 if centred else pad), height)
+	row.minimum_size_changed.connect(fit)
+	fit.call()
+	row.position = base
+	## Each draw: the row follows the face, the words follow the button's text and its state.
+	b.draw.connect(func() -> void:
+		var at: Vector2 = base
+		var mode: int = b.get_draw_mode()
+		if mode == BaseButton.DRAW_HOVER:
+			at += (styles["hover"] as PosterBox).face
+		elif mode == BaseButton.DRAW_PRESSED or mode == BaseButton.DRAW_HOVER_PRESSED:
+			at += (styles["pressed"] as PosterBox).face
+		if row.position != at:
+			row.position = at
+		if words.text != b.text:
+			words.text = b.text
+		var tone: Color = Color(PAPER, 0.62) if b.disabled else ink
+		if words.get_theme_color("font_color") != tone:
+			words.add_theme_color_override("font_color", tone)
+			if mark != null:
+				mark.modulate = Color(PAPER, 0.62) if b.disabled else mark_tone)
+	b.mouse_entered.connect(func() -> void:
+		if not b.disabled:
+			DeepAudio.play("ui_hover", {"volume": 0.5, "gap": 0.07}))
+	b.pressed.connect(func() -> void: DeepAudio.play(str(b.get_meta("sound", "ui_tap"))))
+	if callback.is_valid():
+		b.pressed.connect(callback)
+	parent.add_child(b)
+	return b
+
+static func go_button(parent: Node, glyph: String, text: String, callback: Callable = Callable(), large: bool = false) -> Button:
+	## THE green main action, one a screen (the mockups' `.§-go`, `ZZ-gobtn`): display capitals,
+	## leaning, ink on green with a lighter left share and a hard green shadow. Its face lifts on
+	## hover and sinks onto its shadow on press. Desk 72 tall (large 96); phone 44 pt (large 52).
+	var size: int = 44 if large else 34
+	var height: float = (pt(52) if large else pt(44)) if phone else (96.0 if large else 72.0)
+	var styles := _face_styles(GO, GO.lerp(GO_HI, 0.55), GO_SHADOW, DEPTH, 12.0, gap_px(28), 0.0, LIFT)
+	var b := _poster_button(parent, glyph, text.to_upper(), callback, size, display_font(), INK, INK, height, styles, true)
+	b.name = "Go"
+	b.set_meta("sound", "ui_confirm")
+	## Read by a row that puts an ink plate under the main action on a color field (the shell's
+	## panel_actions).
+	b.set_meta(&"go", true)
+	return b
+
+static func quiet_button(parent: Node, glyph: String, text: String, callback: Callable = Callable(), on_field: bool = false, size: int = 16) -> Button:
+	## The secondary button (the mockups' `.§-chip`): a slate slab, ink on a color field (`on_field`),
+	## bold words, lighter under the pointer. Desk 48 tall; phone 44 pt.
+	var b := icon_button(parent, glyph, text, callback, size, PAPER) if not glyph.is_empty() else button(parent, text, callback, size)
+	b.add_theme_font_override("font", bold_font())
+	var fill: Color = INK if on_field else SLATE
+	var styles := _face_styles(fill, Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0.0, 6.0, gap_px(16), 0.0, 0.0)
+	(styles["hover"] as PosterBox).fill = SLATE_HI if on_field else LINE
+	(styles["pressed"] as PosterBox).fill = SLATE_HI if on_field else LINE
+	(styles["disabled"] as PosterBox).fill = Color(fill, 0.7)
+	_wear(b, styles)
+	b.add_theme_color_override("font_color", PAPER)
+	b.add_theme_color_override("font_hover_color", Color.WHITE)
+	b.add_theme_color_override("font_pressed_color", PAPER)
+	b.add_theme_color_override("font_disabled_color", Color(PAPER, 0.5))
+	b.custom_minimum_size = Vector2(pt(44), pt(44)) if phone else Vector2(48, 48)
+	return b
+
+static func quiet_look(b: Button, lean_px: float = 6.0) -> Button:
+	## Dresses a button made elsewhere as `quiet_button` is dressed (a slate slab, lighter under the
+	## pointer, the paper focus ring), for keys that were the old Ledger key (verify-a, November 30,
+	## 2026: the phone's Birthstone keys and the stone browser's phone toolbar).
+	var styles := _face_styles(SLATE, Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0.0, lean_px, gap_px(12), 0.0, 0.0)
+	(styles["hover"] as PosterBox).fill = LINE
+	(styles["pressed"] as PosterBox).fill = LINE
+	(styles["disabled"] as PosterBox).fill = Color(SLATE, 0.7)
+	_wear(b, styles)
+	b.add_theme_color_override("font_hover_color", Color.WHITE)
+	b.add_theme_color_override("font_disabled_color", Color(PAPER, 0.5))
+	return b
+
+static func drop_key(row: Node, words: String, tip: String) -> Button:
+	## The Poster drop-down's key (the Vault's "Sort: Grade"): a leaning slate key, bold words, the
+	## chevron at its right end; `drop_list` opens its list. Moved here from the stone browser when
+	## the loadout's and the bench's pickers took it too (verify-a, November 30, 2026).
+	var b := quiet_button(row, "", words, Callable(), false, 15)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.tooltip_text = tip
+	b.clip_text = true
+	b.custom_minimum_size = Vector2(0, 40) if not phone else Vector2(0, pt(36))
+	for state in ["normal", "hover", "pressed", "disabled", "hover_pressed"]:
+		var style: StyleBox = b.get_theme_stylebox(state)
+		if style != null:
+			var wider: StyleBox = style.duplicate()
+			wider.content_margin_left = 14
+			wider.content_margin_right = 30
+			b.add_theme_stylebox_override(state, wider)
+	var mark := DropChevron.new()
+	mark.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
+	mark.offset_left = -26
+	mark.offset_right = -10
+	b.add_child(mark)
+	return b
+
+static func drop_list(b: Button, offered: Array, current: String, pick: Callable, layer_name: String = "DropMenu", plate_name: String = "Drops", prefix: String = "Drop_") -> void:
+	## A drop-down's list: [key, words] on an ink plate under the key, over everything on the
+	## screen. A press on one hands its key to `pick`; a press anywhere else puts the list away;
+	## it goes with the key. The open one is paper with ink words (`selected_style`'s plain look).
+	var view: Viewport = b.get_viewport()
+	if view == null:
+		return
+	var layer := Control.new()
+	layer.name = layer_name
+	layer.theme = theme()
+	layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	view.add_child(layer)
+	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed:
+			layer.queue_free())
+	## Bound to the list's own method, not a lambda holding it: once the list has gone (a pick, a
+	## press outside) the engine drops this connection, so the key's rebuild calls nothing.
+	b.tree_exiting.connect(layer.queue_free, CONNECT_ONE_SHOT)
+	var plate := PanelContainer.new()
+	plate.name = plate_name
+	plate.add_theme_stylebox_override("panel", plate_style(null, 4.0, 8.0))
+	plate.mouse_filter = Control.MOUSE_FILTER_STOP
+	layer.add_child(plate)
+	var list := vbox(plate, 0)
+	for entry in offered:
+		var key: String = str(entry[0])
+		var on: bool = key == current
+		var item := button(list, str(entry[1]), func() -> void:
+			if is_instance_valid(layer):
+				layer.queue_free()
+			pick.call(key), 13)
+		item.name = prefix + key
+		item.focus_mode = Control.FOCUS_NONE
+		item.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var rest := poster_box(PAPER if on else Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0.0, 4.0, 0.0)
+		var lit := poster_box(SLATE_HI, Color(0, 0, 0, 0), 0.0, 4.0, 0.0)
+		for style in [rest, lit]:
+			style.content_margin_left = 10
+			style.content_margin_right = 10
+			style.content_margin_top = 4
+			style.content_margin_bottom = 4
+		for state in ["normal", "focus", "disabled"]:
+			item.add_theme_stylebox_override(state, rest)
+		for state in ["hover", "pressed", "hover_pressed"]:
+			item.add_theme_stylebox_override(state, lit)
+		item.add_theme_color_override("font_color", INK if on else PAPER)
+		item.add_theme_color_override("font_hover_color", Color.WHITE)
+		item.add_theme_font_override("font", bold_font())
+	## Under the key and at least as wide; over it where the screen has no room under it.
+	var at: Rect2 = b.get_global_rect()
+	var want: Vector2 = plate.get_combined_minimum_size()
+	want.x = maxf(want.x, at.size.x)
+	plate.size = want
+	var screen: Vector2 = layer.get_viewport_rect().size
+	var y: float = at.end.y + 4.0
+	if y + want.y > screen.y:
+		y = at.position.y - want.y - 4.0
+	plate.position = Vector2(clampf(at.position.x, 0.0, maxf(0.0, screen.x - want.x)), maxf(0.0, y)).round()
+	if not headless():
+		pop_in(plate, 0.0, 0.97, 0.12)
+
+class DropChevron extends Control:
+	## The mark on a drop-down's key: a small V pointing down to the list it opens.
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		var centre: Vector2 = size * 0.5
+		draw_polyline(PackedVector2Array([centre + Vector2(-4.5, -2.0), centre + Vector2(0.0, 2.5), centre + Vector2(4.5, -2.0)]), DeepUi.MUTED, 2.0, true)
+
+static func menu_button(parent: Node, glyph: String, text: String, callback: Callable = Callable(), danger: bool = false) -> Button:
+	## A big row on a sheet (Settings, Controls, Abandon, Back): a navy slab, leaning display words,
+	## a gold mark; `danger` is a dark red slab with coral words. Desk 66 tall; phone 44 pt.
+	var fill: Color = INK.lerp(DANGER, 0.2) if danger else SLATE_HI
+	var styles := _face_styles(fill, Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0.0, 10.0, gap_px(30), 0.0, LIFT)
+	(styles["hover"] as PosterBox).fill = INK.lerp(DANGER, 0.3) if danger else LINE
+	var b := _poster_button(parent, glyph, text, callback, 30, display_font(), DANGER if danger else PAPER, DANGER if danger else GOLD_HI,
+		pt(44) if phone else 66.0, styles, false)
+	b.name = "MenuRow"
+	if danger:
+		b.set_meta("sound", "ui_back")
+	return b
+
+static func price_button(parent: Node, text: String, sum: int, callback: Callable = Callable(), afford: bool = true, glyph: String = "coin") -> Button:
+	## "Buy .......... ◎ 90": a quiet button with the price at its right end in gold. Not afforded,
+	## the price is coral and the button cannot be pressed.
+	var b := quiet_button(parent, "", text, callback)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.add_theme_color_override("font_color", GOLD_HI if afford else DANGER)
+	priced(b, str(sum), -1, glyph)
+	b.add_theme_color_override("font_color", PAPER)
+	b.disabled = not afford
+	return b
+
+# --- badges, search ---------------------------------------------------------------------------------
+
+class Badge extends Control:
+	## A round count (the mockups' `.§-pip`): ink digits on a violet disc, a capsule past one digit,
+	## "99+" past 99, gone at nothing.
+	var count: int = 0
+	var tone: Color = Color("8f5bf0")
+	## How tall the disc is for its digits: 1.7 alone (the mockups' 22 pixel pip), 1.4 on a tab.
+	var ratio: float = 1.7
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_PASS
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	func set_count(value: int) -> void:
+		count = value
+		visible = value > 0
+		_fit()
+		queue_redraw()
+	func words() -> String:
+		return "99+" if count > 99 else str(count)
+	func _px() -> int:
+		return DeepUi.min_text() if DeepUi.phone else DeepUi.readable(13)
+	func _fit() -> void:
+		var px: int = _px()
+		var edge: float = roundf(float(px) * ratio)
+		var wide: float = DeepUi.bold_font().get_string_size(words(), HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+		custom_minimum_size = Vector2(maxf(edge, wide + edge * 0.45), edge)
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_ENTER_TREE:
+			_fit()
+	func _draw() -> void:
+		var h: float = size.y
+		var r: float = h * 0.5
+		if size.x <= h + 0.5:
+			draw_circle(size * 0.5, r, tone, true, -1.0, true)
+		else:
+			draw_circle(Vector2(r, r), r, tone, true, -1.0, true)
+			draw_circle(Vector2(size.x - r, r), r, tone, true, -1.0, true)
+			draw_rect(Rect2(r, 0, size.x - h, h), tone)
+		var font: Font = DeepUi.bold_font()
+		var px: int = _px()
+		var text: String = words()
+		var wide: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+		var base: float = (h + font.get_ascent(px) - font.get_descent(px)) * 0.5
+		draw_string(font, Vector2((size.x - wide) * 0.5, base), text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, DeepUi.on_field(tone))
+
+static func count_badge(parent: Node, count: int, tone: Color = Color(0, 0, 0, 0), tip: String = "") -> Badge:
+	## The round count badge alone: put it in a row, on a tab, beside a place's name.
+	var b := Badge.new()
+	if tone.a > 0.0:
+		b.tone = tone
+	b.tooltip_text = tip
+	parent.add_child(b)
+	b.set_count(count)
+	return b
+
+static func search_box(parent: Node, placeholder: String, changed: Callable = Callable(), word: String = "Find") -> LineEdit:
+	## The search box (the Vault's "Find"): an ink box, a loupe and `word` at its head, then the
+	## field. `changed` is given the text as it changes.
+	var box := PanelContainer.new()
+	var rest := poster_box(INK, Color(0, 0, 0, 0), 0.0, 8.0, 0.0)
+	rest.content_margin_left = gap_px(14)
+	rest.content_margin_right = gap_px(10)
+	var lit: PosterBox = rest.duplicate()
+	lit.line = PAPER
+	lit.ring = 2.0
+	lit.ring_gap = 0.0
+	box.add_theme_stylebox_override("panel", rest)
+	box.custom_minimum_size.y = pt(40) if phone else 48.0
+	box.mouse_filter = Control.MOUSE_FILTER_PASS
+	parent.add_child(box)
+	var row := hbox(box, gap_px(10))
+	icon(row, "loupe", glyph_px(16, 3), PAPER).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label(row, word, 16, PAPER).add_theme_font_override("font", bold_font())
+	var rule := ColorRect.new()
+	rule.color = LINE
+	rule.custom_minimum_size = Vector2(2, 0)
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(rule)
+	var edit := LineEdit.new()
+	edit.name = "Find"
+	edit.placeholder_text = placeholder
+	edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	edit.clear_button_enabled = true
+	set_text_size(edit, 15)
+	var bare := StyleBoxEmpty.new()
+	bare.content_margin_left = gap_px(4)
+	edit.add_theme_stylebox_override("normal", bare)
+	edit.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	edit.add_theme_color_override("font_placeholder_color", MUTED)
+	edit.add_theme_color_override("font_color", PAPER)
+	edit.add_theme_color_override("caret_color", GOLD_HI)
+	row.add_child(edit)
+	edit.focus_entered.connect(func() -> void: box.add_theme_stylebox_override("panel", lit))
+	edit.focus_exited.connect(func() -> void: box.add_theme_stylebox_override("panel", rest))
+	if changed.is_valid():
+		edit.text_changed.connect(changed)
+	return edit
+
+# --- the headed card -------------------------------------------------------------------------------
+
+class HeadedCard extends Container:
+	## The headed card (KIT.md; the Spoils board's idea): a head band in its own color with a
+	## kicker and a name on it, over an ink body, a foot strip for what pressing it does, and a
+	## hard shadow in the head's shade. Spoils, the merchant, the landing, the tunnels, the market
+	## and the bag all choose with it. Under the pointer its face lifts (CARD_LIFT) off its shadow;
+	## the control itself never moves, so what was under the pointer stays under it.
+	signal pressed
+	var tone: Color = Color("e2b23a")
+	var kicker_label: Label
+	var name_label: Label
+	var head_row: HBoxContainer
+	var body: VBoxContainer
+	var foot_row: HBoxContainer
+	var state: String = "rest"
+	var _family: Dictionary = {}
+	var _face: VBoxContainer
+	var _head: PanelContainer
+	var _kicker_box: DeepUi.PosterBox
+	var _inside: MarginContainer
+	var _foot: PanelContainer
+	var _foot_word: Label
+	var _foot_mark: TextureRect = null
+	var _foot_text: String = ""
+	var _foot_glyph: String = "check"
+	var _stamp: PanelContainer
+	var _stamp_word: Label
+	var _lift: float = 0.0
+	var _hover: bool = false
+	var _down: bool = false
+	var _key_focus: bool = false
+	var _why: String = ""
+	var _callback: Callable
+	var _tween: Tween = null
+
+	func _init(card_tone: Variant = "gold", kicker: String = "", title: String = "", callback: Callable = Callable()) -> void:
+		_callback = callback
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		_face = VBoxContainer.new()
+		_face.name = "Face"
+		_face.add_theme_constant_override("separation", 0)
+		_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_face)
+		_head = PanelContainer.new()
+		_head.name = "Head"
+		_head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_face.add_child(_head)
+		var head_line := DeepUi.hbox(_head, DeepUi.gap_px(10))
+		var words := DeepUi.vbox(head_line, 0)
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		kicker_label = DeepUi.small_label(words, kicker, DeepUi.INK, DeepUi.INK, 13)
+		kicker_label.name = "Kicker"
+		kicker_label.visible = not kicker.is_empty()
+		_kicker_box = kicker_label.get_theme_stylebox("normal") as DeepUi.PosterBox
+		name_label = DeepUi.label(words, title, 34, DeepUi.INK)
+		name_label.name = "Name"
+		name_label.add_theme_font_override("font", DeepUi.display_font())
+		name_label.clip_text = true
+		name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		## Heads in a row stay level when one name steps down to fit.
+		name_label.custom_minimum_size.y = ceilf(DeepUi.display_font().get_height(DeepUi.readable(34)))
+		if not DeepUi.headless():
+			name_label.material = DeepUi.lean_material()
+		head_row = DeepUi.hbox(head_line, DeepUi.gap_px(6))
+		head_row.name = "HeadRow"
+		head_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_inside = DeepUi.margin(_face, DeepUi.gap_px(18), DeepUi.gap_px(14))
+		_inside.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		body = DeepUi.vbox(_inside, DeepUi.gap_px(8))
+		body.name = "Body"
+		_foot = PanelContainer.new()
+		_foot.name = "Foot"
+		_foot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_foot.visible = false
+		_face.add_child(_foot)
+		foot_row = DeepUi.hbox(_foot, DeepUi.gap_px(8))
+		_foot_word = DeepUi.small_label(foot_row, "", DeepUi.PAPER, Color(0, 0, 0, 0), 15)
+		_foot_word.name = "FootWord"
+		_foot_word.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_stamp = PanelContainer.new()
+		_stamp.name = "Stamp"
+		_stamp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_stamp.visible = false
+		_stamp.add_theme_stylebox_override("panel", DeepUi.poster_box(DeepUi.PAPER, DeepUi.INK, 4.0, 8.0, 0.0))
+		var stamp_row := DeepUi.hbox(_stamp, DeepUi.gap_px(8))
+		DeepUi.icon(stamp_row, "check", DeepUi.glyph_px(22, 0), DeepUi.INK).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_stamp_word = DeepUi.label(stamp_row, "TAKEN", 26, DeepUi.INK)
+		_stamp_word.add_theme_font_override("font", DeepUi.display_font())
+		if not DeepUi.headless():
+			_stamp_word.material = DeepUi.lean_material()
+		var stamp_style := _stamp.get_theme_stylebox("panel")
+		stamp_style.content_margin_left = DeepUi.gap_px(14)
+		stamp_style.content_margin_right = DeepUi.gap_px(16)
+		stamp_style.content_margin_top = DeepUi.gap_px(2)
+		stamp_style.content_margin_bottom = DeepUi.gap_px(2)
+		add_child(_stamp)
+		set_tone(card_tone)
+		_take_input()
+		## A long name steps down to fit the head before it is trimmed.
+		resized.connect(_fit_name)
+		name_label.item_rect_changed.connect(_fit_name)
+		mouse_entered.connect(func() -> void:
+			_hover = true
+			if _pressable():
+				DeepAudio.play("ui_hover", {"volume": 0.5, "gap": 0.07})
+			_relift())
+		mouse_exited.connect(func() -> void:
+			_hover = false
+			_down = false
+			_relift())
+		focus_entered.connect(func() -> void:
+			_key_focus = not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+			_relift())
+		focus_exited.connect(func() -> void:
+			_key_focus = false
+			_relift())
+
+	func set_tone(card_tone: Variant) -> void:
+		## The head's field color (any tone `DeepUi.family` reads).
+		_family = DeepUi.family(card_tone)
+		tone = _family.field
+		var head_style := DeepUi.poster_box(tone, Color(0, 0, 0, 0), 0.0, 0.0, 0.0)
+		head_style.dots = true
+		head_style.content_margin_left = DeepUi.gap_px(18)
+		head_style.content_margin_right = DeepUi.gap_px(14)
+		head_style.content_margin_top = DeepUi.gap_px(10)
+		head_style.content_margin_bottom = DeepUi.gap_px(6)
+		_head.add_theme_stylebox_override("panel", head_style)
+		var ink: Color = _family.ink
+		kicker_label.add_theme_color_override("font_color", Color(ink, 0.82))
+		if _kicker_box != null:
+			_kicker_box.slash = ink
+		name_label.add_theme_color_override("font_color", ink)
+		_restyle()
+
+	func set_foot(text: String, glyph: String = "check") -> void:
+		## The foot strip: what pressing the card does ("Take it") and its mark.
+		_foot_text = text
+		_foot_glyph = glyph
+		_restyle()
+
+	func set_stamp(text: String) -> void:
+		_stamp_word.text = text.to_upper()
+
+	func set_title(text: String) -> void:
+		## A new name on the head, stepped down to fit as the first was.
+		name_label.text = text
+		name_label.set_meta(&"fitted_for", "")
+		_fit_name()
+
+	func _fit_name() -> void:
+		## The name at 34 if it fits the head's room, a step smaller each time it does not, down to
+		## 22 (the text floor on the phone); past that it is trimmed with an ellipsis.
+		var room: float = name_label.size.x
+		if room < 8.0:
+			return
+		var key: String = "%s|%d" % [name_label.text, int(room)]
+		if str(name_label.get_meta(&"fitted_for", "")) == key:
+			return
+		name_label.set_meta(&"fitted_for", key)
+		var face: Font = DeepUi.display_font()
+		var asked: int = 34
+		while asked > 22 and face.get_string_size(name_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, DeepUi.readable(asked)).x > room:
+			asked -= 2
+		if int(name_label.get_meta(&"text_asked", 34)) != asked:
+			DeepUi.set_text_size(name_label, asked)
+
+	func set_state(next: String, why: String = "") -> void:
+		## "rest"; "chosen" (lit, lifted); "taken" (a paper frame, lifted, the TAKEN stamp, its foot
+		## gold); "passed" (another was taken: drained, still pressable); "cannot" (drained and deaf;
+		## `why` is said on its foot: "Too dear", "Locked", "Not yours").
+		state = next
+		_why = why
+		_stamp.visible = next == "taken"
+		_take_input()
+		_restyle()
+		_relift()
+		queue_sort()
+
+	func set_pressable(on: bool, callback: Callable = Callable()) -> void:
+		if callback.is_valid():
+			_callback = callback
+		elif not on:
+			_callback = Callable()
+		set_meta("pressable", on)
+		_take_input()
+
+	func _pressable() -> bool:
+		return state != "cannot" and (_callback.is_valid() or bool(get_meta("pressable", false)))
+
+	func _take_input() -> void:
+		focus_mode = Control.FOCUS_ALL if _pressable() else Control.FOCUS_NONE
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if _pressable() else Control.CURSOR_ARROW
+
+	func _restyle() -> void:
+		if _foot == null:
+			return
+		var fill: Color = DeepUi.SLATE_HI
+		var ink: Color = DeepUi.PAPER
+		var mark_tone: Color = _family.get("hl", DeepUi.PAPER)
+		var words: String = _foot_text
+		var glyph: String = _foot_glyph
+		match state:
+			"taken":
+				fill = DeepUi.GOLD_HI
+				ink = DeepUi.INK
+				mark_tone = DeepUi.INK
+			"cannot":
+				fill = DeepUi.SLATE
+				ink = DeepUi.MUTED
+				mark_tone = DeepUi.DIM
+				if not _why.is_empty():
+					words = _why
+					glyph = "lock"
+		var style := DeepUi.poster_box(fill, Color(0, 0, 0, 0), 0.0, 0.0, 0.0)
+		style.content_margin_left = DeepUi.gap_px(18)
+		style.content_margin_right = DeepUi.gap_px(16)
+		style.content_margin_top = DeepUi.gap_px(9)
+		style.content_margin_bottom = DeepUi.gap_px(9)
+		_foot.add_theme_stylebox_override("panel", style)
+		_foot.visible = not words.is_empty()
+		_foot_word.text = words
+		_foot_word.add_theme_color_override("font_color", ink)
+		if _foot_mark != null:
+			_foot_mark.queue_free()
+			_foot_mark = null
+		if not glyph.is_empty():
+			_foot_mark = DeepUi.icon(foot_row, glyph, DeepUi.glyph_px(15, 5), mark_tone)
+			_foot_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var drained: bool = state == "cannot" or state == "passed"
+		_head.self_modulate = Color(0.5, 0.52, 0.6) if drained else Color.WHITE
+		_inside.modulate = Color(1, 1, 1, 0.55 if state == "cannot" else (0.7 if drained else 1.0))
+		queue_redraw()
+
+	func _target_lift() -> float:
+		if state == "taken":
+			return DeepUi.TAKEN_LIFT
+		if state == "cannot":
+			return 0.0
+		if _down:
+			return -2.0
+		if state == "chosen" or (_pressable() and (_hover or (_key_focus and has_focus()))):
+			return DeepUi.CARD_LIFT
+		return 0.0
+
+	func _relift() -> void:
+		var target: float = _target_lift()
+		queue_redraw()
+		if is_equal_approx(target, _lift):
+			return
+		if _tween != null and _tween.is_valid():
+			_tween.kill()
+		if DeepUi.headless() or not is_inside_tree():
+			_set_lift(target)
+			return
+		_tween = create_tween()
+		_tween.tween_method(_set_lift, _lift, target, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+	func _set_lift(value: float) -> void:
+		_lift = value
+		queue_sort()
+		queue_redraw()
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_SORT_CHILDREN:
+			fit_child_in_rect(_face, Rect2(Vector2(0, -_lift), size))
+			if _stamp.visible:
+				var s: Vector2 = _stamp.get_combined_minimum_size()
+				fit_child_in_rect(_stamp, Rect2(Vector2(size.x - s.x + DeepUi.gap_px(12), -_lift - s.y * 0.55), s))
+
+	func _get_minimum_size() -> Vector2:
+		return _face.get_combined_minimum_size() if _face != null else Vector2.ZERO
+
+	func _draw() -> void:
+		var face := Rect2(Vector2(0, -_lift), size)
+		var drained: bool = state == "cannot" or state == "passed"
+		var shade: Color = _family.get("shadow", DeepUi.INK_DEEP)
+		if drained:
+			shade = Color(DeepUi.INK_DEEP, 0.85)
+		var depth: float = DeepUi.DEPTH
+		draw_rect(Rect2(face.position + Vector2(depth, depth), size), shade)
+		if state == "taken":
+			draw_rect(face.grow(4.0), DeepUi.PAPER)
+		elif state == "chosen":
+			draw_rect(face.grow(3.0), _family.get("hi", DeepUi.PAPER))
+		draw_rect(face, DeepUi.INK)
+		if _key_focus and has_focus():
+			draw_rect(face.grow(7.0), DeepUi.PAPER, false, 3.0)
+
+	func _gui_input(event: InputEvent) -> void:
+		if not _pressable():
+			return
+		if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			accept_event()
+			_down = (event as InputEventMouseButton).pressed
+			_relift()
+			if not (event as InputEventMouseButton).pressed and Rect2(Vector2.ZERO, size).has_point((event as InputEventMouseButton).position):
+				_act()
+		elif event.is_action_pressed("ui_accept"):
+			accept_event()
+			_act()
+
+	func _act() -> void:
+		DeepAudio.play("ui_confirm")
+		pressed.emit()
+		if _callback.is_valid():
+			_callback.call()
+
+static func headed_card(parent: Node, tone: Variant, kicker: String, title: String, callback: Callable = Callable(), width: float = 0.0) -> HeadedCard:
+	## A headed card (HeadedCard): fill `card.body`, set its foot with `set_foot("Take it")`.
+	var card := HeadedCard.new(tone, kicker, title, callback)
+	if width > 0.0:
+		card.custom_minimum_size.x = width
+	parent.add_child(card)
+	return card
+
+# --- the banner ----------------------------------------------------------------------------------
+
+class Diamond extends Control:
+	## The banner's badge: a diamond with a paper edge round an ink heart and the moment's mark.
+	var glyph: String = ""
+	var tone: Color = Color.WHITE
+	var _mark: TextureRect = null
+	func _init(mark: String, mark_tone: Color) -> void:
+		glyph = mark
+		tone = mark_tone
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		resized.connect(_place)
+	func _place() -> void:
+		pivot_offset = size * 0.5
+		if glyph.is_empty():
+			return
+		var edge: float = minf(size.x, size.y) * 0.42
+		if _mark == null:
+			_mark = TextureRect.new()
+			_mark.texture = DeepUi.GemIcons.texture(glyph, DeepUi.GemIcons.baked_size(edge * 1.5))
+			_mark.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			_mark.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_mark.modulate = tone
+			add_child(_mark)
+		_mark.size = Vector2(edge, edge)
+		_mark.position = (size - _mark.size) * 0.5
+	func _draw() -> void:
+		var c: Vector2 = size * 0.5
+		var r: float = minf(size.x, size.y) * 0.5
+		for layer in [[r, DeepUi.INK_DEEP, Vector2(5, 5)], [r, DeepUi.PAPER, Vector2.ZERO], [r * 0.8, DeepUi.INK, Vector2.ZERO]]:
+			var rr: float = layer[0]
+			var at: Vector2 = c + (layer[2] as Vector2)
+			draw_colored_polygon(PackedVector2Array([at + Vector2(0, -rr), at + Vector2(rr, 0), at + Vector2(0, rr), at + Vector2(-rr, 0)]), layer[1])
+
+class Banner extends Container:
+	## The banner for a moment ("Spoils of the fight", "Locked in", "The landing"): a leaning
+	## field strip in its tone with halftone dots and a hard shadow, a diamond badge at its left
+	## end, the words in display capitals (ink over a pale shadow), an ink box at its right end
+	## for a number (`set_aside`), and the moment's sentence on an ink strip under it.
+	var name_label: Label
+	var line_label: Label
+	var _family: Dictionary = {}
+	var _strip: PanelContainer
+	var _row: HBoxContainer
+	var _badge: DeepUi.Diamond
+	var _aside: PanelContainer
+	var _aside_row: HBoxContainer
+	var _aside_value: Label
+	var _aside_words: Label
+	var _aside_mark: TextureRect = null
+	var _line: PanelContainer
+	var _offset: float = 0.0
+	var _edge: float = 0.0
+
+	func _init(text: String = "", tone: Variant = "gold", glyph: String = "", line: String = "") -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_family = DeepUi.family(tone)
+		var size_asked: int = 60
+		var px: float = float(DeepUi.readable(size_asked))
+		var pad: float = DeepUi.gap_px(10)
+		var strip_h: float = ceilf(DeepUi.display_font().get_height(int(px))) + pad * 2.0
+		_edge = roundf(strip_h * 1.16)
+		_strip = PanelContainer.new()
+		_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var style := DeepUi.poster_box(_family.field, _family.shadow, 10.0, roundf(strip_h * 0.2), 0.0)
+		style.dots = true
+		## The mockups' lighter band across the strip's first third.
+		style.sheen = Color(_family.hi, 0.75)
+		style.sheen_share = 0.34
+		style.content_margin_left = _edge * 0.5 + DeepUi.gap_px(26)
+		style.content_margin_right = DeepUi.gap_px(26)
+		style.content_margin_top = pad
+		style.content_margin_bottom = pad
+		_strip.add_theme_stylebox_override("panel", style)
+		add_child(_strip)
+		_row = DeepUi.hbox(_strip, DeepUi.gap_px(20))
+		name_label = DeepUi.label(_row, text, size_asked, _family.ink)
+		name_label.name = "Name"
+		name_label.uppercase = true
+		name_label.add_theme_font_override("font", DeepUi.display_font())
+		DeepUi.name_look(name_label, size_asked, Color(_family.c1, 0.85) if _family.ink == DeepUi.INK else Color(DeepUi.INK, 0.9))
+		## Never trimmed: the banner is as wide as its words (a screen with less room sets
+		## `name_label` smaller through DeepUi.set_text_size).
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_aside = PanelContainer.new()
+		_aside.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_aside.visible = false
+		_aside.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var aside_style := DeepUi.poster_box(DeepUi.INK, Color(0, 0, 0, 0), 0.0, 10.0, 0.0)
+		aside_style.content_margin_left = DeepUi.gap_px(22)
+		aside_style.content_margin_right = DeepUi.gap_px(22)
+		aside_style.content_margin_top = DeepUi.gap_px(4)
+		aside_style.content_margin_bottom = DeepUi.gap_px(6)
+		_aside.add_theme_stylebox_override("panel", aside_style)
+		_row.add_child(_aside)
+		_aside_row = DeepUi.hbox(_aside, DeepUi.gap_px(10))
+		_aside_value = DeepUi.label(_aside_row, "", 50, _family.hl)
+		_aside_value.name = "AsideValue"
+		_aside_value.add_theme_font_override("font", DeepUi.display_font())
+		DeepUi.name_look(_aside_value, 50, _family.shadow)
+		_aside_words = DeepUi.small_label(_aside_row, "", DeepUi.PAPER, Color(0, 0, 0, 0), 15)
+		_aside_words.name = "AsideWords"
+		_badge = DeepUi.Diamond.new(glyph, _family.hl)
+		add_child(_badge)
+		_line = PanelContainer.new()
+		_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var line_style := DeepUi.poster_box(DeepUi.INK, Color(0, 0, 0, 0), 0.0, 8.0, 0.0)
+		line_style.content_margin_left = DeepUi.gap_px(26)
+		line_style.content_margin_right = DeepUi.gap_px(26)
+		line_style.content_margin_top = DeepUi.gap_px(7)
+		line_style.content_margin_bottom = DeepUi.gap_px(8)
+		_line.add_theme_stylebox_override("panel", line_style)
+		add_child(_line)
+		line_label = DeepUi.label(_line, line, 17, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_CENTER)
+		line_label.name = "Line"
+		line_label.add_theme_font_override("font", DeepUi.bold_font())
+		_line.visible = not line.is_empty()
+
+	func set_line(text: String) -> void:
+		line_label.text = DeepUi.phone_words(text)
+		_line.visible = not text.is_empty()
+		update_minimum_size()
+		queue_sort()
+
+	func set_aside(value: String, words: String = "", glyph: String = "") -> void:
+		## The ink box at the banner's right end: a number in the tone's light ("+21") and its word
+		## ("PYRITE"), a mark before the number when given.
+		_aside.visible = not value.is_empty()
+		_aside_value.text = value
+		_aside_words.text = words
+		_aside_words.visible = not words.is_empty()
+		if _aside_mark != null:
+			_aside_mark.queue_free()
+			_aside_mark = null
+		if not glyph.is_empty():
+			_aside_mark = DeepUi.icon(_aside_row, glyph, DeepUi.glyph_px(26, 0), _family.hl)
+			_aside_row.move_child(_aside_mark, 0)
+
+	func slam(delay: float = 0.0) -> void:
+		## Arrives: slides in from the left as it fades in, and its badge pops as it lands.
+		if DeepUi.headless():
+			return
+		modulate.a = 0.0
+		_set_offset(-DeepUi.pt(36) if DeepUi.phone else -70.0)
+		var tween := create_tween()
+		if delay > 0.0:
+			tween.tween_interval(delay)
+		tween.tween_method(_set_offset, _offset, 0.0, 0.36).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tween.parallel().tween_property(self, "modulate:a", 1.0, 0.2)
+		tween.tween_callback(func() -> void: DeepUi.pulse(_badge, 1.14, 0.3))
+
+	func _set_offset(value: float) -> void:
+		_offset = value
+		queue_sort()
+
+	func _strip_height() -> float:
+		return _strip.get_combined_minimum_size().y
+
+	func _get_minimum_size() -> Vector2:
+		if _strip == null:
+			return Vector2.ZERO
+		var strip: Vector2 = _strip.get_combined_minimum_size()
+		var edge: float = maxf(_edge, strip.y * 1.1)
+		var over: float = maxf(0.0, (edge - strip.y) * 0.5)
+		var wide: float = strip.x + edge * 0.5
+		var tall: float = strip.y + over * 2.0
+		if _line.visible:
+			var line: Vector2 = _line.get_combined_minimum_size()
+			wide = maxf(wide, line.x + edge * 0.5)
+			tall = strip.y + over + DeepUi.gap_px(8) + line.y
+		return Vector2(wide, tall)
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_SORT_CHILDREN and _strip != null:
+			var strip: Vector2 = _strip.get_combined_minimum_size()
+			var edge: float = maxf(_edge, strip.y * 1.1)
+			var over: float = maxf(0.0, (edge - strip.y) * 0.5)
+			fit_child_in_rect(_badge, Rect2(Vector2(_offset, 0.0), Vector2(edge, edge)))
+			fit_child_in_rect(_strip, Rect2(Vector2(edge * 0.5 + _offset, over), Vector2(maxf(strip.x, size.x - edge * 0.5), strip.y)))
+			if _line.visible:
+				var line: Vector2 = _line.get_combined_minimum_size()
+				var mid: float = edge * 0.5 + (size.x - edge * 0.5) * 0.5
+				fit_child_in_rect(_line, Rect2(Vector2(mid - line.x * 0.5 + _offset * 0.6, over + strip.y + DeepUi.gap_px(8)), line))
+
+static func banner(parent: Node, text: String, tone: Variant = "gold", glyph: String = "", line: String = "") -> Banner:
+	## The banner for a moment (Banner). Call `slam()` on it to bring it in.
+	var b := Banner.new(text, tone, glyph, line)
+	parent.add_child(b)
+	return b
+
+# --- the signpost ----------------------------------------------------------------------------------
+
+class Signpost extends Container:
+	## A signpost in a room (landing.png's ways down, the lift and the well; merchant.png's Scales
+	## and Lens): a block of its tone with halftone dots and its mark, an ink plate with a kicker
+	## and a name (and an aside, a price), a hard edge of its tone along its right and foot, and a
+	## pointer at the thing it names ("down", "up", "left", "right" or ""). Pressable: its face
+	## lifts under the pointer while the control stays put.
+	signal pressed
+	var kicker_label: Label
+	var name_label: Label
+	var aside_row: HBoxContainer
+	var point: String = "down"
+	var disabled: bool = false:
+		set(value):
+			disabled = value
+			_take_input()
+			modulate = Color(1, 1, 1, 0.6) if value else Color.WHITE
+			queue_redraw()
+	var _family: Dictionary = {}
+	var _face: HBoxContainer
+	var _block: PanelContainer
+	var _plate: PanelContainer
+	var _lift: float = 0.0
+	var _hover: bool = false
+	var _down: bool = false
+	var _key_focus: bool = false
+	var _callback: Callable
+	var _tween: Tween = null
+
+	func _init(tone: Variant = "gold", glyph: String = "", kicker: String = "", title: String = "", callback: Callable = Callable(), point_to: String = "down") -> void:
+		_callback = callback
+		point = point_to
+		_family = DeepUi.family(tone)
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		_face = HBoxContainer.new()
+		_face.name = "Face"
+		_face.add_theme_constant_override("separation", 0)
+		_face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_face)
+		_block = PanelContainer.new()
+		_block.name = "Block"
+		_block.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var block_style := DeepUi.poster_box(_family.field, Color(0, 0, 0, 0), 0.0, 0.0, 0.0)
+		block_style.dots = true
+		block_style.content_margin_left = DeepUi.gap_px(14)
+		block_style.content_margin_right = DeepUi.gap_px(14)
+		_block.add_theme_stylebox_override("panel", block_style)
+		_face.add_child(_block)
+		var mark := DeepUi.icon(_block, glyph, DeepUi.glyph_px(24, 4), _family.ink)
+		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mark.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_plate = PanelContainer.new()
+		_plate.name = "Plate"
+		_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var plate_style := DeepUi.poster_box(DeepUi.INK, Color(0, 0, 0, 0), 0.0, 0.0, 0.0)
+		plate_style.content_margin_left = DeepUi.gap_px(16)
+		plate_style.content_margin_right = DeepUi.gap_px(20)
+		plate_style.content_margin_top = DeepUi.gap_px(8)
+		plate_style.content_margin_bottom = DeepUi.gap_px(9)
+		_plate.add_theme_stylebox_override("panel", plate_style)
+		_face.add_child(_plate)
+		var words := DeepUi.vbox(_plate, 0)
+		words.alignment = BoxContainer.ALIGNMENT_CENTER
+		kicker_label = DeepUi.small_label(words, kicker, DeepUi.PAPER, Color(0, 0, 0, 0), 12)
+		kicker_label.name = "Kicker"
+		kicker_label.visible = not kicker.is_empty()
+		var line := DeepUi.hbox(words, DeepUi.gap_px(12))
+		name_label = DeepUi.label(line, title, 26, DeepUi.PAPER)
+		name_label.name = "Name"
+		name_label.add_theme_font_override("font", DeepUi.display_font())
+		if not DeepUi.headless():
+			name_label.material = DeepUi.lean_material()
+		aside_row = DeepUi.hbox(line, DeepUi.gap_px(4))
+		aside_row.name = "Aside"
+		aside_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_take_input()
+		mouse_entered.connect(func() -> void:
+			_hover = true
+			if _pressable():
+				DeepAudio.play("ui_hover", {"volume": 0.5, "gap": 0.07})
+			_relift())
+		mouse_exited.connect(func() -> void:
+			_hover = false
+			_down = false
+			_relift())
+		focus_entered.connect(func() -> void:
+			_key_focus = not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+			_relift())
+		focus_exited.connect(func() -> void:
+			_key_focus = false
+			_relift())
+
+	func set_aside(value: String, glyph: String = "coin") -> void:
+		## A price after the name ("◎ 25"), in gold.
+		for child in aside_row.get_children():
+			child.queue_free()
+		if value.is_empty():
+			return
+		if not glyph.is_empty():
+			DeepUi.icon(aside_row, glyph, DeepUi.glyph_px(15, 2), DeepUi.GOLD_HI).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		DeepUi.label(aside_row, value, 18, DeepUi.GOLD_HI).add_theme_font_override("font", DeepUi.bold_font())
+
+	func _pressable() -> bool:
+		return not disabled and _callback.is_valid()
+
+	func _take_input() -> void:
+		focus_mode = Control.FOCUS_ALL if _pressable() else Control.FOCUS_NONE
+		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if _pressable() else Control.CURSOR_ARROW
+
+	func _relift() -> void:
+		var target: float = 0.0
+		if _pressable():
+			target = -2.0 if _down else (DeepUi.LIFT + 1.0 if _hover or (_key_focus and has_focus()) else 0.0)
+		queue_redraw()
+		if is_equal_approx(target, _lift):
+			return
+		if _tween != null and _tween.is_valid():
+			_tween.kill()
+		if DeepUi.headless() or not is_inside_tree():
+			_set_lift(target)
+			return
+		_tween = create_tween()
+		_tween.tween_method(_set_lift, _lift, target, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+	func _set_lift(value: float) -> void:
+		_lift = value
+		queue_sort()
+		queue_redraw()
+
+	func _reach() -> Vector2:
+		## Room the pointer takes beside the face, on the side it points to.
+		var tip: float = DeepUi.gap_px(12)
+		match point:
+			"down":
+				return Vector2(0, tip)
+			"right":
+				return Vector2(tip, 0)
+		return Vector2.ZERO
+
+	func _get_minimum_size() -> Vector2:
+		if _face == null:
+			return Vector2.ZERO
+		var face: Vector2 = _face.get_combined_minimum_size()
+		var extra: float = DeepUi.gap_px(12)
+		return face + Vector2(6, 6) + Vector2(extra if point == "right" or point == "left" else 0.0, extra if point == "down" or point == "up" else 0.0)
+
+	func _rest_rect() -> Rect2:
+		## Where the face rests: the pointer's room kept on its side, the hard edge's 6 pixels kept.
+		var face: Vector2 = _face.get_combined_minimum_size()
+		var extra: float = DeepUi.gap_px(12)
+		var sideways: bool = point == "left" or point == "right"
+		var at := Vector2(extra if point == "left" else 0.0, extra if point == "up" else 0.0)
+		return Rect2(at, Vector2(maxf(face.x, size.x - (extra if sideways else 0.0) - 6.0), face.y))
+
+	func _face_rect() -> Rect2:
+		var rest: Rect2 = _rest_rect()
+		return Rect2(rest.position + Vector2(0, -_lift), rest.size)
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_SORT_CHILDREN and _face != null:
+			var r: Rect2 = _face_rect()
+			fit_child_in_rect(_face, r)
+			## The block is square, as tall as the plate.
+			_block.custom_minimum_size.x = r.size.y
+
+	func _draw() -> void:
+		var r: Rect2 = _face_rect()
+		var rest: Rect2 = _rest_rect()
+		## The tone's hard edge stays where the face rests.
+		draw_rect(Rect2(rest.position + Vector2(6, 6), rest.size), _family.lo)
+		var tip: float = DeepUi.gap_px(12)
+		var tone: Color = _family.field
+		var mid := Vector2(rest.position.x + rest.size.x * 0.6, rest.get_center().y)
+		match point:
+			"down":
+				draw_colored_polygon(PackedVector2Array([Vector2(mid.x - tip, rest.end.y + 4), Vector2(mid.x + tip, rest.end.y + 4), Vector2(mid.x, rest.end.y + 4 + tip)]), tone)
+			"up":
+				draw_colored_polygon(PackedVector2Array([Vector2(mid.x - tip, rest.position.y), Vector2(mid.x, rest.position.y - tip), Vector2(mid.x + tip, rest.position.y)]), tone)
+			"right":
+				draw_colored_polygon(PackedVector2Array([Vector2(rest.end.x + 4, mid.y - tip), Vector2(rest.end.x + 4 + tip, mid.y), Vector2(rest.end.x + 4, mid.y + tip)]), tone)
+			"left":
+				draw_colored_polygon(PackedVector2Array([Vector2(rest.position.x, mid.y - tip), Vector2(rest.position.x - tip, mid.y), Vector2(rest.position.x, mid.y + tip)]), tone)
+		if _key_focus and has_focus():
+			draw_rect(r.grow(6.0), DeepUi.PAPER, false, 3.0)
+
+	func _gui_input(event: InputEvent) -> void:
+		if not _pressable():
+			return
+		if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			accept_event()
+			_down = (event as InputEventMouseButton).pressed
+			_relift()
+			if not (event as InputEventMouseButton).pressed and Rect2(Vector2.ZERO, size).has_point((event as InputEventMouseButton).position):
+				DeepAudio.play("ui_tap")
+				pressed.emit()
+				_callback.call()
+		elif event.is_action_pressed("ui_accept"):
+			accept_event()
+			DeepAudio.play("ui_tap")
+			pressed.emit()
+			_callback.call()
+
+static func signpost(parent: Node, tone: Variant, glyph: String, kicker: String, title: String, callback: Callable = Callable(), point: String = "down") -> Signpost:
+	## A signpost (Signpost): a room's way down, its lift, its well, a stall's Scales or Lens.
+	var s := Signpost.new(tone, glyph, kicker, title, callback, point)
+	parent.add_child(s)
+	return s
+
+# --- the health bar --------------------------------------------------------------------------------
+
+class HealthBar extends Control:
+	## The health bar (KIT.md; the mockups' `bar_vitals`, `ZZ-hbar`): straight, its right end
+	## leaning with its plate ("lean") or its corners cut ("cut"). Health green on the empty track,
+	## coral and throbbing at a quarter or less; poison the hatched violet stretch at the end of the
+	## health it will take; block a thin blue strip riding on top ("ride", full and thicker past full
+	## health) or hatched over the bar's far end ("end", a creature's). A foe's health is coral on
+	## its well. The fill eases to a new value and a pale ghost of what was lost trails it.
+	var foe: bool = false:
+		set(value):
+			foe = value
+			block_style = "end" if value else "ride"
+			queue_redraw()
+	var shape: String = "lean":
+		set(value):
+			shape = value
+			queue_redraw()
+	var block_style: String = "ride"
+	var hp: int = 0
+	var most: int = 1
+	var block: int = 0
+	var poison: int = 0
+	var _shown: float = -1.0
+	var _ghost: float = 0.0
+	var _clock: float = 0.0
+	var _throb: float = 0.0
+
+	func _init(height: float = 14.0) -> void:
+		custom_minimum_size = Vector2(60, height)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_process(false)
+
+	func set_health(new_hp: int, new_most: int, new_block: int = 0, new_poison: int = 0) -> void:
+		most = maxi(1, new_most)
+		var was: float = share()
+		hp = maxi(0, new_hp)
+		block = maxi(0, new_block)
+		poison = maxi(0, new_poison)
+		var now: float = share()
+		if _shown < 0.0 or not is_inside_tree() or DeepUi.headless():
+			_shown = now
+			_ghost = now
+		elif now < was and _ghost < _shown:
+			_ghost = _shown
+		set_process(true)
+		queue_redraw()
+
+	func share() -> float:
+		return clampf(float(hp) / float(maxi(1, most)), 0.0, 1.0)
+
+	func low() -> bool:
+		return share() <= 0.25
+
+	func _process(delta: float) -> void:
+		var target: float = share()
+		var settled := true
+		if not is_equal_approx(_shown, target):
+			_shown = move_toward(_shown, target, maxf(0.4, absf(target - _shown) * 6.0) * delta)
+			settled = false
+		if _ghost > _shown:
+			_clock += delta
+			if _clock > 0.35:
+				_ghost = move_toward(_ghost, _shown, 0.55 * delta)
+			settled = false
+		else:
+			_ghost = _shown
+			_clock = 0.0
+		if low() and hp > 0 and not DeepUi.headless():
+			_throb += delta
+			settled = false
+		queue_redraw()
+		if settled:
+			set_process(false)
+
+	func _span(rect: Rect2, a: float, b: float, lean_px: float, color: Color) -> void:
+		## The stretch of `rect` from share `a` to share `b`, its right end clipped to the bar's lean.
+		if b <= a or rect.size.x <= 0.0 or color.a <= 0.0:
+			return
+		var x0: float = rect.position.x + rect.size.x * a
+		var x1: float = rect.position.x + rect.size.x * b
+		var top_end: float = minf(x1, rect.end.x)
+		var foot_end: float = minf(x1, rect.end.x - lean_px)
+		var foot_start: float = minf(x0, foot_end)
+		if top_end - x0 < 0.3:
+			return
+		draw_colored_polygon(PackedVector2Array([Vector2(x0, rect.position.y), Vector2(top_end, rect.position.y), Vector2(foot_end, rect.end.y),
+			Vector2(foot_start, rect.end.y)]), color)
+
+	func _hatch(rect: Rect2, a: float, b: float, lean_px: float, base: Color, stripe: Color) -> void:
+		## A hatched stretch: `base` with diagonal stripes of `stripe` every 5 pixels, clipped to it.
+		if b <= a:
+			return
+		if base.a > 0.0:
+			_span(rect, a, b, lean_px, base)
+		var x0: float = rect.position.x + rect.size.x * a
+		var x1: float = minf(rect.position.x + rect.size.x * b, rect.end.x)
+		var h: float = rect.size.y
+		var x: float = x0 - h
+		while x < x1:
+			var p := Vector2(x, rect.end.y)
+			var q := Vector2(x + h, rect.position.y)
+			var t0: float = maxf(0.0, (x0 - x) / h)
+			var t1: float = minf(1.0, (x1 - x) / h)
+			if t1 > t0:
+				draw_line(p.lerp(q, t0), p.lerp(q, t1), stripe, 1.6, true)
+			x += 5.0
+
+	func _draw() -> void:
+		var w: float = size.x
+		var h: float = size.y
+		if w < 4.0 or h < 3.0:
+			return
+		var ride: bool = block_style == "ride"
+		var bar := Rect2(Vector2.ZERO, size)
+		var strip_h: float = 0.0
+		if ride:
+			strip_h = maxf(2.0, roundf(h * 0.24))
+			var gap: float = maxf(1.0, roundf(h * 0.07))
+			bar = Rect2(Vector2(0, strip_h + gap), Vector2(w, h - strip_h - gap))
+		var lean_px: float = minf(7.0, bar.size.y * 0.3) if shape == "lean" else 0.0
+		var cut: float = minf(5.0, bar.size.y * 0.25) if shape == "cut" else 0.0
+		var track: Color = DeepUi.HP_WELL if foe else DeepUi.INK
+		if cut > 0.0:
+			var r := bar
+			draw_colored_polygon(PackedVector2Array([Vector2(r.position.x + cut, r.position.y), Vector2(r.end.x - cut, r.position.y), Vector2(r.end.x, r.position.y + cut),
+				Vector2(r.end.x, r.end.y - cut), Vector2(r.end.x - cut, r.end.y), Vector2(r.position.x + cut, r.end.y), Vector2(r.position.x, r.end.y - cut),
+				Vector2(r.position.x, r.position.y + cut)]), track)
+		else:
+			_span(bar, 0.0, 1.0, lean_px, track)
+		var inset: float = 0.0 if foe else clampf(roundf(bar.size.y * 0.14), 1.0, 3.0)
+		if cut > 0.0:
+			inset = maxf(inset, roundf(cut * 0.6))
+		var inner := bar.grow(-inset)
+		var inner_lean: float = lean_px * inner.size.y / maxf(1.0, bar.size.y)
+		if not foe:
+			_span(inner, 0.0, 1.0, inner_lean, DeepUi.HP_TRACK)
+		var tone: Color = DeepUi.CORAL if foe else (DeepUi.DANGER if low() else DeepUi.HP_FILL)
+		if low() and hp > 0 and not foe:
+			## The mockups' throb: down to 72% and back over 3.2 seconds.
+			tone.a = lerpf(1.0, 0.72, 0.5 - 0.5 * cos(_throb * PI / 1.6))
+		if _ghost > _shown:
+			_span(inner, _shown, _ghost, inner_lean, Color(1, 0.92, 0.8, 0.55))
+		if _shown > 0.0:
+			_span(inner, 0.0, _shown, inner_lean, tone)
+		if poison > 0 and _shown > 0.0:
+			var taken: float = minf(float(poison) / float(maxi(1, most)), _shown)
+			_hatch(inner, _shown - taken, _shown, inner_lean, DeepUi.POISON_VIOLET, DeepUi.INK)
+		if block > 0:
+			var share_b: float = float(block) / float(maxi(1, most))
+			if ride:
+				var over: bool = block > most
+				var strip := Rect2(0, 0, w, strip_h)
+				if over:
+					strip = Rect2(0, -strip_h * 0.5, w, strip_h * 1.5)
+				var strip_lean: float = lean_px * strip.size.y / maxf(1.0, bar.size.y)
+				_span(strip, 0.0, minf(1.0, share_b), strip_lean, DeepUi.BLOCK_HI if over else DeepUi.BLOCK)
+				if over:
+					var under := Rect2(strip.position.x, strip.end.y - strip.size.y / 3.0, strip.size.x, strip.size.y / 3.0)
+					_span(under, 0.0, 1.0, strip_lean / 3.0, DeepUi.BLOCK)
+			else:
+				_hatch(inner, maxf(0.0, 1.0 - share_b), 1.0, inner_lean, Color(0, 0, 0, 0), Color(DeepUi.BLOCK, 0.95))
+
+static func health_bar(parent: Node, height: float = 14.0, foe: bool = false, shape: String = "lean") -> HealthBar:
+	## The one health bar (HealthBar) for the dock, the party's tabs, a creature's tag, the target's
+	## panel and the run's strip. `height` is the desk's pixels; the phone draws it half again as tall.
+	var b := HealthBar.new(height * 1.5 if phone else height)
+	b.foe = foe
+	b.shape = shape
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(b)
+	return b
+
+# --- status chips ------------------------------------------------------------------------------------
+
+static func chip_tone(kind: String) -> Color:
+	## A chip's family: what harms coral, what helps green, what lasts the run gold, a creature's
+	## trait violet, block blue, stun yellow.
+	match kind:
+		"harm":
+			return DANGER
+		"help":
+			return GO_HI
+		"run":
+			return GOLD_HI
+		"trait":
+			return TRAIT
+		"block":
+			return BLOCK
+		"stun":
+			return STUN
+	return MUTED
+
+static func chip_ink(tone: Color) -> Color:
+	## What is written on a chip of `tone`: ink on anything but the darkest.
+	return INK if tone.get_luminance() > 0.28 else PAPER
+
+static func chip_style(tone: Color, pad_x: float = 8.0, pad_y: float = 2.0) -> PosterBox:
+	## A status chip's plate (the mockups' `ZZ-chip`): flat in its tone, leaning 5 pixel ends, no outline.
+	var box := poster_box(tone, Color(0, 0, 0, 0), 0.0, 5.0, 0.0)
+	box.content_margin_left = gap_px(pad_x)
+	box.content_margin_right = gap_px(pad_x + 2.0)
+	box.content_margin_top = pad_y
+	box.content_margin_bottom = pad_y
+	return box
+
+static func draw_turns(item: CanvasItem, rect: Rect2, left: int, tone: Color, most: int = 5) -> void:
+	## The turns an effect has left, under (or over) its chip: one small leaning segment a turn,
+	## at most `most` of them (the chip's number says the rest), centred in `rect`. An effect with
+	## no clock (`left` < 0) wears a ghost bar, so chips with and without one share a baseline.
+	if left == 0 or rect.size.x < 2.0 or rect.size.y < 1.0:
+		return
+	if left < 0:
+		item.draw_rect(Rect2(rect.position.x, rect.position.y + rect.size.y * 0.25, rect.size.x, maxf(1.0, rect.size.y * 0.5)), Color(INK, 0.35))
+		return
+	var count: int = mini(left, maxi(1, most))
+	var gap: float = maxf(1.0, roundf(rect.size.y * 0.5))
+	var seg: float = minf(rect.size.y * 2.25, (rect.size.x - gap * float(count - 1)) / float(count))
+	var total: float = seg * float(count) + gap * float(count - 1)
+	var x: float = rect.position.x + (rect.size.x - total) * 0.5
+	var tilt: float = minf(rect.size.y * 0.75, seg * 0.3)
+	for i in range(count):
+		item.draw_colored_polygon(PackedVector2Array([Vector2(x + tilt, rect.position.y), Vector2(x + seg, rect.position.y),
+			Vector2(x + seg - tilt, rect.end.y), Vector2(x, rect.end.y)]), tone)
+		x += seg + gap
+
+class TurnsBar extends Control:
+	var left: int = -1
+	var tone: Color = Color.WHITE
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		DeepUi.draw_turns(self, Rect2(Vector2.ZERO, size), left, tone)
+
+static func status_chip(parent: Node, glyph: String, value: String, tone: Color, turns: int = -1, up: bool = false, line: String = "") -> Control:
+	## A whole status chip for any screen but the fight's own rows (view/battle/effect_chips.gd
+	## draws those with chip_style and draw_turns): the plate, its mark and number in ink, the
+	## turns bar under it (over it when `up`). `line` is said on hover and on a hold.
+	var holder := VBoxContainer.new()
+	holder.name = "StatusChip"
+	holder.add_theme_constant_override("separation", 3)
+	holder.mouse_filter = Control.MOUSE_FILTER_PASS
+	parent.add_child(holder)
+	var plate_box := PanelContainer.new()
+	plate_box.name = "Plate"
+	plate_box.add_theme_stylebox_override("panel", chip_style(tone))
+	plate_box.mouse_filter = Control.MOUSE_FILTER_PASS
+	holder.add_child(plate_box)
+	var ink: Color = chip_ink(tone)
+	var row := hbox(plate_box, gap_px(5))
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	icon(row, glyph, glyph_px(15, 0), ink).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if not value.is_empty():
+		var number := label(row, value, 15, ink)
+		number.name = "Value"
+		number.add_theme_font_override("font", bold_font())
+	var bar := TurnsBar.new()
+	bar.left = turns
+	bar.tone = tone
+	bar.custom_minimum_size = Vector2(0, pt(3) if phone else 4.0)
+	holder.add_child(bar)
+	if up:
+		holder.move_child(bar, 0)
+	if not line.is_empty():
+		plate_box.focus_mode = Control.FOCUS_ALL
+		var title: String = value
+		load("res://view/ui/tips.gd").attach(plate_box, func() -> Control: return load("res://view/ui/plates.gd").words(title, line, "", tone))
+		if phone:
+			reach(plate_box, Vector2(pt(4), pt(8)))
+	return holder
+
+# --- Poster motion -----------------------------------------------------------------------------------
+
+static func slam(control: Control, delay: float = 0.0, from: float = -70.0, seconds: float = 0.36) -> void:
+	## Slides in from `from` pixels to the left as it fades in (the mockups' slam): a banner, a big
+	## name, a title strip. A control in a container is put back where its container says at the end.
+	if headless() or control == null or not is_instance_valid(control):
+		return
+	if control is Banner:
+		(control as Banner).slam(delay)
+		return
+	control.modulate.a = 0.0
+	var home: Array = [Vector2.ZERO]
+	var tween := control.create_tween()
+	if delay > 0.0:
+		tween.tween_interval(delay)
+	tween.tween_callback(func() -> void: home[0] = control.position)
+	tween.tween_method(func(t: float) -> void:
+		control.position.x = (home[0] as Vector2).x + from * (1.0 - t)
+		control.modulate.a = minf(1.0, t * 1.6), 0.0, 1.0, seconds).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_callback(func() -> void:
+		control.position.x = (home[0] as Vector2).x
+		control.modulate.a = 1.0
+		if control.get_parent() is Container:
+			(control.get_parent() as Container).queue_sort())
+
+class Wipe extends Control:
+	var tone: Color = Color.WHITE
+	var progress: float = 0.0
+	func _draw() -> void:
+		## 0 to 0.45: a flat sweep grows from the left to the whole; then its left edge runs off right.
+		var lead: float = minf(1.0, progress / 0.45)
+		var tail: float = 0.0 if progress < 0.45 else (progress - 0.45) / 0.55
+		draw_rect(Rect2(size.x * tail, 0, size.x * (lead - tail), size.y), tone)
+
+static func wipe(over: Control, tone: Color, seconds: float = 0.5) -> void:
+	## A flat sweep of `tone` across `over`, left to right and gone: a field re-inking to a new color.
+	if headless() or over == null or not over.is_inside_tree():
+		return
+	var sweep := Wipe.new()
+	sweep.tone = tone
+	sweep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sweep.top_level = true
+	over.add_child(sweep)
+	sweep.global_position = over.global_position
+	sweep.size = over.size
+	var tween := sweep.create_tween()
+	tween.tween_method(func(t: float) -> void:
+		sweep.progress = t
+		sweep.queue_redraw(), 0.0, 1.0, seconds).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	tween.tween_callback(sweep.queue_free)

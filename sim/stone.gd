@@ -1020,7 +1020,8 @@ static func total_amount(evaluation: Dictionary, kinds: Array = ["damage", "bloc
 	var total: int = 0
 	for effect in evaluation.get("effects", []):
 		if str(effect.kind) in kinds and not effect.has("of_target"):
-			total += int(effect.amount) * maxi(1, int(effect.get("repeat", 1)))
+			## A Barrage's hits each count for what they land (`DeepRules.effect_total`).
+			total += DeepRules.effect_total(effect)
 	return total
 
 static func sealed(stone: Dictionary) -> Dictionary:

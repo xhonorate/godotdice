@@ -183,6 +183,16 @@ func _test_sockets() -> void:
 	check(DeepProfile.set_rail(opals, "ARDOR", 5, "ECHO") != "" and DeepProfile.set_rail(opals, "ARDOR", 4, "DOUBLET") == "" and opals.characters.ARDOR.rail[3] == null, "the opal set moves socket, but none joins it")
 	opals.characters.ARDOR.rail = [null, null, null, "ECHO", "DOUBLET", "MATRIX"]
 	check(DeepProfile.tidy(opals) and opals.characters.ARDOR.rail == [null, null, null, "ECHO", null, null], "an old save with three opals keeps the first: %s" % str(opals.characters.ARDOR.rail))
+	## A Transcendent counts as an opal here (owner, December 1, 2026): one of either a loadout.
+	DeepProfile.keep(opals, stone("GEMINI", 3, 2, 3, "gemini_t"))
+	DeepProfile.keep(opals, stone("ZENITH", 3, 2, 3, "zenith_t"))
+	var beside_opal: String = DeepProfile.set_rail(opals, "ARDOR", 0, "GEMINI")
+	check(beside_opal.contains("only one opal or Transcendent") and opals.characters.ARDOR.rail[0] == null, "a Transcendent is refused beside an opal: %s" % beside_opal)
+	opals.characters.ARDOR.rail = [null, null, null, null, null, null]
+	check(DeepProfile.set_rail(opals, "ARDOR", 0, "GEMINI") == "", "a Transcendent goes in alone")
+	check(DeepProfile.set_rail(opals, "ARDOR", 3, "ECHO") != "" and DeepProfile.set_rail(opals, "ARDOR", 4, "ZENITH") != "", "an opal or a second Transcendent is refused beside one")
+	opals.characters.ARDOR.rail = ["GEMINI", null, null, "ECHO", "ZENITH", null]
+	check(DeepProfile.tidy(opals) and opals.characters.ARDOR.rail == ["GEMINI", null, null, null, null, null], "an old save with a Transcendent and an opal keeps the first: %s" % str(opals.characters.ARDOR.rail))
 
 # --- the way down -----------------------------------------------------------------------------
 

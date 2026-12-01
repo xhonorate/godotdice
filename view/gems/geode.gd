@@ -71,7 +71,7 @@ var _swirl: Swirl
 var _view: Control
 var _lamp: TextureRect
 var _card: PanelContainer
-var _card_style: StyleBoxFlat
+var _card_style: StyleBox
 var _sheet: Control
 ## The phone's: the column it all stands in, the sheet's scroll and the foot under the card.
 var _column: VBoxContainer
@@ -182,9 +182,8 @@ func build(kind: String, shelf_geode: Dictionary, inputs: Array, made: Dictionar
 	var titles: Dictionary = {"geode": geode_name(geode), "contract": "The contract", "twin": "Two of a kind"}
 	var subtitles: Dictionary = {"geode": "Strike it. Three blows open it.", "contract": "Five stones go in; one comes out.",
 		"twin": "Two stones go into the fire. One comes out, with the best of both."}
-	_title = DeepUi.title(column, str(opts.get("title", titles.get(mode, "The contract"))), 32 if DeepUi.phone else 40, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_CENTER)
-	_title.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	_title.add_theme_constant_override("outline_size", 10)
+	## The moment's banner: a Facet name in paper over a hard shadow of the rock's color.
+	_title = DeepUi.facet_name(column, str(opts.get("title", titles.get(mode, "The contract"))), 32 if DeepUi.phone else 40, DeepUi.PAPER, _tone.darkened(0.2), HORIZONTAL_ALIGNMENT_CENTER)
 	_subtitle = DeepUi.label(column, str(opts.get("subtitle", subtitles.get(mode, ""))), 12 if DeepUi.phone else 16, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	var row := DeepUi.hbox(column, int(DeepUi.pt(10)) if DeepUi.phone else 26)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -218,11 +217,11 @@ func build(kind: String, shelf_geode: Dictionary, inputs: Array, made: Dictionar
 		_carat_label = Label.new()
 		_carat_label.text = "%d ct" % _carat_from
 		_carat_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_carat_label.add_theme_font_override("font", DeepUi.bold_font())
+		## A big number: the display face, leaning, over a hard ink shadow.
+		_carat_label.add_theme_font_override("font", DeepUi.display_font())
 		DeepUi.set_text_size(_carat_label, 34)
 		_carat_label.add_theme_color_override("font_color", DeepUi.PAPER)
-		_carat_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-		_carat_label.add_theme_constant_override("outline_size", 8)
+		DeepUi.name_look(_carat_label, 34, DeepUi.INK)
 		_carat_label.anchor_left = 0.5
 		_carat_label.anchor_right = 0.5
 		_carat_label.anchor_top = 0.5
@@ -254,9 +253,10 @@ func build(kind: String, shelf_geode: Dictionary, inputs: Array, made: Dictionar
 	_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	## The card the stone is read out on, beside it once it is out.
 	_card = PanelContainer.new()
-	_card_style = DeepUi.raised(Color(0.045, 0.055, 0.09, 0.97), Color(_tier_tone, 0.7), 16, int(DeepUi.pt(8)) if DeepUi.phone else 18, 0.6)
-	_card_style.set_border_width_all(2)
+	## A leaning slate sheet under a bar of the grade's color, as the loupe's is (Appraisal.sheet_back).
+	_card_style = Appraisal.sheet_style()
 	_card.add_theme_stylebox_override("panel", _card_style)
+	Appraisal.sheet_back(_card, _tier_tone)
 	## Unseen until the stone is read, and the rock is drawn over where it will stand (see
 	## `_centring`), so until then it lets every click through to the rock.
 	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -537,7 +537,7 @@ func _grade() -> void:
 	## The grade, called in its color.
 	var grade: Dictionary = DeepStone.grade(stone)
 	_title.text = DeepStone.name(stone)
-	_title.add_theme_color_override("font_color", _tier_tone.lightened(0.2))
+	_title.add_theme_color_override("font_shadow_color", _tier_tone.darkened(0.2))
 	DeepUi.pulse(_title, 1.25, 0.5)
 	_subtitle.text = "%s · %d" % [str(DeepStone.TIER_NAMES.get(str(grade.tier), grade.tier)), int(grade.score)]
 	_subtitle.add_theme_color_override("font_color", _tier_tone)
@@ -620,7 +620,7 @@ func finish() -> void:
 		DeepAudio.reveal_stone(stone)
 	var grade: Dictionary = DeepStone.grade(stone)
 	_title.text = DeepStone.name(stone)
-	_title.add_theme_color_override("font_color", _tier_tone.lightened(0.2))
+	_title.add_theme_color_override("font_shadow_color", _tier_tone.darkened(0.2))
 	_subtitle.text = "%s · %d" % [str(DeepStone.TIER_NAMES.get(str(grade.tier), grade.tier)), int(grade.score)]
 	_subtitle.add_theme_color_override("font_color", _tier_tone)
 	_card.mouse_filter = Control.MOUSE_FILTER_STOP

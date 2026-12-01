@@ -37,6 +37,8 @@ const BestiaryPage = preload("res://view/home/bestiary_page.gd")
 const Homecoming = preload("res://view/home/homecoming.gd")
 const Inspector = preload("res://view/inspect/inspector.gd")
 const Swipe = preload("res://view/ui/swipe.gd")
+const ShellRail = preload("res://view/home/shell_rail.gd")
+const CaveBackdrop = preload("res://view/home/cave_backdrop.gd")
 
 signal depart_requested(seed: int)
 signal member_changed(fields: Dictionary)
@@ -59,8 +61,18 @@ signal daily_chosen(date: String)
 signal hazard_chosen(tier: int)
 
 ## The tabs, in order: key, word, mark. The number keys open them.
-const TABS: Array = [["descend", "Descend", "descend"], ["delvers", "Delvers", "person"], ["vault", "Vault", "chest"], ["market", "Market", "geode"],
+const TABS: Array = [["descend", "Descend", "descend"], ["delvers", "Delvers", "person"], ["vault", "Vault", "gem"], ["market", "Market", "geode"],
 	["bestiary", "Bestiary", "book"]]
+## The rhythm of a page's color panel on the desk, in the panel's own coordinates (SHELL.md): the
+## content row and the ink card between the title strip and the actions.
+const PANEL_BODY := Rect2(26, 332, 644, 300)
+const PANEL_CARD := Rect2(26, 650, 644, 106)
+## The desk's panel: from the rail's edge, this wide unless a page asks otherwise; its content box.
+const PANEL_X0: float = 120.0
+const PANEL_WIDTH: float = 692.0
+const PANEL_NAME_AT := Vector2(26, 100)
+const PANEL_STRIP_AT := Vector2(48, 262)
+const PANEL_ACTS_AT := Vector2(26, 776)
 const color_ORDER: Array = ["RED", "BLUE", "GREEN", "VIOLET", "GOLD", "WHITE", "OPAL"]
 ## The word on a socket the delver has not opened, so the loadout does not fill it.
 ## Broken into lines by hand: an engine tooltip never wraps, and one line ran across the screen.
@@ -87,10 +99,28 @@ var settings: Dictionary = {}
 ## The Steam lobby's ID while hosting over Steam.
 var invite_code: String = ""
 var tab: String = "descend"
-var _bar: HBoxContainer
+## The shell: on the desk `_bar` holds the menu (column or rail), the gold and the seats; on the
+## phone it is an empty stand-in and the rail is `_rail_box`.
+var _bar: Control
 var _body: Control
 var _overlay: Control
-var _backdrop: Control
+## The K1 cave under the field, and (desk) the ink and paper edges of the menu and the work area.
+var _cave: Control = null
+var _frame: ShellRail.Frame = null
+## The two areas a page asked for this drawing (`areas`), their boxes, and the old one-box holder.
+var _split: bool = false
+var _panel: Control = null
+var _work: Control = null
+var _panel_box: Rect2 = Rect2()
+var _work_box: Rect2 = Rect2()
+var _content_holder: Control = null
+## The field's color now, and the last one each place was drawn in (a change re-inks with a wipe).
+var _tone_now: Color = Color(0, 0, 0, 0)
+var _tone_drawn: Dictionary = {}
+## Whether the menu stood as Home's wide column at the last drawing (the narrowing plays on a change).
+var _menu_wide: Variant = null
+## The page scripts' own status lines (`place_status`), found once per script.
+var _status_of: Dictionary = {}
 var _fresh: bool = true
 var _shown_tab: String = ""
 var _headless: bool = false
@@ -173,32 +203,35 @@ var _kept: Dictionary = {}
 func _ready() -> void:
 	_headless = DisplayServer.get_name() == "headless"
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_backdrop = Backdrop.new()
-	add_child(_backdrop)
-	_backdrop.show_biome(DeepContent.starter_mine(), 1)
+	## The Poster shell (November 27, 2026): ink under everything, the K1 cave under a page's
+	## color field, the menu's ink and paper edges over it (desk), the page, then the menu itself,
+	## the gold and the seats, and the popovers over all of it.
+	var ground := ColorRect.new()
+	ground.name = "Ground"
+	ground.color = DeepUi.INK
+	ground.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ground.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(ground)
+	_cave = CaveBackdrop.new()
+	_cave.name = "Cave"
+	_cave.visible = false
+	add_child(_cave)
 	if DeepUi.phone:
 		_ready_phone()
 		return
-	var column := VBoxContainer.new()
-	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	column.add_theme_constant_override("separation", 0)
-	add_child(column)
-	var head := PanelContainer.new()
-	var style := DeepUi.flat(Color(DeepUi.INK, 0.97), Color(0, 0, 0, 0), 0, 10)
-	style.border_width_bottom = 1
-	style.border_color = Color(DeepUi.ACCENT_DIM, 0.6)
-	style.content_margin_left = 22
-	style.content_margin_right = 22
-	style.shadow_color = Color(0, 0, 0, 0.5)
-	style.shadow_size = 8
-	head.add_theme_stylebox_override("panel", style)
-	column.add_child(head)
-	_bar = DeepUi.hbox(head, 10)
-	_bar.custom_minimum_size.y = 46
+	_frame = ShellRail.Frame.new()
+	_frame.name = "Frame"
+	add_child(_frame)
 	_body = Control.new()
-	_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_body.name = "Body"
+	_body.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.add_child(_body)
+	add_child(_body)
+	_bar = Control.new()
+	_bar.name = "Shell"
+	_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_bar)
 	_watch_swipes()
 	## Popovers (the party, a showcase, a Geode's odds) sit over everything on this layer.
 	_overlay = Control.new()
@@ -206,13 +239,18 @@ func _ready() -> void:
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay.z_index = 30
 	add_child(_overlay)
-	## The build, faint in the corner, inside the body's margin so it never sits on a page.
-	## tools/release/deploy.ps1 stamps it into the project settings on every release.
-	var version := DeepUi.label(self, "v" + str(ProjectSettings.get_setting("application/config/version", "0.0.0")), 11, Color(DeepUi.MUTED, 0.45))
-	version.name = "Version"
-	version.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 4)
-	version.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	version.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	## A window of another shape lays the shell out again (the gold and seats keep to the right).
+	resized.connect(func() -> void:
+		if not _headless and is_visible_in_tree() and not _relayout_queued:
+			_relayout_queued = true
+			_relayout.call_deferred())
+
+var _relayout_queued: bool = false
+
+func _relayout() -> void:
+	_relayout_queued = false
+	if is_visible_in_tree():
+		_render()
 
 func _ready_phone() -> void:
 	## The phone's workshop (docs/PHONE_UI.md, board sys-nav): the places down a rail at the
@@ -223,23 +261,25 @@ func _ready_phone() -> void:
 	add_child(row)
 	var rail := PanelContainer.new()
 	rail.name = "Rail"
+	## The Facet look: an ink rail, opaque, with a hard bar of the open place's color down its
+	## page side (`_draw_rail`).
+	## The Poster look: ink, with the desk rail's paper edge down its page side.
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(DeepUi.INK, 0.97)
-	style.border_color = DeepUi.LEDGER_LINE
-	style.border_width_right = int(DeepUi.pt(1))
+	style.bg_color = DeepUi.INK
+	style.border_color = DeepUi.PAPER
+	style.border_width_right = int(DeepUi.pt(2.5))
 	style.content_margin_left = DeepUi.safe_left + DeepUi.pt(4)
 	style.content_margin_right = DeepUi.pt(4)
 	style.content_margin_top = DeepUi.pt(5)
 	style.content_margin_bottom = DeepUi.safe_bottom + DeepUi.pt(4)
-	style.shadow_color = Color(0, 0, 0, 0.5)
-	style.shadow_size = 8
+	_head_style = style
 	rail.add_theme_stylebox_override("panel", style)
 	rail.custom_minimum_size.x = DeepUi.safe_left + DeepUi.pt(72)
 	rail.mouse_filter = Control.MOUSE_FILTER_STOP
 	row.add_child(rail)
 	_rail_box = DeepUi.vbox(rail, int(DeepUi.pt(2)))
-	## `_bar` is what the frame is drawn into: on the phone it lies inside the rail.
-	_bar = HBoxContainer.new()
+	## `_bar` is the desk's shell; on the phone an empty stand-in (the rail is `_rail_box`).
+	_bar = Control.new()
 	_bar.visible = false
 	add_child(_bar)
 	_body = Control.new()
@@ -266,6 +306,8 @@ func _watch_swipes() -> void:
 
 ## The phone's rail of places (`_ready_phone`), drawn by `_draw_rail`.
 var _rail_box: VBoxContainer = null
+## The bar's plate (the desk's top bar, the phone's rail): its hard edge takes the open page's color.
+var _head_style: StyleBoxFlat = null
 
 func _draw_rail() -> void:
 	## Gold at the top; the five places, each a mark over its word, the open one lit; the party
@@ -277,6 +319,11 @@ func _draw_rail() -> void:
 	purse.name = "Purse"
 	purse.alignment = BoxContainer.ALIGNMENT_CENTER
 	purse.custom_minimum_size.y = DeepUi.pt(28)
+	## The purse's number in the display face, as the desk's strip sets it.
+	var purse_value: Node = purse.get_node_or_null("Value")
+	if purse_value is Label:
+		(purse_value as Label).add_theme_font_override("font", DeepUi.display_font())
+		DeepUi.set_text_size(purse_value as Label, 15)
 	_gold_purse(purse)
 	if homecoming():
 		var history: Array = profile.get("history", [])
@@ -294,7 +341,7 @@ func _draw_rail() -> void:
 	for index in range(TABS.size()):
 		var entry: Array = TABS[index]
 		var key: String = str(entry[0])
-		var place := _rail_button(str(entry[2]), str(entry[1]), key == tab, func() -> void: open(key))
+		var place := _rail_button(str(entry[2]), str(entry[1]), key == tab, func() -> void: open(key), 42.0 * DeepUi.PT, HomeParts.page_tone(key))
 		place.name = "Tab_" + key
 		var pip: Array = tab_pip(key)
 		if not pip.is_empty():
@@ -319,27 +366,34 @@ func _draw_rail() -> void:
 	if int(profile.get("records", {}).get("best", {}).get("score", -1)) > int(profile.get("best_seen", -1)) and not profile.get("records", {}).get("best", {}).is_empty():
 		HomeParts.pin(you, 0, PIP_NEW, true)
 
-func _rail_button(glyph: String, words: String, on: bool, callback: Callable, tall: float = 42.0 * DeepUi.PT) -> PanelContainer:
-	## A place on the phone's rail: its mark over its word, 42 points tall (40 at the foot); the
-	## open one lit, with a bar of gold down its left edge. A tap opens it.
+func _rail_button(glyph: String, words: String, on: bool, callback: Callable, tall: float = 42.0 * DeepUi.PT, page: Color = Color(0, 0, 0, 0)) -> PanelContainer:
+	## A place on the phone's rail: its mark over its word, 42 points tall (40 at the foot). The
+	## open one is a leaning slab of its page's color (`page`; the accent for the party and you)
+	## with ink on it; the rest wear their page's color on their mark alone. A tap opens it.
+	var paged: bool = page.a > 0.0
+	var field: Color = page if paged else DeepUi.ACCENT
 	var place := PanelContainer.new()
 	place.mouse_filter = Control.MOUSE_FILTER_STOP
 	place.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	place.custom_minimum_size = Vector2(DeepUi.pt(64), tall)
 	var rest := StyleBoxFlat.new()
-	rest.bg_color = Color("1b2034") if on else Color(0, 0, 0, 0)
-	rest.set_corner_radius_all(int(DeepUi.pt(4)))
-	rest.border_color = DeepUi.ACCENT
-	rest.border_width_left = int(DeepUi.pt(1.5)) if on else 0
+	rest.bg_color = field if on else Color(0, 0, 0, 0)
+	rest.set_corner_radius_all(0)
+	rest.anti_aliasing = true
+	if on:
+		rest.skew = Vector2(0.07, 0.0)
+		rest.shadow_color = Color(DeepUi.LEDGER_SHADOW, 0.8)
+		rest.shadow_size = 1
+		rest.shadow_offset = Vector2(DeepUi.pt(1.5), DeepUi.pt(1.5))
 	rest.content_margin_top = DeepUi.pt(3)
 	rest.content_margin_bottom = DeepUi.pt(3)
 	place.add_theme_stylebox_override("panel", rest)
 	var column := DeepUi.vbox(place, 0)
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var tone: Color = DeepUi.ACCENT_HI if on else DeepUi.MUTED
+	var tone: Color = DeepUi.on_field(field) if on else DeepUi.MUTED
 	if not glyph.is_empty():
-		var mark := DeepUi.icon(column, glyph, DeepUi.pt(19), tone)
+		var mark := DeepUi.icon(column, glyph, DeepUi.pt(19), tone if on or not paged else HomeParts.tone_words(field))
 		mark.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	else:
@@ -352,6 +406,10 @@ func _rail_button(glyph: String, words: String, on: bool, callback: Callable, ta
 		place.set_meta("room", room)
 	var said := DeepUi.label(column, words, 11, tone, HORIZONTAL_ALIGNMENT_CENTER)
 	said.add_theme_font_override("font", DeepUi.bold_font())
+	if paged and not on:
+		## The desk rail's key bar: a short bar of the place's color at its left edge.
+		place.draw.connect(func() -> void:
+			place.draw_rect(Rect2(Vector2(0, place.size.y * 0.24), Vector2(DeepUi.pt(2.5), place.size.y * 0.52)), field))
 	place.gui_input.connect(func(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
 			DeepAudio.play("ui_tab")
@@ -448,6 +506,245 @@ func refresh(new_profile: Dictionary, new_lobby: Dictionary, new_status: String,
 func shows_party() -> bool:
 	## Whether the page open draws anything from the lobby.
 	return tab == "descend" and not homecoming()
+
+# --- what a page gets from the shell (docs/POSTER_SHELL.md) ------------------------
+
+func areas(tone: Variant = null, opts: Dictionary = {}) -> Dictionary:
+	## The page's two areas: the color panel for the thing on show (its field and K1 cave drawn
+	## under it in `tone`) and the working area on ink. {panel, work, panel_box, work_box}; the
+	## boxes are in each area's own coordinates. Called again in one drawing, the same two.
+	var color: Color = tone_color(tone)
+	if _split and is_instance_valid(_panel) and is_instance_valid(_work):
+		set_tone(color)
+		return {"panel": _panel, "work": _work, "panel_box": _panel_box, "work_box": _work_box}
+	_split = true
+	if is_instance_valid(_content_holder):
+		_content_holder.visible = false
+	_panel = Control.new()
+	_panel.name = "Panel"
+	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_work = Control.new()
+	_work.name = "Work"
+	_work.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_body.add_child(_panel)
+	_body.add_child(_work)
+	var view: Vector2 = Vector2(maxf(size.x, 1600.0), maxf(size.y, 900.0)) if not DeepUi.phone else size
+	var cave_box: Rect2
+	var field: Rect2
+	if DeepUi.phone:
+		## Beside the rail, full height; the work area to the right safe edge.
+		var rail_w: float = DeepUi.safe_left + DeepUi.pt(72)
+		var panel_w: float = DeepUi.pt(float(opts.get("panel_pt", 280.0)))
+		var gap: float = DeepUi.pt(8) if panel_w > 0.0 else 0.0
+		_panel.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+		_panel.offset_left = 0.0
+		_panel.offset_right = panel_w
+		_work.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_work.offset_left = panel_w + gap
+		_work.offset_right = -DeepUi.safe_right
+		var foot: float = maxf(DeepUi.safe_bottom, DeepUi.pt(8))
+		_panel_box = Rect2(DeepUi.pt(10), DeepUi.pt(10), maxf(0.0, panel_w - DeepUi.pt(20)), view.y - DeepUi.pt(10) - foot)
+		_work_box = Rect2(0.0, DeepUi.pt(8), maxf(0.0, view.x - rail_w - panel_w - gap - DeepUi.safe_right), view.y - DeepUi.pt(8) - foot)
+		cave_box = Rect2(rail_w, 0.0, panel_w, view.y)
+		field = Rect2(Vector2.ZERO, cave_box.size)
+		if panel_w > 0.0:
+			## The panel's paper edge down its right side, leaning as the desk's does.
+			var edge_panel: Control = _panel
+			_panel.draw.connect(func() -> void:
+				var w: float = edge_panel.size.x
+				var h: float = edge_panel.size.y
+				edge_panel.draw_colored_polygon(PackedVector2Array([Vector2(w - DeepUi.pt(3), 0), Vector2(w, 0), Vector2(w - DeepUi.pt(6), h), Vector2(w - DeepUi.pt(9), h)]), DeepUi.PAPER))
+	else:
+		var panel_w: float = float(opts.get("panel_width", PANEL_WIDTH))
+		var work_x: float = PANEL_X0 + panel_w + 16.0
+		_panel.position = Vector2(PANEL_X0, 0)
+		_panel.size = Vector2(panel_w, view.y)
+		_work.position = Vector2(work_x, 0)
+		_work.size = Vector2(view.x - 24.0 - work_x, view.y)
+		_panel_box = Rect2(26, 100, panel_w - 48.0, view.y - 132.0)
+		_work_box = Rect2(0, 86, _work.size.x, view.y - 106.0)
+		## The cave runs under the logo head and past the panel's leaning edge; the frame's ink
+		## covers what lies outside the panel.
+		cave_box = Rect2(100, 0, panel_w + 38.0, view.y)
+		field = Rect2(Vector2(PANEL_X0 - 100.0, 0), Vector2(panel_w, view.y))
+		_frame.panel_x1 = PANEL_X0 + panel_w
+	_lay_field(cave_box, field, color)
+	return {"panel": _panel, "work": _work, "panel_box": _panel_box, "work_box": _work_box}
+
+func home_area(tone: Variant = null) -> Control:
+	## Home's own page (Descend, the desk): the whole screen right of the menu column, on a field
+	## of `tone` with the wide K1 cave. Content keeps right of x 500 (the column's edge leans
+	## from 482 to 458). The old one-box holder is put away.
+	_home_field = true
+	if DeepUi.phone:
+		## The phone keeps its page in `content`, standing on the field right of the rail.
+		var rail_w: float = DeepUi.safe_left + DeepUi.pt(72)
+		_lay_field(Rect2(rail_w, 0, size.x - rail_w, size.y), Rect2(Vector2.ZERO, Vector2(size.x - rail_w, size.y)), tone_color(tone))
+		return _body
+	if is_instance_valid(_content_holder):
+		_content_holder.visible = false
+	var page := Control.new()
+	page.name = "HomePage"
+	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_body.add_child(page)
+	var view: Vector2 = Vector2(maxf(size.x, 1600.0), maxf(size.y, 900.0))
+	_frame.panel_x1 = 0.0
+	_lay_field(Rect2(110, 0, view.x - 110.0, view.y), Rect2(Vector2(350, 0), Vector2(view.x - 460.0, view.y)), tone_color(tone))
+	return page
+
+func _lay_field(cave_box: Rect2, field: Rect2, color: Color) -> void:
+	## The cave over `cave_box` (screen), its sheets laid on `field` (the cave's own coordinates).
+	## The same place drawn again in another color re-inks it with the wipe.
+	var last: Variant = _tone_drawn.get(tab, null)
+	var reink: bool = last is Color and not (last as Color).is_equal_approx(color) and not _fresh and not _headless
+	_tone_drawn[tab] = color
+	_tone_now = color
+	_cave.visible = true
+	_cave.position = cave_box.position
+	_cave.size = cave_box.size
+	_cave.call("carve", field, color, reink)
+	if reink:
+		_wipe(color)
+
+func _wipe(color: Color) -> void:
+	## The kit's flat sweep of the new color across the panel (DeepUi.wipe, once the kit has it).
+	var over: Control = _panel if is_instance_valid(_panel) else null
+	if over == null:
+		return
+	var kit: Script = load("res://view/ui_kit.gd")
+	if kit.get_script_method_list().any(func(m: Dictionary) -> bool: return str(m.get("name", "")) == "wipe"):
+		kit.call("wipe", over, CaveBackdrop.family_of(color).get("hi", color), 0.5)
+
+func set_tone(tone: Variant) -> void:
+	## The panel's field re-inked to `tone` (with the wipe) without drawing the page again.
+	var color: Color = tone_color(tone)
+	if not _cave.visible or color.is_equal_approx(_tone_now):
+		return
+	_tone_drawn[tab] = color
+	_tone_now = color
+	_cave.call("carve", _cave.get("vis"), color, not _headless)
+	_wipe(color)
+
+func tone() -> Color:
+	## The field color now on show.
+	return _tone_now if _tone_now.a > 0.0 else HomeParts.tone_of(self)
+
+func tone_color(tone: Variant) -> Color:
+	## A tone as SHELL.md takes it: null (the place's own), a kit family name, a gem color key, a Color.
+	if tone == null:
+		return HomeParts.tone_of(self)
+	if tone is Color:
+		return tone
+	var key: String = str(tone)
+	if CaveBackdrop.TABLE.has(key.to_lower()):
+		return CaveBackdrop.TABLE[key.to_lower()].field
+	match key.to_lower():
+		"coral": return Color("ff7a6b")
+		"teal": return Color("7fd6cf")
+		"mint": return Color("6fe3b0")
+		"white": return DeepUi.PAPER
+	return DeepUi.color(key)
+
+func panel_name(panel: Control, text: String, size_px: int = 178) -> Label:
+	## THE big name of the thing on show (SHELL.md): paper, leaning, a hard ink shadow. Desk at
+	## (26, 100), shrunk to fit the panel's box down to 120 px, then cut with an ellipsis and the
+	## whole name as its tooltip. Phone at the panel box's top, at the kit's phone size.
+	var room: float = _panel_box.size.x if _panel_box.size.x > 0.0 else panel.size.x - 48.0
+	var px: int = size_px
+	var font: Font = DeepUi.display_font()
+	if not DeepUi.phone:
+		while px > 120 and font.get_string_size(text.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, px).x + px * 0.2 > room:
+			px -= 2
+	var said := DeepUi.facet_name(panel, text, px, DeepUi.PAPER, DeepUi.INK)
+	said.name = "BigName"
+	## Trimmed before it is sized: a label sized first has already grown to its whole text, and
+	## the ellipsis never comes (verify-a, November 30, 2026).
+	said.clip_text = true
+	said.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	said.position = _panel_box.position + (Vector2(0, -px * 0.16) if not DeepUi.phone else Vector2.ZERO)
+	said.size = Vector2(room, 0)
+	if font.get_string_size(text.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, said.get_theme_font_size("font_size")).x > room:
+		said.tooltip_text = text
+		said.mouse_filter = Control.MOUSE_FILTER_PASS
+	if _fresh and not _headless:
+		_slam(said, 0.16)
+	return said
+
+func panel_strip(panel: Control, text: String) -> Control:
+	## The ink title strip under the big name: desk at (48, 262); phone under the name.
+	var strip: Control
+	var kit: Script = load("res://view/ui_kit.gd")
+	if kit.get_script_method_list().any(func(m: Dictionary) -> bool: return str(m.get("name", "")) == "title_strip"):
+		strip = kit.call("title_strip", panel, text, 32)
+	else:
+		strip = DeepUi.facet_strip(panel, text, 28, DeepUi.PAPER, DeepUi.INK)
+		var word: Node = strip.find_child("Word", true, false)
+		if word is Label:
+			(word as Label).add_theme_font_override("font", DeepUi.display_font())
+			(word as Label).material = DeepUi.lean_material() if not _headless else null
+	strip.name = "TitleStrip"
+	if DeepUi.phone:
+		var name_label: Node = panel.get_node_or_null("BigName")
+		var below: float = (name_label as Control).position.y + (name_label as Control).get_combined_minimum_size().y if name_label is Control else _panel_box.position.y
+		strip.position = Vector2(_panel_box.position.x + DeepUi.pt(6), below + DeepUi.pt(2))
+	else:
+		strip.position = PANEL_STRIP_AT
+	if _fresh and not _headless:
+		_slam(strip, 0.22)
+	return strip
+
+func panel_actions(panel: Control) -> HBoxContainer:
+	## The row for the main action and its neighbours: desk at (26, 776), 644 x 84; phone at the
+	## panel box's foot, 44 points tall. The green main action first.
+	var row := HBoxContainer.new()
+	row.name = "Actions"
+	row.add_theme_constant_override("separation", int(DeepUi.pt(8)) if DeepUi.phone else 14)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(row)
+	if DeepUi.phone:
+		row.position = Vector2(_panel_box.position.x, _panel_box.end.y - DeepUi.pt(44))
+		row.size = Vector2(_panel_box.size.x, DeepUi.pt(44))
+	else:
+		row.position = Vector2(PANEL_ACTS_AT.x, _panel_box.end.y - 92.0)
+		row.size = Vector2(_panel_box.size.x, 84)
+	ink_under_go(row)
+	return row
+
+func ink_under_go(row: Container) -> void:
+	## The green action in `row` stands on an ink plate with the field's hard shadow (the Market
+	## mockup's `.qfm-acts`): straight on the field it blends into a green one (the Market, a green
+	## stone in the Vault or the Oven). Drawn by the row, under each go_button in it only (the quiet
+	## keys beside it are ink themselves and keep their own shape on the field); nothing moves. It
+	## keeps clear of the panel's paper edge and of the key beside it (verify-a, November 30, 2026).
+	var shell: Control = self
+	row.draw.connect(func() -> void:
+		## Left, top, right, bottom. Nothing to the right, and a short shadow: the row ends at the
+		## panel's leaning paper edge, which the plate must not cross.
+		var grow: Vector4 = Vector4(DeepUi.pt(5), DeepUi.pt(5), 0.0, DeepUi.pt(5)) if DeepUi.phone else Vector4(14, 10, 0, 10)
+		for child in row.get_children():
+			if not (child is Control and (child as Control).visible and bool(child.get_meta(&"go", false))):
+				continue
+			var at: Rect2 = (child as Control).get_rect()
+			var plate: StyleBox = DeepUi.plate_style(shell.call("tone"), 0.0, DeepUi.pt(3) if DeepUi.phone else 6.0)
+			plate.draw(row.get_canvas_item(), Rect2(at.position.x - grow.x, at.position.y - grow.y, at.size.x + grow.x + grow.z, at.size.y + grow.y + grow.w)))
+	row.sort_children.connect(row.queue_redraw)
+
+func _slam(control: Control, delay: float) -> void:
+	## The kit's slam (in from the left as it fades in), once the kit has it; else a short slide.
+	var kit: Script = load("res://view/ui_kit.gd")
+	if kit.get_script_method_list().any(func(m: Dictionary) -> bool: return str(m.get("name", "")) == "slam"):
+		kit.call("slam", control, delay)
+		return
+	control.modulate.a = 0.0
+	var tween := control.create_tween()
+	tween.tween_interval(delay)
+	tween.tween_callback(func() -> void:
+		var rest_at: Vector2 = control.position
+		control.position = rest_at - Vector2(70, 0)
+		var slide := control.create_tween().set_parallel(true)
+		slide.tween_property(control, "position", rest_at, 0.36).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		slide.tween_property(control, "modulate:a", 1.0, 0.24))
 
 func region(holder: Control, key: String, draw: Callable) -> Control:
 	## `draw(holder)` fills the holder now, and empties and fills it again on `redraw`.
@@ -593,11 +890,14 @@ func _render() -> void:
 	_regions = {}
 	DeepUi.clear(_overlay)
 	var coming_home: bool = homecoming()
-	_draw_bar()
 	_put_kept_aside(_body)
 	DeepUi.clear(_body)
 	_targets = []
+	_split = false
+	_panel = null
+	_work = null
 	var margin := MarginContainer.new()
+	margin.name = "Content"
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for side in ["left", "right", "top", "bottom"]:
@@ -607,7 +907,17 @@ func _render() -> void:
 		margin.add_theme_constant_override("margin_right", int(DeepUi.safe_right))
 		margin.add_theme_constant_override("margin_top", int(DeepUi.pt(8)))
 		margin.add_theme_constant_override("margin_bottom", int(maxf(DeepUi.safe_bottom, DeepUi.pt(8))))
+	else:
+		## A page that has not moved into the two areas keeps the old top bar and the whole width
+		## it was built for (`legacy_shell`): under the bar, as the workshop was laid out before.
+		margin.add_theme_constant_override("margin_top", LEGACY_BAR + 20)
+		if coming_home:
+			## The haul's table stands right of the rail (its places waiting), under the logo
+			## head's edge (y 99) and the gold and seats.
+			margin.add_theme_constant_override("margin_left", int(ShellRail.RAIL + 20.0))
+			margin.add_theme_constant_override("margin_top", 106)
 	_body.add_child(margin)
+	_content_holder = margin
 	var content := DeepUi.vbox(margin, int(DeepUi.pt(6)) if DeepUi.phone else 14)
 	if coming_home:
 		Homecoming.build(self, content)
@@ -619,63 +929,260 @@ func _render() -> void:
 			"market": MarketPage.build(self, content)
 			"bestiary": BestiaryPage.build(self, content)
 			"profile": ProfilePage.build(self, content)
+	## A page that asked for no field (and not Home, which lays its own) stands on bare ink.
+	if not _split and not _home_field:
+		_cave.visible = false
+		if _frame != null:
+			_frame.panel_x1 = 0.0
+	_home_field = false
+	## The menu after the page: whether the page moved into the two areas decides its shape.
+	_draw_bar()
 	if _party_open:
 		PartyDock.popover(self, _overlay)
 
-func _draw_bar() -> void:
-	## Along the top: the name, the purse, the tabs (or where the run came back from), the
-	## party, the profile and the menu. On the phone, the rail down the left edge.
-	if DeepUi.phone:
-		_draw_rail()
-		return
-	DeepUi.clear(_bar)
-	var brand := DeepUi.hbox(_bar, 8)
+## Set by `home_area` while Home draws its field this drawing.
+var _home_field: bool = false
+## The old top bar's height (its 46 px row, 10 px above and below, a 3 px edge).
+const LEGACY_BAR: int = 69
+
+func legacy_shell() -> bool:
+	## A page that has not moved into the two areas yet (SHELL.md part 2), and the coming-home
+	## table, keep the workshop's old top bar: they were laid out for the whole width, which a
+	## rail beside them takes 120 px of. Home and every page that calls `areas` stand in the rail.
+	return not DeepUi.phone and not _split and not menu_wide() and not homecoming()
+
+func _legacy_bar() -> void:
+	## The old top bar (the Facet base's): the name, the purse, the five tabs (or where the run came
+	## back from), the party, Player and the gear. Player and the gear stand on `_bar` itself.
+	var head := PanelContainer.new()
+	head.name = "TopBar"
+	var style := StyleBoxFlat.new()
+	style.bg_color = DeepUi.INK
+	style.set_content_margin_all(10)
+	style.border_width_bottom = 3
+	style.border_color = HomeParts.tone_of(self)
+	style.content_margin_left = 22
+	style.content_margin_right = 22
+	head.add_theme_stylebox_override("panel", style)
+	head.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	head.mouse_filter = Control.MOUSE_FILTER_STOP
+	_bar.add_child(head)
+	var row := DeepUi.hbox(head, 10)
+	row.custom_minimum_size.y = 46
+	var brand := DeepUi.hbox(row, 8)
 	DeepUi.icon(brand, "gem", 24, DeepUi.ACCENT)
 	DeepUi.cut_title(brand, "DEEP CUT", 24)
-	DeepUi.gap(_bar, 10)
-	_purse()
-	DeepUi.spacer(_bar)
-	if homecoming():
-		Homecoming.bar(self, _bar)
-	else:
-		_tabs()
-	DeepUi.spacer(_bar)
-	PartyDock.dock(self, _bar)
-	_profile_chip()
-	DeepUi.gear_button(_bar, func() -> void: menu_requested.emit())
-
-func _purse() -> void:
+	DeepUi.gap(row, 10)
 	var gold: int = int(profile.get("gold", 0))
-	var purse := DeepUi.pill(_bar, "coin", "%d" % gold, DeepUi.ACCENT, 14,
+	var purse := DeepUi.pill(row, "coin", "%d" % gold, DeepUi.ACCENT_HI, 14,
 		"Gold: from selling stones, commissions, the daily dig and first conquests. It pays for the loupe, the way down to a deeper mine, insurance, sockets and the market.")
 	purse.name = "Purse"
+	purse.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var count: Label = purse.get_child(0).get_node("Value")
+	count.add_theme_font_override("font", DeepUi.display_font())
+	DeepUi.set_text_size(count, 20)
+	_count_gold(purse, count)
+	DeepUi.spacer(row)
+	if homecoming():
+		Homecoming.bar(self, row)
+	else:
+		var tabs := DeepUi.hbox(row, 6)
+		for index in range(TABS.size()):
+			var entry: Array = TABS[index]
+			var key: String = str(entry[0])
+			var button := DeepUi.tab_button(tabs, str(entry[2]), str(entry[1]), key == tab, func() -> void: open(key), 15)
+			button.name = "Tab_" + key
+			button.tooltip_text = "%s (%d)" % [str(entry[1]), index + 1]
+			HomeParts.tab_tone(button, HomeParts.page_tone(key))
+			var pip: Array = tab_pip(key)
+			if not pip.is_empty():
+				HomeParts.pin(button, int(pip[0]), pip[1], true)
+	DeepUi.spacer(row)
+	PartyDock.dock(self, row)
+	## Room for Player and the gear, which stand on `_bar` itself over this gap.
+	var room := Control.new()
+	room.custom_minimum_size = Vector2(150 + 10 + 46, 40)
+	room.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(room)
+	var right: float = maxf(size.x, 1600.0) - 22.0
+	var gear := DeepUi.gear_button(_bar, func() -> void: menu_requested.emit())
+	gear.name = "Gear"
+	gear.add_theme_stylebox_override("normal", DeepUi.slab(DeepUi.SLATE_HI, Color(0, 0, 0, 0), 8, 3))
+	gear.add_theme_stylebox_override("hover", DeepUi.slab(DeepUi.SLATE_HI.lightened(0.12), Color(0, 0, 0, 0), 8, 3))
+	gear.custom_minimum_size = Vector2(46, 46)
+	gear.size = Vector2(46, 46)
+	gear.position = Vector2(right - 46.0, 10)
+	var player_name: String = str(profile.get("name", DeepProfile.DEFAULT_NAME))
+	var chip := Button.new()
+	chip.name = "PlayerName"
+	chip.text = player_name
+	chip.tooltip_text = "%s · Your profile, records and showcase" % player_name
+	chip.clip_text = true
+	chip.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	chip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	chip.add_theme_font_override("font", DeepUi.bold_font())
+	var lit: bool = tab == "profile" and not homecoming()
+	for look in ["normal", "hover", "pressed"]:
+		var slab := DeepUi.slab(DeepUi.ACCENT if lit else (DeepUi.SLATE_HI.lightened(0.12) if look != "normal" else DeepUi.SLATE_HI), Color(0, 0, 0, 0), 6, 3)
+		slab.content_margin_left = 46
+		slab.content_margin_right = 14
+		chip.add_theme_stylebox_override(look, slab)
+	for look in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		chip.add_theme_color_override(look, DeepUi.INK if lit else DeepUi.PAPER)
+	chip.size = Vector2(150, 40)
+	chip.position = Vector2(right - 46.0 - 10.0 - 150.0, 13)
+	chip.pressed.connect(func() -> void:
+		DeepAudio.play("ui_tab")
+		open("profile"))
+	_bar.add_child(chip)
+	var face := HomeParts.Avatar.new(player_name, 30)
+	face.position = Vector2(10, 5)
+	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chip.add_child(face)
+	if not _cheer.is_empty():
+		call_deferred("_cheer_tab", "vault", str(_cheer.text), _cheer.color, str(_cheer.get("glyph", "chest")))
+		_cheer = {}
+
+func _count_gold(purse: Control, value: Label) -> void:
+	## Gold coming in counts up on the purse, and it jingles.
+	var gold: int = int(profile.get("gold", 0))
 	if _gold_seen >= 0 and gold != _gold_seen and not _headless:
-		## Gold coming in counts up, and the purse jingles.
-		var value: Label = purse.get_child(0).get_node("Value")
 		var from: int = _gold_seen
-		value.text = "%d" % from
+		value.text = DeepUi.number(from)
 		DeepAudio.play("ore" if gold > from else "buy", {"delay": 0.15, "volume": 0.7})
 		var tween := purse.create_tween()
 		tween.tween_interval(0.15)
-		tween.tween_method(func(v: float) -> void: value.text = "%d" % int(round(v)), float(from), float(gold), 0.8).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		## Deferred so the purse has been laid out before the burst is placed on it.
+		tween.tween_method(func(v: float) -> void: value.text = DeepUi.number(int(round(v))), float(from), float(gold), 0.8).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		call_deferred("_cheer_purse", "%+d gold" % (gold - from))
 	_gold_seen = gold
 
-func _tabs() -> void:
-	var row := DeepUi.hbox(_bar, 6)
-	for index in range(TABS.size()):
-		var entry: Array = TABS[index]
-		var key: String = str(entry[0])
-		var button := DeepUi.tab_button(row, str(entry[2]), str(entry[1]), key == tab, func() -> void: open(key), 15)
-		button.name = "Tab_" + key
-		button.tooltip_text = "%s (%d)" % [str(entry[1]), index + 1]
-		var pip: Array = tab_pip(key)
-		if not pip.is_empty():
-			HomeParts.pin(button, int(pip[0]), pip[1], true)
-		if key == "vault" and not _cheer.is_empty():
-			call_deferred("_cheer_tab", key, str(_cheer.text), _cheer.color, str(_cheer.get("glyph", "chest")))
-			_cheer = {}
+func _draw_bar() -> void:
+	## The menu on the left (Home's column, or the rail anywhere else), the gold and the four seats
+	## at the top right. On the phone, the rail down the left edge.
+	if DeepUi.phone:
+		_draw_rail()
+		return
+	_put_kept_aside(_bar)
+	DeepUi.clear(_bar)
+	if legacy_shell():
+		_frame.visible = false
+		_menu_wide = null
+		_legacy_bar()
+		return
+	_frame.visible = true
+	var wide: bool = menu_wide()
+	ShellRail.build(self, _bar, wide, homecoming())
+	_purse()
+	PartyDock.seats(self, _bar, maxf(size.x, 1600.0) - 24.0, 22.0)
+	if not _cheer.is_empty():
+		call_deferred("_cheer_tab", "vault", str(_cheer.text), _cheer.color, str(_cheer.get("glyph", "chest")))
+		_cheer = {}
+	## The column narrows to the rail (or widens back) when the place changes between Home and the rest.
+	var from: Variant = _menu_wide
+	_menu_wide = wide
+	var target: float = 0.0 if wide else 1.0
+	if from == null or _headless or bool(from) == wide:
+		_frame.t = target
+		return
+	_frame.t = 1.0 - target
+	var tween := _frame.create_tween()
+	tween.tween_property(_frame, "t", target, ShellRail.NARROW)
+	## The logo shrinks into the rail's head (or grows out of it), and the places slide out of the ink.
+	var logo: Control = _bar.get_node_or_null("Logo")
+	if logo != null:
+		logo.pivot_offset = Vector2.ZERO
+		logo.scale = Vector2.ONE * (1.9 if not wide else 0.52)
+		logo.create_tween().tween_property(logo, "scale", Vector2.ONE, ShellRail.NARROW).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	var index: int = 0
+	for child in _bar.get_children():
+		if str(child.name).begins_with("Tab_") and child is Control:
+			var item: Control = child
+			var rest_at: Vector2 = item.position
+			item.position = rest_at - Vector2(24 if not wide else 40, 0)
+			item.modulate.a = 0.0
+			## Widening, the rows wait until the column is nearly wide enough to hold them.
+			var after: float = (0.3 if not wide else 0.42) + index * 0.04
+			var slide := item.create_tween().set_parallel(true)
+			slide.tween_property(item, "position", rest_at, 0.36).set_delay(after).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			slide.tween_property(item, "modulate:a", 1.0, 0.3).set_delay(after)
+			index += 1
+
+func menu_wide() -> bool:
+	## Whether the menu stands as Home's wide column (Descend, not coming home) or the rail.
+	return tab == "descend" and not homecoming()
+
+func _purse() -> void:
+	## The gold at the top right, left of the seats: an ink slab leaning 8 px, the coin and the sum
+	## in gold. Gold coming in counts up and jingles.
+	var gold: int = int(profile.get("gold", 0))
+	var purse := PanelContainer.new()
+	purse.name = "Purse"
+	purse.tooltip_text = "Gold: from selling stones, commissions, the daily dig and first conquests. It pays for the loupe, the way down to a deeper mine, insurance, sockets and the market."
+	purse.mouse_filter = Control.MOUSE_FILTER_STOP
+	var slab := StyleBoxFlat.new()
+	slab.bg_color = DeepUi.INK
+	slab.skew = Vector2(8.0 / 48.0, 0.0)
+	slab.content_margin_left = 16
+	slab.content_margin_right = 20
+	slab.anti_aliasing = true
+	purse.add_theme_stylebox_override("panel", slab)
+	_bar.add_child(purse)
+	var row := DeepUi.hbox(purse, 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	DeepUi.icon(row, "coin", 24, DeepUi.ACCENT_HI).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var count := DeepUi.label(row, DeepUi.number(gold), 22, DeepUi.ACCENT_HI)
+	count.name = "Value"
+	count.add_theme_font_override("font", DeepUi.bold_font())
+	count.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	purse.custom_minimum_size = Vector2(0, 48)
+	## A sum counting up to more digits grows the slab leftward, away from the seats.
+	purse.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	purse.reset_size()
+	var seats_left: float = maxf(size.x, 1600.0) - 24.0 - (PartyDock.SEAT * PartyDock.SEATS + 8.0 * (PartyDock.SEATS - 1))
+	purse.position = Vector2(seats_left - 14.0 - purse.get_combined_minimum_size().x, 22)
+	_count_gold(purse, count)
+
+func place_status(key: String) -> Dictionary:
+	## A place's line and badge for the menu and the rail's status spot (SHELL.md): the place's own
+	## page script's `place_status(home)` when it has one, else the shell's own reading of the profile.
+	## {line: "A · B", badge: n > 0 a count, 0 nothing, -1 a dot}.
+	var script: Script = {"descend": DescendPage, "delvers": DelversPage, "vault": VaultPage, "market": MarketPage, "bestiary": BestiaryPage}.get(key, null)
+	if script != null:
+		if not _status_of.has(key):
+			_status_of[key] = script.get_script_method_list().any(func(m: Dictionary) -> bool: return str(m.get("name", "")) == "place_status")
+		if bool(_status_of[key]):
+			var said: Variant = script.call("place_status", self)
+			if said is Dictionary:
+				return said
+	var pip: Array = tab_pip(key)
+	var badge: int = 0
+	if not pip.is_empty():
+		badge = int(pip[0]) if int(pip[0]) > 0 else -1
+	var line: String = ""
+	match key:
+		"descend":
+			var who: String = str(DeepContent.character(str(profile.get("current_character", DeepContent.starter_character()))).get("name", ""))
+			if not str(lobby.get("daily", "")).is_empty():
+				line = "The daily dig · lent a delver"
+			else:
+				line = "%s · as %s" % [DeepContent.mine_name(chosen_mine()), who]
+		"delvers":
+			var owned: Array = DeepProfile.unlocked_characters(profile)
+			var current: String = str(profile.get("current_character", DeepContent.starter_character()))
+			line = "%s · %d of %d" % [str(DeepContent.character(current).get("name", current)), owned.size(), DeepContent.characters_in_unlock_order().size()]
+		"vault":
+			var kept: int = profile.get("vault", {}).size()
+			var known: int = DeepProfile.known_skills(profile).size()
+			var waiting: int = profile.get("tray", []).size()
+			line = "%d of %d gems" % [kept, known] + (" · %d to appraise" % waiting if waiting > 0 else "")
+		"market":
+			var ready: int = DeepEconomy.ready_count(profile)
+			line = "%s ready to collect" % DeepUi.plural(ready, "commission") if ready > 0 else "Geodes · Wheel · Oven"
+		"bestiary":
+			var met: int = DeepBestiary.known_count(profile)
+			var fresh: int = DeepBestiary.fresh_count(profile)
+			line = "%d of %d met" % [met, DeepBestiary.order().size()] + (" · %d new" % fresh if fresh > 0 else "")
+	return {"line": line, "badge": badge}
 
 func tab_pip(key: String) -> Array:
 	## What a tab's pip says, as [count, tone], or [] for none. A count is something to act
@@ -706,38 +1213,6 @@ func tab_pip(key: String) -> Array:
 			if met > 0:
 				return [met, PIP_NEW]
 	return []
-
-func _profile_chip() -> void:
-	## The player's own chip: their avatar and name. It opens the profile page, where the name
-	## is changed, the records are kept and the showcase is shown.
-	var player_name: String = str(profile.get("name", DeepProfile.DEFAULT_NAME))
-	var chip := Button.new()
-	chip.name = "PlayerName"
-	chip.text = player_name
-	chip.tooltip_text = "%s · Your profile, records and showcase" % player_name
-	chip.clip_text = true
-	chip.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	chip.custom_minimum_size = Vector2(150, 40)
-	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	chip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	chip.add_theme_constant_override("h_separation", 8)
-	var rest := DeepUi.button_style(Color(0, 0, 0, 0), Color(DeepUi.LINE, 0.8), 6)
-	rest.content_margin_left = 42
-	chip.add_theme_stylebox_override("normal", rest)
-	var lit := DeepUi.button_style(Color(DeepUi.ACCENT, 0.12), DeepUi.ACCENT if tab == "profile" else DeepUi.LINE_HI, 6)
-	lit.content_margin_left = 42
-	chip.add_theme_stylebox_override("hover", lit)
-	if tab == "profile":
-		chip.add_theme_stylebox_override("normal", lit)
-	chip.pressed.connect(func() -> void:
-		DeepAudio.play("ui_tab")
-		open("profile"))
-	_bar.add_child(chip)
-	var face := HomeParts.Avatar.new(player_name, 30)
-	face.position = Vector2(6, 5)
-	chip.add_child(face)
-	if int(profile.get("records", {}).get("best", {}).get("score", -1)) > int(profile.get("best_seen", -1)) and not profile.get("records", {}).get("best", {}).is_empty():
-		HomeParts.pin(chip, 0, PIP_NEW, true)
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	## 1 to 5 open the tabs, Q and E change who goes down, Enter sets out, and Escape steps
@@ -837,9 +1312,10 @@ func dig_seed(run: Dictionary) -> void:
 	var character: String = str(run.get("character", ""))
 	if not daily and DeepProfile.unlocked_characters(profile).has(character):
 		choose_character(character)
-	var mine: String = str(run.get("mine", ""))
-	if not daily and is_host and bool(profile.get("mines", {}).get(mine, {}).get("unlocked", false)):
-		mine_chosen.emit(mine)
+	## Every run starts at the Quarry (December 2026): a seed dug again starts there too, where
+	## it once picked the mine the run was dug in.
+	if not daily and is_host and chosen_mine() != DeepContent.starter_mine():
+		mine_chosen.emit(DeepContent.starter_mine())
 	DeepAudio.play("ui_confirm", {"volume": 0.7})
 	open("descend")
 	## The phone keeps its seed on a panel of its own: it is opened, showing the seed.
@@ -879,10 +1355,11 @@ func _show_compare() -> void:
 	if _hover.is_empty() or not is_instance_valid(_hover.node) or not bool(_hover.stone.get("appraised", false)):
 		return
 	var Appraisal: Script = load("res://view/gems/appraisal.gd")
-	var card := DeepUi.card(_overlay, Color(DeepUi.ACCENT, 0.6), 14, Color(DeepUi.INK, 0.97))
+	## A plate of ink under a bar of the page's color, no outline.
+	var card := HomeParts.pan(_overlay, HomeParts.tone_of(self), 14, DeepUi.INK)
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var box := DeepUi.vbox(card, 8)
-	DeepUi.section(box, "scales", "This one" + (", and yours" if not _hover.against.is_empty() else ": you keep none of its skill"))
+	HomeParts.block_head(box, "scales", "This one" + (", and yours" if not _hover.against.is_empty() else ": you keep none of its skill"), DeepUi.ACCENT, 14)
 	var sheet: Control = Appraisal.Sheet.new(_hover.stone, _hover.against, {"skill_text": false, "owned_picture": false})
 	box.add_child(sheet)
 	sheet.call("show_all")
@@ -998,8 +1475,16 @@ func when_done(reveal: Node, then: Callable) -> Callable:
 func _refresh_pips() -> void:
 	if not is_instance_valid(_bar):
 		return
+	if not DeepUi.phone and not legacy_shell():
+		## The desk's menu draws its own badges, and the rail's status spot its line.
+		for entry in TABS:
+			var item: Node = _bar.get_node_or_null("Tab_" + str(entry[0]))
+			if item != null and item.has_method("set_badge"):
+				item.call("set_badge", int(place_status(str(entry[0])).get("badge", 0)))
+		return
+	var holder: Node = _rail_box if DeepUi.phone else _bar
 	for entry in TABS:
-		var button: Node = _bar.find_child("Tab_" + str(entry[0]), true, false)
+		var button: Node = (holder.find_child("Tab_" + str(entry[0]), true, false) if is_instance_valid(holder) else null)
 		if button == null:
 			continue
 		for child in button.get_children():
@@ -1029,7 +1514,7 @@ func paged(parent: Node, list: String, items: Array, per_page: int) -> Array:
 
 func _cheer_purse(text: String) -> void:
 	## The gold that just came in or went out, shouted over the purse as it stands now.
-	var purse: Node = (_rail_box.get_node_or_null("Purse") if DeepUi.phone and is_instance_valid(_rail_box) else (_bar.get_node_or_null("Purse") if is_instance_valid(_bar) else null))
+	var purse: Node = (_rail_box.get_node_or_null("Purse") if DeepUi.phone and is_instance_valid(_rail_box) else (_bar.find_child("Purse", true, false) if is_instance_valid(_bar) else null))
 	if purse is Control:
 		## Gold spent reads red, so "-170 gold" is not mistaken for a gain.
 		var tone: Color = DeepUi.BAD if text.begins_with("-") else DeepUi.ACCENT
@@ -1049,7 +1534,8 @@ func _purse_float(purse: Control, text: String, tone: Color) -> void:
 	if DeepUi.phone:
 		at = Vector2(rect.get_center().x, rect.position.y + (rect.size.y - wide.y) * 0.5)
 	else:
-		at = Vector2(rect.end.x + 10.0 + wide.x * 0.5, rect.position.y + (rect.size.y - wide.y) * 0.5)
+		## Under the gold, where nothing of a page stands (the seats are to its right).
+		at = Vector2(rect.get_center().x, rect.end.y + 6.0)
 	DeepUi.burst(self, rect.get_center() - global_position, tone, 14, 120.0, 0.5, 4.0)
 	DeepUi.float_text(self, at - global_position, text, tone, size_px, 12.0, 1.4)
 
@@ -1100,7 +1586,8 @@ func empty(content: Control, glyph: String, heading: String, text: String, heigh
 	var holder := DeepUi.center(content)
 	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	holder.custom_minimum_size.y = height
-	var card := DeepUi.card(holder, DeepUi.LINE, 30)
+	## A slate panel under a bar of the page's color.
+	var card := HomeParts.pan(holder, HomeParts.tone_of(self), 30)
 	var box := DeepUi.vbox(card, 10)
 	var mark := DeepUi.icon(box, glyph, 64, DeepUi.DIM)
 	mark.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -1110,6 +1597,7 @@ func empty(content: Control, glyph: String, heading: String, text: String, heigh
 
 func chosen_mine() -> String:
 	## The mine the party is set to go down, which decides how many sockets come down filled.
+	## Every run starts at the Quarry (December 2026); the lobby's mine stays it.
 	var key: String = str(lobby.get("mine", ""))
 	return key if not DeepContent.mine(key).is_empty() else DeepContent.starter_mine()
 

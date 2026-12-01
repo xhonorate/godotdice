@@ -201,7 +201,7 @@ features it uses.
 | Fool's Gold | A polished brassy nugget, softly dented, its reflections bending over the dents. |
 | Granite | Charcoal grey and rough-hewn: angular mineral grains, unpolished relief, mica flakes glinting when tipped to a lamp. |
 | Blood | Opaque wet oxblood marbled with darker veins under a glossy coat. |
-| none | The shape's pastel palette, satin, as always. |
+| none | Flat, in the shape's palette (the Poster dice, below). |
 
 Blood also bleeds (`view/dice/blood_fx.gd`). Thrown again (it costs its owner 2 HP), a ribbon
 of blood arcs from the die into the owner's health ring and splashes there. When it feeds on
@@ -212,6 +212,58 @@ own dice on screen play them: a teammate's reroll draws nothing over the reader'
 
 A d20's numerals are cut a little larger than its faces alone would give them: ×1.14 on the
 desktop and ×1.22 on the phone (`DiceView.D20_NUMERAL`), still clear of the face edges.
+
+### The Poster dice (November 27, 2026)
+
+The owner's pick from the Poster redesign is the flat "B+C" dice with the crease between kinds. The studies are in
+`build/look_study_nov26/` (DICE.md, DICE2.md, DICE3.md).
+
+A plain die and a creature's action die are drawn flat by `view/dice/dice_style.gd`. A die made of a material keeps
+its look above.
+
+- **Flat tones** (`FACES_SHADER`, unshaded): a face is exactly its own color where it looks at the reader, toward
+  paper as it turns to the upper left, toward its own shade (its color squared × 0.82) as it turns away. There is
+  no lamp, no highlight and no gradient across a flat face.
+  - The palette is worn as true color (`DIE_PALETTE`; the d6 is the mockup's paper `f2ead8`, the d8 its teal
+    `7fd6cf`), so the solid and its flat picture (`DiceIcons.Face`) are one color.
+  - A flat die's faces are one color, with no shade a face.
+- **A face per pixel.** Each pixel takes the face whose plane it lies nearest (up to 20 surfaces; a d24 and up and
+  the coin read their colors from the mesh).
+  - On a rounded edge the split runs down the middle of the bevel, antialiased over a pixel. At a corner the
+    splits meet in a Y.
+  - A face turned away hands its sliver of a rounded edge to the face it borders, so nothing fringes the outline.
+- **The crease.** Where faces of two kinds meet, each side darkens into its own shade over about 0.05 of a plane
+  unit. A kind is a creature face's move kind or a plain face's etching (`Style.groups_of`). Two faces of one kind
+  meet with no crease.
+- **The rounded d6**: `DiceGeometry.rounded("D6", 0.17, 8)`. The face planes do not move, so numerals and rolls
+  are unchanged. The other solids stay sharp.
+- **Numerals**: Barlow Bold, ink `0a0d18` on a light face. A d8's are ×1.2.
+  - Each numeral, and each mark on an action die, fades as its face turns away (facing 0.5 ± 0.03), so at rest
+    only the rolled face is written.
+  - Marks are drawn after their shadows (`render_priority`).
+- **The rest**: a flat die is seen nearly square on, tipped about the horizontal only (`FLAT_TILT`, -0.2 for a d6,
+  so a lip of the face below shows; `FLAT_TILT_ROUND`, -0.12 for the rest). A die of a material keeps `TILT` /
+  `OCTA_TILT`: square on, the close lamp's highlight lands on a polished face's numeral. Use
+  `DiceView.tilt_for(shape, material)`.
+- **Framing**: the camera is sized from each shape's rest silhouette (`rest_extent`) so a die at rest fills `fill`
+  (0.68) of its cell. The old 2.55 camera filled about 0.52. A holder may set `fill` before the die is built.
+  - A view that can be thrown or turned (`live` or `interactive`) is drawn ROOM (1.5) times its cell, centred, the
+    camera widened to match: the die is the same size and its hop never runs off its picture.
+  - A still picture (a thumbnail's photograph) has no room.
+- **Edge and shadow.**
+  - `_shell` wears an even ink edge (`EDGE_SHADER`), 2% of the cell and at least a pixel. It was the solid scaled
+    1.055, thicker at the corners.
+  - `_drop` is the hard shadow: the solid again in ink `04060c`, 0.075 view units right and down. It goes to
+    (0.13, 0.17) while the die is held (`selected`), eased.
+- **Props**: `Style.prop(die)` builds the same flat die as a room prop (numerals on every face, an edge, no shadow)
+  for a holder that shows a die in a 3D room.
+
+Cost (desk, five dice and a creature die rolling every 0.8 s, RTX 5080): 0.029 to 0.031 ms GPU and 0.078 to 0.086 ms
+CPU a die viewport, against the shipped 0.032 to 0.036 and 0.093 to 0.101. The unshaded faces and the lost studio
+reflection pay for the room's larger view and the extra shadow pass.
+
+`tests/test_dice_looks.gd` checks the rests, the framing and the throw's room, the palette, the rounded d6, the
+kinds the crease runs between, the per-pixel faces (and the fallback), the edge's width, and which dice are flat.
 
 ## 8. Which die gets used
 

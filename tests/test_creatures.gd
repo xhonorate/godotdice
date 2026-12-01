@@ -48,8 +48,11 @@ func _test_catalog() -> void:
 		var base_key: String = str(CrystalCreature.VARIANTS.get(key, {}).get("of", key))
 		check(creature.scene_file_path == CrystalCreature.SCENE_PATHS[key], "%s spawns from its scene" % key)
 		check(creature.key == str(key) and direct.key == base_key, "%s identifies itself when instanced directly" % key)
-		if CrystalCreature.VARIANTS.has(key):
-			check(creature.tint.is_equal_approx(Color(str(CrystalCreature.VARIANTS[key].tint)).lerp(Color("ff5a4a"), 0.35) if warden else Color(str(CrystalCreature.VARIANTS[key].tint))), "%s wears its own colour" % key)
+		## The poster look's recolors (CrystalCreature.RECOLORS) win over a variant's own tint: a
+		## creature that sank into its mine's light wears the recolor wherever it is met.
+		if CrystalCreature.VARIANTS.has(key) or CrystalCreature.RECOLORS.has(key):
+			var worn: Color = Color(str(CrystalCreature.RECOLORS[key].tint)) if CrystalCreature.RECOLORS.has(key) else Color(str(CrystalCreature.VARIANTS[key].tint))
+			check(creature.tint.is_equal_approx(worn.lerp(Color("ff5a4a"), 0.35) if warden else worn), "%s wears its own colour" % key)
 		check(direct.warden == warden and creature.warden == warden, "%s keeps its Warden variant" % key)
 		var grown: float = float(CrystalCreature.VARIANTS.get(key, {}).get("scale", 1.0))
 		check(creature.anchor.y > 0.0 and creature.anchor.is_equal_approx(direct.anchor * grown), "%s can be framed before entering the tree" % key)

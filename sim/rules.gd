@@ -17,7 +17,10 @@ extends RefCounted
 ##   second   the second value of a two pair or full house
 ##   count    how many dice the trigger matched (run length, set size, parity count)
 ##   high low total max_total missing odd even distinct held rerolled dice
-##   count_value / count_at_most / count_at_least  with "value": n
+##   count_value / count_at_most / count_at_least  with "value": n; count_at_least may also take
+##     "of": "even", "odd", "held" or "rerolled" to count only those dice (a Twin twice, a wild
+##     as either parity, every die both after an Equinox): Tempo's 8s, Anchor's held 7s
+##   rerolled_total (what the dice rerolled this turn show, added up: Fury)
 ##   run_high run_length set_value set_count   sum_low / sum_high with "value": n dice
 ##   block block_lost healed dealt hp max_hp hp_missing gold pot
 ##   resonance previous_amount carat cut clarity depth turn party
@@ -42,6 +45,10 @@ extends RefCounted
 ##
 ## Effects (default target in brackets; * means the amount is scaled by the stone's magnitude,
 ## and everything else is a whole number that procs more often on a heavier stone instead):
+##   A damage effect may carry `per_die: "straight"`: one hit for each die in the hand's longest
+##   straight, each the number that die stands for in the run plus the amount, the stone's weight
+##   on every hit (Barrage). `per_hit` holds them; whatever changes the amount later changes each in
+##   proportion (`hit_amount`).
 ##   damage*(enemy) block*(self) heal*(self) gold*(self) poison*(enemy) remove_block*(enemy)
 ##   stun(enemy) cleanse(self) revive(downed_ally) curse(enemy: -10% dealt/+10% taken per stack, max 10)
 ##   ward(self, max 99) retain*(self) charged(self) regeneration*(self) spikes*(self)
@@ -186,7 +193,9 @@ const TERMS: Array = ["rolled", "value", "second", "count", "high", "low", "tota
 	"resonance", "previous_amount", "carat", "cut", "clarity", "depth", "turn", "party", "crowns", "high_crown", "low_dice", "pyrite", "pot", "enemy_poison", "fizzles",
 	"swell", "held_gems", "biggest_hit", "party_heaviest_carat", "party_best_turn", "party_richest", "party_high_die", "taken_since", "turns_acted", "living_players", "strength", "pairs", "even_read",
 	"crown_total", "run_fires", "fight_resonance", "pair_count", "pairs_total", "rerolls_left", "run_kills", "run_breaks", "healed_all", "self_dots",
-	"matched", "trophies", "envenom", "crown_steps", "one_steps", "fight_ones", "fresh_ones", "target_curse", "colors"]
+	"matched", "trophies", "envenom", "crown_steps", "one_steps", "fight_ones", "fresh_ones", "target_curse", "colors", "rerolled_total"]
+## What a count_at_least may count among (`of`).
+const COUNT_OF: Array = ["even", "odd", "held", "rerolled"]
 const RANKS: Array = ["carat", "cut", "clarity"]
 const EFFECT_KINDS: Array = ["damage", "block", "heal", "gold", "poison", "stun", "remove_block", "cleanse", "revive",
 	"curse", "amplify_next", "cut_step_next", "raise_low", "raise_high", "set_match", "flip_high", "flip_low",
@@ -273,7 +282,9 @@ const EFFECT_OPTIONS: Array = ["chain_on_kill", "missing_hp_bonus", "from_result
 	"flawless", "flawless_overflow", "ring_past_block", "min_procs", "gain_pct", "keeps", "grow", "count_phantoms", "let_ride", "twin_bonus",
 	"best_read", "overflow_carat", "lit_double", "every", "all_in", "each", "stolen_phantoms", "grow_self", "plague",
 	## The variant Birthstones' (see the header): a kill that is a Trophy, max health that comes empty.
-	"trophy", "empty"]
+	"trophy", "empty",
+	## Barrage's: a hit for each die in the straight (see the header).
+	"per_die"]
 ## How an effect that works on one die or one gem chooses it: `showing` is the face every die
 ## lies on, `all` every die, `usable` the finest gem a creature could fire itself.
 const PICKS: Array = ["high", "low", "random", "heaviest", "hardest", "best", "usable", "showing", "all"]
@@ -375,6 +386,24 @@ static func amount(expr: Variant, c: Dictionary) -> int:
 			return sat_floor(float(values[0]) * float(values[1]) / 100.0) if values.size() > 1 else int(values[0])
 	return 0
 
+static func count_at_least(a: Dictionary, floor_value: int, of: String = "") -> int:
+	## The dice showing `floor_value` or more, a Twin twice and every wild among them; `of` keeps
+	## only the even or odd ones (a wild is both), or the held or rerolled ones. After an Equinox
+	## (`both_parities`) every die is of either parity, that many times over.
+	var parity: bool = of == "even" or of == "odd"
+	var dice: Array
+	if parity and int(a.get("both_parities", 0)) > 0:
+		return DeepHand.weigh(a, DeepHand.matching(a, func(v: int) -> bool: return v >= floor_value)) * int(a.both_parities)
+	if parity:
+		var odd: bool = of == "odd"
+		dice = DeepHand.matching(a, func(v: int) -> bool: return v >= floor_value and (v % 2 == 1) == odd)
+	else:
+		dice = DeepHand.matching(a, func(v: int) -> bool: return v >= floor_value)
+		if of == "held" or of == "rerolled":
+			var among: Array = a.get(of + "_ids", [])
+			dice = dice.filter(func(id: Variant) -> bool: return among.has(id))
+	return DeepHand.weigh(a, dice)
+
 static func term(name: String, node: Dictionary, c: Dictionary) -> int:
 	var a: Dictionary = c.get("a", {})
 	var trig: Dictionary = c.get("trig", {})
@@ -442,7 +471,8 @@ static func term(name: String, node: Dictionary, c: Dictionary) -> int:
 			return DeepHand.weigh(a, DeepHand.matching(a, func(v: int) -> bool: return v <= ceiling))
 		"count_at_least":
 			var floor_value: int = int(node.get("value", 0))
-			return DeepHand.weigh(a, DeepHand.matching(a, func(v: int) -> bool: return v >= floor_value))
+			return count_at_least(a, floor_value, str(node.get("of", "")))
+		"rerolled_total": return int(a.get("rerolled_total", 0))
 		"run_high": return int(a.get("straight", {}).get("high", 0))
 		"run_length": return int(a.get("straight", {}).get("length", 0))
 		"set_value": return int(a.get("best_set", {}).get("value", 0))
@@ -624,6 +654,24 @@ static func resolve_effect(def: Dictionary, c: Dictionary, magnitude: float, hos
 			final = maxi(1, final)
 		raw = sat_floor(float(raw) * float(share) / 100.0)
 	var repeat: int = clampi(amount(def.get("repeat", {"const": 1}), c), 0, MAX_REPEAT)
+	## Barrage: a hit for each die in the straight, that die's number in the run plus the
+	## amount, weighed one hit at a time. The amount is their average, so the count and an Echo
+	## read about what they add up to; each hit is told apart by `per_hit` (`hit_amount`),
+	## and `per_hit_raw` is what they add up to before the stone's weight (the count's figure).
+	var hits: Array = []
+	var hits_raw: int = 0
+	if str(def.get("per_die", "")) == "straight":
+		var run: Dictionary = c.get("a", {}).get("straight", {})
+		var added: int = 0
+		for index in range(mini(run.get("dice", []).size(), MAX_REPEAT)):
+			var each: int = sat_add(int(run.get("low", 0)) + index, raw)
+			var landed: int = sat_floor(float(each) * weight) if scale in ["carat", "steps"] else each
+			hits.append(landed)
+			added = sat_add(added, landed)
+			hits_raw = sat_add(hits_raw, each)
+		repeat = hits.size()
+		final = added / maxi(1, hits.size())
+		raw = hits_raw / maxi(1, hits.size())
 	## An effect that cannot take a multiplier takes procs instead, unless its author wrote
 	## `scale: "none"` on it, which is how an inclusion's rider asks to stay flat.
 	var proc: Dictionary = {"procs": 1, "chance": 0} if scale == "carat" or def.has("scale") else carat_procs(magnitude)
@@ -632,6 +680,10 @@ static func resolve_effect(def: Dictionary, c: Dictionary, magnitude: float, hos
 		"amount": sat(final), "raw": raw, "repeat": repeat, "scaled": scale == "carat",
 		"procs": int(proc.procs), "proc_chance": int(proc.chance)}
 	out.dice = trig_dice(c)
+	if str(def.get("per_die", "")) == "straight":
+		out.per_hit = hits
+		out.per_hit_ref = out.amount
+		out.per_hit_raw = hits_raw
 	## A Mosaic works out each go itself: it needs the stone's weight and Cut to do it.
 	if kind == "mosaic":
 		out.weight = magnitude
@@ -651,6 +703,30 @@ static func resolve_effect(def: Dictionary, c: Dictionary, magnitude: float, hos
 		if def.has(field):
 			out[field] = def[field]
 	return out
+
+static func hit_amount(effect: Dictionary, count: int) -> int:
+	## What one go of an effect lands. A Barrage (`per_die`) hits with each die of its straight in
+	## turn (`per_hit`, see `resolve_effect`), and whatever has changed the amount since it was
+	## worked out (an Echo's share, a Flawless line's x, an inclusion's bonus) changes every hit
+	## in proportion. Anything else lands its amount every time.
+	var hits: Array = effect.get("per_hit", [])
+	if hits.is_empty():
+		return int(effect.get("amount", 0))
+	var each: int = int(hits[count % hits.size()])
+	var ref: int = int(effect.get("per_hit_ref", 0))
+	if ref <= 0 or int(effect.get("amount", 0)) == ref:
+		return each
+	return sat_floor(float(each) * float(int(effect.get("amount", 0))) / float(ref))
+
+static func effect_total(effect: Dictionary) -> int:
+	## Every go of an effect added up: its amount times its repeats, or a Barrage's hits each.
+	var times: int = maxi(1, int(effect.get("repeat", 1)))
+	if effect.get("per_hit", []).is_empty():
+		return int(effect.get("amount", 0)) * times
+	var total: int = 0
+	for index in range(times):
+		total = sat_add(total, hit_amount(effect, index))
+	return total
 
 static func trig_dice(c: Dictionary) -> Array:
 	return c.get("trig", {}).get("dice", []).duplicate()
@@ -675,6 +751,8 @@ static func validate_expression(expr: Variant, where: String, depth: int = 1) ->
 			return [where + ": unknown term " + str(expr.term)]
 		if (str(expr.term).begins_with("count_") or str(expr.term).begins_with("sum_")) and not expr.has("value"):
 			return [where + ": " + str(expr.term) + " needs a value"]
+		if expr.has("of") and (str(expr.term) != "count_at_least" or not str(expr.of) in COUNT_OF):
+			return [where + ": only count_at_least counts among " + ", ".join(COUNT_OF)]
 		return []
 	if expr.has("rank"):
 		return [] if str(expr.rank) in RANKS else [where + ": unknown rank " + str(expr.rank)]

@@ -380,3 +380,106 @@ static func mesh(shape: String, colors: PackedColorArray) -> ArrayMesh:
 	surface.generate_tangents()
 	surface.index()
 	return surface.commit()
+
+# --- the rounded solid (the Poster dice, November 27, 2026) -----------------------------------
+
+static var _rounded: Dictionary = {}
+
+static func rounded(shape: String, radius: float, segments: int) -> ArrayMesh:
+	## The solid with its edges and corners rounded at `radius`: each face plane stays where it is
+	## (so the numerals' frames still sit on them and a roll still lands on the same face), each
+	## face shrinks by the radius, each edge becomes a strip of `segments` bands bending from one
+	## face's normal to the next, and each corner a patch of sphere. Only for a solid whose faces
+	## all touch one sphere (d4, d6, d8, d12, d20): shrunk by the radius it is the same solid scaled
+	## about its middle. Its colors are white: a flat die's faces are colored per pixel by
+	## dice_style.gd from the faces' planes, never from the mesh, so two colors never blend across
+	## a rounded edge. Made once a shape and shared.
+	var key: String = "%s|%.3f|%d" % [shape, radius, segments]
+	if _rounded.has(key):
+		return _rounded[key]
+	var built := solid(shape)
+	var points: PackedVector3Array = built.vertices
+	var faces: Array = built.faces
+	var frames: Array = built.surface_frames
+	var reach: float = Vector3(frames[0].centre).dot(Vector3(frames[0].normal))
+	var shrink: float = (reach - radius) / reach
+	var normals: Array = []
+	for f in faces.size():
+		normals.append(Vector3(frames[f].normal))
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	## The faces, flat.
+	for f in faces.size():
+		var poly: PackedInt32Array = faces[f]
+		var n: Vector3 = normals[f]
+		for i in range(1, poly.size() - 1):
+			_rounded_tri(surface, [points[poly[0]] * shrink + n * radius, points[poly[i]] * shrink + n * radius, points[poly[i + 1]] * shrink + n * radius], [n, n, n])
+	## The edges: a strip between each pair of faces, bending from one normal to the other.
+	var owner: Dictionary = {}
+	for f in faces.size():
+		var poly: PackedInt32Array = faces[f]
+		for i in poly.size():
+			var a: int = poly[i]
+			var b: int = poly[(i + 1) % poly.size()]
+			var edge_key: String = "%d_%d" % [mini(a, b), maxi(a, b)]
+			if not owner.has(edge_key):
+				owner[edge_key] = f
+				continue
+			var g: int = owner[edge_key]
+			var pa: Vector3 = points[a] * shrink
+			var pb: Vector3 = points[b] * shrink
+			for step in segments:
+				var n0: Vector3 = (normals[g] as Vector3).lerp(normals[f], float(step) / float(segments)).normalized()
+				var n1: Vector3 = (normals[g] as Vector3).lerp(normals[f], float(step + 1) / float(segments)).normalized()
+				_rounded_tri(surface, [pa + n0 * radius, pb + n0 * radius, pb + n1 * radius], [n0, n0, n1])
+				_rounded_tri(surface, [pa + n0 * radius, pb + n1 * radius, pa + n1 * radius], [n0, n1, n1])
+	## The corners: a patch of sphere round each vertex, fanned from its middle direction between
+	## each pair of the faces that meet there, in the same bands as the edges so nothing cracks.
+	for v in points.size():
+		var around: Array = []
+		for f in faces.size():
+			if v in Array(faces[f]):
+				around.append(f)
+		if around.size() < 3:
+			continue
+		var axis: Vector3 = points[v].normalized()
+		var u: Vector3 = axis.cross(Vector3.UP if absf(axis.y) < 0.9 else Vector3.RIGHT).normalized()
+		var w: Vector3 = axis.cross(u)
+		around.sort_custom(func(p: int, q: int) -> bool:
+			return atan2((normals[p] as Vector3).dot(w), (normals[p] as Vector3).dot(u)) < atan2((normals[q] as Vector3).dot(w), (normals[q] as Vector3).dot(u)))
+		var middle := Vector3.ZERO
+		for f in around:
+			middle += normals[f]
+		middle = middle.normalized()
+		var at: Vector3 = points[v] * shrink
+		for j in around.size():
+			var na: Vector3 = normals[around[j]]
+			var nb: Vector3 = normals[around[(j + 1) % around.size()]]
+			var grid: Dictionary = {}
+			for i in range(segments + 1):
+				for k in range(segments + 1 - i):
+					grid[Vector2i(i, k)] = (middle * float(segments - i - k) + na * float(i) + nb * float(k)).normalized()
+			for i in range(segments):
+				for k in range(segments - i):
+					var d0: Vector3 = grid[Vector2i(i, k)]
+					var d1: Vector3 = grid[Vector2i(i + 1, k)]
+					var d2: Vector3 = grid[Vector2i(i, k + 1)]
+					_rounded_tri(surface, [at + d0 * radius, at + d1 * radius, at + d2 * radius], [d0, d1, d2])
+					if i + k < segments - 1:
+						var d3: Vector3 = grid[Vector2i(i + 1, k + 1)]
+						_rounded_tri(surface, [at + d1 * radius, at + d3 * radius, at + d2 * radius], [d1, d3, d2])
+	var mesh: ArrayMesh = surface.commit()
+	_rounded[key] = mesh
+	return mesh
+
+static func _rounded_tri(surface: SurfaceTool, p: Array, n: Array) -> void:
+	var across: Vector3 = (p[1] - p[0]).cross(p[2] - p[0])
+	if across.length() < 0.0000001:
+		return
+	var outward: Vector3 = n[0] + n[1] + n[2]
+	## Godot draws a triangle wound clockwise, seen from outside, as its front.
+	var order: Array = [0, 2, 1] if across.dot(outward) > 0.0 else [0, 1, 2]
+	for i in order:
+		surface.set_normal(n[i])
+		surface.set_color(Color.WHITE)
+		surface.add_vertex(p[i])

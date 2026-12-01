@@ -11,6 +11,7 @@ const DiceIcons = preload("res://view/dice/dice_icons.gd")
 const FaceMarks = preload("res://view/dice/face_marks.gd")
 const GemCut = preload("res://view/dice/gem_cut.gd")
 const BloodFx = preload("res://view/dice/blood_fx.gd")
+const Style = preload("res://view/dice/dice_style.gd")
 
 static func look_of(material: String) -> Dictionary:
 	## What a die of `material` is drawn as: its MATERIAL_LOOKS entry (empty for a die made of
@@ -111,6 +112,33 @@ var tilt := false
 const TILT := Vector3(-0.14, 0.17, 0.0)
 ## A d8 under the cube's tilt turns half its faces edge-on: it turns about the upright only.
 const OCTA_TILT := Vector3(0.0, 0.13, 0.0)
+## The Poster rest (the owner's pick, November 27, 2026): a flat die (plain, or a creature's action
+## die) is seen nearly square on, tipped only about the horizontal so a lip of the face below shows
+## under the rolled face (the mockup's button-like die); a d8 and the rounder dice tip less, their
+## rolled face a gem in the middle of its neighbours. A die made of a material keeps the turn above:
+## square on, the close lamp's highlight lands on the numeral of a polished face.
+const FLAT_TILT := Vector3(-0.2, 0.0, 0.0)
+const FLAT_TILT_ROUND := Vector3(-0.12, 0.0, 0.0)
+## How much of its cell a die at rest fills, across its larger extent (the Poster die: 58 px of the
+## dock's 100 px cell; the shipped framing, a 2.55 camera, filled about 0.52). A holder may ask for
+## its own.
+const FILL: float = 0.68
+var fill: float = FILL
+## A die that can be thrown or turned is drawn in a view half again as large as its cell all round
+## the middle (ROOM), the camera widened to match, so the die is drawn the same size and its hop,
+## squash and corners never run off the picture. The view's own rect, input and overlays stay the
+## cell. A still picture (a thumbnail's photograph) has no room.
+const ROOM: float = 1.5
+## The rounded d6 (a flat die only): its corners' radius and the bands they are drawn in.
+const ROUND_RADIUS: float = 0.17
+const ROUND_BANDS: int = 8
+## A face's numeral (and an action die's mark) fades as its face turns away from the reader, over
+## FADE_BAND either side of FADE_AT of facing: only what faces the reader is written, the way the
+## mockup's dice show one number. A d8's neighbours at rest face 0.39 and stay blank.
+const FADE_AT: float = 0.5
+const FADE_BAND: float = 0.03
+## A d8's numeral is cut larger, the triangle having room for it (the mockup's d8).
+const D8_NUMERAL := 1.2
 var spin_seconds: float = SPIN_SECONDS
 var suspense: bool = false
 var suspense_scale: float = 1.0
@@ -133,6 +161,20 @@ var _inner_standard: StandardMaterial3D
 var _pivot: Node3D
 var _body: MeshInstance3D
 var _shell: MeshInstance3D
+## The hard shadow (dice_style.gd): the solid again in flat ink, behind it and down and right.
+var _drop: MeshInstance3D
+var _edge_material: ShaderMaterial
+var _drop_material: ShaderMaterial
+var _camera: Camera3D
+var _container: SubViewportContainer
+## The room round the cell (ROOM, or 1 for a still picture), and how far the shadow is pushed
+## toward its held offset (0 at rest, 1 held), eased toward `selected`.
+var _room: float = 1.0
+var _held: float = 0.0
+## A flat die (plain, or a creature's): drawn by dice_style.gd's faces shader.
+var _flat: bool = true
+## The pivot's turn when the numerals were last faded to it.
+var _faded_at: Quaternion = Quaternion(0.0, 0.0, 0.0, 0.0)
 var _glow: Control
 var _readout: Label
 ## What a die counts for when that is not the number on the face it shows (an exploding 6
@@ -220,6 +262,7 @@ func _ready() -> void:
 	container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(container)
+	_container = container
 	_viewport = SubViewport.new()
 	_viewport.transparent_bg = true
 	_viewport.own_world_3d = true
@@ -243,6 +286,7 @@ func _ready() -> void:
 	_environment = environment
 	camera.environment = environment
 	_viewport.add_child(camera)
+	_camera = camera
 	var key_light := DirectionalLight3D.new()
 	key_light.light_energy = 1.5
 	key_light.light_color = Color("fff2d8")
@@ -267,14 +311,19 @@ func _ready() -> void:
 	_viewport.add_child(_shine)
 	_pivot = Node3D.new()
 	_viewport.add_child(_pivot)
+	## The ink edge (dice_style.gd): the solid's back faces pushed out across the screen by an even
+	## width, so the edge is as thick at every angle (it was the solid scaled 1.055 from its middle,
+	## thicker at the corners).
 	_shell = MeshInstance3D.new()
-	_shell.scale = Vector3.ONE * 1.055
-	var shell_material := StandardMaterial3D.new()
-	shell_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	shell_material.cull_mode = BaseMaterial3D.CULL_FRONT
-	shell_material.albedo_color = Color("090c14")
-	_shell.material_override = shell_material
+	_edge_material = Style.edge_material()
+	_shell.material_override = _edge_material
 	_pivot.add_child(_shell)
+	## The hard shadow, the solid again in flat ink behind it, turning and hopping with it.
+	_drop = MeshInstance3D.new()
+	_drop_material = Style.shadow_material()
+	Style.set_shadow(_drop_material, 0.0)
+	_drop.material_override = _drop_material
+	_pivot.add_child(_drop)
 	_body = MeshInstance3D.new()
 	var body_material := StandardMaterial3D.new()
 	body_material.vertex_color_use_as_albedo = true
@@ -303,12 +352,72 @@ func _ready() -> void:
 	_inner_standard = inner_material
 	_inner.visible = false
 	_pivot.add_child(_inner)
+	_apply_room()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_VISIBILITY_CHANGED:
 		_follow_visibility()
 	elif what == NOTIFICATION_RESIZED:
 		_place_total()
+		_size_edges()
+		_sync_readout()
+		## A new size is a new texture, drawn empty: a die lying still has stopped rendering, so
+		## it is rendered again, or its cell stays black (the target's panel stepping down to its
+		## compact head resized its die and left a black square; November 30, 2026).
+		_touch()
+
+func _apply_room() -> void:
+	## The view's room round its cell and the camera for its die's shape: a die that can be thrown
+	## or turned is drawn in a view ROOM times its cell, centred on it (anchors past the cell's own,
+	## so it follows the cell however the holder sizes it), and the camera widened by as much, so
+	## the die is drawn the same size; at rest it fills `fill` of the cell.
+	_room = ROOM if (live or interactive) else 1.0
+	if _container != null and is_instance_valid(_container):
+		var spread: float = (_room - 1.0) * 0.5
+		_container.anchor_left = -spread
+		_container.anchor_top = -spread
+		_container.anchor_right = 1.0 + spread
+		_container.anchor_bottom = 1.0 + spread
+		_container.offset_left = 0.0
+		_container.offset_top = 0.0
+		_container.offset_right = 0.0
+		_container.offset_bottom = 0.0
+	if _camera != null and is_instance_valid(_camera):
+		var shape: String = _shape()
+		var turn: Vector3 = tilt_for(shape, "" if _flat else str(die.get("material", "")))
+		_camera.size = rest_extent(shape, turn) / maxf(0.2, fill) * _room
+	_size_edges()
+
+func _size_edges() -> void:
+	## The edge and the shadow's take on it: a share of the cell, at least a pixel.
+	if _edge_material == null:
+		return
+	var cell: float = minf(size.x, size.y)
+	if cell <= 1.0:
+		return
+	var width: float = Style.edge_width(cell, _room)
+	_edge_material.set_shader_parameter("width", width)
+	_drop_material.set_shader_parameter("width", width)
+
+## The rest silhouette's larger extent, by shape and turn, worked out once each.
+static var _extents: Dictionary = {}
+
+static func rest_extent(shape: String, turn: Vector3) -> float:
+	## How wide or tall (the larger) a die of `shape` stands at rest under `turn`, its first face
+	## to the reader: what the camera frames.
+	var key: String = "%s|%s" % [shape, str(turn)]
+	if _extents.has(key):
+		return float(_extents[key])
+	var built: Dictionary = Geometry.solid(shape)
+	var reach: float = 0.5
+	if not built.frames.is_empty():
+		var rest: Quaternion = Quaternion.from_euler(turn) * _aim(built.frames[0])
+		reach = 0.0
+		for point in built.vertices:
+			var at: Vector3 = rest * point
+			reach = maxf(reach, maxf(absf(at.x), absf(at.y)))
+	_extents[key] = reach * 2.0
+	return reach * 2.0
 
 func _follow_visibility() -> void:
 	## A die nobody can see draws nothing: a fight keeps every player's tray built and shows
@@ -433,8 +542,10 @@ func _sync_readout() -> void:
 	## and never on a view the reader steers: there the face under the eye is the answer.
 	if not is_instance_valid(_readout):
 		return
-	## An action die has no number to write: its faces carry moves.
-	var wanted: bool = _frames.size() > READOUT_SIDES and not interactive and not _marked
+	## An action die has no number to write: its faces carry moves. A die whose rolled numeral
+	## comes out under the text floor at the size it is drawn (a d20's two digits on the phone's
+	## dock) is written over as well.
+	var wanted: bool = (_frames.size() > READOUT_SIDES or _numeral_px() < float(DeepUi.min_text())) and not interactive and not _marked
 	_readout.visible = wanted
 	if not wanted:
 		return
@@ -444,6 +555,17 @@ func _sync_readout() -> void:
 	_readout.text = str(value)
 	_readout.add_theme_font_size_override("font_size", maxi(14, int(minf(size.x, size.y) * 0.42)))
 	_readout.modulate.a = 1.0 if _spin_time > spin_seconds else 0.0
+
+func _numeral_px() -> float:
+	## How large the rolled face's numeral is set on screen, in canvas pixels (its font size, as a
+	## label's is counted against the text floor), or INF when nothing is drawn (headless).
+	if _camera == null or not is_instance_valid(_camera) or _face_index < 0 or _face_index >= _labels.size():
+		return INF
+	var label: Label3D = _labels[_face_index]
+	var cell: float = minf(size.x, size.y)
+	if not is_instance_valid(label) or cell <= 1.0 or _camera.size <= 0.0:
+		return INF
+	return label.pixel_size * float(label.font_size) * cell * _room / _camera.size
 
 const TOTAL_GOLD := Color("f2c14e")
 const TOTAL_INK := Color("1c1406")
@@ -525,6 +647,7 @@ func enable_interaction() -> void:
 	_spin_time = 99.0
 	_sync_readout()
 	_sync_total()
+	_apply_room()
 	_touch()
 
 func running_total() -> int:
@@ -588,6 +711,43 @@ func set_highlight(on: bool) -> void:
 	highlighted = on
 	if is_instance_valid(_glow):
 		_glow.queue_redraw()
+
+func _wear_flat() -> void:
+	## A flat die mirrors nothing and no lamp glints on it: its tones are its shader's own.
+	if _inner != null:
+		_inner.visible = false
+	if _environment != null:
+		_environment.sky = null
+		_environment.reflected_light_source = Environment.REFLECTION_SOURCE_BG
+	if _shine != null:
+		_shine.visible = false
+	_touch()
+
+func _fade_faces() -> void:
+	## Each numeral and mark fades as its face turns away from the reader (FADE_AT, FADE_BAND), so
+	## only what faces the reader is written: at rest the rolled face alone, in a throw whatever
+	## faces out. Worked out again only when the solid has turned.
+	if not is_instance_valid(_pivot):
+		return
+	var turn: Quaternion = _pivot.quaternion
+	if turn.is_equal_approx(_faded_at):
+		return
+	_faded_at = turn
+	for index in range(mini(_labels.size(), _frames.size())):
+		var label: Label3D = _labels[index]
+		if not is_instance_valid(label):
+			continue
+		var fade: float = smoothstep(FADE_AT - FADE_BAND, FADE_AT + FADE_BAND, (turn * Vector3(_frames[index].normal)).z)
+		label.modulate.a = fade
+		label.outline_modulate.a = fade * float(label.get_meta("ring_alpha", 1.0))
+		label.visible = fade > 0.001
+	for sprite in _marks:
+		if not is_instance_valid(sprite):
+			continue
+		var facing: float = (turn * (sprite as Sprite3D).transform.basis.z.normalized()).z
+		var fade: float = smoothstep(FADE_AT - FADE_BAND, FADE_AT + FADE_BAND, facing)
+		(sprite as Sprite3D).modulate.a = fade * float(sprite.get_meta("alpha", 1.0))
+		sprite.visible = fade > 0.001
 
 func _wear_material(palette: Dictionary) -> void:
 	## What the die is made of, on the solid itself: glass goes see-through, crystal lights up
@@ -947,6 +1107,9 @@ func _rebuild() -> void:
 	var play: Array = PLAY_OF_COLOR if bool(worn.get("play", false)) else []
 	var faces: Array = die.get("faces", [])
 	_marked = is_marked(die)
+	## Plain dice and creatures' action dice are drawn flat (dice_style.gd); a die made of a material
+	## keeps its own look.
+	_flat = _marked or worn.is_empty()
 	## Whether it bleeds is the die's, not the renderer's: a headless fight keeps it too.
 	_bleeds = bool(worn.get("bleeds", false)) and not _marked
 	var colors := PackedColorArray()
@@ -955,7 +1118,9 @@ func _rebuild() -> void:
 			colors.append(move_tint(faces[index] if index < faces.size() else null, index))
 			continue
 		var value := _value_at(index)
-		var shade: float = 0.06 * float(index % 3) - 0.05
+		## A flat die's faces are one color: their tones come from how each is turned. A die of a
+		## material keeps a shade apart a face, as it always has.
+		var shade: float = 0.0 if _flat else 0.06 * float(index % 3) - 0.05
 		var tone: Color = palette.body.lightened(maxf(shade, 0.0)) if shade >= 0.0 else palette.body.darkened(-shade)
 		if not play.is_empty():
 			## An opal's play of color: each face flashes a different pastel.
@@ -971,13 +1136,28 @@ func _rebuild() -> void:
 		colors.append(palette.edge.lightened(0.12))
 	if headless():
 		return
-	_wear_material(palette)
-	var mesh := Geometry.mesh(shape, colors)
-	_shell.mesh = mesh
-	## A cut look is drawn on the same solid fanned out from each face's middle.
-	var cut_mesh: ArrayMesh = GemCut.mesh(shape, colors) if worn.has("cut") and not _marked else mesh
-	_body.mesh = cut_mesh
-	_inner.mesh = cut_mesh
+	if _flat:
+		## Drawn flat (dice_style.gd): a face per pixel from the solid's planes, the crease between
+		## kinds, the rounded d6. Nothing mirrors a studio and no lamp glints on it.
+		_wear_flat()
+		var flat_mesh: ArrayMesh = Geometry.rounded(shape, ROUND_RADIUS, ROUND_BANDS) if shape == "D6" else Geometry.mesh(shape, colors)
+		_body.material_override = Style.faces_material(shape, colors, Style.groups_of(faces, built.faces.size(), _frames.size(), _marked), built.surface_frames)
+		_shell.mesh = flat_mesh
+		_body.mesh = flat_mesh
+		_inner.mesh = flat_mesh
+		_drop.mesh = flat_mesh
+	else:
+		_wear_material(palette)
+		var mesh := Geometry.mesh(shape, colors)
+		_shell.mesh = mesh
+		_drop.mesh = mesh
+		## A cut look is drawn on the same solid fanned out from each face's middle.
+		var cut_mesh: ArrayMesh = GemCut.mesh(shape, colors) if worn.has("cut") and not _marked else mesh
+		_body.mesh = cut_mesh
+		_inner.mesh = cut_mesh
+	_apply_room()
+	## Faded afresh to wherever the solid lies, on the next frame.
+	_faded_at = Quaternion(0.0, 0.0, 0.0, 0.0)
 	for label in _labels:
 		if is_instance_valid(label):
 			label.queue_free()
@@ -989,7 +1169,7 @@ func _rebuild() -> void:
 	if _marked:
 		_engrave(faces)
 		return
-	var numeral: Color = Color("15181f") if palette.body.get_luminance() > 0.45 else Color("f4f7fb")
+	var numeral: Color = Style.NUMERAL_INK if palette.body.get_luminance() > 0.45 else Color("f4f7fb")
 	## A clear die's numbers are white, ringed dark, whatever shows behind them; a busy face
 	## (pyrite) has its numbers cut heavier.
 	var look: Dictionary = worn
@@ -1002,6 +1182,8 @@ func _rebuild() -> void:
 		var frame: Dictionary = _frames[index]
 		var label := Label3D.new()
 		label.text = DiceIcons.face_text(_value_at(index), _kind_at(index))
+		## Barlow Bold, the Poster dice's numerals (the mockup's `font-weight: 700`).
+		label.font = DeepUi.bold_font()
 		label.font_size = 96
 		label.outline_size = 0
 		label.modulate = numeral
@@ -1020,7 +1202,9 @@ func _rebuild() -> void:
 		label.double_sided = false
 		label.shaded = false
 		label.no_depth_test = false
-		label.alpha_cut = Label3D.ALPHA_CUT_DISCARD
+		## Blended, not cut, so a numeral fades as its face turns away (`_fade_faces`).
+		label.alpha_cut = Label3D.ALPHA_CUT_DISABLED
+		label.set_meta("ring_alpha", label.outline_modulate.a)
 		label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		_fit_label(label, frame)
 		label.transform = Transform3D(Basis(frame.right, frame.up, frame.normal), frame.centre + frame.normal * 0.006)
@@ -1051,8 +1235,11 @@ func _mark_sprite(texture: Texture2D, tint: Color, across: float, frame: Diction
 	sprite.pixel_size = across / float(texture.get_width())
 	sprite.shaded = false
 	sprite.double_sided = false
-	## The mark itself is cut clean; its shadow is blended, being see-through.
-	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD if tint.a >= 1.0 else SpriteBase3D.ALPHA_CUT_DISABLED
+	## Both blended, so a mark fades as its face turns away (`_fade_faces`); the mark is drawn after
+	## its shadow, or the half-dark shadow sorts over it and greys it.
+	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+	sprite.render_priority = 2 if tint.a >= 1.0 else 1
+	sprite.set_meta("alpha", tint.a)
 	sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	sprite.transform = Transform3D(Basis(frame.right, frame.up, frame.normal), at)
 	_pivot.add_child(sprite)
@@ -1062,7 +1249,8 @@ func _fit_label(label: Label3D, frame: Dictionary) -> void:
 	## Sized to its face for however many characters it shows.
 	var digits := maxi(1, label.text.length())
 	var span := 0.58 * float(digits) + 0.42
-	var grow: float = (D20_NUMERAL_PHONE if DeepUi.phone else D20_NUMERAL) if _shape() == "D20" else 1.0
+	var shape: String = _shape()
+	var grow: float = (D20_NUMERAL_PHONE if DeepUi.phone else D20_NUMERAL) if shape == "D20" else (D8_NUMERAL if shape == "D8" else 1.0)
 	label.pixel_size = float(frame.inradius) * 1.5 / (96.0 * span) * grow
 
 func _relabel(index: int, text: String) -> void:
@@ -1092,17 +1280,24 @@ func _value_at(index: int) -> int:
 func _nominal(index: int) -> int:
 	return index + 1
 
-static func tilt_for(shape: String) -> Vector3:
-	## The slight turn a die of `shape` rests at in the tray and in its picture.
+static func tilt_for(shape: String, material: String = "") -> Vector3:
+	## The slight turn a die of `shape` rests at in the tray and in its picture: a flat die's (a
+	## plain die, a creature's) the Poster rest, a die of a material its own turn. A thumbnail asking
+	## by shape alone gets the flat rest.
+	if look_of(material).is_empty():
+		return FLAT_TILT if shape == "D6" else FLAT_TILT_ROUND
 	return OCTA_TILT if shape == "D8" else TILT
 
 func _rest(index: int) -> Quaternion:
-	return Quaternion.from_euler(tilt_for(_shape())) * _orientation(index) if tilt else _orientation(index)
+	return Quaternion.from_euler(tilt_for(_shape(), "" if _flat else str(die.get("material", "")))) * _orientation(index) if tilt else _orientation(index)
 
 func _orientation(index: int) -> Quaternion:
 	if index < 0 or index >= _frames.size():
 		return Quaternion.IDENTITY
-	var frame: Dictionary = _frames[index]
+	return _aim(_frames[index])
+
+static func _aim(frame: Dictionary) -> Quaternion:
+	## The turn that puts `frame`'s face square to the reader, its numeral upright.
 	var aim := VIEW_DIRECTION.normalized()
 	var swing := Quaternion(Vector3(frame.normal).normalized(), aim)
 	var desired := (Vector3.UP - aim * aim.dot(Vector3.UP)).normalized()
@@ -1144,6 +1339,7 @@ func _process(delta: float) -> void:
 		_pivot.quaternion = _manual
 		_pivot.position = Vector3.ZERO
 		_pivot.scale = Vector3.ONE
+		_fade_faces()
 		return
 	if is_instance_valid(_readout) and _readout.visible:
 		## Written on only once the solid has stopped: a number over a tumbling die would give
@@ -1193,6 +1389,14 @@ func _process(delta: float) -> void:
 		_pivot.scale = Vector3.ONE * swell
 	if is_instance_valid(_glow) and (selected or highlighted or _pop_time < POP_SECONDS):
 		_glow.queue_redraw()
+	## Picked up, the die stands off its shadow (the holder lifts the die; the shadow is pushed
+	## further down and right), eased over a sixth of a second.
+	var held_goal: float = 1.0 if selected else 0.0
+	if _drop_material != null and not is_equal_approx(_held, held_goal):
+		_held = move_toward(_held, held_goal, delta * 6.0)
+		Style.set_shadow(_drop_material, _held)
+		_touch()
+	_fade_faces()
 	_steer_viewport(delta)
 
 func _throw_again(delta: float) -> void:

@@ -164,7 +164,8 @@ func _chips() -> void:
 	## The plate takes its own minimum height whatever it is asked: the bar reads what it got.
 	chip.plate.size = Vector2(44.0, 18.0)
 	chip._fit_bar()
-	var flat: float = chip.plate.size.x - 2.0 * float(DeepUi.end_corner(chip.plate.size.y))
+	## (The Poster chip leans its ends: the bar keeps inside both of them.)
+	var flat: float = chip.plate.size.x - 2.0 * chip._lean()
 	check(flat < chip.plate.size.x and is_equal_approx(chip._bar.custom_minimum_size.x, flat) and chip._bar.size_flags_horizontal == Control.SIZE_SHRINK_CENTER, "a chip's turns bar spans the capsule's flat top and centres on it: %.1f of %s" % [chip._bar.custom_minimum_size.x, str(chip.plate.size)])
 	check(chip._value.visible and chip.plate_title() == "Poison", "a numbered chip shows its number and its plate is titled plainly")
 	chip.free()
@@ -199,7 +200,7 @@ func _ledger() -> void:
 	check(panel.visible and panel.rows().keys() == named, "the ledger has a row for every move on the creature's faces, in die order: %s" % str(panel.rows().keys()))
 	for name in named:
 		check(pips_in(panel.row_for(name)) == faces_of(tick, name), "%s's pips are one dot a face (%d)" % [name, faces_of(tick, name)])
-	check(str(panel._who.text) == "YOUR TARGET" and str(panel._name.text) == "CAVE TICK" and str(panel._dice_words.text).begins_with("D6"), "the ledger says whose it is, its name and its dice")
+	check(str(panel._who.text) == "YOUR TARGET" and str(panel._name.text) == "CAVE TICK" and str(panel._dice_words.text) == Look.dice_words(tick) and str(panel._dice_words.text).begins_with("d6"), "the ledger says whose it is, its name and its dice (as written, the Poster head's 'd6 · 6 faces')")
 	## Its block is a chip straddling the panel's top edge at the right, as on its tag: no row of
 	## its own, and no foot line under the rows.
 	tick.block = 7
@@ -295,7 +296,7 @@ func _phases() -> void:
 	check(tag._pips.bar == 2 and not tag._pips.fallen and tag._phase.visible and str(tag._phase.text) == "REDLINE", "risen: the second pip, and the phase's name by its own")
 	check(tag.chips()._chips.has("trait_molten") and not tag.chips()._chips.has("fallen"), "what it took is a chip on the tag: %s" % str(tag.chips()._chips.keys()))
 	check(tag.size.x >= tag._name.get_minimum_size().x + tag._phase.get_minimum_size().x + tag._pips.custom_minimum_size.x, "and the tag is wide enough for all of it")
-	check(str(tag._name.text) == "THE DRILL", "its name is never cut short")
+	check(str(tag._name.text) == str(drill.name) and str(tag._name.text) == "The Drill", "its name is never cut short, and reads as written (the Poster tag's name is not in capitals)")
 	tag.queue_free()
 
 func _tags() -> void:
@@ -311,7 +312,19 @@ func _tags() -> void:
 	check(tag.pill_count() == faces.size() and tag.dice_count() == DeepCreatures.effective_dice(tick).size(), "the tag has a pill a face move and its dice standing in it")
 	var bite: Control = tag.pill_of("Bite")
 	var said: Array = bite.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
-	check(said == [Look.number(tick, Look.move_of(tick, "Bite"))], "a pill is the move's mark and its number, nothing more: %s" % str(said))
+	check(said == [Look.number(tick, Look.move_of(tick, "Bite"))], "in a crowd of three a pill is the move's mark and its number, nothing more: %s" % str(said))
+	## The Poster tag (November 27, 2026): with two in the room its chips say the moves' names
+	## too, while the row stays inside NAMED_ROW; the target wears its coral head.
+	var pair: Dictionary = fight(["CAVE_TICK", "MAGPIE"])
+	var duo: Control = Tag.new()
+	viewport.add_child(duo)
+	duo.update(pair.state.enemies[1], pair.state, true, 0)
+	await process_frame
+	var peck: Control = duo.pill_of("Peck")
+	var peck_words: Array = peck.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text) if peck != null else []
+	check(peck_words == ["Peck " + Look.number(pair.state.enemies[1], Look.move_of(pair.state.enemies[1], "Peck"))] and duo._pills.get_combined_minimum_size().x <= Tag.NAMED_ROW + 1.0, "with two in the room a chip says the move's name and number: %s" % str(peck_words))
+	check(duo._flag.visible and duo._flag_label.text.to_upper() == "YOUR TARGET" and str(duo._hp.text) == "%d / %d" % [int(pair.state.enemies[1].hp), int(pair.state.enemies[1].max_hp)], "the target wears its coral head, its health a number beside its name")
+	duo.free()
 	check(tag._block.visible and str(tag._block_label.text) == "5", "its block is a chip on the tag's corner")
 	var chip_keys: Array = tag.chips()._chips.keys()
 	check(chip_keys.has("poison") and not chip_keys.has("block"), "its statuses hang under it as chips; its block is not one of them: %s" % str(chip_keys))
@@ -625,7 +638,7 @@ func _events() -> void:
 	force(echo, 0, "Echo Anew")
 	battle.show_state(f.state, 1)
 	play(battle, f)
-	check(int(echo.get("morphs", 0)) > 0 and str(battle._plates["e0"]._name.text) == str(echo.name).to_upper() and str(battle._plates["e0"]._name.text) != was, "an echo that becomes something else wears its new name: %s → %s" % [was, str(battle._plates["e0"]._name.text)])
+	check(int(echo.get("morphs", 0)) > 0 and str(battle._plates["e0"]._name.text) == str(echo.name) and str(battle._plates["e0"]._name.text) != was, "an echo that becomes something else wears its new name: %s → %s" % [was, str(battle._plates["e0"]._name.text)])
 	battle.free()
 	## A Lantern Moth's Lantern: pinned until its next action, a chip while it lasts.
 	f = fight(["LANTERN_MOTH"], 1)

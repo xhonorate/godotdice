@@ -1,20 +1,22 @@
 extends "res://view/battle/birth_act.gd"
-## Rue's Bloodroot: every 1 is the price and the growth, and her health ring is where it shows.
+## Rue's Bloodroot: every 1 is the price and the growth, and her health bar is where it shows.
 ##
 ## Every 1 in the tray wears a drop of blood, and while the hand is planned a line over the tray
 ## adds up what Tap would take ("3 ones: −5 health, 5 Poison, +3 max"): the price climbs with
-## every 1 she has rolled this fight. Her ring grows: the max health Take Root has lent her for
-## the fight is a pale arc outside it, and beside the numbers under it stands what the stone has
-## grown her this run ("+9 this run"). While the hand would Take Root, the stretch of the ring
-## she would then be missing is marked in red with the blow it would deal.
+## every 1 she has rolled this fight. Her bar grows: the max health Take Root has lent her for
+## the fight is a pale rule under the bar's last stretch, and beside the numbers stands what the
+## stone has grown her this run ("+9 this run"). While the hand would Take Root, the stretch of
+## the bar she would then be missing is marked in red with the blow it would deal.
 ##
-## When the stone fires, Tap drips each 1 into the stone, the ring flinches and its outer edge
-## creeps out. Take Root grows red roots round the ring and widens it, then tears the empty part
-## away and throws it at the target. Transfusion pours from the stone into the ring and sends
-## one ring of red out to every creature. Heartsblood beats the ring, each beat a blow at a
-## creature picked at random.
+## When the stone fires, Tap drips each 1 into the stone, the bar flinches and its outline
+## creeps out. Take Root grows red roots in from the bar's ends and widens the lent rule, then
+## tears the empty stretch away and throws it at the target. Transfusion pours from the stone
+## into the bar and sends one ring of red out to every creature. Heartsblood beats the bar, each
+## beat a blow at a creature picked at random.
 ##
-## Both layouts draw the same pieces round the same ring; the price line sits over the tray.
+## The bar is the Poster slab's (November 30, 2026: the ring became the kit's straight leaning
+## HealthBar, vitals_ring.gd `bar`). Both layouts draw the same pieces on it; the price line sits
+## over the tray.
 
 const BLOODSTONE := Color("2f4f3d")
 const BLOOD := Color("b3261e")
@@ -222,13 +224,45 @@ func _grown_plate() -> Control:
 # --- where things stand --------------------------------------------------------------------------
 
 func _ring() -> Dictionary:
-	## The health ring's measures in this act's space (view/battle/vitals_ring.gd draws it from
-	## its edge): its middle, the health arc's radius and width, and the block arc's radius.
-	var box: Rect2 = ring_rect()
-	if box.size.x <= 0.0:
+	## The health bar's measures in this act's space (the slab's one leaning bar since December 1,
+	## 2026, view/battle/vitals_bar.gd; a ring before that, hence the name): the bar inside its ink
+	## edge, how far its top stands right of its foot, its middle, and `span`, full health as a
+	## share of its width (less than one while block carries the bar on past it). Every piece of
+	## the act is drawn on this bar.
+	var vitals: Variant = page.hp_bar if page != null else null
+	var bar_node: Variant = (vitals as Control).get("bar") if vitals is Control and is_instance_valid(vitals) else null
+	var box: Rect2 = _rect_of(bar_node) if bar_node is Control else Rect2()
+	if box.size.x <= 0.0 or box.size.y <= 0.0:
 		return {}
-	var edge: float = box.size.x
-	return {"centre": box.position + Vector2(edge, edge) * 0.5, "edge": edge, "hp": edge * 0.405, "width": maxf(6.0, edge * 0.062), "block": edge * 0.468}
+	var inner: Rect2 = (bar_node as Control).call("track") if (bar_node as Control).has_method("track") else Rect2(Vector2.ZERO, box.size)
+	var bar := Rect2(box.position + inner.position, inner.size)
+	var slant: float = float((bar_node as Control).get("slant")) if (bar_node as Control).get("slant") != null else 0.0
+	var span: float = float((bar_node as Control).call("span")) if (bar_node as Control).has_method("span") else 1.0
+	return {"bar": bar, "lean": bar.size.y * slant, "centre": bar.get_center(), "box": box, "span": span}
+
+func _stretch(ring: Dictionary, a: float, b: float, grow: float = 0.0, shift: Vector2 = Vector2.ZERO) -> PackedVector2Array:
+	## The bar from share `a` to share `b` of full health, as the bar draws a stretch of itself
+	## (leaning at both ends), grown by `grow` all round and moved by `shift`.
+	var bar: Rect2 = (ring.bar as Rect2).grow(grow)
+	var lean: float = float(ring.lean) * bar.size.y / maxf(1.0, (ring.bar as Rect2).size.y)
+	var run: float = (bar.size.x - lean) * float(ring.get("span", 1.0))
+	var x0: float = bar.position.x + run * clampf(a, 0.0, 1.0)
+	var x1: float = bar.position.x + run * clampf(b, 0.0, 1.0)
+	return PackedVector2Array([Vector2(x0 + lean, bar.position.y) + shift, Vector2(x1 + lean, bar.position.y) + shift,
+		Vector2(x1, bar.end.y) + shift, Vector2(x0, bar.end.y) + shift])
+
+func _outline(points: PackedVector2Array, color: Color, width: float) -> void:
+	if points.size() < 3:
+		return
+	var loop := points.duplicate()
+	loop.append(points[0])
+	draw_polyline(loop, color, width, true)
+
+func _stretch_mid(ring: Dictionary, a: float, b: float) -> Vector2:
+	var bar: Rect2 = ring.bar
+	var lean: float = float(ring.lean)
+	var run: float = (bar.size.x - lean) * float(ring.get("span", 1.0))
+	return Vector2(bar.position.x + lean * 0.5 + run * (clampf(a, 0.0, 1.0) + clampf(b, 0.0, 1.0)) * 0.5, bar.get_center().y)
 
 func _capsule() -> Rect2:
 	## The health numbers under the ring.
@@ -310,39 +344,37 @@ func _draw_lent(ring: Dictionary, now: int) -> void:
 			_widen_at = -1
 	if share <= 0.002:
 		return
-	var centre: Vector2 = ring.centre
-	var radius: float = float(ring.block) + u(7.0, 3.5)
+	## A pale rule just under the last stretch of her full health on the bar (the borrowed share
+	## of her max health).
+	var bar: Rect2 = ring.bar
+	var lean: float = float(ring.lean)
+	var y: float = bar.end.y + u(4.0, 2.5)
+	var run: float = (bar.size.x - lean) * float(ring.get("span", 1.0))
+	var x1: float = bar.position.x + run
+	var x0: float = minf(x1 - 2.0, bar.position.x + run * (1.0 - share))
 	var width: float = maxf(2.0, u(4.0, 2.0))
-	var top: float = -PI * 0.5
-	var from: float = top + TAU * (1.0 - share)
-	draw_arc(centre, radius, from, top + TAU, 64, Color(NIGHT, 0.7), width + u(3.0, 1.5), true)
-	draw_arc(centre, radius, from, top + TAU, 64, Color(BLOOD_PALE, 0.9), width, true)
+	draw_line(Vector2(x0, y), Vector2(x1, y), Color(NIGHT, 0.7), width + u(3.0, 1.5), true)
+	draw_line(Vector2(x0, y), Vector2(x1, y), Color(BLOOD_PALE, 0.9), width, true)
 
 func _draw_root_mark(ring: Dictionary) -> void:
-	## Take Root's mark: the stretch of the ring she would be missing, edged red, and on it the
+	## Take Root's mark: the stretch of the bar she would be missing, edged red, and on it the
 	## blow that missing health would deal.
 	if _root_from < 0.0:
 		return
-	var centre: Vector2 = ring.centre
-	var radius: float = ring.hp
-	var width: float = ring.width
-	var top: float = -PI * 0.5
-	var a: float = top + TAU * _root_from
-	var b: float = top + TAU
 	var line: float = maxf(1.5, u(2.0, 1.0))
-	if b - a > 0.01:
-		draw_arc(centre, radius, a, b, 64, Color(BLOOD, 0.5), width, true)
-		draw_arc(centre, radius + width * 0.5, a, b, 64, BLOOD_HI, line, true)
-		draw_arc(centre, radius - width * 0.5, a, b, 64, BLOOD_HI, line, true)
-		for angle in [a, b]:
-			var way: Vector2 = Vector2.from_angle(float(angle))
-			draw_line(centre + way * (radius - width * 0.5), centre + way * (radius + width * 0.5), BLOOD_HI, line, true)
+	if 1.0 - _root_from > 0.004:
+		var stretch: PackedVector2Array = _stretch(ring, _root_from, 1.0)
+		draw_colored_polygon(stretch, Color(BLOOD, 0.5))
+		_outline(stretch, BLOOD_HI, line)
 	var text: String = DeepUi.number(_root_blow)
 	var px: int = text_px(13)
 	var size_px: int = maxi(px, DeepUi.min_text())
 	var wide: float = DeepUi.bold_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x
 	var round_r: float = maxf(wide * 0.5 + u(6.0, 3.0), float(size_px) * 0.78)
-	var at: Vector2 = centre + Vector2.from_angle((a + b) * 0.5 if b - a > 0.01 else top) * radius
+	## On the missing stretch, as the ring's mark sat on its arc; never past the bar's ends.
+	var bar: Rect2 = ring.bar
+	var at: Vector2 = _stretch_mid(ring, _root_from, 1.0)
+	at.x = clampf(at.x, bar.position.x + round_r, maxf(bar.position.x + round_r, bar.end.x - round_r))
 	var left: float = (DeepUi.safe_left if DeepUi.phone else 4.0) + round_r
 	at.x = maxf(at.x, left)
 	at.y = maxf(at.y, round_r + 4.0)
@@ -351,7 +383,8 @@ func _draw_root_mark(ring: Dictionary) -> void:
 	draw_words(text, at, px, BLOOD_PALE)
 
 func _draw_roots(ring: Dictionary, now: int) -> void:
-	## Take Root's roots: dark red runners growing from the foot of the ring up round it.
+	## Take Root's roots: dark red runners growing in from both ends of the bar along its top and
+	## its foot, gripping it.
 	if _roots_at < 0:
 		return
 	var since: float = float(now - _roots_at) / 1000.0
@@ -360,55 +393,58 @@ func _draw_roots(ring: Dictionary, now: int) -> void:
 		return
 	var grown: float = 1.0 - pow(1.0 - clampf(since / ROOTS, 0.0, 1.0), 2.0)
 	var fade: float = clampf((ROOTS_HOLD + 0.3 - since) / 0.3, 0.0, 1.0)
-	var centre: Vector2 = ring.centre
-	var base: float = float(ring.block) + u(4.0, 2.0)
+	var bar: Rect2 = (ring.bar as Rect2).grow(u(3.0, 2.0))
 	for index in range(ROOT_COUNT):
+		## Even runners from the left end, odd from the right; by pairs along the top, then the foot.
 		var side: float = -1.0 if index % 2 == 0 else 1.0
-		## From the ring's sides (clear of the health numbers under it), up round it.
-		var start: float = PI * 0.5 + side * (1.15 + 0.2 * float(index / 2))
-		var sweep: float = (0.8 + 0.25 * float(index % 3)) * grown
+		var on_top: bool = (index / 2) % 2 == 0
+		var edge_y: float = bar.position.y if on_top else bar.end.y
+		var start := Vector2(bar.position.x if side < 0.0 else bar.end.x, bar.get_center().y)
+		var reach: float = bar.size.x * (0.28 + 0.1 * float(index / 2)) * grown
 		var runner := PackedVector2Array()
 		for step in range(15):
 			var k: float = float(step) / 14.0
-			var angle: float = start + side * sweep * k
 			var wobble: float = sin(k * 9.0 + float(index) * 1.7) * u(3.0, 1.5) * k
-			runner.append(centre + Vector2.from_angle(angle) * (base + wobble + u(3.0, 1.5) * k * float(index % 2)))
+			var x: float = start.x - side * reach * k
+			## The first part of a runner curls round the bar's end from its middle to the edge.
+			var y: float = lerpf(start.y, edge_y, clampf(k * 3.0, 0.0, 1.0)) + absf(wobble) * (-1.0 if on_top else 1.0)
+			runner.append(Vector2(x, y))
 		draw_polyline(runner, Color(NIGHT, 0.6 * fade), u(7.0, 3.5), true)
 		for step in range(runner.size() - 1):
 			var k: float = float(step) / float(runner.size() - 1)
 			draw_line(runner[step], runner[step + 1], Color(BLOOD.lerp(BLOOD_HI, k * 0.8), fade), maxf(1.0, u(5.0, 2.5) * (1.0 - k * 0.7)), true)
-		## A rootlet off the middle of each runner.
+		## A rootlet off the middle of each runner, away from the bar.
 		var mid: Vector2 = runner[7]
-		var off: float = start + side * sweep * 0.5 - side * 0.9
-		draw_line(mid, mid + Vector2.from_angle(off) * u(11.0, 5.5) * grown, Color(BLOOD_HI, fade), maxf(1.0, u(2.5, 1.25)), true)
+		var off: Vector2 = Vector2(-side * 0.5, -1.0 if on_top else 1.0).normalized()
+		draw_line(mid, mid + off * u(11.0, 5.5) * grown, Color(BLOOD_HI, fade), maxf(1.0, u(2.5, 1.25)), true)
 
 func _draw_flinch(ring: Dictionary, now: int) -> void:
-	## Tap's price landing: the ring flinches red, then its outer edge creeps out a little.
-	var centre: Vector2 = ring.centre
+	## Tap's price landing: the bar flinches red, then its outline creeps out a little.
 	if _flinch_at >= 0:
 		var t: float = float(now - _flinch_at) / float(FLINCH_MS)
 		if t >= 1.0:
 			_flinch_at = -1
 		elif t >= 0.0:
 			var shake := Vector2(sin(t * 40.0) * u(4.0, 2.0) * (1.0 - t), 0.0)
-			draw_arc(centre + shake, ring.hp, 0.0, TAU, 64, Color(BLOOD_HI, 0.65 * (1.0 - t)), float(ring.width) * 1.3, true)
+			draw_colored_polygon(_stretch(ring, 0.0, 1.0, 0.0, shake), Color(BLOOD_HI, 0.45 * (1.0 - t)))
+			_outline(_stretch(ring, 0.0, 1.0, u(1.0, 0.5), shake), Color(BLOOD_HI, 0.8 * (1.0 - t)), maxf(1.5, u(3.0, 1.5)))
 	if _creep_at >= 0:
 		var t: float = float(now - _creep_at) / float(CREEP_MS)
 		if t >= 1.0:
 			_creep_at = -1
 		elif t >= 0.0:
-			var out: float = float(ring.block) + u(3.0, 1.5) + u(12.0, 6.0) * (1.0 - pow(1.0 - t, 2.0))
-			draw_arc(centre, out, 0.0, TAU, 96, Color(BLOOD_PALE, 0.8 * (1.0 - t)), maxf(1.5, u(3.0, 1.5)), true)
+			var out: float = u(3.0, 1.5) + u(10.0, 5.0) * (1.0 - pow(1.0 - t, 2.0))
+			_outline(_stretch(ring, 0.0, 1.0, out), Color(BLOOD_PALE, 0.8 * (1.0 - t)), maxf(1.5, u(3.0, 1.5)))
 
 func _draw_beats(ring: Dictionary, now: int) -> void:
-	## Heartsblood: the ring swells red with each beat, a pale pulse going out from it.
+	## Heartsblood: the bar swells red with each beat, a pale pulse going out from it.
 	for beat in _beats:
 		var t: float = float(now - int(beat)) / float(BEAT_MS)
 		if t < 0.0 or t >= 1.0:
 			continue
 		var swell: float = sin(t * PI)
-		draw_arc(ring.centre, ring.hp, 0.0, TAU, 64, Color(BLOOD_HI, 0.75 * (1.0 - t)), float(ring.width) * (1.0 + 0.9 * swell), true)
-		draw_arc(ring.centre, float(ring.block) + u(12.0, 6.0) * t, 0.0, TAU, 64, Color(BLOOD_PALE, 0.5 * (1.0 - t)), maxf(1.5, u(3.0, 1.5)), true)
+		draw_colored_polygon(_stretch(ring, 0.0, 1.0, u(2.0, 1.0) * swell), Color(BLOOD_HI, 0.6 * (1.0 - t)))
+		_outline(_stretch(ring, 0.0, 1.0, u(3.0, 1.5) + u(12.0, 6.0) * t), Color(BLOOD_PALE, 0.5 * (1.0 - t)), maxf(1.5, u(3.0, 1.5)))
 
 func _pour_point(from: Vector2, to: Vector2, k: float) -> Vector2:
 	var over := Vector2((from.x + to.x) * 0.5, minf(from.y, to.y) - u(70.0, 30.0))
@@ -463,27 +499,24 @@ func _draw_tears(ring: Dictionary, now: int) -> void:
 	## The empty part of the ring torn away and thrown at the target, spinning as it goes.
 	if ring.is_empty():
 		return
-	var top: float = -PI * 0.5
 	for tear in _tears:
 		var t: float = float(now - int(tear.at)) / 1000.0 / TEAR
 		if t < 0.0 or t >= 1.0:
 			continue
-		var a: float = top + TAU * float(tear.share)
-		var b: float = top + TAU
-		if b - a < 0.05:
-			a = b - 0.05
-		var centre: Vector2 = ring.centre
-		var home: Vector2 = centre + Vector2.from_angle((a + b) * 0.5) * float(ring.hp)
+		## The empty stretch of the bar (from what she holds to its end) torn off and thrown.
+		var a: float = minf(float(tear.share), 0.97)
+		var home: Vector2 = _stretch_mid(ring, a, 1.0)
 		var now_at: Vector2 = home + ((tear.to as Vector2) - home) * t * t
 		var spin: float = t * 2.4
 		var shrink: float = 1.0 - 0.45 * t
 		var piece := PackedVector2Array()
-		for step in range(25):
-			var on_ring: Vector2 = centre + Vector2.from_angle(lerpf(a, b, float(step) / 24.0)) * float(ring.hp) - home
-			piece.append(now_at + on_ring.rotated(spin) * shrink)
-		var width: float = float(ring.width) * (1.2 - 0.4 * t)
-		draw_polyline(piece, Color(NIGHT, 0.7), width + u(3.0, 1.5), true)
-		draw_polyline(piece, BLOOD_HI.lerp(BLOOD, t), width, true)
+		for point in _stretch(ring, a, 1.0, u(1.0, 0.5)):
+			piece.append(now_at + ((point as Vector2) - home).rotated(spin) * shrink)
+		var shadow := PackedVector2Array()
+		for point in piece:
+			shadow.append((point as Vector2) + Vector2(u(3.0, 1.5), u(3.0, 1.5)))
+		draw_colored_polygon(shadow, Color(NIGHT, 0.7))
+		draw_colored_polygon(piece, BLOOD_HI.lerp(BLOOD, t))
 
 # --- the stone fires -----------------------------------------------------------------------------
 
@@ -569,8 +602,7 @@ func _tear(blows: Array, share: float) -> void:
 		var who: String = str(blows[0].get("target", target_id()))
 		_tears.append({"share": share, "to": creature_at(who), "at": Time.get_ticks_msec()})
 		busy(TEAR + 0.3)
-		var top: float = -PI * 0.5
-		burst((ring.centre as Vector2) + Vector2.from_angle(top + TAU * (share + 1.0) * 0.5) * float(ring.hp), BLOOD_HI, 12, u(150.0, 70.0), 0.4, u(4.0, 2.0))
+		burst(_stretch_mid(ring, minf(share, 0.97), 1.0), BLOOD_HI, 12, u(150.0, 70.0), 0.4, u(4.0, 2.0))
 	sound("block_break", {"volume": 0.5, "pitch": 0.75, "gap": 0.0})
 	land(blows, from, BLOOD_HI)
 

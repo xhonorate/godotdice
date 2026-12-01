@@ -96,6 +96,59 @@
     "rich_seam_luck": 6,
     "chain_heat": 2,
     "max_creatures": 4,
+    "run_mines": 3,
+    "fork_offers": 2,
+    "run_slots": [
+      {
+        "depth": 16,
+        "warden_depths": [8, 12],
+        "hp_mult": 1.05,
+        "damage_mult": 1.08,
+        "carat": { "soft": 5, "cap": 7 },
+        "luck": -1,
+        "first_conquest_gold": 150,
+        "geode_gold": 150
+      },
+      {
+        "depth": 22,
+        "warden_depths": [8, 16],
+        "hp_mult": 3.6,
+        "damage_mult": 1.6,
+        "warden_damage": 0.6,
+        "boss_hp": 0.45,
+        "boss_damage": 0.85,
+        "carat": { "soft": 7, "cap": 11 },
+        "luck": 1,
+        "first_conquest_gold": 400,
+        "geode_gold": 250
+      },
+      {
+        "depth": 22,
+        "warden_depths": [8, 16],
+        "hp_mult": 6.5,
+        "damage_mult": 2.4,
+        "warden_damage": 0.6,
+        "boss_hp": 0.5,
+        "boss_damage": 0.85,
+        "carat": { "soft": 10, "cap": 15 },
+        "luck": 3,
+        "first_conquest_gold": 900,
+        "geode_gold": 350
+      },
+      {
+        "hp_mult": 10.0,
+        "damage_mult": 3.2,
+        "warden_damage": 0.7,
+        "carat": { "soft": 13, "cap": 17 },
+        "luck": 5
+      }
+    ],
+    "fight_kinds": 2,
+    "pack_most": 3,
+    "brute_pct": 33,
+    "brute_hp": 2.2,
+    "brute_damage": 1.2,
+    "brute_pair_budget": 0.75,
     "rider_most": 5,
     "rift_bars": 3,
     "rise_then_acts": 1,
@@ -363,10 +416,10 @@
       "color": "RED",
       "rarity": "UNCOMMON",
       "tags": ["straight", "attack"],
-      "text": "Deal {hit} damage for every die in the straight.",
+      "text": "Each die in the straight deals damage equal to the value it shows, plus {bonus}.",
       "numbers": {
-        "hit": {
-          "ladder": [4, 4, 5, 5, 6]
+        "bonus": {
+          "ladder": [0, 0, 1, 1, 2]
         }
       },
       "trigger": {
@@ -378,11 +431,9 @@
           "kind": "damage",
           "target": "enemy",
           "amount": {
-            "ladder": [4, 4, 5, 5, 6]
+            "ladder": [0, 0, 1, 1, 2]
           },
-          "repeat": {
-            "term": "count"
-          }
+          "per_die": "straight"
         }
       ],
       "flawless": {
@@ -509,7 +560,7 @@
       "color": "RED",
       "rarity": "RARE",
       "tags": ["reroll", "attack"],
-      "text": "3 damage for every die you rerolled this turn.",
+      "text": "Deal damage equal to the total of the dice you rerolled this turn.",
       "trigger": {
         "kind": "rerolled",
         "ladder": [5, 4, 3, 2, 1]
@@ -519,13 +570,7 @@
           "kind": "damage",
           "target": "enemy",
           "amount": {
-            "op": "*",
-            "args": [
-              {
-                "term": "count"
-              },
-              3
-            ]
+            "term": "rerolled_total"
           }
         }
       ],
@@ -1120,7 +1165,7 @@
       "color": "BLUE",
       "rarity": "COMMON",
       "tags": ["even", "guard"],
-      "text": "2 block for every even die.",
+      "text": "2 Block for every even die, 4 for one showing 8 or more.",
       "trigger": {
         "kind": "even",
         "ladder": [5, 4, 3, 2, 1]
@@ -1133,7 +1178,17 @@
             "op": "*",
             "args": [
               {
-                "term": "count"
+                "op": "+",
+                "args": [
+                  {
+                    "term": "count"
+                  },
+                  {
+                    "term": "count_at_least",
+                    "value": 8,
+                    "of": "even"
+                  }
+                ]
               },
               2
             ]
@@ -1161,7 +1216,7 @@
       "color": "BLUE",
       "rarity": "COMMON",
       "tags": ["held", "guard"],
-      "text": "2 block for every die you did not reroll.",
+      "text": "2 Block for every die you did not reroll, 4 for one showing 7 or more.",
       "trigger": {
         "kind": "held",
         "ladder": [5, 4, 3, 2, 1]
@@ -1174,7 +1229,17 @@
             "op": "*",
             "args": [
               {
-                "term": "count"
+                "op": "+",
+                "args": [
+                  {
+                    "term": "count"
+                  },
+                  {
+                    "term": "count_at_least",
+                    "value": 7,
+                    "of": "held"
+                  }
+                ]
               },
               2
             ]
@@ -1334,7 +1399,7 @@
       "color": "BLUE",
       "rarity": "COMMON",
       "tags": ["odd", "guard", "spikes"],
-      "text": "Gain 1 Spikes for every odd die.",
+      "text": "Gain 1 Spikes for every odd die, 2 for one showing 7 or more.",
       "trigger": {
         "kind": "odd",
         "ladder": [5, 4, 3, 2, 1]
@@ -1343,7 +1408,17 @@
         {
           "kind": "spikes",
           "amount": {
-            "term": "count"
+            "op": "+",
+            "args": [
+              {
+                "term": "count"
+              },
+              {
+                "term": "count_at_least",
+                "value": 7,
+                "of": "odd"
+              }
+            ]
           }
         }
       ],
@@ -1474,8 +1549,8 @@
       "tags": ["high", "guard", "attack"],
       "text": "Deal damage equal to {share}% of your Block.",
       "trigger": {
-        "kind": "high_pct_at_least",
-        "ladder": [95, 90, 85, 80, 70]
+        "kind": "at_least",
+        "ladder": [10, 9, 8, 7, 6]
       },
       "effects": [
         {
@@ -1689,7 +1764,7 @@
       "color": "GREEN",
       "rarity": "COMMON",
       "tags": ["odd", "sustain", "party"],
-      "text": "Heal every ally 1 for each odd die.",
+      "text": "Heal every ally 1 for each odd die, 2 for one showing 7 or more.",
       "trigger": {
         "kind": "odd",
         "ladder": [5, 4, 3, 2, 1]
@@ -1699,7 +1774,17 @@
           "kind": "heal",
           "target": "allies",
           "amount": {
-            "term": "count"
+            "op": "+",
+            "args": [
+              {
+                "term": "count"
+              },
+              {
+                "term": "count_at_least",
+                "value": 7,
+                "of": "odd"
+              }
+            ]
           }
         }
       ],
@@ -2078,8 +2163,8 @@
       "tags": ["high", "control"],
       "text": "Apply a random debuff: Clouded, Bound, Dread, Marked or Stun.",
       "trigger": {
-        "kind": "high_pct_at_least",
-        "ladder": [95, 90, 85, 80, 70]
+        "kind": "at_least",
+        "ladder": [10, 9, 8, 7, 6]
       },
       "effects": [
         {
@@ -3135,8 +3220,8 @@
       "tags": ["high", "dice", "growth"],
       "text": "Gild the face your highest die shows for the rest of the run: it pays Pyrite whenever it's rolled.",
       "trigger": {
-        "kind": "high_pct_at_least",
-        "ladder": [95, 90, 85, 80, 70]
+        "kind": "at_least",
+        "ladder": [10, 9, 8, 7, 6]
       },
       "effects": [
         {
@@ -3214,8 +3299,8 @@
       "tags": ["hand"],
       "text": "Roll a phantom copy of your largest die.",
       "trigger": {
-        "kind": "high_pct_at_least",
-        "ladder": [95, 90, 85, 80, 70]
+        "kind": "at_least",
+        "ladder": [10, 9, 8, 7, 6]
       },
       "effects": [
         {
@@ -3328,8 +3413,8 @@
       "tags": ["hand"],
       "text": "Adjacent gems gain 1 Cut this fight.",
       "trigger": {
-        "kind": "high_pct_at_least",
-        "ladder": [90, 75, 60, 40, 0]
+        "kind": "at_least",
+        "ladder": [10, 9, 8, 7, 6]
       },
       "effects": [
         {
@@ -3355,23 +3440,16 @@
       "color": "WHITE",
       "rarity": "LEGENDARY",
       "tags": ["hand", "resonance"],
-      "text": "Adds {ring} Resonance when it fires.",
-      "numbers": {
-        "ring": {
-          "ladder": [1, 2, 3, 4, 5]
-        }
-      },
+      "text": "Adds 1 Resonance for each different number your dice show.",
       "trigger": {
-        "kind": "always",
-        "ladder": [1, 1, 1, 1, 1]
+        "kind": "distinct",
+        "ladder": [5, 4, 3, 2, 1]
       },
       "effects": [
         {
           "kind": "resonance",
           "target": "self",
-          "amount": {
-            "ladder": [1, 2, 3, 4, 5]
-          }
+          "amount": { "term": "distinct" }
         }
       ],
       "flawless": {
@@ -4446,7 +4524,7 @@
         ]
       },
       "altar": {
-        "trigger": "high_pct_at_least"
+        "trigger": "at_least"
       }
     },
     "NADIR": {
@@ -7920,7 +7998,7 @@
             {
               "kind": "damage",
               "target": "heroes",
-              "amount": 7,
+              "amount": 5,
               "piercing": true
             }
           ]
@@ -8460,7 +8538,7 @@
             {
               "kind": "damage",
               "target": "heroes",
-              "amount": 30,
+              "amount": 21,
               "piercing": true
             }
           ]
@@ -8794,7 +8872,7 @@
             {
               "kind": "damage",
               "target": "heroes",
-              "amount": 12,
+              "amount": 8,
               "piercing": true
             }
           ]
@@ -8928,7 +9006,7 @@
             {
               "kind": "damage",
               "target": "heroes",
-              "amount": 24,
+              "amount": 17,
               "piercing": true
             }
           ],
@@ -9049,7 +9127,7 @@
             {
               "kind": "damage",
               "target": "heroes",
-              "amount": 11,
+              "amount": 8,
               "piercing": true
             }
           ]
@@ -9422,7 +9500,7 @@
             {
               "kind": "damage",
               "target": "heroes",
-              "amount": 14,
+              "amount": 10,
               "piercing": true
             }
           ]
@@ -9782,7 +9860,7 @@
             {
               "kind": "damage",
               "target": "heroes",
-              "amount": 12,
+              "amount": 8,
               "piercing": true
             }
           ]
@@ -10014,7 +10092,7 @@
             {
               "kind": "damage",
               "target": "heroes",
-              "amount": 7,
+              "amount": 5,
               "piercing": true
             }
           ]
@@ -10749,7 +10827,7 @@
             {
               "kind": "damage",
               "target": "heroes",
-              "amount": 4,
+              "amount": 3,
               "piercing": true
             }
           ]
@@ -11077,7 +11155,7 @@
             {
               "kind": "damage",
               "target": "heroes",
-              "amount": 18,
+              "amount": 13,
               "piercing": true
             }
           ]
@@ -11202,7 +11280,7 @@
             {
               "kind": "damage",
               "target": "heroes",
-              "amount": 17,
+              "amount": 12,
               "piercing": true
             }
           ]
@@ -12467,7 +12545,7 @@
             {
               "kind": "damage",
               "target": "heroes",
-              "amount": 7,
+              "amount": 5,
               "piercing": true
             }
           ]
@@ -12498,7 +12576,7 @@
             {
               "kind": "damage",
               "target": "heroes",
-              "amount": 22,
+              "amount": 15,
               "piercing": true
             }
           ],
@@ -13008,7 +13086,7 @@
       "key": "SEEPS",
       "palette": "4fb3a9",
       "text": "The lower drifts flooded long ago. Things in the water drag your dice down and wear at you a little every turn.",
-      "depth": 20,
+      "depth": 22,
       "warden_depths": [8, 16],
       "wardens": ["THE_LOCKKEEPER", "THE_DROWNED_CHOIR"],
       "boss": "THE_UNDERTOW",
@@ -13050,7 +13128,9 @@
         "FLURRY",
         "TEMPER",
         "ARSENIC",
-        "INVERT"
+        "INVERT",
+        "THIRST",
+        "LIFELINE"
       ],
       "inclusions": [],
       "dice": ["D4", "D6", "D8", "D10", "D12", "D20"],
@@ -13073,30 +13153,24 @@
           "creatures": {
             "SEEP_EEL": 3,
             "DROWNED_MINER": 3,
-            "LAMPREY_KNOT": 2,
-            "CAVE_TICK": 2,
-            "SILT_SLIME": 2
+            "LAMPREY_KNOT": 2
           }
         },
         {
-          "from_depth": 7,
+          "from_depth": 8,
           "creatures": {
             "SEEP_EEL": 3,
             "CAVE_CRAYFISH": 3,
             "DROWNED_MINER": 2,
-            "LAMPREY_KNOT": 2,
-            "CLOUDER": 2,
-            "SILT_SLIME": 1
+            "LAMPREY_KNOT": 2
           }
         },
         {
-          "from_depth": 13,
+          "from_depth": 14,
           "creatures": {
             "CAVE_CRAYFISH": 3,
-            "VEIN_WRAITH": 3,
             "SEEP_EEL": 2,
-            "DROWNED_MINER": 2,
-            "CLOUDER": 2
+            "DROWNED_MINER": 2
           }
         }
       ]
@@ -13107,7 +13181,7 @@
       "key": "GLASS_VEINS",
       "palette": "9b8cff",
       "text": "The walls are crystal and they cut. Lean on straights, rerolls or a one-color rail and the creatures make you pay.",
-      "depth": 24,
+      "depth": 22,
       "warden_depths": [8, 16],
       "wardens": ["THE_GLAZIER", "THE_KALEIDOSCOPE"],
       "boss": "THE_PRISMARCH",
@@ -13149,7 +13223,9 @@
         "PRISM",
         "LODESTONE",
         "CRESCENDO",
-        "SPECTRUM"
+        "SPECTRUM",
+        "BLOODLETTING",
+        "BIRTHRIGHT"
       ],
       "inclusions": [],
       "dice": ["D4", "D6", "D8", "D10", "D12", "D20"],
@@ -13172,23 +13248,19 @@
           "creatures": {
             "ECHO_SPRITE": 3,
             "GLINT_MAGPIE": 2,
-            "WILL_O_WISP": 2,
-            "SEEP_EEL": 2,
-            "DROWNED_MINER": 2,
-            "LAMPREY_KNOT": 2
+            "WILL_O_WISP": 2
           }
         },
         {
-          "from_depth": 9,
+          "from_depth": 8,
           "creatures": {
             "PRISM_GOLEM": 3,
             "REFRACTOR": 5,
-            "ECHO_SPRITE": 3,
-            "SEEP_EEL": 1
+            "ECHO_SPRITE": 3
           }
         },
         {
-          "from_depth": 17,
+          "from_depth": 16,
           "creatures": {
             "PRISM_GOLEM": 3,
             "SHARD_WYRM": 3,
@@ -13204,7 +13276,7 @@
       "key": "WARRENS",
       "palette": "8fbf5a",
       "text": "Roots and fungus have taken these tunnels. Healing is scarce, and a few things shake off poison, but none are immune.",
-      "depth": 24,
+      "depth": 22,
       "warden_depths": [8, 16],
       "wardens": ["THE_GARDENER", "THE_SPORE_MOTHER"],
       "boss": "THE_HEARTROT",
@@ -13246,7 +13318,9 @@
         "CONFLUENCE",
         "FERMENT",
         "CONTAGION",
-        "RATTLE"
+        "RATTLE",
+        "HEARTWOOD",
+        "PETRIFY"
       ],
       "inclusions": [],
       "dice": ["D4", "D6", "D8", "D10", "D12", "D20"],
@@ -13269,31 +13343,27 @@
           "creatures": {
             "SPORE_SLIME": 3,
             "MYCEL_WEAVER": 5,
-            "PUFFBALL": 2,
-            "ECHO_SPRITE": 1,
-            "PRISM_GOLEM": 2
+            "PUFFBALL": 2
           }
         },
         {
-          "from_depth": 9,
+          "from_depth": 8,
           "creatures": {
             "CAP_SHAMBLER": 3,
             "MYCEL_WRAITH": 3,
             "MYCEL_WEAVER": 2,
             "PUFFBALL": 2,
-            "ECHO_SPRITE": 2,
             "SPORE_SLIME": 1
           }
         },
         {
-          "from_depth": 17,
+          "from_depth": 16,
           "creatures": {
             "ROOT_HORROR": 3,
             "CAP_SHAMBLER": 3,
             "MYCEL_WRAITH": 2,
             "PUFFBALL": 2,
-            "MYCEL_WEAVER": 2,
-            "PRISM_GOLEM": 1
+            "MYCEL_WEAVER": 2
           }
         }
       ]
@@ -13304,8 +13374,8 @@
       "key": "FURNACE",
       "palette": "ef7b3f",
       "text": "The rock glows, and what lives in it hits straight through block. You will burn, and your dice will shrink or go blank.",
-      "depth": 28,
-      "warden_depths": [12, 20],
+      "depth": 22,
+      "warden_depths": [8, 16],
       "wardens": ["THE_SMELTER", "THE_ANVIL_KNIGHT"],
       "boss": "THE_KILN_WYRM",
       "next": "GEODE",
@@ -13346,7 +13416,8 @@
         "BEZEL",
         "CHAINMAIL",
         "REBOUND",
-        "HONE"
+        "HONE",
+        "FORTIFY"
       ],
       "inclusions": [],
       "dice": ["D4", "D6", "D8", "D10", "D12", "D20"],
@@ -13369,30 +13440,26 @@
           "creatures": {
             "FORGE_IMP": 3,
             "SALAMANDER": 3,
-            "SLAG_HOUND": 3,
-            "MYCEL_WEAVER": 2,
-            "CAP_SHAMBLER": 2
+            "SLAG_HOUND": 3
           }
         },
         {
-          "from_depth": 9,
+          "from_depth": 7,
           "creatures": {
             "FIRE_TICK": 3,
             "SLAG_HOUND": 3,
             "EMBER_CRAWLER": 3,
             "SALAMANDER": 2,
-            "FORGE_IMP": 2,
-            "ROOT_HORROR": 1
+            "FORGE_IMP": 2
           }
         },
         {
-          "from_depth": 17,
+          "from_depth": 14,
           "creatures": {
             "EMBER_CRAWLER": 3,
             "CINDER_MOTH": 2,
             "FIRE_TICK": 2,
             "SLAG_HOUND": 2,
-            "ROOT_HORROR": 2,
             "SALAMANDER": 2
           }
         }
@@ -13404,8 +13471,8 @@
       "key": "GEODE",
       "palette": "d8a6ef",
       "text": "The inside of one huge geode, lined with gold. Its creatures steal pyrite and gems, and some cap what one hit can do.",
-      "depth": 32,
-      "warden_depths": [12, 24],
+      "depth": 22,
+      "warden_depths": [8, 16],
       "wardens": ["THE_ASSAYER", "THE_COLLECTOR"],
       "boss": "THE_HOLLOW_CROWN",
       "next": "RIFT",
@@ -13446,7 +13513,8 @@
         "CREST",
         "OVERTURN",
         "WELLSPRING",
-        "HEMLOCK"
+        "HEMLOCK",
+        "GRUDGE"
       ],
       "inclusions": [],
       "dice": ["D4", "D6", "D8", "D10", "D12", "D20"],
@@ -13468,26 +13536,20 @@
           "from_depth": 1,
           "creatures": {
             "CROUPIER_CRAB": 3,
-            "GILDED_MAGPIE": 2,
-            "SALAMANDER": 2,
-            "SLAG_HOUND": 2,
-            "FORGE_IMP": 2,
-            "EMBER_CRAWLER": 2
+            "GILDED_MAGPIE": 2
           }
         },
         {
-          "from_depth": 11,
+          "from_depth": 8,
           "creatures": {
             "GEODE_GOLEM": 3,
             "HOARD_MIMIC": 2,
             "CROUPIER_CRAB": 2,
-            "AMETHYST_WYRM": 2,
-            "SLAG_HOUND": 2,
-            "EMBER_CRAWLER": 1
+            "AMETHYST_WYRM": 2
           }
         },
         {
-          "from_depth": 21,
+          "from_depth": 15,
           "creatures": {
             "CRYSTAL_HYDRA": 3,
             "GEODE_GOLEM": 3,
@@ -13503,7 +13565,7 @@
       "tier": 7,
       "key": "RIFT",
       "palette": "8b7dff",
-      "text": "Under the Hollow the tunnels stop making sense, and nobody has reached the bottom. Its creatures slow Resonance, cap big hits, punish long chains and unmake dice.",
+      "text": "Under the last mine of a run the tunnels stop making sense, and nobody has reached the bottom. Its creatures slow Resonance, cap big hits, punish long chains and unmake dice.",
       "depth": 0,
       "warden_depths": [],
       "wardens": [
@@ -13511,7 +13573,8 @@
         "THE_UNDERTOW",
         "THE_PRISMARCH",
         "THE_HEARTROT",
-        "THE_KILN_WYRM"
+        "THE_KILN_WYRM",
+        "THE_HOLLOW_CROWN"
       ],
       "endless": true,
       "warden_every": 8,
@@ -13548,16 +13611,7 @@
         "WHITE": 100
       },
       "skills": [],
-      "batch": [
-        "LIFELINE",
-        "GRUDGE",
-        "PETRIFY",
-        "BIRTHRIGHT",
-        "THIRST",
-        "BLOODLETTING",
-        "HEARTWOOD",
-        "FORTIFY"
-      ],
+      "batch": [],
       "inclusions": [],
       "dice": ["D4", "D6", "D8", "D10", "D12", "D20"],
       "chambers": {
@@ -13602,7 +13656,9 @@
         "THE_GARDENER",
         "THE_SPORE_MOTHER",
         "THE_SMELTER",
-        "THE_ANVIL_KNIGHT"
+        "THE_ANVIL_KNIGHT",
+        "THE_ASSAYER",
+        "THE_COLLECTOR"
       ]
     }
   },

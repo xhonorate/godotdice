@@ -8,6 +8,12 @@ extends Node3D
 ## later, how loudly to answer, from a single bubble to a column of light.
 
 const Lowpoly = preload("res://view/battle/lowpoly.gd")
+const RoomLook = preload("res://view/battle/room_look.gd")
+## The poster look: the ring's bricks are a cold slate (the warm grey ring turned into a white,
+## gold and navy checkerboard under the room's wide light, each brick's face in another band:
+## the round-10 study), its lip darker, its frame the room's navy timber.
+const BRICK := Color(0.40, 0.39, 0.40)
+const LIP := Color(0.30, 0.29, 0.31)
 
 ## Bricks around the ring, and how far across it is.
 const BRICKS: int = 16
@@ -49,13 +55,15 @@ var _rest_light: float = 0.55
 var _hot: float = 0.0
 var _rest_tone: Color = Color("6fb7d8")
 var _sequence: Tween = null
+## How strong the shaft from above stands (a landing takes it down: lift_hall.gd BEAM_SCALE).
+var beam_scale: float = 1.0
 
-func build(seed_value: int, tone: Color = Color("6fb7d8")) -> void:
+func build(seed_value: int, tone: Color = Color("6fb7d8"), biome: Dictionary = {}) -> void:
+	## `biome` is the room's (a landing's lift hall, the well room's chamber), for the poster
+	## look's bands and timber; without one the well takes the bands' defaults.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
-	var rock := StandardMaterial3D.new()
-	rock.vertex_color_use_as_albedo = true
-	rock.roughness = 0.92
+	var rock: Material = RoomLook.cel(biome, "rock")
 	## The ring: bricks laid round twice, the upper course offset half a brick so the joints
 	## do not line up. Each one is jittered, so no two read as the same block.
 	for course in range(2):
@@ -64,7 +72,7 @@ func build(seed_value: int, tone: Color = Color("6fb7d8")) -> void:
 		for index in range(BRICKS):
 			var angle: float = TAU * float(index) / float(BRICKS) + turn
 			var brick := MeshInstance3D.new()
-			brick.mesh = Lowpoly.slab(Vector3(0.42, 0.3, 0.3), Lowpoly.shade(Color("7c7369"), rng, 0.16), rng, 0.05)
+			brick.mesh = Lowpoly.slab(Vector3(0.42, 0.3, 0.3), Lowpoly.shade(BRICK, rng, 0.16), rng, 0.05)
 			brick.material_override = rock
 			brick.position = Vector3(cos(angle) * RADIUS, lift, sin(angle) * RADIUS)
 			brick.rotation.y = - angle
@@ -72,7 +80,7 @@ func build(seed_value: int, tone: Color = Color("6fb7d8")) -> void:
 	## A lip of flatter stone round the top, and the water a little way down inside it.
 	var lip := MeshInstance3D.new()
 	lip.mesh = Lowpoly.ring(RADIUS + 0.06, 0.34, 40)
-	lip.material_override = _plain(Color("8b8277"), 0.85)
+	lip.material_override = RoomLook.cel_flat(biome, LIP)
 	lip.position = Vector3(0, 0.63, 0)
 	add_child(lip)
 	_water = MeshInstance3D.new()
@@ -90,15 +98,17 @@ func build(seed_value: int, tone: Color = Color("6fb7d8")) -> void:
 	_water.position = Vector3(0, 0.34, 0)
 	add_child(_water)
 	## The frame over it, and the bucket hanging where somebody left it.
-	var timber := _plain(Color("6d4a2c"), 0.95)
+	var timber: Material = RoomLook.cel(biome, "timber")
+	## The winch and the bucket are plain cylinders, without vertex colors: their color is a tint.
+	var turned: Material = RoomLook.cel_flat(biome, RoomLook.wood(biome, Color("6d4a2c")), "timber")
 	for side in [-1.0, 1.0]:
 		var post := MeshInstance3D.new()
-		post.mesh = Lowpoly.slab(Vector3(0.18, 2.0, 0.18), Color("6d4a2c"), rng, 0.04)
+		post.mesh = Lowpoly.slab(Vector3(0.18, 2.0, 0.18), RoomLook.wood(biome, Color("6d4a2c")), rng, 0.04)
 		post.material_override = timber
 		post.position = Vector3(side * (RADIUS - 0.1), 1.55, 0)
 		add_child(post)
 	var beam_node := MeshInstance3D.new()
-	beam_node.mesh = Lowpoly.slab(Vector3(2.6, 0.18, 0.2), Color("7a5432"), rng, 0.03)
+	beam_node.mesh = Lowpoly.slab(Vector3(2.6, 0.18, 0.2), RoomLook.wood(biome, Color("7a5432")), rng, 0.03)
 	beam_node.material_override = timber
 	beam_node.position = Vector3(0, 2.6, 0)
 	add_child(beam_node)
@@ -107,8 +117,8 @@ func build(seed_value: int, tone: Color = Color("6fb7d8")) -> void:
 	## hanging in the air rather than as a roof.
 	for side in [-1.0, 1.0]:
 		var slope := MeshInstance3D.new()
-		slope.mesh = Lowpoly.slab(Vector3(1.25, 0.09, 1.05), Color("8a6a4a"), rng, 0.03)
-		slope.material_override = _plain(Color("8a6a4a"), 0.9)
+		slope.mesh = Lowpoly.slab(Vector3(1.25, 0.09, 1.05), RoomLook.wood(biome, Color("8a6a4a")), rng, 0.03)
+		slope.material_override = timber
 		slope.position = Vector3(side * 0.5, 2.82, 0)
 		slope.rotation.z = - side * 0.62
 		add_child(slope)
@@ -120,7 +130,7 @@ func build(seed_value: int, tone: Color = Color("6fb7d8")) -> void:
 	## Eight flats rather than a smooth drum, so it can be seen to turn as the rope pays out.
 	barrel.radial_segments = 8
 	_winch.mesh = barrel
-	_winch.material_override = timber
+	_winch.material_override = turned
 	_winch.rotation = Vector3(0, 0, PI * 0.5)
 	_winch.position = Vector3(0, 2.42, 0)
 	add_child(_winch)
@@ -145,7 +155,7 @@ func build(seed_value: int, tone: Color = Color("6fb7d8")) -> void:
 	tub.height = 0.3
 	tub.radial_segments = 9
 	pail.mesh = tub
-	pail.material_override = timber
+	pail.material_override = turned
 	_bucket.add_child(pail)
 	## What the well sends back up comes up in the bucket, lit from inside it.
 	_bucket_light = OmniLight3D.new()
@@ -169,7 +179,7 @@ func build(seed_value: int, tone: Color = Color("6fb7d8")) -> void:
 	add_child(_glow)
 	_beam = SpotLight3D.new()
 	_beam.light_color = tone.lerp(Color.WHITE, 0.45)
-	_beam.light_energy = 3.0
+	_beam.light_energy = 3.0 * beam_scale
 	_beam.spot_range = 9.0
 	_beam.spot_angle = 26.0
 	_beam.spot_angle_attenuation = 1.0
@@ -327,4 +337,4 @@ func _process(delta: float) -> void:
 		if _hot <= 0.0 and (_sequence == null or not _sequence.is_running()):
 			_glow.light_color = _glow.light_color.lerp(_rest_tone, minf(1.0, delta * 0.8))
 	if _beam != null:
-		_beam.light_energy = 3.0 * (1.0 + 0.07 * sin(_clock * 1.6)) + _hot * 0.6
+		_beam.light_energy = (3.0 * (1.0 + 0.07 * sin(_clock * 1.6)) + _hot * 0.6) * beam_scale

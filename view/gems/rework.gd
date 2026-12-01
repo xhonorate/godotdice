@@ -104,6 +104,8 @@ func _init(new_stone: Dictionary, which: String, edge: float = 120.0, beside: bo
 		_rungs.append(rung)
 	_line = DeepUi.label(column, "", 18, DeepUi.ACCENT_HI, HORIZONTAL_ALIGNMENT_CENTER)
 	_line.add_theme_font_override("font", DeepUi.display_font())
+	## The rung it lands on is said as a Facet name: leaning, over a hard ink shadow.
+	DeepUi.name_look(_line, 18, DeepUi.INK)
 	if apart:
 		custom_minimum_size = Vector2((Rung.edge().x + 6.0) * names.size(), Rung.edge().y + float(DeepUi.readable(18)) + 14.0)
 	elif beside:
@@ -383,11 +385,22 @@ class Rung extends Control:
 		var bar := Rect2(Vector2(4, 2), Vector2(size.x - 8, 8))
 		if DeepUi.phone:
 			bar = Rect2(Vector2(3, DeepUi.pt(2)), Vector2(size.x - 6, DeepUi.pt(5)))
-		draw_style_box(DeepUi.flat(DeepUi.ACCENT_HI if lit else Color(1, 1, 1, 0.12), Color(0, 0, 0, 0), 3, 0), bar)
+		## A leaning bar, the Poster way (verify-a, November 30, 2026): lit in gold over its hard gold
+		## shadow, the rest slate; the rung it started on carries a short paper bar under it (it was a
+		## one pixel line, and the look has no thin outlines).
+		var lean: float = bar.size.y * 0.6
+		var quad := PackedVector2Array([bar.position + Vector2(lean, 0), Vector2(bar.end.x, bar.position.y), bar.end - Vector2(lean, 0), Vector2(bar.position.x, bar.end.y)])
 		if lit:
-			draw_texture_rect(DeepUi.glow_texture(), bar.grow(10), false, Color(DeepUi.ACCENT, 0.35))
+			var cast := PackedVector2Array()
+			for point in quad:
+				cast.append(point + Vector2(3, 3))
+			draw_colored_polygon(cast, DeepUi.GOLD_SHADOW)
+		draw_colored_polygon(quad, DeepUi.GOLD_HI if lit else DeepUi.SLATE_HI)
 		if was:
-			draw_rect(bar.grow(3), Color(DeepUi.MUTED, 0.6), false, 1.0)
+			var foot: float = bar.end.y + 2.0
+			var tick: float = minf(bar.size.x * 0.4, 22.0)
+			var mid: float = bar.position.x + (bar.size.x - lean) * 0.5
+			draw_colored_polygon(PackedVector2Array([Vector2(mid - tick * 0.5 + 2.0, foot), Vector2(mid + tick * 0.5 + 2.0, foot), Vector2(mid + tick * 0.5, foot + 3.0), Vector2(mid - tick * 0.5, foot + 3.0)]), DeepUi.PAPER)
 		var font: Font = DeepUi.body_font()
 		var font_size: int = font_size()
 		var width: float = font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x

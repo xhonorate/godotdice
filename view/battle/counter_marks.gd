@@ -128,8 +128,9 @@ static func clarity_width(clarity: int, k: float) -> float:
 	return (11.0 if clarity >= DeepContent.clarities().size() - 1 else 8.4) * k
 
 class PillPlate extends StyleBox:
-	## A pill's capsule: filled with its tone's dark, edged in the tone, its mark in the left
-	## margin (Void's ring, a sparkle, three dots, or the Cut or carat glyph).
+	## A pill: a leaning strip (Facet) filled with its tone's dark, opaque, a bar of the tone
+	## along its top, its mark in the left margin (Void's ring, a sparkle, three dots, or the
+	## Cut or carat glyph).
 	var _plate: StyleBoxFlat
 	var _tone: Color
 	var _mark: String
@@ -140,10 +141,13 @@ class PillPlate extends StyleBox:
 		_mark = str(CounterMarks.MARKS.get(key, "star"))
 		_k = k
 		_plate = StyleBoxFlat.new()
-		_plate.bg_color = Color(_tone.darkened(0.8), 0.94)
-		_plate.border_color = Color(_tone, 0.95)
-		_plate.set_border_width_all(maxi(2, int(round(2.0 * k))))
-		_plate.set_corner_radius_all(int(40.0 * k))
+		_plate.bg_color = _tone.darkened(0.78)
+		_plate.border_color = _tone
+		_plate.set_border_width_all(0)
+		_plate.border_width_top = maxi(2, int(round(3.0 * k)))
+		_plate.set_corner_radius_all(0)
+		_plate.anti_aliasing = true
+		DeepUi.lean(_plate, DeepUi.LEAN_STRIP)
 		content_margin_left = (9.0 + _mark_width() + 5.0) * k
 		content_margin_right = 11.0 * k
 		content_margin_top = 1.0 * k
@@ -211,9 +215,10 @@ class GradePlate extends StyleBox:
 		content_margin_right = (6.0 * _k + _arrow_width()) + 7.0 * _k + _bars_width() + 7.0 * _k + CounterMarks.clarity_width(clarity, _k) + 7.0 * _k
 
 	func _draw(ci: RID, rect: Rect2) -> void:
+		## An ink strip (Facet: opaque, square), the marks on it as they always were.
 		var strip := StyleBoxFlat.new()
-		strip.bg_color = Color(0.02, 0.03, 0.05, 0.78)
-		strip.set_corner_radius_all(int(5.0 * _k))
+		strip.bg_color = DeepUi.INK
+		strip.set_corner_radius_all(0)
 		strip.draw(ci, rect)
 		var mid: float = rect.position.y + rect.size.y * 0.5
 		var text_end: float = rect.end.x - content_margin_right
@@ -241,20 +246,24 @@ class Ladders extends Control:
 	var cap: int
 	var px: int
 	var _width: float
+	## The three ladders on one line, as the phone always has them (the desk's raised ware card,
+	## board merchant_ware_raised: one grade row).
+	var one_line: bool = false
 
-	func _init(new_stone: Dictionary, new_cap: int, size: int, width: float) -> void:
+	func _init(new_stone: Dictionary, new_cap: int, size: int, width: float, on_one_line: bool = false) -> void:
 		stone = new_stone
 		cap = new_cap if new_cap > 0 else DeepStone.carat_max()
 		px = DeepUi.readable(size)
 		_width = width
+		one_line = on_one_line
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size = Vector2(width, _row_h() * (1.0 if DeepUi.phone else 3.0))
+		custom_minimum_size = Vector2(width, _row_h() * (1.0 if DeepUi.phone or one_line else 3.0))
 
 	func _row_h() -> float:
 		return float(px) * 1.6
 
 	func _draw() -> void:
-		if DeepUi.phone:
+		if DeepUi.phone or one_line:
 			_draw_line()
 			return
 		var font: Font = DeepUi.bold_font()

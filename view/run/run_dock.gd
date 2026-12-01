@@ -36,6 +36,8 @@ const Fan = preload("res://view/battle/fan.gd")
 const Tips = preload("res://view/ui/tips.gd")
 const Plates = preload("res://view/ui/plates.gd")
 const StoneBrowser = preload("res://view/home/stone_browser.gd")
+const BenchPanel = preload("res://view/run/bench_panel.gd")
+const DockLook = preload("res://view/battle/dock_look.gd")
 
 signal command(cmd: Dictionary)
 signal drawer_toggled(open: bool)
@@ -110,7 +112,7 @@ var dock_height: float = 0.0:
 var bag_anchor: Callable = Callable()
 var _dock: PanelContainer
 ## The party's seat tabs over the dock: by player id.
-var _tab_bar: HBoxContainer = null
+var _tab_bar: BoxContainer = null
 var _tabs: Dictionary = {}
 ## How tall the dock stands now.
 var _height: float = DOCK_HEIGHT
@@ -169,6 +171,8 @@ var _spot: Dictionary = {}
 var _spots: Dictionary = {}
 ## The health ring, its (health, most) as drawn, and the cost a pointed-at click would take.
 var _ring: VitalsRing = null
+## The slab the ring stands on (BattleScreen.DelverBlock): the party's tabs stack up from its top.
+var _slab: Control = null
 var _ring_hp: Vector2i = Vector2i.ZERO
 var _hp_cost: int = 0
 ## Stones drawn but not yet shown: a gem the Hollow made Void is on the rail before the rite
@@ -208,7 +212,11 @@ func _ready() -> void:
 	## The reading plate, beside the column, over the room: the stone last pointed at.
 	_pane = PanelContainer.new()
 	_pane.name = "Reading"
-	_pane.add_theme_stylebox_override("panel", DeepUi.ledger(DeepUi.LEDGER_FILL, DeepUi.ACCENT_DIM, 14, 12, 3, 5))
+	## The Poster's ink plate with a gold hard shadow (verify-b, November 30, 2026: the old ledger).
+	var pane_style: StyleBox = DeepUi.plate_style(DeepUi.ACCENT, 12.0, 8.0)
+	for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+		pane_style.set_content_margin(side, 12.0)
+	_pane.add_theme_stylebox_override("panel", pane_style)
 	_pane.mouse_filter = Control.MOUSE_FILTER_STOP
 	_pane.visible = false
 	_pane.mouse_exited.connect(_pane_left_soon)
@@ -222,7 +230,8 @@ func _ready() -> void:
 			_key = ""
 			show_run.call_deferred(run))
 	_dock = PanelContainer.new()
-	_dock.add_theme_stylebox_override("panel", DeepUi.phone_bar(DeepUi.LEDGER_LINE, true, BattleScreen.PHONE_DOCK_PAD) if DeepUi.phone else DeepUi.ledger(DeepUi.LEDGER_FILL, DeepUi.LEDGER_LINE, 14, 12, 3, 5))
+	## The fight's own plate: an ink bar from edge to edge, a paper sliver along its top.
+	_dock.add_theme_stylebox_override("panel", BattleScreen.dock_bar())
 	_dock.mouse_filter = Control.MOUSE_FILTER_STOP
 	_dock.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	## On the phone the dock is a bar from edge to edge along the foot, as the fight's is.
@@ -232,8 +241,11 @@ func _ready() -> void:
 	_dock.offset_top = (0.0 if DeepUi.phone else -14.0) - _height
 	add_child(_dock)
 	## The party, along the top of the dock, the way a fight shows it. Alone, nobody.
-	_tab_bar = HBoxContainer.new()
-	_tab_bar.add_theme_constant_override("separation", 6)
+	## On the desk the tabs stack up from the top of the slab, yours nearest it (the owner's
+	## hotbar J1); on the phone a row along the dock's top.
+	_tab_bar = BoxContainer.new()
+	_tab_bar.vertical = not DeepUi.phone
+	_tab_bar.add_theme_constant_override("separation", int(DeepUi.pt(3)) if DeepUi.phone else 5)
 	_tab_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tab_bar.visible = false
 	add_child(_tab_bar)
@@ -246,7 +258,11 @@ func _process(_delta: float) -> void:
 	if _tab_bar != null and _tab_bar.visible:
 		if _tab_bar.size != _tab_bar.get_combined_minimum_size():
 			_tab_bar.reset_size()
-		_tab_bar.position = Vector2(_dock.position.x + 18.0, _dock.position.y - _tab_bar.size.y)
+		if DeepUi.phone:
+			_tab_bar.position = Vector2(_dock.position.x + 18.0, _dock.position.y - _tab_bar.size.y)
+		else:
+			var top: float = _dock.position.y
+			_tab_bar.position = Vector2(0.0, top - _tab_bar.size.y - 6.0)
 
 func _fit_dock() -> void:
 	## As tall as the fight's dock, or as its own stones and dice need if that is more.
@@ -295,7 +311,27 @@ func _column_height() -> float:
 func _tabs_lift() -> float:
 	## In a party the seat tabs stand on the dock: the drawer opens above them, not behind
 	## them, so a click on a stone near its foot is not taken by a tab.
+	## On the desk the tabs stack over the slab at the left edge, away from the bag: nothing to
+	## clear on the right.
+	if not DeepUi.phone:
+		return 0.0
 	return _tab_bar.get_combined_minimum_size().y if _tab_bar != null and _tab_bar.visible else 0.0
+
+func left_rise() -> float:
+	## How far over the dock's top its left end stands on the desk: the row of chips for what
+	## you carry through the run, when there are any (the slab itself is the dock's height).
+	if DeepUi.phone or _slab == null or not is_instance_valid(_slab) or not _slab.has_method("rise"):
+		return 0.0
+	return float(_slab.rise())
+
+func left_foot() -> float:
+	## How far above the foot of the screen a panel down the left side (the chart) ends: over
+	## the dock, the chips standing on its top line at the left, and the party's plates stacked
+	## there.
+	if DeepUi.phone:
+		return side_foot()
+	var stack: float = _tab_bar.get_combined_minimum_size().y + 6.0 if _tab_bar != null and _tab_bar.visible else 0.0
+	return 14.0 + _height + maxf(left_rise(), stack) + COLUMN_GAP
 
 # --- the party's tabs --------------------------------------------------------------------------
 
@@ -332,7 +368,7 @@ func _sync_tabs() -> void:
 		tab.portrait.mood = Roster.resting_mood(unit)
 		menu_mark(tab, in_menu.has(id))
 		if mine:
-			_tab_bar.move_child(tab, 0)
+			_tab_bar.move_child(tab, 0 if DeepUi.phone else _tab_bar.get_child_count() - 1)
 	for id in _tabs.keys():
 		if not present.has(id):
 			if is_instance_valid(_tabs[id]):
@@ -557,6 +593,7 @@ func preview_hp(cost: int) -> void:
 func _show_hp_cost() -> void:
 	if _ring == null or not is_instance_valid(_ring):
 		return
+	_ring.preview_is_price = true
 	_ring.preview = float(clampi(_hp_cost, 0, maxi(0, _ring_hp.x - 1))) / float(maxi(1, _ring_hp.y))
 
 func light_socket(index: int, on: bool) -> void:
@@ -680,9 +717,16 @@ func set_drawer(open: bool) -> void:
 	drawer_toggled.emit(open)
 
 func toggle_drawer() -> void:
-	## Opened or shut by hand: the player's to keep, whatever an ask or a drag does.
+	## Opened or shut by hand: the player's to keep, whatever an ask or a drag does. On the desk
+	## the bag opened by hand is the bench's drawer (the owner's Poster bag, QF-Bag, November 27,
+	## 2026: the rail, the haul and the stone's card with Set, Sell and Look, over the room); the
+	## column stays for what the room opens itself, an ask's stones and a stall's drag, and is
+	## shut by hand like any bag. On the phone the bag is the column, as its own layout has it.
 	_ask_opened = false
 	_drag_opened = false
+	if not DeepUi.phone and not _open:
+		bench_asked.emit("")
+		return
 	set_drawer(not _open)
 
 func show_run(state: Dictionary) -> void:
@@ -756,36 +800,47 @@ func _build_dock(unit: Dictionary) -> void:
 	var rail: Array = unit.get("rail", [])
 	var birth: Dictionary = DeepStone.birthstone_for(unit)
 	var tight: bool = rail.size() + (0 if birth.is_empty() else 1) >= 8
-	var cap: float = BattleScreen.SOCKET_EDGE + (2.0 if tight else 8.0)
+	## A card is its field and a little: a little less on a rail of eight (as in a fight).
+	var cap: float = BattleScreen.SOCKET_EDGE + (0.0 if tight else BattleScreen.CARD_SIDE)
 	var columns := DeepUi.hbox(_dock, 6 if tight else int(BattleScreen.DOCK_GAP))
 	columns.alignment = BoxContainer.ALIGNMENT_CENTER
-	## Far left: your face, as the fight's dock has it.
+	## Far left: your slab, as the fight's dock has it (the owner's hotbar J1): your face in its
+	## cut-corner window, the health numbers and the bar beside it, what you carry through the
+	## run as chips under them. No name.
 	var ring := VitalsRing.new(BattleScreen.VITALS_EDGE, str(unit.get("character", "")))
 	## Lit by the Birthstone worn this run (a variant, or one the day lent).
 	ring.portrait.wear_unit(unit)
 	ring.portrait.mood = Roster.resting_mood(unit)
-	ring.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var hp: int = int(unit.get("hp", 0))
 	var most: int = maxi(1, int(unit.get("max_hp", 1)))
-	ring.set_values(float(hp) / float(most), "%s / %s" % [DeepUi.number(hp), DeepUi.number(int(unit.get("max_hp", 0)))])
-	columns.add_child(ring)
+	ring.set_vitals(hp, most)
+	var block := BattleScreen.DelverBlock.new(ring, _dock)
+	columns.add_child(block)
+	block.wear(ring.portrait.tint, str(DeepContent.character(str(unit.get("character", ""))).get("name", unit.get("name", ""))))
+	if block.chips != null:
+		## Alone, what you carry through the run stands over the dock's top line from the screen's
+		## left edge; in a party each plate carries its own.
+		var alone: bool = run.get("players", []).size() <= 1
+		block.chips_shown = alone
+		block.chips.show_effects(EffectChips.for_run(unit) if alone else [])
+	_slab = block
 	_ring = ring
 	_ring_hp = Vector2i(hp, most)
 	_show_hp_cost()
-	Tips.attach(ring, func() -> Control: return Plates.words(str(unit.get("name", "")), "Health %s of %s. The ring fills as you heal and empties as you are hurt; block, in a fight, is an arc outside it." % [DeepUi.number(hp), DeepUi.number(most)], Roster.unit_named(unit), DeepUi.HP))
+	Tips.attach(ring, func() -> Control: return Plates.words(str(unit.get("name", "")), "Health %s of %s. The bar fills as you heal and empties as you are hurt, with a line every 10 (fewer as the numbers grow); in a fight, block carries the bar on in pale blue after your health." % [DeepUi.number(hp), DeepUi.number(most)], Roster.unit_named(unit), DeepUi.HP))
 	## Your rail.
 	var left := DeepUi.vbox(columns, 2)
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.size_flags_vertical = Control.SIZE_FILL
 	left.alignment = BoxContainer.ALIGNMENT_BEGIN
-	## No gap over the rail: the names over the rings take the room the line over the dice takes.
-	var rail_row := DeepUi.hbox(left, 0 if tight else int(BattleScreen.RAIL_GAP))
+	## The socket cards, standing the dock's height as in a fight.
+	var rail_row := DeepUi.hbox(left, int(DeepUi.pt(2)) if tight and DeepUi.phone else (4 if tight else int(BattleScreen.RAIL_GAP)))
 	rail_row.alignment = BoxContainer.ALIGNMENT_BEGIN
-	rail_row.custom_minimum_size.y = BattleScreen.RING_TOP + BattleScreen.SOCKET_EDGE + 2.0 + BattleScreen.TRIGGER_ROW
-	## Where the fight's Resonance meter stands: empty, so the rail stands where it stands
-	## in a fight.
+	rail_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rail_row.custom_minimum_size.y = BattleScreen.RING_TOP + BattleScreen.SOCKET_EDGE + 2.0 + BattleScreen.NAME_ROW + BattleScreen.TRIGGER_ROW + BattleScreen.CARD_FOOT
+	## Where the fight's Resonance meter stands on the phone (under the rail): empty, so the rail
+	## stands where it stands in a fight. On the desk Resonance is on the slab.
 	var under := DeepUi.gap(left, BattleScreen.METER_ROW)
-	under.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	under.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rail_row.tooltip_text = "Drag a stone from the bag onto a socket to set it, or a set stone back into the bag." if editable() else ""
 	for index in range(rail.size()):
@@ -795,14 +850,20 @@ func _build_dock(unit: Dictionary) -> void:
 		## it holds, a bare picture would take the height of its neighbours' captions as well
 		## and hang out of line with every stone beside it.
 		var card := VBoxContainer.new()
-		card.add_theme_constant_override("separation", 2)
+		card.add_theme_constant_override("separation", 0)
 		card.mouse_filter = Control.MOUSE_FILTER_STOP
 		rail_row.add_child(card)
-		BattleScreen.name_row(card, str(birth.get("name", "")), GemMesh.tint(birth).lightened(0.35), cap)
+		## Its card (the Poster socket card): the double gold edge, the stone in its field, its
+		## name under it and its tiers under that.
+		BattleScreen.lay_tile(card, "BIRTHSTONE", GemMesh.tint(birth), tight)
+		BattleScreen.card_look(card, {"state": "rest", "gem": ""})
+		DeepUi.gap(card, BattleScreen.RING_TOP).mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var holder := Control.new()
 		holder.custom_minimum_size = Vector2(BattleScreen.SOCKET_EDGE, BattleScreen.SOCKET_EDGE)
+		holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.add_child(holder)
+		BattleScreen.name_row(card, str(birth.get("name", "")), DeepUi.PAPER, cap)
 		_spots["birthstone:"] = card
 		var bezel := BattleScreen.SocketRing.new("BIRTHSTONE", false)
 		bezel.birth_tint = GemMesh.tint(birth)
@@ -816,10 +877,14 @@ func _build_dock(unit: Dictionary) -> void:
 		BattleScreen.lay_tiers(BattleScreen.trigger_row(card), unit.get("birthstone", {}).get("tiers", []), [], false)
 		Tips.attach(card, func() -> Control: return _birth_plate(unit, birth), {"tone": GemMesh.tint(birth)})
 		_inspectable(card, func() -> void: Inspector.stone(birth, {"unit": unit}))
-	var divider := DeepUi.rule(columns, DeepUi.LEDGER_LINE)
-	divider.custom_minimum_size = Vector2(3, 0)
+	## Where Resonance's plate stands in a fight, between the rail and the tray: nothing here (the
+	## rail keeps to the left and the dice to the right in both docks, so both stand where they
+	## do in a fight without it).
+	DeepUi.gap(columns, 0.0).mouse_filter = Control.MOUSE_FILTER_IGNORE
 	## Your five dice.
-	var middle := DeepUi.vbox(columns, 6)
+	## Spaced as the fight's own column is (its rows overlap a little on the desk), so the dock
+	## stands exactly as tall and the dice exactly where they stand in a fight.
+	var middle := DeepUi.vbox(BattleScreen.tray_column(columns), 0 if DeepUi.phone else -6)
 	middle.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	middle.alignment = BoxContainer.ALIGNMENT_CENTER
 	## The fight's line over the dice and its buttons under them, as empty rows of the same
@@ -827,11 +892,15 @@ func _build_dock(unit: Dictionary) -> void:
 	DeepUi.gap(middle, BattleScreen.OVER_ROW).mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var tray := DeepUi.hbox(middle, 2 if tight else int(BattleScreen.TRAY_GAP))
 	tray.alignment = BoxContainer.ALIGNMENT_CENTER
+	## On the fight's leaning slate slab.
+	BattleScreen.lay_slab(middle, tray)
 	tray.tooltip_text = "Drag a die onto another to change their places." if editable() else ""
 	_spots["dice:"] = tray
 	var dice: Array = unit.get("dice", [])
 	for index in range(dice.size()):
 		_die_slot(tray, unit, index)
+	if DeepUi.phone:
+		DeepUi.gap(middle, DeepUi.pt(BattleScreen.PHONE_UNDER_DICE)).mouse_filter = Control.MOUSE_FILTER_IGNORE
 	DeepUi.gap(middle, BattleScreen.BUTTONS_ROW).mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 func _birth_plate(unit: Dictionary, birth: Dictionary) -> Control:
@@ -876,25 +945,40 @@ func _socket(parent: Node, unit: Dictionary, index: int, cap: float = -1.0) -> v
 	fan.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	host.add_child(fan)
 	var card := VBoxContainer.new()
-	card.add_theme_constant_override("separation", 2)
+	card.add_theme_constant_override("separation", 0)
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	host.add_child(card)
+	## The socket's card, as in a fight (the Poster socket card): its edge in the socket's color,
+	## its field in the gem's (a rail of eight is drawn in a little).
+	BattleScreen.lay_tile(host, color, Color(0, 0, 0, 0), cap < BattleScreen.SOCKET_EDGE + 1.0, card)
 	var riders: Array = DeepStone.riders_of(unit, index)
 	## A socket with no gem of its own wears its first rider in front, in the gem's place and
 	## named in the Void's blue (as the fight's dock does); the rest fan out behind. An empty
 	## ring saying "Any" over faint riders read as a socket where nothing fires.
 	var lead: Dictionary = riders[0] if not set_here and not riders.is_empty() else {}
-	## Its name over the ring (an empty socket's color in its place), its trigger under it.
+	## Shown at rest: a set gem in full color, a rider in front on the Void's field, an empty
+	## socket's well; a gem the socket does not show is unlit.
+	if set_here:
+		BattleScreen.card_look(host, {"gem": DeepStone.color(stone), "state": "rest", "unlit": not DeepStone.shows(stone, color)})
+	elif not lead.is_empty():
+		BattleScreen.card_look(host, {"gem": DeepStone.color(lead), "state": "hollow"})
+	else:
+		BattleScreen.card_look(host, {"state": "empty"})
+	## The field with the stone in it at the top, its name under it (an empty socket's color in
+	## its place), its trigger under the name.
+	DeepUi.gap(card, BattleScreen.RING_TOP).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var slot := Control.new()
+	slot.custom_minimum_size = Vector2(BattleScreen.SOCKET_EDGE, BattleScreen.SOCKET_EDGE)
+	slot.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(slot)
 	if set_here:
 		BattleScreen.name_row(card, DeepUi.skill_name(stone), DeepUi.PAPER, cap)
 	elif not lead.is_empty():
-		BattleScreen.name_row(card, DeepUi.skill_name(lead), DeepUi.INFO, cap)
+		BattleScreen.name_row(card, DeepUi.skill_name(lead), Color("b9d2ff"), cap)
 	else:
 		BattleScreen.name_row(card, DeepContent.socket_name(color), DeepUi.MUTED, cap)
-	var slot := Control.new()
-	slot.custom_minimum_size = Vector2(BattleScreen.SOCKET_EDGE, BattleScreen.SOCKET_EDGE)
-	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(slot)
 	var ring := BattleScreen.SocketRing.new(color if lead.is_empty() else "VOID", not set_here and lead.is_empty())
 	ring.front = not lead.is_empty()
 	if set_here:
@@ -1414,7 +1498,11 @@ func _build_drawer(unit: Dictionary) -> void:
 	if DeepUi.phone:
 		var card := PanelContainer.new()
 		card.name = "ReadingCard"
-		card.add_theme_stylebox_override("panel", DeepUi.ledger(DeepUi.SLATE_LOW, DeepUi.ACCENT_DIM, 10, int(DeepUi.pt(5)), 2, 0))
+		## The kit's ink plate, a small gold shadow, its padding as it was (verify-b: the old ledger).
+		var card_style: StyleBox = DeepUi.plate_style(DeepUi.ACCENT, 5.0, 4.0)
+		for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+			card_style.set_content_margin(side, DeepUi.pt(5))
+		card.add_theme_stylebox_override("panel", card_style)
 		card.custom_minimum_size.y = DeepUi.pt(PHONE_CARD)
 		card.mouse_filter = Control.MOUSE_FILTER_STOP
 		column.add_child(card)
@@ -1445,6 +1533,23 @@ func _build_drawer(unit: Dictionary) -> void:
 		tile = clampf(floor((tall - float(rows - 1) * GEM_TILE_GAP) / float(rows)), least, most)
 		each = rows * across
 		count = DeepUi.pages(haul.size(), each)
+	if not DeepUi.phone and count > 1:
+		## The kit's pager is taller than the foot's own row (33 px against 30 since the Poster
+		## keys): the rows are counted against the foot as it will really stand, or the column
+		## stands 3 px past its box (tests/test_run_ui.gd, November 30, 2026). A trial pager in
+		## the foot itself is measured in the column's own theme, then taken out again.
+		var trial := DeepUi.pager(foot, 0, count, func(_to: int) -> void: pass, 12)
+		var foot_tall: float = foot.get_combined_minimum_size().y
+		foot.remove_child(trial)
+		trial.free()
+		if foot_tall > foot.custom_minimum_size.y:
+			foot.custom_minimum_size.y = foot_tall
+			fixed = column.get_combined_minimum_size().y
+			tall = _column_height() - fixed
+			rows = maxi(1, int(floor((tall + GEM_TILE_GAP) / (least + GEM_TILE_GAP))))
+			tile = clampf(floor((tall - float(rows - 1) * GEM_TILE_GAP) / float(rows)), least, most)
+			each = rows * across
+			count = DeepUi.pages(haul.size(), each)
 	set_meta("bag_tile", tile)
 	var page: int = clampi(int(_pages.get("bag_page", 0)), 0, count - 1)
 	_pages["bag_page"] = page
@@ -1507,10 +1612,16 @@ func _rebuild() -> void:
 func _toggle(parent: Node, glyph: String, words: String, on: bool, tone: Color, flip: Callable) -> Button:
 	## A capsule that is lit while it is on.
 	var b := DeepUi.icon_button(parent, glyph, words, flip, 11, tone if on else DeepUi.MUTED) if not glyph.is_empty() else DeepUi.button(parent, words, flip, 11)
-	var fill: Color = tone.darkened(0.6) if on else DeepUi.SLATE_LOW
+	## The bench's switches in small: on, a slate slab edged in its tone; off, sunk and quiet.
 	## Narrower on the phone, where the color dots share the row (H2 round 3): with its reach a
 	## finger wide all the same.
-	var style := DeepUi.capsule(b, fill, tone if on else DeepUi.LEDGER_LINE, 2, 4 if DeepUi.phone else 7, 2)
+	var style := DeepUi.poster_box(DeepUi.SLATE_HI if on else DeepUi.SLATE_LO, Color(0, 0, 0, 0), 0.0, 4.0, 0.0)
+	style.line = tone if on else Color(0, 0, 0, 0)
+	style.line_width = 1.5
+	style.content_margin_left = 4 if DeepUi.phone else 7
+	style.content_margin_right = 4 if DeepUi.phone else 7
+	style.content_margin_top = 2
+	style.content_margin_bottom = 2
 	if DeepUi.phone:
 		b.add_theme_constant_override("h_separation", 2)
 		b.custom_minimum_size.x = DeepUi.pt(DeepUi.FINGER_LEAST) - 4.0
@@ -1544,6 +1655,8 @@ func _show_pane(unit: Dictionary) -> void:
 	_pane.visible = _open and not stone.is_empty()
 	if not _pane.visible:
 		return
+	## The stone's own plate (QF-Bag's card in small): ink, a hard shadow in its shade.
+	_pane.add_theme_stylebox_override("panel", DeepUi.plate_style(DockLook.TRAIT if DeepStone.is_geode(stone) else DeepStone.color(stone), 14.0, 8.0))
 	_fill_pane(_pane_box, unit)
 	_place_pane()
 	if is_inside_tree():
@@ -1682,9 +1795,9 @@ func _fill_pane(pane: VBoxContainer, unit: Dictionary) -> void:
 				into = index
 		if into >= 0:
 			var target: int = into
-			var set_button := DeepUi.icon_button(buttons, "gem", "Ride socket %d" % (target + 1) if DeepStone.is_slotless(stone) else "Set in socket %d" % (target + 1), func() -> void:
-				_send({"kind": "socket", "stone_id": id, "index": target}, "dice_lock"), 12, DeepUi.GOOD)
-			DeepUi.ledger_button(set_button, DeepUi.SLATE_HI, DeepUi.GOOD, 6)
+			var set_button := DeepUi.primary(buttons, "descend", "Ride socket %d" % (target + 1) if DeepStone.is_slotless(stone) else "Set in socket %d" % (target + 1), func() -> void:
+				_send({"kind": "socket", "stone_id": id, "index": target}, "dice_lock"), 13)
+			set_button.name = "Set"
 		elif not rail.is_empty() and not DeepStone.is_slotless(stone):
 			## No empty socket takes it: most often the rail already holds its skill. It can still
 			## take the place of that twin; otherwise say why, rather than offer nothing.
@@ -1694,9 +1807,9 @@ func _fill_pane(pane: VBoxContainer, unit: Dictionary) -> void:
 					swap = index
 			if swap >= 0:
 				var twin: int = swap
-				var swap_button := DeepUi.icon_button(buttons, "gem", "Swap for your %s (socket %d)" % [str(DeepStone.skill_of(rail[twin]).get("name", "stone")), twin + 1], func() -> void:
-					_send({"kind": "socket", "stone_id": id, "index": twin}, "dice_lock"), 12, DeepUi.GOOD)
-				DeepUi.ledger_button(swap_button, DeepUi.SLATE_HI, DeepUi.GOOD, 6)
+				var swap_button := DeepUi.primary(buttons, "descend", "Swap for your %s (socket %d)" % [str(DeepStone.skill_of(rail[twin]).get("name", "stone")), twin + 1], func() -> void:
+					_send({"kind": "socket", "stone_id": id, "index": twin}, "dice_lock"), 13)
+				swap_button.name = "Set"
 			else:
 				var reason: String = DeepDescent.rail_duplicate(unit, stone)
 				if reason.is_empty() and rail.has(null):
@@ -1704,10 +1817,13 @@ func _fill_pane(pane: VBoxContainer, unit: Dictionary) -> void:
 				if not reason.is_empty():
 					DeepUi.wrap(pane, "Can't be set: %s." % reason, 11, DeepUi.BAD, HORIZONTAL_ALIGNMENT_LEFT, PANE_WIDTH - 10.0)
 	if DeepDescent.at_stall(run) and not DeepStone.is_geode(stone) and not DeepStone.known_fragile(stone) and not bool(me().get("downed", false)):
-		var sell := DeepUi.icon_button(buttons, "scales", "Sell · %d" % DeepStone.sell_value(stone), func() -> void: _send({"kind": "sell", "stone_id": id}, "sell"), 12, DeepUi.ORE)
-		DeepUi.ledger_button(sell, DeepUi.SLATE_HI, DeepUi.ORE, 6)
-	var look := DeepUi.icon_button(buttons, "loupe", "Look", func() -> void: Inspector.stone(stone), 12, DeepUi.PAPER)
-	DeepUi.ledger_button(look, DeepUi.SLATE_HI, DeepUi.LEDGER_LINE, 6)
+		var sell := DeepUi.price_button(buttons, "Sell", DeepStone.sell_value(stone), func() -> void: _send({"kind": "sell", "stone_id": id}, "sell"))
+		sell.name = "Sell"
+		DeepUi.set_text_size(sell, 13)
+		sell.custom_minimum_size.y = DeepUi.pt(DeepUi.FINGER_LEAST) if DeepUi.phone else 36.0
+	var look := DeepUi.quiet_button(buttons, "loupe", "Look", func() -> void: Inspector.stone(stone), false, 13)
+	look.name = "Look"
+	look.custom_minimum_size.y = DeepUi.pt(DeepUi.FINGER_LEAST) if DeepUi.phone else 36.0
 
 func _light_fits(unit: Dictionary, stone: Dictionary, on: bool) -> void:
 	## The sockets that would take the stone pointed at light green while it is.
@@ -1719,22 +1835,25 @@ func _light_fits(unit: Dictionary, stone: Dictionary, on: bool) -> void:
 
 func _stone_tile(parent: Node, stone: Dictionary, edge: float = GEM_TILE) -> void:
 	var appraised: bool = bool(stone.get("appraised", false))
-	var tile := Control.new()
-	tile.custom_minimum_size = Vector2(edge, edge)
-	tile.mouse_filter = Control.MOUSE_FILTER_STOP
+	## The bench's haul tile (QF-Bag) in small: slate, its foot a bar of the stone's color, the
+	## whole of it in that color while it is read.
+	var key: String = DeepStone.color(stone)
+	var gem_tones: Array = DockLook.tones(key) if DockLook.GEM_TONES.has(key) else [DeepUi.color(key), DeepUi.color(key), DeepUi.color(key), DeepUi.color(key).darkened(0.45)]
+	var tone: Color = DockLook.TRAIT if DeepStone.is_geode(stone) else gem_tones[1]
+	var tile := BenchPanel.HaulTile.new(tone, gem_tones[3], Vector2(edge, edge))
 	tile.mouse_default_cursor_shape = Control.CURSOR_DRAG if editable() else Control.CURSOR_ARROW
 	parent.add_child(tile)
 	var id: String = str(stone.get("id", ""))
-	var back := Panel.new()
-	back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var tone: Color = DeepUi.tier_color(str(DeepStone.grade(stone).tier)) if appraised else DeepUi.color(DeepStone.color(stone))
-	back.add_theme_stylebox_override("panel", DeepUi.ledger(DeepUi.SLATE_LOW, Color(tone, 0.55) if _reading != id else tone, 8, 0, 2, 0))
-	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tile.add_child(back)
-	var picture := Thumbs.GemThumb.new(stone, edge - 12.0)
-	picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 6)
+	tile.picked = _reading == id
+	var frame := CenterContainer.new()
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	frame.offset_right = -BenchPanel.HaulTile.DEPTH
+	frame.offset_bottom = -BenchPanel.HaulTile.DEPTH
+	tile.add_child(frame)
+	var picture := Thumbs.GemThumb.new(stone, edge - 14.0)
 	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tile.add_child(picture)
+	frame.add_child(picture)
 	if not appraised:
 		tile.modulate = Color(1, 1, 1, 0.8)
 	_spots["stone:" + id] = tile
@@ -1759,11 +1878,10 @@ func _stone_tile(parent: Node, stone: Dictionary, edge: float = GEM_TILE) -> voi
 					if child is Label:
 						child.visible = false
 			for other in _tiles.get_children():
-				var face: Node = other.get_child(0) if other.get_child_count() > 0 else null
-				if face is Panel:
+				if other is BenchPanel.HaulTile:
 					var pick: Array = other.get_meta("pick", ["", ""])
-					var its: Color = DeepUi.tier_color(str(DeepStone.grade(DeepOddities.find_stone(me(), str(pick[1]))).tier)) if bool(DeepOddities.find_stone(me(), str(pick[1])).get("appraised", false)) else DeepUi.color(DeepStone.color(DeepOddities.find_stone(me(), str(pick[1]))))
-					(face as Panel).add_theme_stylebox_override("panel", DeepUi.ledger(DeepUi.SLATE_LOW, its if str(pick[1]) == id else Color(its, 0.55), 8, 0, 2, 0)))
+					(other as BenchPanel.HaulTile).picked = str(pick[1]) == id
+					other.queue_redraw())
 	tile.mouse_exited.connect(func() -> void:
 		_light_fits(unit, stone, false)
 		_pane_left_soon())

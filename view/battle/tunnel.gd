@@ -12,6 +12,7 @@ extends Node3D
 ## ring for ring, so nothing moves when it does.
 
 const Lowpoly = preload("res://view/battle/lowpoly.gd")
+const RoomLook = preload("res://view/battle/room_look.gd")
 
 const WIDTH := 3.2
 ## Where the walls meet the round head, and the top of the arch.
@@ -38,7 +39,10 @@ var _from: Dictionary = {}
 var _to: Dictionary = {}
 var _seed: int = 0
 var _noise := FastNoiseLite.new()
-var _rock: StandardMaterial3D
+## The poster look (room_look.gd): the walls and rubble in the room's banded rock, the floor in its
+## banded floor, both of the first room's biome (the vertex colors carry the turn to the next).
+var _rock: Material
+var _floor: Material
 
 # --- shape -------------------------------------------------------------------------------------
 
@@ -132,10 +136,8 @@ func build(from_biome: Dictionary, to_biome: Dictionary, points: Array, seed_val
 	_noise.seed = seed_value
 	_noise.frequency = 0.35
 	_noise.fractal_octaves = 2
-	_rock = StandardMaterial3D.new()
-	_rock.vertex_color_use_as_albedo = true
-	_rock.roughness = 0.4 if str(_from.get("id", "")) == "seeps" else 0.88
-	_rock.metallic_specular = 0.6 if str(_from.get("id", "")) == "seeps" else 0.35
+	_rock = RoomLook.cel(_from, "rock")
+	_floor = RoomLook.cel(_from, "floor")
 	curve = make_curve(points)
 	length = curve.get_baked_length()
 	var rings: Array = []
@@ -244,7 +246,7 @@ func _tube(rings: Array) -> void:
 			var tone: Color = Lowpoly.shade(ground.lerp(rock, 0.25 if j in [0, across.size() - 2] else 0.0), shade, 0.07)
 			Lowpoly.quad(footing, rows[0][j], rows[0][j + 1], rows[1][j + 1], rows[1][j], tone, Vector3.UP)
 	_place(walls.commit(), false)
-	_place(footing.commit(), true)
+	_place(footing.commit(), true, _floor)
 
 func _cap(s: float) -> void:
 	## The dead end of a stub: out of sight round the bend, and dark.
@@ -262,10 +264,10 @@ func _cap(s: float) -> void:
 		centre - right * WIDTH * 0.8 + Vector3.UP * FOOT, centre + right * WIDTH * 0.8 + Vector3.UP * FOOT, dark, -way)
 	cap = _place(surface.commit(), false)
 
-func _place(mesh: Mesh, shadows: bool) -> MeshInstance3D:
+func _place(mesh: Mesh, shadows: bool, material: Material = null) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
-	node.material_override = _rock
+	node.material_override = material if material != null else _rock
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(node)
 	return node
@@ -319,7 +321,11 @@ func _rubble(from_s: float, to_s: float) -> void:
 	node.material_override = _rock
 	add_child(node)
 
-func _glowing(color: Color, energy: float) -> StandardMaterial3D:
+func _glowing(color: Color, energy: float, biome: Dictionary = {}) -> StandardMaterial3D:
+	## A glow keeps its own light, in the mine's palette (`glow_map`, `glow_energy`).
+	if not biome.is_empty():
+		color = RoomLook.glow(biome, color)
+		energy *= float(biome.get("glow_energy", 1.0))
 	var m := StandardMaterial3D.new()
 	m.vertex_color_use_as_albedo = true
 	m.albedo_color = color.lightened(0.1)
@@ -339,14 +345,14 @@ func _accents(from_s: float, to_s: float) -> void:
 		var color: Color = lights[rng.randi() % lights.size()]
 		match str(biome.get("family", biome.get("id", ""))):
 			"galleries":
-				_timber_frame(float(s), rng)
+				_timber_frame(float(s), rng, biome)
 			"crystal", "geode", "rift":
 				for side in [-1.0, 1.0]:
 					if rng.randf() < 0.7:
 						var at: Vector3 = _floor_spot(float(s) + rng.randf_range(-1.0, 1.0), side * 0.92)
 						var node := MeshInstance3D.new()
 						node.mesh = Lowpoly.cluster(rng, color, 4, rng.randf_range(0.5, 0.9))
-						node.material_override = _glowing(color, 1.1)
+						node.material_override = _glowing(color, 1.1, biome)
 						node.position = at
 						node.rotation = Vector3(rng.randf_range(-0.3, 0.3), rng.randf() * TAU, side * 0.35)
 						add_child(node)
@@ -362,7 +368,7 @@ func _accents(from_s: float, to_s: float) -> void:
 					disc.radial_segments = 6
 					disc.rings = 1
 					patch.mesh = disc
-					patch.material_override = _glowing(Color(biome.get("moss", color)), 1.5)
+					patch.material_override = _glowing(Color(biome.get("moss", color)), 1.5, biome)
 					patch.position = at
 					patch.basis = Basis(Quaternion(Vector3.UP, (-_right_at(float(s)) * side).normalized()))
 					add_child(patch)
@@ -378,23 +384,22 @@ func _accents(from_s: float, to_s: float) -> void:
 				seam.rotation.y = atan2(heading_at(float(s)).x, heading_at(float(s)).z) + rng.randf_range(-0.5, 0.5)
 				add_child(seam)
 
-func _timber_frame(s: float, rng: RandomNumberGenerator) -> void:
-	var wood := StandardMaterial3D.new()
-	wood.vertex_color_use_as_albedo = true
-	wood.roughness = 0.95
+func _timber_frame(s: float, rng: RandomNumberGenerator, biome: Dictionary) -> void:
+	## Timber in the room's navy, banded like the room's own (chamber.gd `_timber`).
+	var wood: Material = RoomLook.cel(biome, "timber")
 	var right: Vector3 = _right_at(s)
 	var centre: Vector3 = point_at(s)
 	var facing := Basis.looking_at(heading_at(s), Vector3.UP)
 	var reach: float = WIDTH * 0.5 - 0.3
 	for side in [-1.0, 1.0]:
 		var post := MeshInstance3D.new()
-		post.mesh = Lowpoly.slab(Vector3(0.26, 2.7, 0.26), Color("6a4428"), rng, 0.02)
+		post.mesh = Lowpoly.slab(Vector3(0.26, 2.7, 0.26), RoomLook.wood(biome, Color("6a4428")), rng, 0.02)
 		post.material_override = wood
 		post.basis = facing
 		post.position = centre + right * side * reach + Vector3.UP * 1.2
 		add_child(post)
 	var beam := MeshInstance3D.new()
-	beam.mesh = Lowpoly.slab(Vector3(WIDTH - 0.3, 0.3, 0.32), Color("5a3a22"), rng, 0.03)
+	beam.mesh = Lowpoly.slab(Vector3(WIDTH - 0.3, 0.3, 0.32), RoomLook.wood(biome, Color("5a3a22")), rng, 0.03)
 	beam.material_override = wood
 	beam.basis = facing
 	beam.position = centre + Vector3.UP * 2.6
@@ -405,12 +410,13 @@ func _lamps(from_s: float, to_s: float) -> void:
 	for s in _steps(from_s, to_s, 8.0, 2.5):
 		var biome: Dictionary = _biome_at(float(s))
 		var lights: Array = biome.get("lights", [biome.get("accent", Color.WHITE)])
+		## In the room's lamp color (room_look.gd), as strong as the mine's own lamps.
 		var light := OmniLight3D.new()
-		light.light_color = lights[0]
-		light.light_energy = 0.9
+		light.light_color = RoomLook.lamp(biome, lights[0])
+		light.light_energy = 0.9 * RoomLook.lamp_energy(biome)
 		light.omni_range = 6.5
 		light.omni_attenuation = 1.3
-		light.light_volumetric_fog_energy = 0.8
+		light.light_volumetric_fog_energy = minf(0.8, float(biome.get("lamp_fog", 0.8)))
 		light.shadow_enabled = false
 		light.position = point_at(float(s)) + Vector3.UP * 2.7 + _right_at(float(s)) * 0.8
 		add_child(light)

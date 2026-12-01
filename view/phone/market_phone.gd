@@ -1,9 +1,11 @@
 extends RefCounted
-## The market on the phone (docs/PHONE_UI.md, board home-market, approved November 7, 2026).
-## The desk's four parts side by side become four tabs of one page: Cut and read, Geodes,
-## Commissions, The bench. Each fills the page; one taller than the screen scrolls. The Wheel's,
-## the Oven's and the contract's own pages are the desk's, fitted to the phone where they are
-## built (market_page.gd, November 9, 2026): two columns, each scrolling.
+## The market on the phone (docs/PHONE_UI.md, board home-market, approved November 7, 2026), in the
+## Poster look (November 27, 2026). The desk's parts become four tabs of one page: Cut and read
+## (the case's three cards headed in their gems' colors), Geodes (today's and the week's, each a
+## card with Crack it), Commissions and The bench (rows, as the desk's tabbed box). Each fills the
+## page; one taller than the screen scrolls. No color panel: the page is one list at a time
+## (SHELL.md, `panel_pt` 0), the field lit only on the rail. The Wheel's, the Oven's and the
+## contract's own pages are the desk's, fitted to the phone where they are built (market_page.gd).
 
 const MarketPage = preload("res://view/home/market_page.gd")
 const HomeParts = preload("res://view/home/home_parts.gd")
@@ -25,29 +27,40 @@ static func build(home: Control, content: VBoxContainer) -> void:
 			return
 	home._rework_done = {}
 	home._rework_hold = {}
-	var head := DeepUi.hbox(content, int(DeepUi.pt(8)))
-	DeepUi.icon(head, "geode", DeepUi.pt(18), DeepUi.ACCENT)
-	DeepUi.title(head, "The market", 26, DeepUi.PAPER)
+	var areas: Dictionary = home.areas(null, {"panel_pt": 0})
+	var work: Control = areas.work
+	var box: Rect2 = areas.work_box
+	var page := DeepUi.vbox(work, int(DeepUi.pt(6)))
+	page.position = box.position
+	page.size = box.size
+	var head := DeepUi.hbox(page, int(DeepUi.pt(8)))
+	## The place's name on its own field (the phone has no panel to carry it), the turn-over and Restock.
+	var named := DeepUi.title_strip(head, "The market", 22, HomeParts.page_tone("market"), DeepUi.INK)
+	named.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	DeepUi.spacer(head)
 	var left: int = DeepEconomy.seconds_to_tomorrow()
-	DeepUi.stat(head, "hourglass", "New stock in %dh %02dm" % [left / 3600, (left % 3600) / 60], DeepUi.MUTED, 11)
+	var timer := DeepUi.stat(head, "hourglass", "New stock in %dh %02dm" % [left / 3600, (left % 3600) / 60], DeepUi.MUTED, 11)
+	timer.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var price: int = DeepEconomy.restock_price()
 	var done: bool = DeepEconomy.restocked_today(home.profile)
-	var restock := DeepUi.icon_button(head, "reroll", "Restocked" if done else "Restock", func() -> void:
-		if bool(DeepEconomy.restock(home.profile).get("ok", false)):
-			DeepAudio.play("buy")
-			home.profile_changed.emit(), 12, DeepUi.PAPER)
-	DeepUi.ledger_button(restock, DeepUi.SLATE_HI, DeepUi.LEDGER_LINE, 6)
-	restock.custom_minimum_size.y = DeepUi.pt(32)
-	if not done:
-		DeepUi.priced(restock, str(price))
+	var gold: int = int(home.profile.get("gold", 0))
+	var restock: Button
+	if done:
+		restock = DeepUi.quiet_button(head, "reroll", "Restocked", Callable(), false, 12)
+		restock.disabled = true
+	else:
+		restock = DeepUi.price_button(head, "Restock", price, func() -> void:
+			if bool(DeepEconomy.restock(home.profile).get("ok", false)):
+				DeepAudio.play("buy")
+				home.profile_changed.emit(), gold >= price)
 		home.gold_gate(restock, price)
-	restock.disabled = done or int(home.profile.get("gold", 0)) < price
+	restock.name = "Restock"
+	restock.custom_minimum_size.y = DeepUi.pt(34)
 	## Its plate (held) says what it brings, the Wheel and the Oven opened again among it (K8).
 	var said: String = MarketPage.restock_words(done)
 	Tips.attach(restock, func() -> Control: return Plates.words("Restock", said))
 	var tab: String = str(home.get_meta("market_tab", "case"))
-	var tabs := DeepUi.hbox(content, int(DeepUi.pt(3)))
+	var tabs := DeepUi.hbox(page, int(DeepUi.pt(3)))
 	## A sideways flick over the page turns them too (view/ui/swipe.gd).
 	tabs.set_meta("swipe_tabs", true)
 	for entry in TABS:
@@ -56,25 +69,24 @@ static func build(home: Control, content: VBoxContainer) -> void:
 		match key:
 			"case": count = DeepEconomy.case_stones(home.profile).filter(func(e: Dictionary) -> bool: return not bool(e.get("bought", false))).size()
 			"geodes": count = DeepEconomy.shelf(home.profile).filter(func(g: Dictionary) -> bool: return not bool(g.get("bought", false))).size()
-		var words: String = str(entry[2]) + (" · %d" % count if count > 0 else "")
-		var b := DeepUi.tab_button(tabs, str(entry[1]), words, key == tab, func() -> void:
+			"commissions": count = DeepEconomy.ready_count(home.profile)
+		var b := DeepUi.tab_button(tabs, str(entry[1]), str(entry[2]), key == tab, func() -> void:
 			home.set_meta("market_tab", key)
-			home._render(), 12)
+			home._render(), 12, count)
+		b.name = "Tab_" + key
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.custom_minimum_size.y = DeepUi.pt(34)
-		if key == "commissions" and DeepEconomy.ready_count(home.profile) > 0:
-			HomeParts.pin(b, DeepEconomy.ready_count(home.profile), home.PIP_READY, true)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.set_meta("may_scroll", true)
-	content.add_child(scroll)
+	page.add_child(scroll)
 	var body := DeepUi.vbox(scroll, int(DeepUi.pt(6)))
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	match tab:
 		"geodes":
-			var row := DeepUi.hbox(body, int(DeepUi.pt(8)))
+			var row := DeepUi.hbox(body, int(DeepUi.pt(12)))
 			row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			var shelf: Array = DeepEconomy.shelf(home.profile)
 			if shelf.is_empty():
