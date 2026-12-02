@@ -16,7 +16,9 @@ const DiceIcons = preload("res://view/dice/dice_icons.gd")
 const GemIcons = preload("res://view/gems/gem_icons.gd")
 const StoneCard = preload("res://view/gems/stone_card.gd")
 const EffectChips = preload("res://view/battle/effect_chips.gd")
-const CreatureStage = preload("res://view/creatures/creature_stage.gd")
+## The creatures' models are loaded the first time one is shown, not with the workshop (the
+## owner's workshop review L2, December 2, 2026: they are a large share of its scripts).
+const CREATURE_STAGE: String = "res://view/creatures/creature_stage.gd"
 const GemMesh = preload("res://view/gems/gem_mesh.gd")
 const Thumbs = preload("res://view/gems/thumbs.gd")
 const GeodeView = preload("res://view/gems/geode_view.gd")
@@ -1752,7 +1754,7 @@ func _fill_creature(foe: Dictionary, battle: Dictionary, opts: Dictionary) -> vo
 	## The stage holds the creature, and over it the die of whichever page is open: turnable,
 	## centred beside its face rows, the way the battle's right-click window was approved.
 	var warden: bool = bool(live.get("warden", false))
-	var stage := CreatureStage.new(key, warden, str(live.get("echo_of", "")))
+	var stage: Variant = load(CREATURE_STAGE).new(key, warden, str(live.get("echo_of", "")))
 	stage.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_stage.add_child(stage)
 	_stage_default = stage

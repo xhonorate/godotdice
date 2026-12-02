@@ -47,6 +47,10 @@ var box: Control
 var icon: TextureRect
 var word: Label
 var number: Label
+## At nothing the plate shows Resonance's own mark, dim, in the number's place (the owner's
+## hotbar review C5, December 1, 2026: the display face's 0 read as a missing letter); the
+## first gem that rings brings the number in.
+var rest_mark: TextureRect
 var value: int = 0
 ## What each color of gem rang this turn, by color key.
 var contributions: Dictionary = {}
@@ -180,6 +184,9 @@ func _init() -> void:
 		number.material = DeepUi.lean_material()
 	DeepUi.set_text_size(number, _number_px)
 	box.add_child(number)
+	rest_mark = DeepUi.icon(box, "resonance", DeepUi.pt(16) if DeepUi.phone else 40.0, GREY)
+	rest_mark.name = "Rest"
+	rest_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resized.connect(_place)
 	_place()
 	_paint()
@@ -220,6 +227,9 @@ func _place() -> void:
 	number.size = Vector2(wide, num.y)
 	number.position = Vector2(0, head + maxf(0.0, (size.y - depth - head - pad - num.y) * 0.5)).round()
 	number.pivot_offset = number.size * 0.5
+	var edge: Vector2 = rest_mark.custom_minimum_size
+	rest_mark.size = edge
+	rest_mark.position = Vector2((wide - edge.x) * 0.5, head + maxf(0.0, (size.y - depth - head - pad - edge.y) * 0.5)).round()
 	box.queue_redraw()
 
 static func compact(count: int) -> String:
@@ -302,6 +312,13 @@ func _paint() -> void:
 		mark_tone = GREY.lightened(0.25)
 	icon.modulate = mark_tone
 	word.add_theme_color_override("font_color", mark_tone)
+	var resting: bool = value == 0
+	rest_mark.visible = resting
+	rest_mark.modulate = GREY.lightened(0.15)
+	number.modulate.a = 0.0 if resting else 1.0
+	## The phone's plate is its mark and its number: at nothing the one large mark says both.
+	if DeepUi.phone:
+		icon.visible = not resting
 
 func _wake() -> void:
 	box.queue_redraw()

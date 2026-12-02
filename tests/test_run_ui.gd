@@ -800,12 +800,16 @@ func _worn_stone(app: Control, descent: Control) -> void:
 		lobby.order.append(str(entry[0]))
 		lobby.members[str(entry[0])] = {"name": str(entry[1]), "character": "ARDOR", "birthstone": str(entry[2]), "ready": true, "connected": true, "showcase": []}
 	app.home.refresh(app.profile, lobby, "hosting", true, me_id, false, app.settings, "")
-	app.home._party_open = true
+	app.home.open("descend")
 	app.home._render()
-	var lines: Array = app.home.find_children("GoingAs", "Label", true, false).map(func(l: Node) -> String: return (l as Label).text)
-	check(lines == ["Ardor · Rampart", DeepContent.character_title("ARDOR"), "Ardor · Renown"], "the party's lines name each member's stone: %s" % str(lines))
+	## The party's faces at the top right (no party menu since the owner's workshop review U1):
+	## each named with the stone they wear on its plate, and lit by it.
+	var chip: Node = app.home.find_child("PartyDock", true, false)
+	var seats: Array = chip.get_children().filter(func(n: Node) -> bool: return str(n.name).begins_with("Seat"))
+	var lines: Array = seats.map(func(s: Node) -> String: return str((s as Control).tooltip_text).get_slice(" as ", 1).get_slice(":", 0).get_slice(".", 0))
+	check(lines == ["Ardor · Rampart", DeepContent.character_title("ARDOR"), "Ardor · Renown"], "the party's faces name each member's stone: %s" % str(lines))
 	var plate_class: Variant = roster.Portrait
-	var faces: Array = app.home._overlay.find_children("*", "Control", true, false).filter(func(n: Node) -> bool: return is_instance_of(n, plate_class))
+	var faces: Array = chip.find_children("*", "Control", true, false).filter(func(n: Node) -> bool: return is_instance_of(n, plate_class))
 	var lit: Array = faces.map(func(f: Node) -> String: return str(f.worn.get("id", "")))
 	check(lit == ["birthstone_ARDOR_RAMPART", "birthstone_ARDOR", "birthstone_ARDOR_RENOWN"] and faces[0].tint == gem_mesh.tint(rampart) and faces[0].tint != faces[1].tint,
 		"each member's plate is lit by the stone they wear: %s" % str(lit))

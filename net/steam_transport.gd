@@ -62,7 +62,7 @@ static func start() -> Dictionary:
 		return {"ok": true}
 	var api: Object = singleton()
 	if api == null:
-		return {"ok": false, "error": "Steam is not part of this build. LAN play still works."}
+		return {"ok": false, "error": "Steam is not part of this build, so there is no party to make here."}
 	for method in REQUIRED:
 		if not api.has_method(method):
 			return {"ok": false, "error": "This build's Steam extension is not GodotSteam 4.22; Steam play is off."}
@@ -70,7 +70,7 @@ static func start() -> Dictionary:
 	if int(result.get("status", -1)) != 0:
 		result = api.call("steamInitEx", int(ProjectSettings.get_setting(APP_ID_SETTING, 5646030)), false)
 	if int(result.get("status", -1)) != 0:
-		return {"ok": false, "error": "Steam did not start (%s). Open the Steam client, or play over LAN." % str(result.get("verbal", "no answer"))}
+		return {"ok": false, "error": "Steam did not start (%s). Open the Steam client to play together." % str(result.get("verbal", "no answer"))}
 	_started = true
 	return {"ok": true}
 

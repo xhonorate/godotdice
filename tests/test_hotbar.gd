@@ -31,7 +31,9 @@ func _run() -> void:
 	_numbers()
 	await _desk()
 	await _party()
+	await _review()
 	await _phone()
+	await _review_phone()
 	viewport.free()
 	print("Hotbar: %d assertions, %d failures" % [checks, failures.size()])
 	for failure in failures:
@@ -134,7 +136,7 @@ func _desk() -> void:
 	## The bar, and its pills.
 	var ring: VitalsRing = page.hp_bar
 	check(ring.bar is VitalsBar and ring.bar.hp == 52 and ring.bar.block == 20 and ring.bar.poison == 3, "the bar carries the health, the block and the poison (%d %d %d)" % [ring.bar.hp, ring.bar.block, ring.bar.poison])
-	check(ring.bar.burn == 0 and not ring.burn_badge.visible, "burn the block soaks whole takes nothing off the bar")
+	check(ring.bar.burn == 0 and ring.burn_badge.visible and ring.burn_badge.get_node("Row/Said").text == "4", "burn the block soaks whole takes nothing off the bar, and its pill says its stacks (review C3)")
 	check(ring.shield_badge.visible and ring.shield_badge.get_node("Row/Said").text == "20", "block says its number in a pill")
 	check(ring.poison_badge.visible and ring.poison_badge.get_node("Row/Said").text == "3", "poison says its number in a pill")
 	var pills: Rect2 = ring.shield_badge.get_global_rect()
@@ -151,10 +153,12 @@ func _desk() -> void:
 	me.block = 1
 	battle.show_state(f.state, 1)
 	await process_frame
-	check(ring.bar.burn == 3 and ring.burn_badge.visible, "burn past the block is on the bar and in its pill (%d)" % ring.bar.burn)
-	## Alone, the chips stand over the dock's top line from the screen's left edge.
+	check(ring.bar.burn == 3 and ring.burn_badge.visible and ring.burn_badge.get_node("Row/Said").text == "4", "burn past the block is hatched on the bar; the pill keeps its stacks (%d)" % ring.bar.burn)
+	## Alone, the chips stand over the dock's top line from the screen's left edge; what acts on
+	## health is a pill over the bar and no chip (review C3).
 	var chips: Control = block.chips
-	check(chips != null and chips.visible and shown_chips(chips) >= 2, "alone, the chips show (%d)" % (shown_chips(chips) if chips != null else -1))
+	check(chips != null and chips.visible and shown_chips(chips) == 1 and chips.chip_for("curse") != null, "alone, the chips show what is not a pill (%d)" % (shown_chips(chips) if chips != null else -1))
+	check(chips.chip_for("poison") == null and chips.chip_for("burn") == null, "poison and burn have one home alone: the pills")
 	var row: Rect2 = block.chips_rect()
 	check(row.position.x <= 20.0 and row.end.y <= dock.position.y + 0.5, "they start at the screen's left edge and stand over the dock (%s, dock top %d)" % [str(row), int(dock.position.y)])
 	check(not battle._my_tab.face.visible, "alone there is no plate")
@@ -283,6 +287,131 @@ func _phone() -> void:
 	var px: int = meter.number.get_theme_font_size(&"font_size")
 	check(px >= DeepUi.min_text() and font.get_string_size(meter.number.text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x <= plate.size.x, "a huge count is written short enough to fit at the text floor (%s at %d)" % [meter.number.text, px])
 	check(page.block.chips == null and battle._my_tab.chips.visible, "the phone's chips run over the dock in the reader's tab")
+	battle.free()
+	await process_frame
+	DeepUi.phone = false
+
+# --- the player's-eye review (December 1, 2026; db `hotbarplay1`) ----------------------------------
+
+func puck_fight() -> Dictionary:
+	var f: Dictionary = fight()
+	var me: Dictionary = f.state.players[0]
+	me.character = "PUCK"
+	me.passive = DeepContent.character("PUCK").get("passive", {})
+	return f
+
+func _fits_screen(battle: Control, label: String) -> void:
+	## Every button of the reader's stands on the screen, inside the phone's safe edges.
+	var right: float = 1600.0 - (DeepUi.safe_right if DeepUi.phone else 0.0)
+	var width: float = float(viewport.size.x) - (DeepUi.safe_right if DeepUi.phone else 0.0)
+	for b in [battle._reroll_button, battle._flip_button, battle._lock_button]:
+		if (b as Control).is_visible_in_tree():
+			check((b as Control).get_global_rect().end.x <= (width if DeepUi.phone else right) + 0.5, "%s: %s ends on the screen (%d)" % [label, (b as Button).name, int((b as Control).get_global_rect().end.x)])
+	check(battle._dock.get_global_rect().end.x <= float(viewport.size.x) + 0.5, "%s: the dock is no wider than the screen (%d)" % [label, int(battle._dock.get_global_rect().end.x)])
+
+func _inside_cards(battle: Control, label: String) -> void:
+	## Every trigger and every Birthstone tier stays inside its card (review F2).
+	var page: Variant = battle._local_page
+	var cards: Array = page.socket_cards.duplicate()
+	if page.birthstone_card != null and is_instance_valid(page.birthstone_card):
+		cards.append(page.birthstone_card)
+	for card in cards:
+		if not card is Control or not is_instance_valid(card):
+			continue
+		var edge: Rect2 = (card as Control).get_global_rect().grow(1.5)
+		for row in (card as Node).find_children("*", "Control", true, false):
+			if not str(row.name) in ["Trigger", "Tiers"]:
+				continue
+			for line in (row as Node).get_children():
+				if line is Control and (line as Control).visible:
+					var r: Rect2 = (line as Control).get_global_rect()
+					r = Rect2(r.position + r.size * 0.5 * (Vector2.ONE - (line as Control).scale), r.size * (line as Control).scale)
+					check(r.position.x >= edge.position.x and r.end.x <= edge.end.x, "%s: a card's trigger stays inside it (%s in %s)" % [label, str(r), str(edge)])
+
+func _review() -> void:
+	## F1: Puck's row fits the screen.
+	var f: Dictionary = puck_fight()
+	var battle: Control = screen_for(f)
+	await process_frame
+	await process_frame
+	check(battle._flip_button.visible and battle._flip_button.text == str(int(f.state.players[0].get("flips", 0))), "Puck's Turn over is a key with its count (%s)" % battle._flip_button.text)
+	_fits_screen(battle, "Puck")
+	_inside_cards(battle, "Puck")
+	## F2: the Birthstone's card is wider than a gem's.
+	var page: Variant = battle._local_page
+	check((page.birthstone_card as Control).size.x >= (page.socket_cards[0] as Control).size.x * 1.25, "the Birthstone's card is a third again as wide as a gem's (%d, %d)" % [int((page.birthstone_card as Control).size.x), int((page.socket_cards[0] as Control).size.x)])
+	## F3: the line over the dice stands on an ink tab on the dock's top line, the phantoms over it.
+	page.hint.text = "All or Nothing: Reroll throws every die"
+	page.hint.visible = true
+	battle._place_over(page)
+	await process_frame
+	var tab: Rect2 = page.hint.get_global_rect()
+	var top: float = battle._dock.get_global_rect().position.y
+	check(page.hint.get_theme_stylebox(&"normal") is StyleBox and absf(tab.end.y - top) <= 4.0, "the line over the dice is a tab standing on the dock's top line (foot %d, dock %d)" % [int(tab.end.y), int(top)])
+	battle.free()
+	await process_frame
+	## C5: Resonance at nothing shows its mark; the first ring brings the number in.
+	f = fight()
+	battle = screen_for(f)
+	await process_frame
+	page = battle._local_page
+	check(page.meter.rest_mark.visible and page.meter.number.modulate.a == 0.0, "at nothing the plate shows Resonance's mark, not a 0")
+	battle._show_resonance(3, page)
+	check(not page.meter.rest_mark.visible and page.meter.number.modulate.a == 1.0, "a count brings the number in")
+	## P2: the slab names its delver, the reader's own too.
+	check(page.hp_bar._name_tag.visible and page.hp_bar._name_label.text == "Player", "the slab names whose it is (%s)" % page.hp_bar._name_label.text)
+	check(page.hp_bar._name_tag.size.x > 30.0, "and the name is not cut to nothing (%d)" % int(page.hp_bar._name_tag.size.x))
+	## J1: a quarter health or less darkens the slab and raises the alarm.
+	var calm: Color = page.block.field.tone
+	f.state.players[0].hp = 18
+	battle.show_state(f.state, 1)
+	await process_frame
+	check(page.hp_bar.low and page.hp_bar.bar.alarm and page.block.field.tone.get_luminance() < calm.get_luminance(), "at a quarter health the slab darkens and the bar is framed")
+	f.state.players[0].hp = 60
+	battle.show_state(f.state, 1)
+	await process_frame
+	check(not page.hp_bar.low and page.block.field.tone == calm, "and comes back with the health")
+	## F4 and C2: while the turn resolves one plate stands where the buttons were, and a gem that
+	## has fired keeps what it landed on its card.
+	f.state.phase = "resolving"
+	battle.show_state(f.state, 1)
+	await process_frame
+	check(page.resolve_plate.visible and not battle._reroll_button.visible and not battle._lock_button.visible, "resolving, one plate stands where the buttons were")
+	battle.perform({"kind": "resolution_begin"})
+	battle.perform({"kind": "gem_fire", "unit": "p", "socket": 0, "skill": "STRIKE", "effects": [{"kind": "damage", "amount": 9, "target": str(f.state.enemies[0].id)}]})
+	var fig: Label = battle._figure_of(page.socket_cards[0])
+	check(page.fired_figures.has(0) and fig != null and fig.visible and fig.text == "9", "a fired gem keeps what it landed on its card (%s)" % (fig.text if fig != null else "none"))
+	battle.show_state(f.state, 1)
+	await process_frame
+	check(fig.visible and fig.text == "9", "through the rest of the turn")
+	battle.perform({"kind": "turn_begin", "turn": 2})
+	check(page.fired_figures.is_empty(), "and lets go of it as the next turn begins")
+	battle.free()
+	await process_frame
+	## P1: in a party the hourglass is paper on every plate.
+	f = fight(3)
+	battle = screen_for(f)
+	await process_frame
+	await process_frame
+	check(battle._my_tab._status.modulate == load("res://view/battle/dock_look.gd").PAPER, "still choosing reads in paper on the reader's own plate")
+	battle.free()
+	await process_frame
+
+func _review_phone() -> void:
+	## The phone keeps the same rules: Puck's row inside the safe edges, triggers in their cards.
+	DeepUi.phone = true
+	var f: Dictionary = puck_fight()
+	var battle: Control = screen_for(f)
+	await process_frame
+	await process_frame
+	_fits_screen(battle, "Puck on the phone")
+	_inside_cards(battle, "Puck on the phone")
+	var page: Variant = battle._local_page
+	check(page.hp_bar._name_tag.visible, "the phone's slab names whose it is too")
+	f.state.phase = "resolving"
+	battle.show_state(f.state, 1)
+	await process_frame
+	check(page.resolve_plate.visible and page.resolve_plate.get_global_rect().end.x <= float(viewport.size.x) - DeepUi.safe_right + 0.5, "the phone's resolving plate stands inside the safe edge (%s, screen %d, safe %d, min %s)" % [str(page.resolve_plate.get_global_rect()), viewport.size.x, int(DeepUi.safe_right), str(page.resolve_plate.get_combined_minimum_size())])
 	battle.free()
 	await process_frame
 	DeepUi.phone = false

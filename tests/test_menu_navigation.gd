@@ -62,18 +62,11 @@ func _init() -> void:
 	check(app.home._roster_pick == "VESPER", "Q goes back from the viewed dossier")
 	check(app.profile.current_character == "ARDOR", "browsing dossiers leaves the chosen delver unchanged")
 	app.home.open("descend")
-	app.home._party_open = true
 	app.home._render()
 	await process_frame
-	# Capture the address without starting a network connection from this input regression.
-	app.home.join_requested.disconnect(app._join)
-	var joins: Array = []
-	app.home.join_requested.connect(func(address: String, port: int) -> void: joins.append([address, port]))
-	app.home._address.text = "192.168.0.42"
-	app.home._address.grab_focus()
-	_key(KEY_ENTER)
-	check(joins == [["192.168.0.42", DeepSession.DEFAULT_PORT]], "Enter submits the focused LAN address")
-	check(not app.session.in_run(), "submitting a LAN address does not start an expedition")
+	## Steam only, no party menu (the owner's workshop review U1, December 2, 2026): nothing to
+	## type an address into, and Enter on the page still does not start an expedition by itself.
+	check(app.home._address == null or not is_instance_valid(app.home._address) or not app.home._address.is_inside_tree(), "there is no LAN address to type")
 	print("Menu navigation: %d assertions, %d failures" % [checks, failures.size()])
 	for failure in failures:
 		printerr("FAIL: " + str(failure))

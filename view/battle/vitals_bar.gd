@@ -47,6 +47,12 @@ var preview: int = 0:
 		_wake()
 ## The preview's color: a blow's red, or paper for a price the player is choosing to pay.
 var preview_tone: Color = Color(1.0, 0.35, 0.3)
+## A quarter health or less on a slab (the owner's hotbar review J1): a coral frame round the bar.
+var alarm: bool = false:
+	set(value):
+		if alarm != value:
+			alarm = value
+			queue_redraw()
 ## The hard shadow under the bar (the slab's shade); none on a small bar.
 var shadow: Color = DockLook.INK_DEEP:
 	set(value):
@@ -206,6 +212,12 @@ func _draw() -> void:
 	if depth > 0.0 and shadow.a > 0.0:
 		_quad(Rect2(plate.position + Vector2(depth, depth), plate.size), 0.0, 1.0, shadow)
 	_quad(plate, 0.0, 1.0, DockLook.INK)
+	if alarm and not small:
+		var edge: float = DeepUi.pt(1.5) if DeepUi.phone else 3.0
+		var grow: Rect2 = plate.grow(edge * 0.5)
+		var lean_g: float = grow.size.y * slant
+		draw_polyline(PackedVector2Array([Vector2(grow.position.x + lean_g, grow.position.y), Vector2(grow.end.x, grow.position.y), Vector2(grow.end.x - lean_g, grow.end.y),
+			Vector2(grow.position.x, grow.end.y), Vector2(grow.position.x + lean_g, grow.position.y)]), DockLook.DANGER, edge, true)
 	var inner: Rect2 = track()
 	_quad(inner, 0.0, 1.0, DockLook.HP_TRACK)
 	var whole: float = maxf(1.0, _shown_total if _shown_hp >= 0.0 else float(total()))

@@ -22,6 +22,27 @@ const HEAD := Vector2(300, 92)
 ## How long the column takes to narrow to the rail, and to widen back.
 const NARROW: float = 0.52
 
+class Badges:
+	## The places' marks, drawn the same on the column and the rail.
+	static func mark(item: CanvasItem, at: Vector2, count: int, radius: float, px: int) -> void:
+		## A place's mark (the owner's workshop review U2): a count on gold, or a paper dot for new.
+		var gold: Color = DeepUi.GOLD_HI
+		if count > 0:
+			var words: String = "99+" if count > 99 else str(count)
+			var font: Font = DeepUi.bold_font()
+			var wide: float = font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+			var half: float = maxf(0.0, wide * 0.5 - radius * 0.45)
+			for side in [-half, half]:
+				item.draw_circle(at + Vector2(side, 0), radius + 3.0, DeepUi.INK)
+			item.draw_rect(Rect2(at + Vector2(-half, -radius - 3.0), Vector2(half * 2.0, (radius + 3.0) * 2.0)), DeepUi.INK)
+			for side in [-half, half]:
+				item.draw_circle(at + Vector2(side, 0), radius, gold)
+			item.draw_rect(Rect2(at + Vector2(-half, -radius), Vector2(half * 2.0, radius * 2.0)), gold)
+			item.draw_string(font, at + Vector2(-wide * 0.5, px * 0.36), words, HORIZONTAL_ALIGNMENT_LEFT, -1, px, DeepUi.INK)
+		else:
+			item.draw_circle(at, radius * 0.55 + 3.0, DeepUi.INK)
+			item.draw_circle(at, radius * 0.55, DeepUi.PAPER)
+
 static func build(home: Control, bar: Control, wide: bool, coming_home: bool) -> void:
 	## The menu as the workshop stands: the wide column on Home, the rail anywhere else. Coming
 	## home the rail's places wait (dimmed, deaf) and its status spot says where the run came back from.
@@ -304,27 +325,14 @@ class PlaceRow extends Button:
 		if not lit and _show < 0.99:
 			## The key bar: a short leaning bar of the place's color at the row's left.
 			draw_colored_polygon(PackedVector2Array([Vector2(13, 22), Vector2(18, 22), Vector2(13, 70), Vector2(8, 70)]), Color(tone, 1.0 - _show))
-		if lit:
-			## The way down, at the lit row's right end.
-			var c := Vector2(size.x - 40.0, size.y * 0.5)
-			var ink: Color = DeepUi.INK
-			draw_line(c + Vector2(0, -15), c + Vector2(0, 13), ink, 3.5, true)
-			draw_polyline(PackedVector2Array([c + Vector2(-10, 3), c + Vector2(0, 13), c + Vector2(10, 3)]), ink, 3.5, true)
+		## (No arrow on the lit row: beside the green Descend it read as a second start button, the
+		## owner's workshop review U4, December 2, 2026. The lit slab says it is the page on show.)
 		if badge != 0:
-			## The badge after the name: a round count (or a dot for something new) in the place's
-			## color, ringed in ink; inked over, it turns over.
+			## The badge after the name (review U2): a count on gold for something waiting to be
+			## done, a small paper dot for something new; ringed in ink so it reads on any slab.
 			var name_w: float = DeepUi.display_font().get_string_size(_name.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 50).x
 			var at := Vector2(_name.position.x + name_w + 18.0, 18.0)
-			var r: float = 13.0 if badge > 0 else 7.0
-			var inked: bool = _show > 0.5
-			draw_circle(at, r + 3.0, tone if inked else DeepUi.INK)
-			draw_circle(at, r, DeepUi.INK if inked else tone)
-			if badge > 0:
-				var words: String = "99+" if badge > 99 else str(badge)
-				var px: int = 15
-				var font: Font = DeepUi.bold_font()
-				var wide: float = font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
-				draw_string(font, at + Vector2(-wide * 0.5, px * 0.36), words, HORIZONTAL_ALIGNMENT_LEFT, -1, px, tone if inked else DeepUi.INK)
+			Badges.mark(self, at, badge, 13.0, 15)
 
 	func set_badge(count: int) -> void:
 		badge = count
@@ -389,16 +397,7 @@ class RailItem extends Button:
 		if not current:
 			draw_rect(Rect2(Vector2(0, 22), Vector2(5, 46)), tone)
 		if badge != 0:
-			var at := Vector2(_mark.position.x + 34.0, _mark.position.y + 2.0)
-			var r: float = 11.0 if badge > 0 else 6.0
-			draw_circle(at, r + 3.0, tone if current else DeepUi.INK)
-			draw_circle(at, r, DeepUi.INK if current else tone)
-			if badge > 0:
-				var words: String = "99+" if badge > 99 else str(badge)
-				var px: int = 13
-				var font: Font = DeepUi.bold_font()
-				var wide: float = font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
-				draw_string(font, at + Vector2(-wide * 0.5, px * 0.36), words, HORIZONTAL_ALIGNMENT_LEFT, -1, px, tone if current else DeepUi.INK)
+			Badges.mark(self, Vector2(_mark.position.x + 34.0, _mark.position.y + 2.0), badge, 11.0, 13)
 
 	func set_badge(count: int) -> void:
 		badge = count

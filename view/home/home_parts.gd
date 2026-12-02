@@ -9,7 +9,7 @@ const GemMesh = preload("res://view/gems/gem_mesh.gd")
 const GemIcons = preload("res://view/gems/gem_icons.gd")
 const StoneCard = preload("res://view/gems/stone_card.gd")
 const DiceIcons = preload("res://view/dice/dice_icons.gd")
-const BattleScreen = preload("res://view/battle/battle_screen.gd")
+const SocketRing = preload("res://view/battle/socket_ring.gd")
 const Geode = preload("res://view/gems/geode.gd")
 const Tips = preload("res://view/ui/tips.gd")
 
@@ -430,7 +430,7 @@ class BirthstoneCard extends PanelContainer:
 		slot.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		box.add_child(slot)
-		var ring := BattleScreen.SocketRing.new("BIRTHSTONE", false)
+		var ring := SocketRing.new("BIRTHSTONE", false)
 		ring.birth_tint = tint
 		ring.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		slot.add_child(ring)

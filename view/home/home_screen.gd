@@ -25,7 +25,7 @@ const DiceIcons = preload("res://view/dice/dice_icons.gd")
 const Thumbs = preload("res://view/gems/thumbs.gd")
 const GemMesh = preload("res://view/gems/gem_mesh.gd")
 const Backdrop = preload("res://view/run/backdrop.gd")
-const BattleScreen = preload("res://view/battle/battle_screen.gd")
+const SocketRing = preload("res://view/battle/socket_ring.gd")
 const Roster = preload("res://view/home/roster.gd")
 const PartyDock = preload("res://view/home/party_dock.gd")
 const DescendPage = preload("res://view/home/descend_page.gd")
@@ -80,9 +80,11 @@ const MINE_SOCKET: String = "Locked. Buy it with gold to fill it from the vault 
 ## What the lock on a delver's dice says: they are never swapped.
 const OWN_DICE: String = "Every delver goes down with their own five dice. Dice are worked in the mine, at a smithy or a carver, never swapped."
 ## Pip tones: something new to look at, something to act on, something ready to collect.
-const PIP_NEW := Color("7fe0ff")
-const PIP_ACT := Color("ffb04a")
-const PIP_READY := Color("6fe3b0")
+## One language for every mark (the owner's workshop review U2, December 2, 2026): a number on
+## gold is something waiting for you to do, a small paper dot something new to look at.
+const PIP_NEW := Color("e8edf9")
+const PIP_ACT := Color("ffd76a")
+const PIP_READY := Color("ffd76a")
 ## What the session's state means to a player, and the tone it is said in.
 const STATUS_WORDS: Dictionary = {"local": ["Playing alone: host or join to play together", DeepUi.MUTED],
 	"offline": ["Playing alone: host or join to play together", DeepUi.MUTED], "opening": ["Opening a Steam lobby…", DeepUi.ACCENT],
@@ -350,12 +352,17 @@ func _draw_rail() -> void:
 			call_deferred("_cheer_tab", key, str(_cheer.text), _cheer.color, str(_cheer.get("glyph", "chest")))
 			_cheer = {}
 	DeepUi.spacer(_rail_box, false)
-	var party := _rail_button("party", "Party", _party_open, func() -> void:
-		_party_open = not _party_open
-		_showcase_of = ""
-		_render(), DeepUi.pt(40))
+	## The party on the phone's rail (review U1, Steam only): Invite alone or as host with a seat
+	## free, the way out in a party. A build without Steam has no party and no key for it.
+	var in_party: bool = PartyDock.in_party(self)
+	var party := _rail_button("party" if not in_party else "door", "Invite" if not in_party else ("Close" if is_host else "Leave"), false, func() -> void:
+		if PartyDock.in_party(self):
+			leave_party_requested.emit()
+		else:
+			invite_requested.emit(), DeepUi.pt(40))
 	party.name = "Party"
-	if lobby.get("order", []).size() > 1:
+	party.visible = PartyDock.steam_built()
+	if in_party:
 		HomeParts.pin(party, lobby.get("order", []).size(), PIP_READY, true)
 	var you := _rail_button("", "You", tab == "profile", func() -> void:
 		open("profile"), DeepUi.pt(40))
@@ -1072,8 +1079,9 @@ func _draw_bar() -> void:
 	_frame.visible = true
 	var wide: bool = menu_wide()
 	ShellRail.build(self, _bar, wide, homecoming())
+	## The party first: the purse stands left of it, however wide it is (review U1).
+	_seats_left = PartyDock.seats(self, _bar, maxf(size.x, 1600.0) - 24.0, 22.0).position.x
 	_purse()
-	PartyDock.seats(self, _bar, maxf(size.x, 1600.0) - 24.0, 22.0)
 	if not _cheer.is_empty():
 		call_deferred("_cheer_tab", "vault", str(_cheer.text), _cheer.color, str(_cheer.get("glyph", "chest")))
 		_cheer = {}
@@ -1111,6 +1119,9 @@ func menu_wide() -> bool:
 	## Whether the menu stands as Home's wide column (Descend, not coming home) or the rail.
 	return tab == "descend" and not homecoming()
 
+## Where the party's chip starts on the desk's bar, for the purse beside it.
+var _seats_left: float = 0.0
+
 func _purse() -> void:
 	## The gold at the top right, left of the seats: an ink slab leaning 8 px, the coin and the sum
 	## in gold. Gold coming in counts up and jingles.
@@ -1138,7 +1149,7 @@ func _purse() -> void:
 	## A sum counting up to more digits grows the slab leftward, away from the seats.
 	purse.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	purse.reset_size()
-	var seats_left: float = maxf(size.x, 1600.0) - 24.0 - (PartyDock.SEAT * PartyDock.SEATS + 8.0 * (PartyDock.SEATS - 1))
+	var seats_left: float = _seats_left if _seats_left > 0.0 else maxf(size.x, 1600.0) - 24.0 - PartyDock.SEAT
 	purse.position = Vector2(seats_left - 14.0 - purse.get_combined_minimum_size().x, 22)
 	_count_gold(purse, count)
 
@@ -1186,7 +1197,7 @@ func place_status(key: String) -> Dictionary:
 
 func tab_pip(key: String) -> Array:
 	## What a tab's pip says, as [count, tone], or [] for none. A count is something to act
-	## on; a count of nought with a tone is a dot for something new since the player looked.
+	## on (gold); a count of nought is a dot for something new since the player looked (paper).
 	match key:
 		"descend":
 			if DeepEconomy.daily_state(profile) == "fresh" and str(lobby.get("daily", "")).is_empty():
@@ -1199,19 +1210,17 @@ func tab_pip(key: String) -> Array:
 			var waiting: int = profile.get("tray", []).size()
 			if waiting > 0:
 				return [waiting, PIP_ACT]
-			var fresh: int = DeepProfile.fresh_count(profile)
-			if fresh > 0:
-				return [fresh, PIP_NEW]
+			if DeepProfile.fresh_count(profile) > 0:
+				return [0, PIP_NEW]
 		"market":
 			var ready: int = DeepEconomy.ready_count(profile)
 			if ready > 0:
 				return [ready, PIP_READY]
 			if not bool(profile.get("daily", {}).get("market_seen", false)):
-				return [0, PIP_ACT]
+				return [0, PIP_NEW]
 		"bestiary":
-			var met: int = DeepBestiary.fresh_count(profile)
-			if met > 0:
-				return [met, PIP_NEW]
+			if DeepBestiary.fresh_count(profile) > 0:
+				return [0, PIP_NEW]
 	return []
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -1773,7 +1782,7 @@ func kit_socket(parent: Node, socket_color: String, stone: Dictionary, edge: flo
 	slot.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	slot.mouse_filter = Control.MOUSE_FILTER_PASS
 	parent.add_child(slot)
-	var ring := BattleScreen.SocketRing.new(socket_color, stone.is_empty())
+	var ring := SocketRing.new(socket_color, stone.is_empty())
 	if socket_color == "BIRTHSTONE":
 		ring.birth_tint = HomeParts.birth_tone(stone)
 	elif not stone.is_empty():

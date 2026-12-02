@@ -272,8 +272,14 @@ class LeanBox extends StyleBox:
 
 	func _draw(to_canvas_item: RID, rect: Rect2) -> void:
 		var r := Rect2(rect.position + face, rect.size)
-		var left: float = lean if lean_left else 0.0
-		var right: float = lean if lean_right else 0.0
+		## A box narrower than its lean (laid out at nothing for its first frame) would cross itself
+		## and fail to draw, logging an error (the owner's workshop review B2): the lean is held to
+		## what the box can carry, and a box with no area draws nothing.
+		if r.size.x < 1.0 or r.size.y < 1.0:
+			return
+		var most: float = maxf(0.0, (r.size.x - 1.0) / (2.0 if lean_left and lean_right else 1.0))
+		var left: float = minf(lean, most) if lean_left else 0.0
+		var right: float = minf(lean, most) if lean_right else 0.0
 		var points := PackedVector2Array([Vector2(r.position.x + left, r.position.y), Vector2(r.end.x, r.position.y),
 			Vector2(r.end.x - right, r.end.y), Vector2(r.position.x, r.end.y)])
 		if shadow.a > 0.0 and depth > 0.0:
@@ -282,10 +288,10 @@ class LeanBox extends StyleBox:
 				under.append(point + Vector2(depth, depth) - face)
 			RenderingServer.canvas_item_add_polygon(to_canvas_item, under, PackedColorArray([shadow]))
 		RenderingServer.canvas_item_add_polygon(to_canvas_item, points, PackedColorArray([fill]))
-		if sheen.a > 0.0:
+		if sheen.a > 0.0 and r.size.x * sheen_share > left + 1.0:
 			var split: float = r.position.x + r.size.x * sheen_share
-			RenderingServer.canvas_item_add_polygon(to_canvas_item, PackedVector2Array([points[0], Vector2(split + lean * 0.5, r.position.y),
-				Vector2(split - lean * 0.5, r.end.y), points[3]]), PackedColorArray([sheen]))
+			RenderingServer.canvas_item_add_polygon(to_canvas_item, PackedVector2Array([points[0], Vector2(split + left * 0.5, r.position.y),
+				Vector2(split - left * 0.5, r.end.y), points[3]]), PackedColorArray([sheen]))
 		if line.a > 0.0 and line_width > 0.0:
 			var closed := PackedVector2Array(points)
 			closed.append(points[0])
@@ -404,6 +410,8 @@ class Lozenge extends StyleBox:
 	@export var inner: Color = SLATE_HI
 	func _draw(to_canvas_item: RID, rect: Rect2) -> void:
 		var h: float = rect.size.y
+		if rect.size.x < 2.0 or h < 2.0:
+			return
 		var p: float = minf(h * 0.34, rect.size.x * 0.3)
 		var pts := PackedVector2Array([Vector2(rect.position.x + p, rect.position.y), Vector2(rect.end.x - p, rect.position.y), Vector2(rect.end.x, rect.position.y + h * 0.5),
 			Vector2(rect.end.x - p, rect.end.y), Vector2(rect.position.x + p, rect.end.y), Vector2(rect.position.x, rect.position.y + h * 0.5)])

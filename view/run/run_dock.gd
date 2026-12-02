@@ -849,9 +849,14 @@ func _build_dock(unit: Dictionary) -> void:
 		## Built the way a socket is, name over slot over tiers: in a row that stretches what
 		## it holds, a bare picture would take the height of its neighbours' captions as well
 		## and hang out of line with every stone beside it.
+		## Set a little apart from the rail and about a card and a half wide on the desk, as the
+		## fight's own is (`BattleScreen.birth_width`), so it stands where it will in a fight.
+		if BattleScreen.birth_gap(tight) > 0.0:
+			DeepUi.gap(rail_row, BattleScreen.birth_gap(tight)).mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var card := VBoxContainer.new()
 		card.add_theme_constant_override("separation", 0)
 		card.mouse_filter = Control.MOUSE_FILTER_STOP
+		card.custom_minimum_size.x = BattleScreen.birth_width(tight)
 		rail_row.add_child(card)
 		## Its card (the Poster socket card): the double gold edge, the stone in its field, its
 		## name under it and its tiers under that.
@@ -863,7 +868,7 @@ func _build_dock(unit: Dictionary) -> void:
 		holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		card.add_child(holder)
-		BattleScreen.name_row(card, str(birth.get("name", "")), DeepUi.PAPER, cap)
+		BattleScreen.name_row(card, str(birth.get("name", "")), DeepUi.PAPER, BattleScreen.birth_width(tight))
 		_spots["birthstone:"] = card
 		var bezel := BattleScreen.SocketRing.new("BIRTHSTONE", false)
 		bezel.birth_tint = GemMesh.tint(birth)

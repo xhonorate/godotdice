@@ -1486,16 +1486,23 @@ func _draw_glow(target: Control) -> void:
 		target.draw_circle(centre, radius * 1.05, Color(_pop_tint, 0.2 * fade * fade))
 		target.draw_arc(centre, radius * lerpf(0.95, 1.3, sqrt(t)), 0.0, TAU, 48, Color(_pop_tint, 0.85 * fade), 1.0 + 2.5 * fade, true)
 	if selected:
-		## Picked to be thrown again: a soft glow round the die (a band of light, not a fill
-		## under it, which reads as a shadow), a thick bright band that never fades, a thinner
-		## ring breathing round it and four sparks riding the band. Read at a glance from the
-		## hover's hair-thin ring (F7, November 13, 2026).
+		## Picked to be thrown again: four corner marks that hug the die's own seat (the owner's
+		## hotbar review J4, December 1, 2026: the double ring was wider than the gap between dice,
+		## so picked dice linked like a chain and ran over the marks under the tray). A hard ink
+		## shadow under each, and a slow breath along them. Inside the die's own box, whatever its
+		## shape, so it never touches a neighbour.
 		var pulse := 0.5 + 0.5 * sin(_clock * 4.2)
-		var bright: Color = accent.lightened(0.22)
-		target.draw_arc(centre, radius * 1.1, 0.0, TAU, 64, Color(bright, 0.1 + 0.06 * pulse), radius * 0.2, true)
-		var band: float = maxf(3.5, radius * 0.085)
-		target.draw_arc(centre, radius * 1.07, 0.0, TAU, 64, Color(bright, 0.96), band, true)
-		target.draw_arc(centre, radius * (1.15 + 0.02 * pulse), 0.0, TAU, 64, Color(accent, 0.3 + 0.35 * pulse), maxf(1.5, band * 0.4), true)
-		for i in 4:
-			var angle := _clock * 1.1 + TAU * float(i) / 4.0
-			target.draw_circle(centre + Vector2.from_angle(angle) * radius * 1.07, band * 0.85, Color(bright.lightened(0.35), 1.0))
+		var bright: Color = accent.lightened(0.22 + 0.1 * pulse)
+		var side: float = minf(target.size.x, target.size.y)
+		var inset: float = side * 0.08
+		var box := Rect2(centre - Vector2(side, side) * 0.5 + Vector2(inset, inset), Vector2(side, side) - Vector2(inset, inset) * 2.0)
+		var arm: float = side * 0.2
+		var width: float = maxf(2.5, side * 0.045)
+		var drop: Vector2 = Vector2(width, width) * 0.6
+		var corners: Array = [[box.position, Vector2(1, 1)], [Vector2(box.end.x, box.position.y), Vector2(-1, 1)], [box.end, Vector2(-1, -1)], [Vector2(box.position.x, box.end.y), Vector2(1, -1)]]
+		for shade in [true, false]:
+			for corner in corners:
+				var at: Vector2 = Vector2(corner[0]) + (drop if shade else Vector2.ZERO)
+				var way: Vector2 = corner[1]
+				var tone: Color = Color(0.02, 0.03, 0.06, 0.85) if shade else bright
+				target.draw_polyline(PackedVector2Array([at + Vector2(arm * way.x, 0), at, at + Vector2(0, arm * way.y)]), tone, width, true)

@@ -3,9 +3,15 @@ extends Control
 ## here once, and the name stays for the callers): their face in a cut-corner window, the health
 ## numbers large beside it, and along the slab's foot one health bar with everything on it
 ## (`vitals_bar.gd`): health, block as a pale blue stretch after it, what Poison and Burn will
-## take hatched at its end, a line every 10 (fewer as the numbers grow). Block, Poison and Burn
-## each say their number in a pill above the bar's right end, never on the bar itself (the
-## owner). The bar leans as the slab's edge does (`set_slant`).
+## take hatched at its end, a line every 10 (fewer as the numbers grow). Block, Poison, Burn and
+## Regeneration each say their number in a pill above the bar's right end, never on the bar
+## itself (the owner); a player alone has no chips for them as well (the owner's hotbar review
+## C3, December 1, 2026: one home for what acts on health). Burn's pill says its stacks, the
+## bar's hatching what gets past the block. The bar leans as the slab's edge does (`set_slant`).
+## At a quarter health or less the slab carries the alarm: the number and the heart go coral,
+## the heart beats, a coral frame stands round the bar (review J1). A blow lands on it with
+## `take_hit` (review J2), and whose slab it is stands on a small ink plate at the foot of the
+## face (`set_name_tag`, review P2).
 ## It answers the calls the ring did (`set_values`, `set_poison`, `preview`); `set_vitals` gives
 ## it the whole numbers the bar's lines are drawn from.
 
@@ -18,6 +24,8 @@ const VitalsBar = preload("res://view/battle/vitals_bar.gd")
 const POISON_TONE := DockLook.POISON
 ## How far the window's corners are cut, a share of its edge.
 const CUT: float = 0.11
+## The health number at a quarter or less.
+const LOW_TONE := Color("ff9d90")
 
 var ratio: float = 1.0
 var fill: Color = DeepUi.HP
@@ -41,10 +49,12 @@ var preview_is_price: bool = false:
 var portrait: Roster.Portrait
 ## The numbers (what a Birthstone's act sets its own words beside).
 var plate: Control
-## The pills over the bar: the block, what the next poison tick takes, what the next burn takes.
+## The pills over the bar: the block, what the next poison tick takes, Burn's stacks, and
+## Regeneration's.
 var shield_badge: PanelContainer
 var poison_badge: PanelContainer
 var burn_badge: PanelContainer
+var regen_badge: PanelContainer
 var poison: float = 0.0
 var bar: VitalsBar
 ## The slab's color, for the window's and the bar's hard shadows.
@@ -61,8 +71,17 @@ var _heart: TextureRect
 var _shield_label: Label
 var _poison_label: Label
 var _burn_label: Label
+var _regen_label: Label
 var _window: Control
 var _badges: HBoxContainer
+## The pills that will not fit beside the face stand in a second row over the first.
+var _badges_up: HBoxContainer
+## Whose slab it is, on a small ink plate at the foot of the face.
+var _name_tag: PanelContainer
+var _name_label: Label
+## A quarter health or less: the alarm is up, and the heart beating.
+var low: bool = false
+var _beat: Tween = null
 var _face: float = 92.0
 var _gap: float = 12.0
 var _bar_w: float = 176.0
@@ -73,6 +92,7 @@ var _most: int = 1
 var _block: int = 0
 var _poison_hp: int = 0
 var _burn_hp: int = 0
+var _burn_stacks: int = 0
 var _regen: int = 0
 ## How far past their own box the desk's numbers may run (the slab is wider at its head than at
 ## its foot, where the bar ends).
@@ -82,6 +102,12 @@ func on_ground(tone: Color) -> void:
 	## The slab's color: the small words on it in ink, or in paper on a dark ground.
 	var ink: Color = DeepUi.on_field(tone)
 	_max_label.add_theme_color_override("font_color", ink)
+
+func set_name_tag(words: String) -> void:
+	## Whose slab this is (review P2): their name on an ink plate at the foot of the face.
+	_name_label.text = words
+	_name_tag.visible = not words.is_empty()
+	_place()
 
 func set_slant(share: float) -> void:
 	## How far the slab's edge leans for each pixel of height: the bar leans the same.
@@ -159,12 +185,33 @@ func _init(edge: float = 92.0, character: String = "") -> void:
 	_badges.alignment = BoxContainer.ALIGNMENT_END
 	_badges.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_badges)
+	_badges_up = HBoxContainer.new()
+	_badges_up.name = "PillsOver"
+	_badges_up.add_theme_constant_override("separation", int(DeepUi.pt(2)) if DeepUi.phone else 5)
+	_badges_up.alignment = BoxContainer.ALIGNMENT_END
+	_badges_up.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_badges_up)
+	regen_badge = _badge(_badges, "heart", VitalsBar.REGEN)
+	_regen_label = regen_badge.get_node("Row/Said")
 	burn_badge = _badge(_badges, "flame", DockLook.EMBER)
 	_burn_label = burn_badge.get_node("Row/Said")
 	poison_badge = _badge(_badges, "drop", DockLook.POISON)
 	_poison_label = poison_badge.get_node("Row/Said")
 	shield_badge = _badge(_badges, "shield", DockLook.BLOCK_HI)
 	_shield_label = shield_badge.get_node("Row/Said")
+	## The name plate: ink, leaning, paper words, at the foot of the face.
+	_name_tag = PanelContainer.new()
+	_name_tag.name = "NameTag"
+	_name_tag.add_theme_stylebox_override("panel", DockLook.lean_box(DockLook.INK, DeepUi.pt(3) if DeepUi.phone else 5.0, DeepUi.pt(4) if DeepUi.phone else 9.0, DeepUi.pt(0.5) if DeepUi.phone else 1.0))
+	_name_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_name_tag.visible = false
+	_name_tag.z_index = 1
+	add_child(_name_tag)
+	_name_label = DeepUi.label(_name_tag, "", 11 if DeepUi.phone else 13, DockLook.PAPER, HORIZONTAL_ALIGNMENT_CENTER)
+	_name_label.add_theme_font_override("font", DeepUi.bold_font())
+	_name_label.clip_text = true
+	_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	resized.connect(_place)
 	numbers.resized.connect(_place)
 	_badges.resized.connect(_place)
@@ -214,17 +261,70 @@ func _place() -> void:
 			_max_label.position = Vector2(left + _heart.custom_minimum_size.x + 6.0, numbers.position.y + numbers.size.y - 9.0).round()
 		else:
 			_max_label.position = Vector2(numbers.position.x + numbers.size.x + 6.0, numbers.position.y + numbers.size.y - most.y - 7.0).round()
-	_badges.reset_size()
 	var tall: float = maxf(size.y, _stand())
 	bar.position = Vector2(0, tall - _bar_h)
 	bar.size = Vector2(maxf(40.0, size.x), _bar_h)
+	## (The phone's slab has the numbers right over its pills: they keep one row there.)
+	_sort_pills(INF if DeepUi.phone else maxf(40.0, bar.size.x - _face - _gap * 0.5))
+	_badges.reset_size()
+	_badges_up.reset_size()
 	## The pills: right ends level with the bar's own right end. On the desk they stand in the
-	## room between the face and the bar; on the phone beside the face, under the numbers.
+	## room between the face and the bar; on the phone beside the face, under the numbers. Those
+	## that will not fit beside the face stand in a row over them.
 	var pills_y: float = bar.position.y - _badges.size.y - (DeepUi.pt(2) if DeepUi.phone else 5.0)
 	_badges.position = Vector2(bar.position.x + bar.size.x - _badges.size.x, pills_y).round()
+	_badges_up.position = Vector2(bar.position.x + bar.size.x - _badges_up.size.x, pills_y - _badges_up.size.y - (DeepUi.pt(1) if DeepUi.phone else 3.0)).round()
+	## The name plate straddles the face's foot on the desk; on the phone, where the bar stands
+	## right under the face, it sits just inside it.
+	if _name_tag.visible:
+		## Its whole name, unless that is wider than the face and a little: then trimmed.
+		## (A label that may trim measures as narrow as its ellipsis: measured untrimmed.)
+		_name_label.clip_text = false
+		_name_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+		_name_label.custom_minimum_size.x = 0.0
+		var most: float = _face + (DeepUi.pt(8) if DeepUi.phone else 30.0)
+		var said: Vector2 = _name_tag.get_combined_minimum_size()
+		if said.x > most:
+			var pad: float = said.x - _name_label.get_combined_minimum_size().x
+			_name_label.clip_text = true
+			_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			_name_label.custom_minimum_size.x = maxf(0.0, most - pad)
+			said = _name_tag.get_combined_minimum_size()
+		var wide: float = said.x
+		_name_tag.size = said
+		var foot: float = _face - said.y + DeepUi.pt(1) if DeepUi.phone else _face - said.y * 0.45
+		_name_tag.position = Vector2((_face - wide) * 0.5, foot).round()
 	if not is_equal_approx(custom_minimum_size.y, _stand()):
 		custom_minimum_size.y = _stand()
 	queue_redraw()
+
+func _sort_pills(room: float) -> void:
+	## The pills showing, in the bar's order, the last ones (block, then poison) nearest the bar's
+	## right end; what will not fit in `room` goes up a row, the first of them first.
+	var order: Array = [regen_badge, burn_badge, poison_badge, shield_badge]
+	var gap: float = float(_badges.get_theme_constant(&"separation"))
+	var used: float = 0.0
+	var below: Array = []
+	for k in range(order.size() - 1, -1, -1):
+		var pill: PanelContainer = order[k]
+		if not pill.visible:
+			continue
+		var w: float = pill.get_combined_minimum_size().x + (gap if used > 0.0 else 0.0)
+		if used + w <= room or below.is_empty():
+			used += w
+			below.push_front(pill)
+	for pill in order:
+		var home: Node = _badges if below.has(pill) else _badges_up
+		if pill.get_parent() != home:
+			pill.get_parent().remove_child(pill)
+			home.add_child(pill)
+	## Keep the bar's order inside each row.
+	for row in [_badges, _badges_up]:
+		var at: int = 0
+		for pill in order:
+			if pill.get_parent() == row:
+				row.move_child(pill, at)
+				at += 1
 
 func _fit_numbers(room: float) -> bool:
 	## The health steps down a size at a time until the numbers fit beside the face. On the desk
@@ -274,17 +374,19 @@ static func short(value: int) -> String:
 		return DeepUi.number(value)
 	return "%dk" % int(float(value) / 1000.0)
 
-func set_vitals(hp: int, most: int, block: int = 0, poison_takes: int = 0, burn_takes: int = 0, regen: int = 0) -> void:
+func set_vitals(hp: int, most: int, block: int = 0, poison_takes: int = 0, burn_takes: int = 0, regen: int = 0, burn_stacks: int = -1) -> void:
 	## Everything the bar shows, in whole health: what stands, its most, the block, what the next
-	## Poison and Burn ticks take, and what Regeneration gives back.
+	## Poison and Burn ticks take, and what Regeneration gives back. Burn's pill says its stacks
+	## (`burn_stacks`; what gets past the block when none are given), the bar what gets past.
 	var gained: bool = block > _block
 	var was_poison: int = _poison_hp
-	var was_burn: int = _burn_hp
+	var was_burn: int = _burn_stacks
 	_hp = maxi(0, hp)
 	_most = maxi(1, most)
 	_block = maxi(0, block)
 	_poison_hp = maxi(0, poison_takes)
 	_burn_hp = maxi(0, burn_takes)
+	_burn_stacks = maxi(0, burn_stacks) if burn_stacks >= 0 else _burn_hp
 	_regen = maxi(0, regen)
 	ratio = clampf(float(_hp) / float(_most), 0.0, 1.0)
 	overlay = clampf(float(_block) / float(_most), 0.0, 3.0)
@@ -297,31 +399,92 @@ func set_vitals(hp: int, most: int, block: int = 0, poison_takes: int = 0, burn_
 	_shield_label.text = short(_block)
 	poison_badge.visible = _poison_hp > 0
 	_poison_label.text = short(_poison_hp)
-	burn_badge.visible = _burn_hp > 0
-	_burn_label.text = short(_burn_hp)
+	burn_badge.visible = _burn_stacks > 0
+	_burn_label.text = short(_burn_stacks)
+	regen_badge.visible = _regen > 0
+	_regen_label.text = short(_regen)
 	var lively: bool = is_inside_tree() and not DeepUi.headless()
 	if gained and lively:
 		DeepUi.spring(shield_badge, 0.25, 4.0, 0.45)
 	if _poison_hp > was_poison and was_poison > 0 and lively:
 		DeepUi.spring(poison_badge, 0.25, 4.0, 0.45)
-	if _burn_hp > was_burn and was_burn > 0 and lively:
+	if _burn_stacks > was_burn and was_burn > 0 and lively:
 		DeepUi.spring(burn_badge, 0.25, 4.0, 0.45)
-	## The heart goes dark when health is low, as the bar goes coral.
-	_heart.modulate = DockLook.INK if ratio <= 0.25 else DockLook.HP_FILL
 	bar.set_state(_hp, _most, _block, _poison_hp, _burn_hp, _regen)
+	_set_low(_hp > 0 and _hp * 4 <= _most)
 	bar.preview = int(round(preview * float(_most)))
 	_place()
 
+func _set_low(on: bool) -> void:
+	## A quarter health or less (review J1): the number and the heart coral, the heart beating,
+	## a coral frame round the bar. The slab's own ground darkens with it (`DelverBlock.wear`).
+	low = on
+	bar.alarm = on
+	_hp_label.add_theme_color_override("font_color", LOW_TONE if on else DockLook.PAPER)
+	_heart.modulate = DockLook.DANGER if on else DockLook.HP_FILL
+	var beating: bool = on and is_inside_tree() and not DeepUi.headless() and not ScreenFx.calm
+	if beating and (_beat == null or not _beat.is_valid()):
+		_heart.pivot_offset = _heart.custom_minimum_size * 0.5
+		_beat = _heart.create_tween().set_loops()
+		## Lub-dub, then a rest: a beat a little over once a second.
+		_beat.tween_property(_heart, "scale", Vector2.ONE * 1.32, 0.09).set_trans(Tween.TRANS_SINE)
+		_beat.tween_property(_heart, "scale", Vector2.ONE, 0.11)
+		_beat.tween_property(_heart, "scale", Vector2.ONE * 1.18, 0.08).set_trans(Tween.TRANS_SINE)
+		_beat.tween_property(_heart, "scale", Vector2.ONE, 0.14)
+		_beat.tween_interval(0.63)
+	elif not beating and _beat != null:
+		_beat.kill()
+		_beat = null
+		_heart.scale = Vector2.ONE
+
+func take_hit(loss: int, after: int, share: float) -> void:
+	## A blow lands on the slab (review J2): the health number punches up and settles, and what it
+	## took stands on the slab over the stretch of bar it took, paper edged in red, and rises
+	## away. `after` is the health left; `share` how much of the bar it was.
+	if loss <= 0 or DeepUi.headless() or not is_inside_tree():
+		return
+	_hp_label.pivot_offset = _hp_label.size * 0.5
+	var punch: float = 1.1 + 0.25 * clampf(share * 3.0, 0.0, 1.0)
+	_hp_label.scale = Vector2.ONE * punch
+	_hp_label.create_tween().tween_property(_hp_label, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	var took := Label.new()
+	took.text = "−%s" % short(loss)
+	took.add_theme_font_override("font", DeepUi.display_font())
+	DeepUi.set_text_size(took, (14 if DeepUi.phone else 30) + int(round(10.0 * clampf(share * 3.0, 0.0, 1.0))))
+	took.add_theme_color_override("font_color", Color("fff1ee"))
+	took.add_theme_color_override("font_outline_color", Color("b3261e"))
+	took.add_theme_constant_override("outline_size", int(DeepUi.pt(4)) if DeepUi.phone else 10)
+	took.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	took.z_index = 3
+	took.rotation = -0.08
+	add_child(took)
+	took.reset_size()
+	var whole: float = float(maxi(bar.total(), after + loss))
+	var track: Rect2 = bar.track()
+	var mid: float = clampf((float(after) + float(loss) * 0.5) / whole, 0.0, 1.0)
+	var x: float = bar.position.x + track.position.x + (track.size.x - track.size.y * bar.slant) * mid
+	x = clampf(x - took.size.x * 0.5, 0.0, maxf(0.0, size.x - took.size.x))
+	took.position = Vector2(x, bar.position.y - took.size.y * 0.8)
+	took.pivot_offset = took.size * 0.5
+	took.scale = Vector2.ONE * 1.4
+	var rise := took.create_tween()
+	rise.tween_property(took, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	rise.tween_interval(0.45)
+	rise.set_parallel(true)
+	rise.tween_property(took, "position:y", took.position.y - (DeepUi.pt(10) if DeepUi.phone else 26.0), 0.5).set_ease(Tween.EASE_IN)
+	rise.tween_property(took, "modulate:a", 0.0, 0.5).set_ease(Tween.EASE_IN)
+	rise.chain().tween_callback(took.queue_free)
+
 func set_poison(share: float, _words: String = "") -> void:
 	## (The ring's call.) What the next poison tick takes, as a share of full health.
-	set_vitals(_hp, _most, _block, int(round(share * float(_most))), _burn_hp, _regen)
+	set_vitals(_hp, _most, _block, int(round(share * float(_most))), _burn_hp, _regen, _burn_stacks)
 
 func set_values(new_ratio: float, new_text: String = "", new_overlay: float = 0.0, _block_words: String = "") -> void:
 	## (The ring's call.) Health and block as shares of full health; "52 / 80" gives the numbers.
 	var parts: PackedStringArray = new_text.split("/")
 	var most: int = maxi(1, int(parts[1].strip_edges())) if parts.size() > 1 and parts[1].strip_edges().is_valid_int() else maxi(1, _most)
 	var hp: int = int(parts[0].strip_edges()) if parts.size() > 0 and parts[0].strip_edges().is_valid_int() else int(round(new_ratio * float(most)))
-	set_vitals(hp, most, int(round(new_overlay * float(most))), _poison_hp, _burn_hp, _regen)
+	set_vitals(hp, most, int(round(new_overlay * float(most))), _poison_hp, _burn_hp, _regen, _burn_stacks)
 
 func brace_tone() -> Color:
 	return DockLook.DANGER

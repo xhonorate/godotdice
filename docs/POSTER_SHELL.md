@@ -97,3 +97,19 @@ A page that does not call `areas()` is drawn as before into `content`, which on 
 - **The backdrop**: the K1 cut-paper cave in the panel's tone, five depths sliding with the cursor, one slow glint, resting still on the phone and under a pad.
 - **Settings**: the gear opens the game's menu sheet over the page (the menu lane's).
 - **Coming home** (stones on the tray): the rail's places wait (dimmed, not pressable); the status spot says where the run came back from; the haul's table takes the work area whole.
+
+## 4. The workshop review (December 2, 2026)
+
+The owner's marks on the workshop review (artifact db `menu1`), built desk and phone:
+
+- **Start-up (L1, L2, L4, L5).** `view/main.gd` shows the game's own title (`view/art/title.png`, also the boot splash on the ink color) the instant it can and loads `view/app.gd` on a worker thread under a running gold line; the workshop wipes in behind it. The workshop no longer pulls in the fight or the mine: `SocketRing` is its own file (`view/battle/socket_ring.gd`, `BattleScreen.SocketRing` still names it), the creatures' models load on first use (`CREATURE_STAGE`), and the app makes the run's screen after the workshop is up (`app._ensure_descent`, `_await_descent`, a worker-thread load in `_prewarm`; with no window it is made at once, and `app.descent` makes it for any outside caller). 87 scripts before the first page instead of 147. The warm-up's photographs go one a frame; the phone's page scripts and the creatures' stage load on the worker too. Measured on the release build: the title at about 1 s, the workshop at 5.1 to 5.3 s (6.2 to 6.8 s on a first launch), from 7.2 to 7.4 s.
+- **L3.** The shader baker is on in the Windows and iOS export presets (the pck grows about 9 MB).
+- **B1.** The Trade-up's slot hint wraps inside its slot; the five slots fit the panel.
+- **B2.** `DockLook.LeanBox`, `Lozenge` and `DeepUi.Field` hold their lean to their width and draw nothing at no size (a crossed polygon was logged on every start).
+- **U8 (the owner's note).** A leaning label (`DeepUi.lean_material`) that clips its text keeps room on its left for its lean (`DeepUi.lean_room`, applied to every such label the tree takes in by `lean_watch`): the profile's numbers and the big page names lost their feet.
+- **U1.** Steam only, no party menu: the top right is your face, a face for each friend (their showcase; the host's right-click sends one home), **Invite** (it opens a friends-only Steam lobby on its first press and the overlay's invite list as soon as Steam says it is open: `app._invite`, `_invite_on_open`) and, in a party, the way out (a host with friends presses twice). The phone's rail key is Invite or Leave. A build without Steam (iOS) shows no party key. The LAN code stays in `net/` with no way into it from the workshop; the menu reopens a run's party on Steam only.
+- **U2.** One language for marks: a count on gold is something waiting to be done (to appraise, to collect), a small paper dot something new (`ShellRail.Badges.mark`, `HomeParts.Pip`, the kit's `Badge`).
+- **U4.** The lit Descend row in the menu has no arrow.
+- **U5.** The Daily dig's par lines are drawn as one bar with today's best on it (`DescendPage.MedalBar`).
+- **U6.** The Wheel and the Oven open on a stone (`MarketPage._open_on_a_stone`: the one sent there, else the best kept stone that can go in).
+- Rejected: U3 (Market opening on commissions), U7 (stone detail while fitting sockets), U9 (first-launch pointers). Checks: `tests/test_workshop.gd`.

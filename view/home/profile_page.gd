@@ -322,7 +322,7 @@ static func _fit_words(said: Label) -> void:
 
 static func _fit_number(number: Label) -> void:
 	## A number too wide for its tile steps down until it fits (a thousand runs, a big daily).
-	var room: float = number.size.x - 6.0
+	var room: float = number.size.x - 6.0 - float(number.get_meta(&"lean_room", 0.0))
 	if room < 8.0:
 		return
 	var key: String = "%s|%d" % [number.text, int(room)]

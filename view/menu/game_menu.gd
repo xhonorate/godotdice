@@ -843,10 +843,8 @@ func _party_card(parent: Node, party: Dictionary) -> void:
 		"local":
 			DeepUi.wrap(box, "Open the party and they can come back to their seats, wherever the run has got to.", 12 if DeepUi.phone else 14, DeepUi.PAPER)
 			var row := DeepUi.hbox(box, int(DeepUi.pt(6)) if DeepUi.phone else 10)
-			## A phone opens the party on its Wi-Fi only: Steam is the desktop game's.
-			DeepUi.quiet_button(row, "crown", "Open on this Wi-Fi" if DeepUi.phone else "Open on LAN", func() -> void: reopen_requested.emit("lan"), false, 13 if DeepUi.phone else 15)
-			if not DeepUi.phone:
-				DeepUi.quiet_button(row, "party", "Open on Steam", func() -> void: reopen_requested.emit("steam"), false, 15)
+			## Steam only (the owner's workshop review U1, December 2, 2026).
+			DeepUi.quiet_button(row, "party", "Open on Steam", func() -> void: reopen_requested.emit("steam"), false, 13 if DeepUi.phone else 15)
 		"opening":
 			DeepUi.stat(box, "hourglass", "Opening a Steam lobby…", DeepUi.GOLD_HI, size)
 		_:

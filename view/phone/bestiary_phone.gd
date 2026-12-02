@@ -7,7 +7,9 @@ extends RefCounted
 ## are met, and the list down every mine, four to a row, scrolling as the desk's does.
 
 const BestiaryPage = preload("res://view/home/bestiary_page.gd")
-const CreatureStage = preload("res://view/creatures/creature_stage.gd")
+## The creatures' models are loaded the first time one is shown, not with the workshop (the
+## owner's workshop review L2, December 2, 2026: they are a large share of its scripts).
+const CREATURE_STAGE: String = "res://view/creatures/creature_stage.gd"
 const Roster = preload("res://view/home/roster.gd")
 const HomeParts = preload("res://view/home/home_parts.gd")
 const Tips = preload("res://view/ui/tips.gd")
@@ -87,7 +89,7 @@ static func _detail(home: Control, holder: Control, box: Rect2) -> void:
 	top.add_child(frame)
 	var window: Rect2 = frame.window_rect().grow(-DeepUi.pt(2))
 	if known:
-		var stage := CreatureStage.new(key, bool(def.get("warden", false)))
+		var stage: Variant = load(CREATURE_STAGE).new(key, bool(def.get("warden", false)))
 		stage.name = "BestiaryStage"
 		stage.fit = true
 		stage.position = window.position

@@ -626,10 +626,12 @@ func _worn_home(app: Control) -> void:
 	for host in [true, false]:
 		home.refresh(app.profile, lobby, "hosting" if host else "joined", host, app.session.local_id if host else "p1", false, app.settings, "109775241234567890")
 		home.open("descend")
-		home._party_open = true
 		home._render()
 		await _fits(screen, "the party with the wordiest Birthstones worn%s" % ("" if host else ", as a guest"))
-		check(home.find_children("GoingAs", "Label", true, false).size() == lobby.order.size(), "every member's line says who they go down as")
+		## The party is the chip's faces now (the owner's workshop review U1, December 2, 2026: no
+		## party menu): each says who they go down as on its plate.
+		var faces: Array = home.find_children("Seat*", "Button", true, false)
+		check(faces.size() == lobby.order.size() and faces.all(func(f: Node) -> bool: return str((f as Control).tooltip_text).contains(" as ")), "every member's face says who they go down as")
 	home._party_open = false
 	## Every mine below the first, in each stone a deep start gives a head start, going down alone.
 	var solo: Dictionary = app.session.lobby.duplicate(true)

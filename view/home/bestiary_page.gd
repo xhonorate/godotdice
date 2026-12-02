@@ -16,7 +16,9 @@ extends RefCounted
 ## from their profile (DeepBestiary).
 
 const Inspector = preload("res://view/inspect/inspector.gd")
-const CreatureStage = preload("res://view/creatures/creature_stage.gd")
+## The creatures' models are loaded the first time one is shown, not with the workshop (the
+## owner's workshop review L2, December 2, 2026: they are a large share of its scripts).
+const CREATURE_STAGE: String = "res://view/creatures/creature_stage.gd"
 const DiceIcons = preload("res://view/dice/dice_icons.gd")
 const GemIcons = preload("res://view/gems/gem_icons.gd")
 const Biomes = preload("res://view/battle/biomes.gd")
@@ -554,7 +556,7 @@ static func _detail(home: Control, holder: Control) -> void:
 	holder.add_child(frame)
 	var window: Rect2 = frame.window_rect().grow(-6.0)
 	if known:
-		var stage := CreatureStage.new(key, bool(def.get("warden", false)))
+		var stage: Variant = load(CREATURE_STAGE).new(key, bool(def.get("warden", false)))
 		stage.name = "BestiaryStage"
 		stage.fit = true
 		stage.position = window.position

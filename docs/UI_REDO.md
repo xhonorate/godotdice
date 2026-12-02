@@ -101,3 +101,22 @@ The Ledger look above was restyled to the owner's Poster picks (docs/POSTER.md; 
 - **The bag.** On the desk the bag button and B open the bench drawer over the room (`bench_panel.gd`: rail cards, the haul's tiles, the stone's card with Set, Sell and Look); the narrow column stays for an ask's stones and a stall's drags. The phone keeps its column.
 - **The run's end** (`_page_over`): a banner per outcome, the run's tiles, the Crown Jewel, the haul and the green way home; tabs This run, The way down and, in a party, the party.
 - Checks: `tests/test_run_ui.gd`, `test_enemy_ui.gd`, `test_void_dock.gd`, `test_birth_acts.gd`, `test_fit.gd`, `test_fit_phone.gd`. A whole run pressed with real input on both forms: `build/poster_impl/lanes/verify-b/run_press.gd` (PRESSED.md there).
+
+## The hotbar, as a player meets it (December 1, 2026)
+
+A review of the fight's dock in play (every delver, Resonance 0 to 20,000, low health, many statuses, Void riders, phantom dice, a party of four, desk and phone), fifteen cards marked by the owner (artifact db `hotbarplay1`). Built, both layouts:
+
+- **F1 Puck's row fits.** Turn over is a square key with the eye and the turns left; on the phone Reroll and Lock in narrow a little beside it. The dock is never wider than the screen.
+- **F2 Birthstone lines stay in their cards.** The Birthstone's card is 1.3 cards wide on the desk (1.2 on the phone, off a rail of eight only), a little apart from the rail; the room came from `RAIL_GAP` (desk 8, phone 2.5 pt). A trigger or tier line still too wide is drawn smaller (desk, to 72%), then folded onto two lines (`fit_line`). The run dock's card matches.
+- **F3 The line over the dice is a tab**: ink with a gold edge, its foot on the dock's top line (`_place_over`); the phantom row stands over it.
+- **F4 One Resolving plate** stands where the buttons were while the turn plays out: RESOLVING, "gem 2 of 5" (or a mate's name, or the creatures), Hold to hurry, and a tick a gem along its foot (`_build_resolve_plate`, `_sync_resolve_plate`).
+- **C2 Fired gems keep their numbers.** A gem that fired keeps what it landed on its card's corner, bright, until the turn ends; a gem still to fire keeps its forecast at 42%; a fizzle shows none (`Page.fired_figures`, `_show_figure`).
+- **C3 One home for what acts on health.** Alone, Poison, Burn and Regeneration are pills over the slab's bar and no chip (`SLAB_PILLS`); Burn's pill says its stacks, the bar's hatching what gets past the block. Pills that do not fit beside the face stand in a second row (desk). A party's plates keep every chip.
+- **C5** Resonance at nothing shows its own mark, dim, in the number's place (`ResonanceMeter.rest_mark`).
+- **J1 Low health.** At a quarter or less the slab's ground darkens (`DelverBlock.LOW_DARK`), the number and the heart go coral, the heart beats, a coral frame stands round the bar (`VitalsBar.alarm`); a party plate's edge turns coral.
+- **J2 A hit lands on the slab.** A white slash sweeps the slab, it knocks and settles, the number punches, and "−14" stands over the stretch of bar it took (`DelverBlock.jolt`, `VitalsRing.take_hit`). Scaled by the share lost. Elsewhere (another page up) the number floats as before.
+- **J4** A picked die wears four gold corner marks inside its own seat, not a ring wider than the gap.
+- **P1** On the party plates, the hourglass reads in paper on any plate; the check stays (the owner kept it).
+- **P2** Every slab, the reader's own too, names its delver on an ink plate at the foot of the face (`VitalsRing.set_name_tag`).
+
+Rejected: C1 (Reroll's words), C4 (no names on empty sockets), J3 (fire settling and an ink well). Checks: `tests/test_hotbar.gd` (121). Pictures: `build/hotbar_review/hs.sh` with the `rig` target of `build/hotbar_review/shot.gd`.

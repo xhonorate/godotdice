@@ -1168,6 +1168,13 @@ static func par_block(home: Control, box: VBoxContainer, date: String, days_apar
 			tone if reached else tone.darkened(0.25), 11, "%s par: a day's best of %d pays %d gold more, once." % [str(DeepEconomy.DAILY_MEDAL_NAMES.get(medal, medal)), int(line.score), int(line.gold)])
 		if not reached:
 			chip.modulate.a = 0.8
+	## The ladder as one bar, your best today on it (the owner's workshop review U5, December 2,
+	## 2026: the desk's card stood a third empty under the par lines).
+	var ladder := MedalBar.new(DeepEconomy.daily_par(date), best if played else -1)
+	ladder.name = "MedalBar"
+	ladder.custom_minimum_size = Vector2(0, DeepUi.pt(34) if DeepUi.phone else 76.0)
+	ladder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(ladder)
 	var standing := DeepUi.hbox(box, int(DeepUi.pt(6)) if phone else 8)
 	standing.name = "ParStanding"
 	if played and not next.is_empty():
@@ -1199,6 +1206,67 @@ static func par_block(home: Control, box: VBoxContainer, date: String, days_apar
 		DeepUi.icon(cell, "crown" if not medal.is_empty() else "calendar", DeepUi.glyph_px(10), MEDAL_TONES.get(medal, DeepUi.DIM)).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		DeepUi.label(cell, str(int(day.score)), 11, DeepUi.PAPER if not medal.is_empty() else DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 		cell.tooltip_text = "%s: best %d%s, %d gold" % [str(day.date), int(day.score), (" · " + str(DeepEconomy.DAILY_MEDAL_NAMES.get(medal, ""))) if not medal.is_empty() else "", int(day.gold)]
+
+class MedalBar extends Control:
+	## The day's par lines as one leaning bar (review U5): bronze, silver and gold stretches up to
+	## each line's score, a tick and the score under each, and today's best as a paper marker on
+	## the bar with its number over it ("Not dug yet" before a dig).
+	var lines: Array = []
+	var best: int = -1
+
+	func _init(par: Array, today_best: int) -> void:
+		lines = par
+		best = today_best
+		mouse_filter = Control.MOUSE_FILTER_PASS
+		tooltip_text = "The day's par lines: reach one with your best dig today and it pays its gold once." + ("" if best >= 0 else "
+Not dug yet today.")
+
+	func _draw() -> void:
+		if lines.is_empty() or size.x < 40.0:
+			return
+		var phone: bool = DeepUi.phone
+		var top_px: float = DeepUi.pt(13) if phone else 20.0
+		var bar_h: float = DeepUi.pt(9) if phone else 16.0
+		var lean: float = bar_h * 0.6
+		var top: float = top_px
+		var most: float = float(int(lines.back().score)) * 1.15
+		var left: float = 4.0
+		var room: float = size.x - lean - 8.0
+		var at := func(score: float) -> float: return left + room * clampf(score / most, 0.0, 1.0)
+		var quad := func(x0: float, x1: float, tone: Color) -> void:
+			if x1 - x0 < 0.5:
+				return
+			draw_colored_polygon(PackedVector2Array([Vector2(x0 + lean, top), Vector2(x1 + lean, top), Vector2(x1, top + bar_h), Vector2(x0, top + bar_h)]), tone)
+		quad.call(left - 2.0, left + room + 2.0, DeepUi.INK)
+		var from: float = 0.0
+		var reached: float = float(maxi(best, 0))
+		for line in lines:
+			var tone: Color = MEDAL_TONES.get(str(line.medal), DeepUi.ACCENT)
+			var to: float = float(int(line.score))
+			quad.call(at.call(from), at.call(to), Color(tone, 0.28))
+			if reached > from:
+				quad.call(at.call(from), at.call(minf(to, reached)), tone)
+			from = to
+		if reached > from:
+			quad.call(at.call(from), at.call(reached), MEDAL_TONES.GOLD.lightened(0.3))
+		var font: Font = DeepUi.bold_font()
+		var px: int = DeepUi.readable(11)
+		for line in lines:
+			var x: float = at.call(float(int(line.score)))
+			var tone: Color = MEDAL_TONES.get(str(line.medal), DeepUi.ACCENT)
+			draw_line(Vector2(x + lean, top - 3.0), Vector2(x, top + bar_h + 3.0), DeepUi.INK, 3.0, true)
+			draw_line(Vector2(x + lean, top - 3.0), Vector2(x, top + bar_h + 3.0), tone, 1.5, true)
+			var words: String = str(int(line.score))
+			var w: float = font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+			draw_string(font, Vector2(clampf(x - w * 0.5, 0.0, size.x - w), top + bar_h + font.get_ascent(px) + 4.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, px, tone)
+		var said: String = "Best today %d" % best if best >= 0 else "Not dug yet"
+		var sw: float = font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+		if best >= 0:
+			var bx: float = at.call(float(best))
+			draw_colored_polygon(PackedVector2Array([Vector2(bx + lean * 0.5 - 6.0, top - 9.0), Vector2(bx + lean * 0.5 + 6.0, top - 9.0), Vector2(bx + lean * 0.5, top - 1.0)]), DeepUi.PAPER)
+			draw_string(font, Vector2(clampf(bx - sw * 0.5, 0.0, size.x - sw), top - 11.0), said, HORIZONTAL_ALIGNMENT_LEFT, -1, px, DeepUi.PAPER)
+		else:
+			draw_string(font, Vector2(left, top - 6.0), said, HORIZONTAL_ALIGNMENT_LEFT, -1, px, DeepUi.MUTED)
 
 static func _go(home: Control, box: VBoxContainer) -> void:
 	## The way down, or for a guest, the word that they are ready; how ready the party is; and

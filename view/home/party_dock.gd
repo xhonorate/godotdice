@@ -60,14 +60,31 @@ static func dock(home: Control, bar: HBoxContainer) -> void:
 			home._showcase_of = ""
 			home._render())
 
-## The four seats at the top right of every place (Poster, November 27, 2026): yours first, then a
-## member's face in each seat taken, then a plus for each one open. Any seat opens the party.
+## The party at the top right of every place (the owner's workshop review U1, December 2, 2026:
+## Steam only, no party menu): your face first and each friend's after it, then Invite, which
+## opens a Steam lobby on its first press and the Steam overlay's invite list, and in a party a
+## way out. A friend's face shows their showcase; the host takes one out with a right-click (or a
+## hold). A build without Steam (the phone) shows your face alone.
 const SEATS: int = 4
 const SEAT: float = 48.0
+## The Invite key's width, and the way out's.
+const INVITE_W: float = 128.0
+const OUT_W: float = 48.0
+
+static func steam_built() -> bool:
+	## Whether this build carries Steam: without it there is no party to make.
+	return Engine.has_singleton("Steam")
+
+static func in_party(home: Control) -> bool:
+	return home.lobby.get("order", []).size() > 1
+
+static func can_invite(home: Control) -> bool:
+	## Alone, or hosting with a seat free: a guest's friends are invited by the host.
+	var order: Array = home.lobby.get("order", [])
+	return steam_built() and (order.size() <= 1 or (home.is_host and order.size() < SEATS))
 
 static func seats(home: Control, bar: Control, right: float = 1576.0, top: float = 22.0) -> Control:
-	## The seats as a row whose right end is at `right`. Named "PartyDock": a press on it is the
-	## party's own opener (`_on_opener`).
+	## The chip as a row whose right end is at `right`. Named "PartyDock".
 	var row := HBoxContainer.new()
 	row.name = "PartyDock"
 	row.add_theme_constant_override("separation", 8)
@@ -81,61 +98,129 @@ static func seats(home: Control, bar: Control, right: float = 1576.0, top: float
 		ids.push_front(home.local_id)
 	elif ids.is_empty():
 		ids = [home.local_id]
-	for index in range(SEATS):
-		var id: String = str(ids[index]) if index < ids.size() else ""
+	for index in range(mini(ids.size(), SEATS)):
 		var extra: int = ids.size() - SEATS if index == SEATS - 1 and ids.size() > SEATS else 0
-		row.add_child(_seat(home, id, index, extra))
+		row.add_child(_seat(home, str(ids[index]), index, extra))
+	if can_invite(home):
+		row.add_child(_invite_key(home))
+	if in_party(home) or (home.is_host and not home.invite_code.is_empty()):
+		row.add_child(_way_out(home))
 	row.reset_size()
-	row.position = Vector2(right - (SEAT * SEATS + 8.0 * (SEATS - 1)), top)
+	row.position = Vector2(right - row.get_combined_minimum_size().x, top)
 	return row
 
+static func _invite_key(home: Control) -> Button:
+	## Invite: an ink slab with a person and the word; green under the pointer.
+	var key := SeatButton.new()
+	key.name = "Invite"
+	key.open_seat = true
+	key.custom_minimum_size = Vector2(INVITE_W, SEAT)
+	key.focus_mode = Control.FOCUS_ALL
+	key.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	key.show_plus = false
+	## (Its words are children: a button's own words are drawn under its slab.)
+	var row := DeepUi.hbox(key, 6)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var mark := DeepUi.icon(row, "person", 18.0, DeepUi.PAPER)
+	mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var said := DeepUi.label(row, "Invite", 15, DeepUi.PAPER)
+	said.add_theme_font_override("font", DeepUi.bold_font())
+	key.mouse_entered.connect(func() -> void:
+		mark.modulate = DeepUi.INK
+		said.add_theme_color_override("font_color", DeepUi.INK))
+	key.mouse_exited.connect(func() -> void:
+		mark.modulate = Color.WHITE
+		said.add_theme_color_override("font_color", DeepUi.PAPER))
+	var opening: bool = home.status == "opening"
+	key.disabled = opening
+	key.tooltip_text = "Opening a Steam lobby..." if opening else ("Invite friends through Steam's overlay. Your party opens on Steam as you do; friends who accept come straight in." if home.invite_code.is_empty() else "Invite more friends through Steam's overlay.")
+	key.pressed.connect(func() -> void:
+		DeepAudio.play("ui_open", {"volume": 0.7})
+		home.invite_requested.emit())
+	return key
+
+static func _way_out(home: Control) -> Button:
+	## Out of the party: a door in warning red. A host with friends in it presses twice.
+	var out := SeatButton.new()
+	out.name = "LeaveParty"
+	out.custom_minimum_size = Vector2(OUT_W, SEAT)
+	out.focus_mode = Control.FOCUS_ALL
+	out.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var door := DeepUi.icon(out, "door", 22.0, DeepUi.BAD)
+	door.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	door.position = Vector2((OUT_W - 22.0) * 0.5, (SEAT - 22.0) * 0.5)
+	var hosting: bool = home.is_host
+	var ask_first: bool = hosting and in_party(home)
+	out.tooltip_text = ("Close the party: everyone goes back to their own workshop." + (" Press twice." if ask_first else "")) if hosting else "Leave the party, back to a workshop of your own."
+	out.pressed.connect(func() -> void:
+		if ask_first and not bool(out.get_meta("armed", false)):
+			out.set_meta("armed", true)
+			DeepAudio.play("ui_deny", {"volume": 0.6})
+			home.cheer_at(out, "Close it for everyone?", DeepUi.BAD)
+			out.get_tree().create_timer(3.0).timeout.connect(func() -> void:
+				if is_instance_valid(out):
+					out.set_meta("armed", false))
+			return
+		home.leave_party_requested.emit())
+	return out
+
 static func _seat(home: Control, id: String, index: int, extra: int) -> Button:
-	## One seat: a 48 px ink slab leaning 7 px. A member's seat shows their delver lit by the
-	## Birthstone they wear, with where they stand marked on its corner; yours a bar of your
-	## Birthstone's color under it. An open seat is a plus that lights green under the pointer.
+	## One face: a 48 px ink slab leaning 7 px, their delver lit by the Birthstone they wear, where
+	## they stand marked on its corner; yours a bar of your Birthstone's color under it.
 	var seat := SeatButton.new()
 	seat.name = "Seat%d" % index
 	seat.custom_minimum_size = Vector2(SEAT, SEAT)
 	seat.focus_mode = Control.FOCUS_ALL
 	seat.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	seat.mine = id == home.local_id
-	seat.open_seat = id.is_empty()
-	seat.lit = home._party_open
-	var alone: bool = home.lobby.get("order", []).size() <= 1
-	if not id.is_empty():
-		var member: Dictionary = home.lobby.get("members", {}).get(id, {})
-		var character: String = str(member.get("character", home.profile.get("current_character", DeepContent.starter_character())))
-		if seat.mine:
-			character = str(home.profile.get("current_character", character))
-		var stone: Dictionary = _stone_of(home, id) if not member.is_empty() else Roster.worn_stone(home.profile, character)
-		seat.bar_tone = Roster.stone_tone(stone) if not stone.is_empty() else DeepUi.ACCENT
-		var face := Roster.Portrait.new(character, Vector2(38, 38), false, false, false, stone)
-		face.position = Vector2(5, 4)
-		face.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		seat.add_child(face)
-		var who: String = "You" if seat.mine else home.member_name(id)
-		var as_who: String = Roster.named(character, stone)
-		if alone and seat.mine:
-			seat.tooltip_text = "Your seat: %s as %s.\nPress to play together: host a party, join one or invite friends." % [home.member_name(id) if not member.is_empty() else str(home.profile.get("name", "")), as_who]
-		else:
-			var mark: Array = standing(home, id)
-			seat.tooltip_text = "%s as %s: %s.\nPress for the party." % [who, as_who, str(mark[2])]
-			if not seat.mine or not alone:
-				var dot := DeepUi.icon(seat, str(mark[0]), 15, mark[1])
-				dot.position = Vector2(30, 29)
-				dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		if extra > 0:
-			var more := DeepUi.label(seat, "+%d" % extra, 12, DeepUi.PAPER)
-			more.position = Vector2(2, 28)
+	seat.lit = home._showcase_of == id and not id.is_empty()
+	var alone: bool = not in_party(home)
+	var member: Dictionary = home.lobby.get("members", {}).get(id, {})
+	var character: String = str(member.get("character", home.profile.get("current_character", DeepContent.starter_character())))
+	if seat.mine:
+		character = str(home.profile.get("current_character", character))
+	var stone: Dictionary = _stone_of(home, id) if not member.is_empty() else Roster.worn_stone(home.profile, character)
+	seat.bar_tone = Roster.stone_tone(stone) if not stone.is_empty() else DeepUi.ACCENT
+	var face := Roster.Portrait.new(character, Vector2(38, 38), false, false, false, stone)
+	face.position = Vector2(5, 4)
+	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	seat.add_child(face)
+	var who: String = "You" if seat.mine else home.member_name(id)
+	var as_who: String = Roster.named(character, stone)
+	if alone and seat.mine:
+		seat.tooltip_text = "You, as %s.\nYour profile." % as_who
 	else:
-		seat.tooltip_text = "An open seat. Press to play together: host a party on Steam or your network, join a friend's, or invite friends."
-		if home.is_host and not home.invite_code.is_empty():
-			seat.tooltip_text = "An open seat. Press for the party, where Invite friends sends a Steam invite."
+		var mark: Array = standing(home, id)
+		seat.tooltip_text = "%s as %s: %s.\n%s" % [who, as_who, str(mark[2]), "Your profile." if seat.mine else ("Their showcase." + ("\nRight-click to send them back to their own workshop." if home.is_host else ""))]
+		var dot := DeepUi.icon(seat, str(mark[0]), 15, mark[1])
+		dot.position = Vector2(30, 29)
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if extra > 0:
+		var more := DeepUi.label(seat, "+%d" % extra, 12, DeepUi.PAPER)
+		more.position = Vector2(2, 28)
 	seat.pressed.connect(func() -> void:
-		DeepAudio.play("ui_open" if not home._party_open else "ui_back", {"volume": 0.7})
-		home._party_open = not home._party_open
-		home._showcase_of = ""
+		if seat.mine:
+			DeepAudio.play("ui_tab")
+			home._showcase_of = ""
+			home._party_open = false
+			home.open("profile")
+			return
+		DeepAudio.play("ui_open" if home._showcase_of != id else "ui_back", {"volume": 0.7})
+		home._showcase_of = "" if home._showcase_of == id else id
+		home._party_open = not home._showcase_of.is_empty()
 		home._render())
+	if home.is_host and not seat.mine:
+		var send_back := func() -> void:
+			home._showcase_of = ""
+			home._party_open = false
+			home.kick_requested.emit(id)
+		seat.gui_input.connect(func(event: InputEvent) -> void:
+			if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+				send_back.call()
+				seat.accept_event())
 	return seat
 
 class SeatButton extends Button:
@@ -143,6 +228,8 @@ class SeatButton extends Button:
 	## pointer when open; a paper outline while the party is open.
 	var mine: bool = false
 	var open_seat: bool = false
+	## Whether an open seat draws its plus (Invite carries its own words instead).
+	var show_plus: bool = true
 	var lit: bool = false
 	var bar_tone: Color = Color(0, 0, 0, 0)
 
@@ -169,7 +256,7 @@ class SeatButton extends Button:
 		draw_colored_polygon(shape, fill)
 		if mine and bar_tone.a > 0.0:
 			draw_colored_polygon(PackedVector2Array([Vector2(0.6, h - 4.0), Vector2(w - 6.4, h - 4.0), Vector2(w - 7.0, h), Vector2(0, h)]), bar_tone)
-		if open_seat:
+		if open_seat and show_plus:
 			var tint: Color = DeepUi.INK if hot else DeepUi.MUTED
 			var c: Vector2 = size * 0.5
 			draw_line(c + Vector2(0, -8), c + Vector2(0, 8), tint, 3.0, true)
@@ -196,15 +283,17 @@ static func _ready_count(home: Control) -> int:
 		return str(id) == str(home.lobby.get("host", "p0")) or bool(home.lobby.members.get(id, {}).get("ready", false))).size()
 
 static func popover(home: Control, overlay: Control) -> void:
-	## The party, opened from the dock: over the page, closed by a click anywhere else.
+	## A friend's showcase, opened from their face (the party panel itself is gone, review U1):
+	## over the page, closed by a click anywhere else.
+	if home._showcase_of.is_empty():
+		home._party_open = false
+		return
 	var catcher := Control.new()
 	catcher.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	catcher.mouse_filter = Control.MOUSE_FILTER_STOP
 	catcher.gui_input.connect(func(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed:
-			## The click that closes it goes on to what it was on: it was eaten, and the button
-			## under it took a second click (November 20, 2026). Not one on the way the party is
-			## opened: that click is the closing.
+			## The click that closes it goes on to what it was on, unless it was on the faces.
 			var through: bool = not _on_opener(home, event.global_position)
 			home._party_open = false
 			home._showcase_of = ""
@@ -219,50 +308,15 @@ static func popover(home: Control, overlay: Control) -> void:
 	column.alignment = BoxContainer.ALIGNMENT_END
 	column.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	column.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	## Under the gold and the seats (desk: y 22 to 70).
 	column.position = Vector2(-24, 84)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if DeepUi.phone:
-		## The phone's party: a panel down the right side, the screen's full height.
 		column.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
-		column.offset_right = 0.0
-		column.offset_top = 0.0
+		column.offset_right = -DeepUi.safe_right
+		column.offset_top = DeepUi.pt(8)
 		column.offset_bottom = 0.0
-		column.add_theme_constant_override("separation", int(DeepUi.pt(6)))
 	overlay.add_child(column)
-	if not home._showcase_of.is_empty():
-		_showcase_panel(home, column)
-	## The Facet look: a plate of ink under a bar of the accent, no outline; on the phone an ink
-	## panel with a hard bar of the accent down its page side.
-	var card := HomeParts.pan(column, DeepUi.ACCENT, 16, DeepUi.INK)
-	card.custom_minimum_size.x = 470
-	card.mouse_filter = Control.MOUSE_FILTER_STOP
-	if DeepUi.phone:
-		var side := StyleBoxFlat.new()
-		side.bg_color = DeepUi.INK
-		side.border_color = DeepUi.ACCENT
-		side.border_width_left = int(DeepUi.pt(3))
-		side.content_margin_left = DeepUi.pt(10)
-		side.content_margin_right = DeepUi.safe_right + DeepUi.pt(8)
-		side.content_margin_top = DeepUi.pt(8)
-		side.content_margin_bottom = DeepUi.safe_bottom + DeepUi.pt(6)
-		card.add_theme_stylebox_override("panel", side)
-		card.custom_minimum_size.x = DeepUi.pt(310) + DeepUi.safe_right
-	var box := DeepUi.vbox(card, int(DeepUi.pt(6)) if DeepUi.phone else 10)
-	var head := DeepUi.hbox(box, 8)
-	HomeParts.block_head(head, "party", "The party", DeepUi.ACCENT, 14).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var said: Array = home.STATUS_WORDS.get(home.status, [home.status.capitalize(), DeepUi.MUTED])
-	DeepUi.pill(head, "wifi", str(said[0]).get_slice(":", 0), said[1], 12, str(said[0]))
-	for id in home.lobby.get("order", []):
-		_member_row(home, box, str(id))
-	if not str(home.lobby.get("mine", "")).is_empty() and home.lobby.get("order", []).size() > 1:
-		var short: Array = home.lobby.get("order", []).filter(func(id: Variant) -> bool: return home.member_short(home.lobby.members.get(id, {})))
-		if not short.is_empty():
-			DeepUi.stat(box, "coin", "Short of the fare to %s: the way down waits for a mine everyone can afford." % DeepContent.mine_name(home.chosen_mine()), Color("ffb04a"), 12)
-	DeepUi.rule(box, Color(DeepUi.LINE, 0.7))
-	_play_together(home, box)
-	if not DeepUi.phone:
-		DeepUi.pop_in(card, 0.0, 0.96, 0.2)
+	_showcase_panel(home, column)
 
 static func _member_row(home: Control, box: VBoxContainer, id: String) -> void:
 	var member: Dictionary = home.lobby.members.get(id, {})

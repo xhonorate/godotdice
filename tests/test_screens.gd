@@ -1279,7 +1279,8 @@ func _bestiary(app: Control) -> void:
 		"THE_FOREMAN": {"met": 1, "slain": 1, "lost": 0, "mines": {"QUARRY": 8}}})
 	check(first.size() == 2, "the creatures met for the first time are named")
 	app._profile_changed()
-	check(app.home.tab_pip("bestiary") == [2, app.home.PIP_NEW], "the Bestiary tab counts the new creatures (got %s)" % str(app.home.tab_pip("bestiary")))
+	## Something new is a dot, not a count (the owner's workshop review U2, December 2, 2026).
+	check(app.home.tab_pip("bestiary") == [0, app.home.PIP_NEW], "the Bestiary tab marks the new creatures with a dot (got %s)" % str(app.home.tab_pip("bestiary")))
 	app.home._bestiary_pick = ""
 	app.home.open("bestiary")
 	await _frames(3)

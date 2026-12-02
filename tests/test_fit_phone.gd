@@ -263,13 +263,6 @@ func _swipes(app: Control) -> void:
 	await _frames(3)
 	await _flick(mid, mid + Vector2(-far, 0))
 	check(str(home.get_meta("market_tab", "")) == "geodes", "a flick left over the Market opens Geodes (got %s)" % str(home.get_meta("market_tab", "")))
-	## A card over the page takes the flick for itself.
-	home._party_open = true
-	home._render()
-	await _frames(3)
-	await _flick(mid, mid + Vector2(far, 0))
-	check(str(home.get_meta("market_tab", "")) == "geodes", "a flick over the party's panel turns nothing under it")
-	home._party_open = false
 	home.set_meta("market_tab", "case")
 	home.set_meta("you_tab", "showcase")
 	home.open("map")
@@ -722,14 +715,10 @@ func _worn_home(app: Control) -> void:
 		app.profile.current_character = str(who)
 		home.open("map")
 		await _fits(screen, "Descend as %s in %s" % [str(who), _wordiest_variant(str(who))])
-	## The party's panel, over whatever page stands under it.
+	## A party of four over the Descend page (no party panel since the owner's workshop review U1).
 	home.refresh(app.profile, lobby, "hosting", true, app.session.local_id, false, app.settings, "")
 	home.open("map")
-	home._party_open = true
-	home._render()
-	await _fits(home._overlay, "the party panel with the wordiest Birthstones worn")
-	check(home.find_children("GoingAs", "Label", true, false).size() >= lobby.order.size(), "every member's line says who they go down as")
-	home._party_open = false
+	await _fits(screen, "Descend in a party with the wordiest Birthstones worn")
 	## Every mine below the first, in each stone a deep start gives a head start, going down alone.
 	var solo: Dictionary = app.session.lobby.duplicate(true)
 	solo.daily = ""

@@ -2368,6 +2368,53 @@ static func lean_material() -> ShaderMaterial:
 		_lean_material.shader = shader
 	return _lean_material
 
+static func lean_watch(node: Node) -> void:
+	## Every label the tree takes in is looked at once it is dressed (a frame later): one that
+	## leans and clips its text gets room for its lean (`lean_room`). Connected to the tree's
+	## node_added by the app.
+	if node is Label and not headless():
+		_lean_check.call_deferred(node)
+
+static func _lean_check(l: Variant) -> void:
+	if not is_instance_valid(l) or not l is Label:
+		return
+	var label: Label = l
+	if label.material != _lean_material or _lean_material == null or not label.clip_text:
+		return
+	lean_room(label)
+	if not label.has_meta(&"lean_watched"):
+		label.set_meta(&"lean_watched", true)
+		## A label stepped down to fit (or up) needs its room measured again.
+		label.theme_changed.connect(lean_room.bind(label))
+		label.resized.connect(lean_room.bind(label))
+
+static func lean_room(label: Label) -> void:
+	## A leaning label slides each glyph left by a share of how far down it stands (the shader in
+	## `lean_material`), so a tall one's feet stand left of its own box; clipping its text there
+	## cut them off (the owner's workshop review U8, December 2, 2026: the profile's numbers, the
+	## big page names). Its box keeps that much room on its left.
+	if not is_instance_valid(label) or headless():
+		return
+	var font: Font = label.get_theme_font(&"font")
+	var px: int = label.get_theme_font_size(&"font_size")
+	if font == null or px <= 0:
+		return
+	var height: float = font.get_height(px)
+	var top: float = maxf(0.0, (label.size.y - height) * 0.5)
+	var feet: float = top + font.get_ascent(px) + font.get_descent(px) * 0.3
+	var room: float = ceilf(maxf(0.0, (feet - 14.0) * LEAN_NAME))
+	if room < 3.0:
+		room = 0.0
+	if is_equal_approx(float(label.get_meta(&"lean_room", -1.0)), room):
+		return
+	var base: StyleBox = label.get_meta(&"lean_base") if label.has_meta(&"lean_base") else label.get_theme_stylebox(&"normal")
+	if not label.has_meta(&"lean_base"):
+		label.set_meta(&"lean_base", base)
+	label.set_meta(&"lean_room", room)
+	var box: StyleBox = base.duplicate() if base != null else StyleBoxEmpty.new()
+	box.content_margin_left = maxf(0.0, base.content_margin_left if base != null else 0.0) + room
+	label.add_theme_stylebox_override(&"normal", box)
+
 static func name_look(l: Label, size: int, shade: Color) -> Label:
 	## Dresses a label as a Facet name: leaning, over a hard shadow `shade` set down and right.
 	var depth: int = maxi(2, roundi(float(size) * 0.085 * (PT if phone else 1.0)))
@@ -2429,8 +2476,10 @@ class Field extends Control:
 		texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 
 	func outline() -> PackedVector2Array:
-		var left: float = lean if lean_left else 0.0
-		var right: float = lean if lean_right else 0.0
+		## (A field narrower than its leans would cross itself and fail to draw.)
+		var most: float = maxf(0.0, (size.x - 1.0) / (2.0 if lean_left and lean_right else 1.0))
+		var left: float = minf(lean, most) if lean_left else 0.0
+		var right: float = minf(lean, most) if lean_right else 0.0
 		return PackedVector2Array([Vector2(left, 0), Vector2(size.x, 0), Vector2(size.x - right, size.y), Vector2(0, size.y)])
 
 	func _draw() -> void:
@@ -3085,10 +3134,11 @@ static func price_button(parent: Node, text: String, sum: int, callback: Callabl
 # --- badges, search ---------------------------------------------------------------------------------
 
 class Badge extends Control:
-	## A round count (the mockups' `.§-pip`): ink digits on a violet disc, a capsule past one digit,
-	## "99+" past 99, gone at nothing.
+	## A round count (the mockups' `.§-pip`): ink digits on a gold disc (one language for every
+	## count of things to do, the owner's workshop review U2), a capsule past one digit, "99+"
+	## past 99, gone at nothing.
 	var count: int = 0
-	var tone: Color = Color("8f5bf0")
+	var tone: Color = Color("ffd76a")
 	## How tall the disc is for its digits: 1.7 alone (the mockups' 22 pixel pip), 1.4 on a tab.
 	var ratio: float = 1.7
 	func _init() -> void:

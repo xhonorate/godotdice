@@ -2,7 +2,14 @@ extends Control
 ## The application shell: owns the profile, the settings, the session and the screens.
 
 const HomeScreen = preload("res://view/home/home_screen.gd")
-const DescentScreen = preload("res://view/run/descent_screen.gd")
+## The run's screen (the mine, the fight, the dock) is loaded after the workshop is up, on a
+## worker thread (the owner's workshop review L2, December 2, 2026): about half the game's
+## scripts, and so about half the wait before the first page. `_ensure_descent` makes it the
+## moment it is needed, waiting for the load if it is not done yet.
+const RUN_SCREEN: String = "res://view/run/descent_screen.gd"
+## The phone's workshop pages, compiled on a worker after the first page is up.
+const PHONE_PAGES: Array = ["res://view/phone/delvers_phone.gd", "res://view/phone/vault_phone.gd", "res://view/phone/market_phone.gd",
+	"res://view/phone/bestiary_phone.gd", "res://view/phone/profile_phone.gd"]
 const Tips = preload("res://view/ui/tips.gd")
 const Thumbs = preload("res://view/gems/thumbs.gd")
 const GemMesh = preload("res://view/gems/gem_mesh.gd")
@@ -11,17 +18,22 @@ const FaceMarks = preload("res://view/dice/face_marks.gd")
 const Lift = preload("res://view/home/lift.gd")
 const Inspector = preload("res://view/inspect/inspector.gd")
 const GameMenu = preload("res://view/menu/game_menu.gd")
-const MineStage = preload("res://view/run/mine_stage.gd")
-const CameraRig = preload("res://view/battle/camera_rig.gd")
 const ScreenFx = preload("res://view/battle/screen_fx.gd")
-const Looks = preload("res://view/battle/looks.gd")
 
 var saves: DeepSaveStore
 var settings: Dictionary = {}
 var profile: Dictionary = {}
 var session: DeepSession
 var home: Control
-var descent: Control
+var _descent: Control = null
+## The run's screen, for whoever asks from outside (the tools, the suites): made on the spot if it
+## is not made yet, waiting for its load. The app itself reads `_descent`, which may be null.
+var descent: Control:
+	get:
+		_ensure_descent()
+		return _descent
+## The run's screen asked for on a worker thread and not taken yet.
+var _run_loading: bool = false
 var menu: CanvasLayer
 var _toasts: VBoxContainer
 ## How this lapidary reached the party they are in as a guest ({kind, address, port} or
@@ -59,14 +71,15 @@ func _ready() -> void:
 		window.size_changed.connect(func() -> void:
 			DeepUi.fit_safe_area(window)
 			get_tree().call_group(&"phone_safe_area", &"safe_area_changed"))
-		## The docks' measures are the phone's before either dock is built.
-		load("res://view/battle/battle_screen.gd").use_phone_sizes()
+		## (The docks' measures are made the phone's as the run's screen is made, `_ensure_descent`.)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	## Every stone's etch is worked out in the background before anyone opens the vault.
 	if not Thumbs.headless():
 		GemMesh.warm_etches()
 	theme = DeepUi.theme()
 	Tips.adopt_engine_tooltips(get_tree())
+	## Leaning labels that clip their text keep room for their lean (DeepUi.lean_room).
+	get_tree().node_added.connect(DeepUi.lean_watch)
 	## A smaller window draws everything smaller: the smallest text grows to stay readable.
 	if DisplayServer.get_name() != "headless":
 		DeepUi.rescale(self)
@@ -110,6 +123,12 @@ func _ready() -> void:
 		_send_party_marks()
 		_refresh_home(true))
 	session.status_changed.connect(func(_status: String) -> void:
+		## The lobby Invite opened is up: its invite list now.
+		if _invite_on_open and session.is_host and not session.invite_code.is_empty():
+			_invite_on_open = false
+			_open_invites.call_deferred()
+		elif _invite_on_open and _status in ["local", "offline"]:
+			_invite_on_open = false
 		## First, so the menu's word on the party below already knows a retry is under way.
 		_sync_host_lost()
 		_fetch_steam_avatar()
@@ -119,8 +138,8 @@ func _ready() -> void:
 	session.run_ended.connect(_on_run_ended)
 	session.refused.connect(func(message: String) -> void:
 		toast(message, DeepUi.BAD)
-		if descent != null and descent.visible:
-			descent.refused())
+		if _descent != null and _descent.visible:
+			_descent.refused())
 	session.error.connect(func(message: String) -> void: toast(message, DeepUi.BAD))
 	session.invited.connect(_on_invited)
 	session.claimed.connect(_on_claimed)
@@ -151,12 +170,10 @@ func _ready() -> void:
 			menu.open_settings(settings, _menu_context()))
 	home.player_name_requested.connect(_edit_player_name)
 	add_child(home)
-	descent = DescentScreen.new()
-	descent.command.connect(_descent_command)
-	descent.home_requested.connect(_back_home)
-	descent.menu_requested.connect(open_menu)
-	descent.visible = false
-	add_child(descent)
+	## The run's screen: at once with no window (the suites read it straight away); in a window
+	## after the workshop's first frames (`_prewarm`), or the moment a run needs it.
+	if DisplayServer.get_name() == "headless":
+		_ensure_descent()
 	menu = GameMenu.new()
 	menu.settings_changed.connect(_apply_settings)
 	menu.player_name_changed.connect(_rename_player)
@@ -180,7 +197,7 @@ func _ready() -> void:
 	## told by a toast that fades: the room's buttons answer nothing until the host is back,
 	## and a guest who missed the toast was stranded (November 20, 2026).
 	session.status_changed.connect(func(status: String) -> void:
-		if status == "lost" and not session.is_host and session.in_run() and descent.visible and not menu.is_open():
+		if status == "lost" and not session.is_host and session.in_run() and _in_descent() and not menu.is_open():
 			open_menu.call_deferred())
 	add_child(menu)
 	_apply_settings(true)
@@ -214,6 +231,65 @@ func _ready() -> void:
 	elif not bool(checkpoint.get("ok", false)) and not settings.get("party_run", {}).is_empty():
 		_offer_rejoin.call_deferred()
 
+func _in_descent() -> bool:
+	## The run's screen is made and on show.
+	return _descent != null and _descent.visible
+
+func _start_run_load() -> void:
+	## Asks for the run's screen on a worker thread (once). Without a window it loads at once.
+	if _descent != null or _run_loading or DisplayServer.get_name() == "headless":
+		return
+	if ResourceLoader.load_threaded_request(RUN_SCREEN, "", false) == OK:
+		_run_loading = true
+
+func _await_descent() -> void:
+	## Waits, a frame at a time, for the run's screen to finish loading, then makes it.
+	if _descent == null:
+		_start_run_load()
+		while _run_loading and ResourceLoader.load_threaded_get_status(RUN_SCREEN) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			await get_tree().process_frame
+	_ensure_descent()
+
+func _ensure_descent() -> void:
+	## Makes the run's screen if it is not made yet: taken from the worker if it was asked for
+	## (waiting for it if it is still loading), else loaded here. The docks' sizes become the
+	## phone's first, the settings that live on the mine's scripts are taken up, and it stands
+	## between the workshop and the menu.
+	if _descent != null:
+		return
+	var script: Script = null
+	if _run_loading:
+		script = ResourceLoader.load_threaded_get(RUN_SCREEN)
+		_run_loading = false
+	if script == null:
+		script = load(RUN_SCREEN)
+	if DeepUi.phone:
+		load("res://view/battle/battle_screen.gd").use_phone_sizes()
+	_apply_run_settings()
+	_descent = script.new()
+	_descent.command.connect(_descent_command)
+	_descent.home_requested.connect(_back_home)
+	_descent.menu_requested.connect(open_menu)
+	_descent.visible = false
+	add_child(_descent)
+	if home != null and is_instance_valid(home):
+		move_child(_descent, home.get_index() + 1)
+	_descent.apply_quality()
+	_descent.apply_look()
+
+func _apply_run_settings() -> void:
+	## The settings kept on the mine's own scripts, once they are loaded: the camera's shake, the
+	## mine's quality and its edge softening, the ink the rock is drawn in.
+	if not ResourceLoader.has_cached(RUN_SCREEN) and _descent == null:
+		return
+	load("res://view/battle/camera_rig.gd").comfort = clampf(float(settings.get("shake", 1.0)), 0.0, 1.0)
+	var stage: Script = load("res://view/run/mine_stage.gd")
+	stage.quality_pref = int(settings.get("quality", 0))
+	stage.soften_pref = bool(settings.get("fxaa", false))
+	## The ink the rock is drawn in, and the one pass a weak machine can drop.
+	var looks: Script = load("res://view/battle/looks.gd")
+	looks.pref = looks.HOUSE if bool(settings.get("outlines", true)) else "off"
+
 func _fetch_steam_avatar() -> void:
 	## Once Steam is running (a Steam party, or a launch from an invitation), the profile chip
 	## shows the player's Steam avatar. Steam is never started just for the picture.
@@ -237,16 +313,36 @@ func _prewarm() -> void:
 	## first fight, whose rail shows these very stones and dice.
 	for _i in range(3):
 		await get_tree().process_frame
-	descent.warm_up()
+	## The phone's pages are compiled on a worker too, so a page's first visit is as quick as
+	## its second (the owner's workshop review L5: 150 to 280 ms the first time).
+	if DeepUi.phone:
+		for page in PHONE_PAGES:
+			ResourceLoader.load_threaded_request(page, "", false)
+	## The creatures' models (the Bestiary and the inspector show them) come with the run's screen.
+	ResourceLoader.load_threaded_request("res://view/creatures/creature_stage.gd", "", false)
+	## The run's screen, loaded on a worker thread while the workshop is looked at, then made and
+	## warmed (its shaders paid for) a frame later.
+	await _await_descent()
+	await get_tree().process_frame
+	_descent.warm_up()
+	## One photograph a frame, not all in one (review L5: the batch was a 343 ms frame a second
+	## after the workshop came up).
 	var loadout: Dictionary = member()
 	for stone in loadout.rail:
 		if stone is Dictionary:
+			await get_tree().process_frame
 			Thumbs.request(Thumbs.gem_key(stone), "gem", {"stone": stone}, func(_texture: Texture2D) -> void: pass)
 	for die in loadout.dice:
+		await get_tree().process_frame
 		Thumbs.request(Thumbs.die_key(die, 0), "die", {"die": die, "face": 0}, func(_texture: Texture2D) -> void: pass)
 	## And the Market's Geodes and case, whose first open compiled the Geode's drawing.
-	if home != null:
+	await get_tree().process_frame
+	if home != null and is_instance_valid(home):
 		home.prewarm()
+	if DeepUi.phone:
+		for page in PHONE_PAGES:
+			if ResourceLoader.load_threaded_get_status(page) == ResourceLoader.THREAD_LOAD_LOADED:
+				ResourceLoader.load_threaded_get(page)
 
 func member() -> Dictionary:
 	var character_key: String = str(profile.get("current_character", DeepContent.starter_character()))
@@ -400,22 +496,44 @@ func _join_steam(lobby_id: String) -> void:
 		toast(str(result.get("error", "")), DeepUi.BAD)
 		return
 	_joined = {"kind": "steam", "lobby": lobby_id.strip_edges()}
-	descent.visible = false
+	if _descent != null:
+		_descent.visible = false
 	home.visible = true
 	home.open("descend")
 	_refresh_home()
 
+## Invite was pressed before the Steam lobby was open: the invite list opens as it does.
+var _invite_on_open: bool = false
+
 func _invite() -> void:
-	## Without the overlay (a run from the editor, or Steam started after the game), the
-	## lobby ID on the clipboard is the invitation.
+	## Invite friends (the owner's workshop review U1, December 2, 2026: Steam only, no party
+	## menu): alone, a friends-only Steam lobby is opened first and the overlay's invite list as
+	## soon as Steam says it is open; hosting, the list at once. Without the overlay (a run from
+	## the editor, or Steam started after the game), the lobby ID on the clipboard is the
+	## invitation, for a friend to paste into Steam.
+	if session.is_host and not session.invite_code.is_empty():
+		_open_invites()
+		return
+	if session.status == "opening":
+		_invite_on_open = true
+		return
+	if not session.is_host and session.lobby.get("order", []).size() > 1:
+		toast("The host invites friends to this party.", DeepUi.MUTED, "party")
+		return
+	_invite_on_open = true
+	_host_steam()
+	if session.status != "opening":
+		_invite_on_open = false
+
+func _open_invites() -> void:
 	if session.invite_friends():
 		return
 	DisplayServer.clipboard_set(session.invite_code)
-	toast("No Steam overlay: the lobby ID is on your clipboard for a friend to paste into Join.", DeepUi.MUTED, "copy")
+	toast("No Steam overlay: the lobby ID is on your clipboard for a friend.", DeepUi.MUTED, "copy")
 
 func _on_invited(lobby_id: String) -> void:
 	## A Steam invitation accepted. From the workshop it simply joins; from a run it asks first.
-	if session.in_run() and descent.visible:
+	if session.in_run() and _in_descent():
 		open_menu()
 		menu.ask_to_join(lobby_id)
 	else:
@@ -447,7 +565,6 @@ func _on_run_started(state: Dictionary) -> void:
 			said.append(["Today's seam: your best today is %d" % int(attempt.best_score), DeepUi.ACCENT, "calendar"])
 		else:
 			said.append(["Today's seam: your first dig today", DeepUi.ACCENT, "calendar"])
-	descent.daily_best = attempt
 	## Leaving the workshop, the cage goes down the shaft over the change of screens. It goes
 	## up in the frame of the click, the run's screen is built behind it a frame later and shown
 	## the frame after that: all three in the click's frame held the workshop still for up to
@@ -464,8 +581,15 @@ func _on_run_started(state: Dictionary) -> void:
 		if not session.in_run():
 			_behind_cage = false
 			return
-	descent.bind(session.local_id, session.forecast)
-	descent.show_state(session.run)
+	## The run's screen, if it is still loading (Descend pressed in the first seconds): the cage
+	## is already down over the workshop while it finishes.
+	await _await_descent()
+	if not session.in_run():
+		_behind_cage = false
+		return
+	_descent.daily_best = attempt
+	_descent.bind(session.local_id, session.forecast)
+	_descent.show_state(session.run)
 	## A run picked up from its checkpoint in a beaten boss's hall.
 	_note_conquest(session.run)
 	if caged:
@@ -476,9 +600,9 @@ func _on_run_started(state: Dictionary) -> void:
 			return
 		## A step that came in meanwhile is drawn now.
 		if session.revision != built:
-			descent.show_state(session.run)
+			_descent.show_state(session.run)
 	home.visible = false
-	descent.visible = true
+	_descent.visible = true
 	## The run's screen starts from the party as it stands: who is in the menu, and whether the
 	## host is there at all (a run picked up again after the host came back).
 	_marks_sent = {}
@@ -502,8 +626,9 @@ func _on_run_event(event: Dictionary) -> void:
 	## stands then, this step and all.
 	if _behind_cage:
 		return
-	descent.handle(event)
-	descent.show_state(session.run)
+	_ensure_descent()
+	_descent.handle(event)
+	_descent.show_state(session.run)
 	_note_conquest(session.run)
 
 func _note_conquest(run: Dictionary) -> void:
@@ -522,7 +647,8 @@ func _note_conquest(run: Dictionary) -> void:
 		saves.save_profile(profile)
 	## The first conquest's purse is paid when the run comes home, fall or ride.
 	var purse: int = 0 if profile.get("conquest_paid", []).has(mine_key) else DeepEconomy.conquest_purse(mine_key)
-	descent.conquered(mine_key, unlocked, purse, profile)
+	_ensure_descent()
+	_descent.conquered(mine_key, unlocked, purse, profile)
 
 func _descent_command(cmd: Dictionary) -> void:
 	## Everything the run asks for goes to the rules, except a turn asked to hurry: that is
@@ -547,7 +673,7 @@ func _process(delta: float) -> void:
 	if DeepMusic.service() != null:
 		## The music follows the party: the workshop, or the mine they are in and what is
 		## happening there. The mine picked on the map is written before anyone descends.
-		var run: Dictionary = session.run if session.in_run() and descent.visible else {}
+		var run: Dictionary = session.run if session.in_run() and _in_descent() else {}
 		DeepMusic.follow(DeepMusic.where_now(run, str(session.lobby.get("mine", ""))))
 	## A locked-in turn plays at the fight speed, bolts, numbers and all; everything else,
 	## planning included, runs at 1×.
@@ -572,7 +698,7 @@ func _process(delta: float) -> void:
 	## the screen), not from the step the rules killed them on: that step's count, its bolts and
 	## its landings are still to play, and speeding them up gave away the turn's end before it
 	## was seen (owner, November 17, 2026).
-	if (resolving or settled) and not session.paused and DeepBattle.living(fight.get("enemies", [])).is_empty() and descent.foes_seen_down():
+	if (resolving or settled) and not session.paused and DeepBattle.living(fight.get("enemies", [])).is_empty() and _descent != null and _descent.foes_seen_down():
 		_won_for += delta
 		if _won_for > WON_BEAT:
 			want = clampf(maxf(want * 3.0, DeepSession.HURRY_SPEED), 3.0, 8.0)
@@ -605,8 +731,11 @@ func _exit_tree() -> void:
 	Thumbs.GemView.release()
 	Thumbs.GeodeView.release()
 	Thumbs.GeodeView.GeodeMesh.release()
-	MineStage.release()
-	MineStage.BattleFx.release()
+	## (The mine's shared pieces exist only if the run's screen was ever loaded.)
+	if ResourceLoader.has_cached("res://view/run/mine_stage.gd"):
+		var stage: Script = load("res://view/run/mine_stage.gd")
+		stage.release()
+		stage.BattleFx.release()
 	DeepUi.release_fonts()
 	GemIcons.release()
 	FaceMarks.release()
@@ -617,10 +746,11 @@ func _exit_tree() -> void:
 func _on_run_ended(results: Dictionary) -> void:
 	_forget_party_run()
 	## The records as they stood, so the over page can say what the run moved forward.
-	var before: Dictionary = DescentScreen.records_before(profile, results)
+	_ensure_descent()
+	var before: Dictionary = _descent.get_script().records_before(profile, results)
 	var applied: Dictionary = _take_home(results, session.local_id)
-	descent.note_progress(before, applied, results, profile)
-	descent.show_state(session.run)
+	_descent.note_progress(before, applied, results, profile)
+	_descent.show_state(session.run)
 
 func _on_claimed(results: Dictionary, player_id: String) -> void:
 	## A share of a run this lapidary dropped out of and was not back for the end of, kept by
@@ -701,7 +831,8 @@ func _back_home() -> void:
 	session.update_member(_kit(member()))
 	Tips.hide_all()
 	Lift.ride(self, false, "")
-	descent.visible = false
+	if _descent != null:
+		_descent.visible = false
 	home.visible = true
 	## Stones on the tray open the coming-home screen on their own (see home.homecoming).
 	home.open("descend", false, false)
@@ -722,8 +853,8 @@ func toast(text: String, color: Color, glyph: String = "") -> void:
 		get_tree().process_frame.connect(func() -> void: toast(text, color, glyph), CONNECT_ONE_SHOT)
 		return
 	## Down the mine the run's own toasts know where the bar along the bottom is.
-	if descent != null and descent.visible:
-		descent.toast(text, color, glyph)
+	if _descent != null and _descent.visible:
+		_descent.toast(text, color, glyph)
 		return
 	DeepAudio.play("toast_bad" if color == DeepUi.BAD else "toast", {"volume": 0.7})
 	while _toasts.get_child_count() >= 3:
@@ -792,7 +923,7 @@ func open_menu() -> void:
 	_flag_menu(true)
 
 func _menu_context() -> Dictionary:
-	var in_run: bool = session.in_run() and descent.visible
+	var in_run: bool = session.in_run() and _in_descent()
 	var context: Dictionary = {"in_run": in_run, "host": session.is_host, "solo": session.status == "local", "phase": str(session.run.get("phase", "")),
 		"depth": int(session.run.get("depth", 0)), "mine": str(DeepContent.mine(str(session.run.get("mine", ""))).get("name", "The mine")),
 		"player_name": str(profile.get("name", DeepProfile.DEFAULT_NAME)),
@@ -845,7 +976,7 @@ func _send_party_marks() -> void:
 	## Who in the run's party is in the menu, handed to the run's screen whenever the lobby
 	## changes during a run: {player_id: {"in_menu": bool}} (the co-op contract, November 21,
 	## 2026). Someone away is not in a menu: their tab already says they are gone.
-	if descent == null or not session.in_run() or not descent.has_method("set_party_marks"):
+	if _descent == null or not session.in_run() or not _descent.has_method("set_party_marks"):
 		return
 	var marks: Dictionary = {}
 	var members: Dictionary = session.lobby.get("members", {})
@@ -857,18 +988,18 @@ func _send_party_marks() -> void:
 	if marks == _marks_sent:
 		return
 	_marks_sent = marks
-	descent.call("set_party_marks", marks)
+	_descent.call("set_party_marks", marks)
 
 ## Whether the run's screen was last told the host is gone; see `_sync_host_lost`.
 var _host_lost_shown: bool = false
 
 func _sync_host_lost() -> void:
 	## A guest whose host's game went in the middle of a run: the run's screen marks the host's
-	## tab away and greys the room (`descent.set_host_lost`), and the session tries the host's
+	## tab away and greys the room (`_descent.set_host_lost`), and the session tries the host's
 	## address again every few seconds, dropping the guest straight back into the seat when the
 	## run reopens; all of it undone once they are back in, or out of the run (the owner
 	## approved, November 21, 2026). Called on every change of the line's status.
-	if descent == null or session == null:
+	if _descent == null or session == null:
 		return
 	var lost: bool = not session.is_host and session.in_run() and session.status == "lost"
 	if lost and not session.retrying():
@@ -879,8 +1010,8 @@ func _sync_host_lost() -> void:
 		return
 	var back: bool = _host_lost_shown and session.in_run() and session.status == "joined"
 	_host_lost_shown = lost
-	if descent.has_method("set_host_lost"):
-		descent.call("set_host_lost", lost)
+	if _descent != null and _descent.has_method("set_host_lost"):
+		_descent.call("set_host_lost", lost)
 	if back:
 		toast("The host reopened the run: you are back in your seat.", DeepUi.GOOD, "party")
 		## The host forgot the menu this lapidary was in when the line dropped: said again.
@@ -900,16 +1031,13 @@ func _apply_settings(starting: bool = false) -> void:
 	## Take up the settings: at start, and whenever the menu changes one.
 	DeepAudio.levels(settings)
 	DeepMusic.levels(settings)
-	CameraRig.comfort = clampf(float(settings.get("shake", 1.0)), 0.0, 1.0)
 	ScreenFx.calm = bool(settings.get("reduced_motion", false))
-	MineStage.quality_pref = int(settings.get("quality", 0))
-	MineStage.soften_pref = bool(settings.get("fxaa", false))
-	## The ink the rock is drawn in, and the one pass a weak machine can drop.
-	Looks.pref = Looks.HOUSE if bool(settings.get("outlines", true)) else "off"
+	_apply_run_settings()
 	session.speed = maxf(1.0, float(settings.get("speed", 1.0)))
 	session.count_pace = clampf(float(settings.get("count", 1.0)), 0.0, 1.0)
-	descent.apply_quality()
-	descent.apply_look()
+	if _descent != null:
+		_descent.apply_quality()
+		_descent.apply_look()
 	## Text size and color marks.
 	DeepUi.reading(settings, self)
 	if DisplayServer.get_name() == "headless":
@@ -931,7 +1059,8 @@ func _leave_party() -> void:
 	_joined = {}
 	_forget_party_run()
 	session.start_local(member())
-	descent.visible = false
+	if _descent != null:
+		_descent.visible = false
 	home.visible = true
 	home.open("descend")
 	_refresh_home()

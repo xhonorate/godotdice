@@ -12,7 +12,7 @@ const HomeParts = preload("res://view/home/home_parts.gd")
 const StoneBrowser = preload("res://view/home/stone_browser.gd")
 const StoneCard = preload("res://view/gems/stone_card.gd")
 const GemIcons = preload("res://view/gems/gem_icons.gd")
-const BattleScreen = preload("res://view/battle/battle_screen.gd")
+const SocketRing = preload("res://view/battle/socket_ring.gd")
 const Geode = preload("res://view/gems/geode.gd")
 const GeodeMesh = preload("res://view/gems/geode_mesh.gd")
 const Thumbs = preload("res://view/gems/thumbs.gd")
@@ -1157,6 +1157,7 @@ static func _commissions(home: Control, holder: Control) -> void:
 
 static func _rework_page(home: Control, content: VBoxContainer, kind: String) -> void:
 	var wheel: bool = kind == "cut"
+	_open_on_a_stone(home, kind)
 	## On the desk the page moves into the shell's two areas (November 27, 2026): the stone on the
 	## wheel and its ladder, odds and button on the panel, in the stone's own color, under a title
 	## strip; the vault's picker in the working area; the way back to the counter on its top row.
@@ -1415,6 +1416,33 @@ static func _rework_page(home: Control, content: VBoxContainer, kind: String) ->
 	if DeepUi.phone:
 		said.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	home.enter(side, 0.1)
+
+static func _open_on_a_stone(home: Control, kind: String) -> void:
+	## The Wheel and the Oven open on a stone (the owner's workshop review U6, December 2, 2026):
+	## the one the vault's button sent, otherwise the best kept stone that can go in, so the page
+	## shows its ladder and odds at once instead of a box of rules. A stone that just shattered
+	## leaves its loss on show instead.
+	if not home._rework_pick.is_empty() and not DeepProfile.owned(home.profile, home._rework_pick).is_empty():
+		return
+	var done: Dictionary = home._rework_done
+	if bool(done.get("broke", false)) and str(done.get("kind", "")) == kind:
+		return
+	var best: String = ""
+	var best_grade: float = -1.0
+	for stone in home.profile.get("vault", {}).values():
+		if not stone is Dictionary:
+			continue
+		var skill: String = str(stone.get("skill", ""))
+		if DeepStone.is_birthstone(stone) or DeepContent.is_transcendent(skill):
+			continue
+		var grade: float = float(DeepStone.grade(stone).get("score", 0))
+		## One the purse can pay for first.
+		if int(home.profile.get("gold", 0)) >= DeepEconomy.rework_price(stone):
+			grade += 1000.0
+		if grade > best_grade:
+			best_grade = grade
+			best = skill
+	home._rework_pick = best
 
 static func _rework_panel(home: Control, panel: Control, kind: String, stones: Array) -> void:
 	## The Wheel's or the Oven's panel on the desk, in the Vault's shape: the stone's name large on
@@ -1937,6 +1965,7 @@ static func _contract_slot(home: Control, parent: Node, index: int, stone: Dicti
 	var tone: Color = DeepUi.tier_color(str(DeepStone.grade(stone).tier)) if not empty else DeepUi.LINE
 	var slot := HomeParts.pan(parent, tone if not empty else DeepUi.LINE, int(DeepUi.pt(4)) if DeepUi.phone else 10, DeepUi.INK if not empty else DeepUi.SLATE_LOW)
 	slot.custom_minimum_size = _contract_slot_size()
+	slot.clip_contents = true
 	var box := DeepUi.vbox(slot, int(DeepUi.pt(2)) if DeepUi.phone else 6)
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	var stand := Control.new()
@@ -1945,7 +1974,7 @@ static func _contract_slot(home: Control, parent: Node, index: int, stone: Dicti
 	stand.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	stand.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(stand)
-	var ring := BattleScreen.SocketRing.new("ANY", empty)
+	var ring := SocketRing.new("ANY", empty)
 	ring.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	stand.add_child(ring)
 	if empty:
@@ -1954,7 +1983,9 @@ static func _contract_slot(home: Control, parent: Node, index: int, stone: Dicti
 		plus.position = Vector2.ONE * (stand_edge - plus_edge) * 0.5
 		DeepUi.label(box, "Stone %d" % (index + 1), 11 if DeepUi.phone else 12, DeepUi.DIM, HORIZONTAL_ALIGNMENT_CENTER)
 		if not DeepUi.phone:
-			DeepUi.label(box, "pick from the right", 12, Color(DeepUi.DIM, 0.8), HORIZONTAL_ALIGNMENT_CENTER)
+			## Wrapped inside the slot: on one line at the text floor it widened all five past the
+			## panel, and the fifth ran under the work area (the owner's workshop review B1).
+			DeepUi.wrap(box, "pick from the right", 12, Color(DeepUi.DIM, 0.8), HORIZONTAL_ALIGNMENT_CENTER, _contract_slot_size().x - 24.0)
 		return
 	var thumb := StoneCard.mini(stand, stone, stand_edge * 0.83, DeepStone.name(stone))
 	thumb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, int(stand_edge / 12.0))
