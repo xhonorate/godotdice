@@ -966,7 +966,7 @@ static func swap_tile(home: Control, tile: Control, character_key: String) -> vo
 	tile.name = "BirthstoneTile"
 	tile.mouse_filter = Control.MOUSE_FILTER_STOP
 	tile.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	tile.tooltip_text = "Click to change the Birthstone they wear"
+	tile.tooltip_text = DeepUi.phone_words("Click to change the Birthstone they wear")
 	## No hover swell (DeepUi.juice): it scaled the card itself, moving its hit area under the
 	## pointer, which the kit's own rule forbids; a press just after the pointer arrived was lost.
 	var opened := func(event: InputEvent, heard_by: Control) -> void:

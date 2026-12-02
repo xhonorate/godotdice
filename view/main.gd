@@ -5,6 +5,11 @@ extends Control
 ## workshop review L1, December 2, 2026). So the title is shown at once, exactly where the boot
 ## splash drew it, with a gold line running under it; the app's scripts load on a worker
 ## thread meanwhile, and once they are in the app is made behind the title, which then fades.
+##
+## The studio's three-second mark (`view/art/studio.ogv`, from the owner's xhoGames_sfx.mp4,
+## December 2, 2026) plays over the title first, while the scripts load. Any key, click or tap
+## skips it; `--no-intro` (after `--`) or DEEPCUT_NO_INTRO=1 leaves it out. The boot splash
+## shows no picture now, so the start reads ink, studio, title, workshop.
 
 const APP: String = "res://view/app.gd"
 const TITLE: String = "res://view/art/title.png"
@@ -12,11 +17,24 @@ const INK := Color("0a0d18")
 const GOLD := Color("ffd76a")
 ## How long the title takes to fade once the workshop stands behind it.
 const FADE: float = 0.35
+const STUDIO: String = "res://view/art/studio.ogv"
+## The studio video's own background, so the bars round it on a screen of another shape match.
+const STUDIO_GROUND := Color("1f1f1f")
+const STUDIO_IN: float = 0.2
+const STUDIO_OUT: float = 0.4
+## How long the title stands on its own after the studio's mark, even when the app is ready.
+const TITLE_HOLD: float = 0.8
+
+signal studio_done
 
 var _card: Control = null
 var _line: Control = null
+var _picture: Control = null
 var _clock: float = 0.0
 var _loading: bool = false
+var _studio: Control = null
+var _studio_ending: bool = false
+var _title_since: float = -1.0
 
 func _ready() -> void:
 	## No window (the suites, the tools): straight to the app, as before.
@@ -25,6 +43,11 @@ func _ready() -> void:
 		return
 	_loading = true
 	_build_card()
+	if _intro_wanted():
+		_play_studio()
+	## While the studio's mark is up the title waits unseen, so it does not flash before the
+	## video's first frame (owner, December 2, 2026); it shows as the mark fades.
+	_show_title(_studio == null)
 
 func _build_card() -> void:
 	_card = Control.new()
@@ -55,6 +78,7 @@ func _build_card() -> void:
 	picture.offset_top = -size_px.y * 0.5
 	picture.offset_bottom = size_px.y * 0.5
 	_card.add_child(picture)
+	_picture = picture
 	## The line under the title: a short gold stretch running back and forth along a dim rule.
 	_line = Control.new()
 	_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -76,13 +100,100 @@ func _draw_line() -> void:
 	var x: float = (w - run) * t
 	_line.draw_rect(Rect2(x, 0, run, h), GOLD)
 
+func _intro_wanted() -> bool:
+	if OS.get_environment("DEEPCUT_NO_INTRO") not in ["", "0"]:
+		return false
+	if "--no-intro" in OS.get_cmdline_user_args() or "--no-intro" in OS.get_cmdline_args():
+		return false
+	return ResourceLoader.exists(STUDIO)
+
+func _show_title(shown: bool) -> void:
+	for part in [_picture, _line]:
+		if part != null and is_instance_valid(part):
+			part.visible = shown
+
+func _play_studio() -> void:
+	var stream: VideoStream = load(STUDIO) as VideoStream
+	if stream == null:
+		return
+	_studio = Control.new()
+	_studio.name = "Studio"
+	_studio.mouse_filter = Control.MOUSE_FILTER_STOP
+	_studio.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_studio)
+	var ground := ColorRect.new()
+	ground.color = STUDIO_GROUND
+	ground.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ground.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_studio.add_child(ground)
+	## Fitted whole on any screen shape (the desk's 16:9 and the phone's wider frame alike).
+	var frame := AspectRatioContainer.new()
+	frame.ratio = 16.0 / 9.0
+	frame.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_studio.add_child(frame)
+	var player := VideoStreamPlayer.new()
+	player.stream = stream
+	player.expand = true
+	player.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	player.volume_db = linear_to_db(maxf(_loudness(), 0.0001))
+	frame.add_child(player)
+	player.finished.connect(_end_studio)
+	player.play()
+	_studio.modulate.a = 0.0
+	_studio.create_tween().tween_property(_studio, "modulate:a", 1.0, STUDIO_IN)
+
+## The player's master and effects levels, read straight from the settings file: the audio
+## service is part of the app, which is still loading.
+func _loudness() -> float:
+	var master: float = 0.8
+	var effects: float = 0.85
+	var text: String = FileAccess.get_file_as_string("user://deepcut/settings.json")
+	var saved: Variant = JSON.parse_string(text) if not text.is_empty() else null
+	if saved is Dictionary:
+		if saved.get("master_volume") is float or saved.get("master_volume") is int:
+			master = clampf(float(saved.master_volume), 0.0, 1.0)
+		if saved.get("sfx_volume") is float or saved.get("sfx_volume") is int:
+			effects = clampf(float(saved.sfx_volume), 0.0, 1.0)
+	return master * effects
+
+func _input(event: InputEvent) -> void:
+	if _studio == null or _studio_ending:
+		return
+	var pressed: bool = (event is InputEventKey and event.pressed and not event.echo) 		or (event is InputEventMouseButton and event.pressed) 		or (event is InputEventScreenTouch and event.pressed) 		or (event is InputEventJoypadButton and event.pressed)
+	if pressed:
+		get_viewport().set_input_as_handled()
+		_end_studio()
+
+func _end_studio() -> void:
+	if _studio == null or _studio_ending:
+		return
+	_studio_ending = true
+	_show_title(true)
+	var player: VideoStreamPlayer = _studio.find_children("*", "VideoStreamPlayer", true, false).front()
+	## The mark fades to its own grey first, then the grey to the title, so the two never
+	## show through each other.
+	var fade := _studio.create_tween()
+	if player != null:
+		fade.tween_property(player, "modulate:a", 0.0, STUDIO_OUT * 0.5)
+		fade.parallel().tween_property(player, "volume_db", -60.0, STUDIO_OUT)
+	fade.tween_property(_studio, "modulate:a", 0.0, STUDIO_OUT * 0.75).set_trans(Tween.TRANS_SINE)
+	fade.tween_callback(func() -> void:
+		_studio.queue_free()
+		_studio = null
+		_title_since = _clock
+		studio_done.emit())
+
 func _process(delta: float) -> void:
-	if not _loading:
+	if not is_instance_valid(_card) and _studio == null:
 		set_process(false)
 		return
 	_clock += delta
-	if _line != null:
+	if _line != null and is_instance_valid(_line):
 		_line.queue_redraw()
+	if not _loading:
+		return
 	var status: int = ResourceLoader.load_threaded_get_status(APP)
 	if status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		return
@@ -97,10 +208,17 @@ func _hand_over(script: Script) -> void:
 	add_child(shell)
 	if _card == null:
 		return
-	## The title stays over the workshop for its first frames, then fades.
+	## The title stays over the workshop for its first frames, then fades; the studio's mark,
+	## if it is still playing, stays over both and has its say first.
 	move_child(_card, get_child_count() - 1)
+	if _studio != null:
+		move_child(_studio, get_child_count() - 1)
+		await studio_done
 	await get_tree().process_frame
 	await get_tree().process_frame
+	var held: float = _clock - _title_since
+	if _title_since >= 0.0 and held < TITLE_HOLD:
+		await get_tree().create_timer(TITLE_HOLD - held).timeout
 	var fade := _card.create_tween()
 	fade.tween_property(_card, "modulate:a", 0.0, FADE).set_trans(Tween.TRANS_SINE)
 	fade.tween_callback(_card.queue_free)

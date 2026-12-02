@@ -149,6 +149,12 @@ static func hold(control: Control, action: Callable) -> void:
 	if not bool(control.get_meta("tip_wired", false)):
 		attach(control, _adopted_build(control))
 
+static func cancel_press(control: Control) -> void:
+	## A press on the control that something else has taken (a hold that fills it, HoldPress):
+	## its long press brings nothing up.
+	if control != null and _press_id == control.get_instance_id():
+		_press_id = 0
+
 static func held(control: Control) -> bool:
 	## Whether the press on the control now ending (or the last one) was held long enough to
 	## become its hold action: the release that follows one is not a click.

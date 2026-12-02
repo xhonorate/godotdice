@@ -21,6 +21,7 @@ const Tips = preload("res://view/ui/tips.gd")
 const DescendPage = preload("res://view/home/descend_page.gd")
 const MineMap = preload("res://view/home/mine_map.gd")
 const DockLook = preload("res://view/battle/dock_look.gd")
+const HoldPress = preload("res://view/ui/hold_press.gd")
 
 ## The order the socket picker last laid its stones out in, and what for: {key (the delver and
 ## the browser's sort), socket, order (skills)}. Setting a stone does not move the rest under
@@ -51,10 +52,20 @@ const BIRTH_HEAD: float = 66.0
 const TIERS_END: float = 434.0
 const STONES_AT: float = 446.0
 const STONES_TALL: float = 84.0
-## The loadout's panel: its socket cards in two rows of four, and the plate under them.
-const CARDS := Rect2(26, 324, 644, 316)
-const CARD_SIZE := Vector2(150, 150)
-const LOAD_INFO := Rect2(26, 656, 644, 104)
+## The loadout's panel: its socket cards in one row as the fight's rail lays them (the owner's
+## request, December 2, 2026), the Birthstone last, and the plate under them. A card is as wide
+## as the row lets it be, up to CARD_WIDEST; every card is CARD_TALL.
+## The loadout's panel is wider than the dossier's (the owner, December 2, 2026: the cards were
+## cramped, Florin's most): the vault's grid beside it gives up a column for it.
+const LOADOUT_PANEL: float = 866.0
+const LOADOUT_MORE: float = LOADOUT_PANEL - 692.0
+const CARDS := Rect2(26, 324, 644 + LOADOUT_MORE, 316)
+const CARD_WIDEST: float = 112.0
+const CARD_TALL: float = 196.0
+const CARD_GAP: float = 3.0
+## The Birthstone stands a little apart from the sockets, as on the rail.
+const BIRTH_GAP: float = 10.0
+const LOAD_INFO := Rect2(26, 656, 644 + LOADOUT_MORE, 104)
 
 static func build(home: Control, content: VBoxContainer) -> void:
 	if DeepUi.phone:
@@ -79,7 +90,8 @@ static func _dossier(home: Control, current: String, unlocked: Array) -> void:
 	var character: Dictionary = DeepContent.character(key)
 	var worn: Dictionary = Roster.worn_stone(home.profile, key) if joined else DeepStone.birthstone(key)
 	var tone: Color = Roster.field_tone(worn)
-	var at: Dictionary = home.areas(tone)
+	## (The cave laid as wide as the sockets' panel, so it holds still as the panel slides to it.)
+	var at: Dictionary = home.areas(tone, {"field_width": LOADOUT_PANEL})
 	var panel: Control = at.panel
 	var work: Control = at.work
 	home.panel_name(panel, str(character.get("name", key)))
@@ -452,8 +464,24 @@ static func _lineup(home: Control, work: Control, current: String, unlocked: Arr
 		var tile := Roster.lineup_tile(row, key, key == home._roster_pick, key == current, joined, bool(record.get("fresh", false)), worn,
 			Roster.field_tone(worn), func() -> void: _look_at(home, key))
 		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hold_to_go(home, tile, key, joined, current)
 		home.enter(tile, 0.12 + 0.03 * index)
 		index += 1
+
+static func hold_to_go(home: Control, tile: Control, key: String, joined: bool, current: String) -> void:
+	## A delver's tile in the line-up, held, makes them the one going down (the owner's request,
+	## December 2, 2026): the tile fills green from the left while the press lasts. A press is
+	## still a look at them. The one going down already, and one not joined, have no hold.
+	if not joined or key == current:
+		return
+	var named: String = str(DeepContent.character(key).get("name", key))
+	tile.tooltip_text += ("\n" if not tile.tooltip_text.is_empty() else "") + "Hold to go down as %s." % named
+	HoldPress.wire(tile, func() -> void:
+		if not is_instance_valid(home):
+			return
+		home._roster_pick = key
+		home._bench_socket = -1
+		home.choose_character(key), {"lean": DeepUi.pt(3) if DeepUi.phone else 6.0})
 
 static func _look_at(home: Control, key: String) -> void:
 	## Another delver onto the panel (nothing else changes: who goes down is the green action's).
@@ -875,7 +903,7 @@ static func birth_row(home: Control, holder: Control, key: String, read: String,
 			"owned":
 				if joined:
 					said.append("Owned")
-					DeepUi.label(standing, "Owned · wear it", small, DeepUi.SLATE_HI if is_read else DeepUi.MUTED).add_theme_font_override("font", DeepUi.bold_font())
+					DeepUi.label(standing, "Hold to wear" if phone else "Owned · hold to wear", small, DeepUi.SLATE_HI if is_read else DeepUi.MUTED).add_theme_font_override("font", DeepUi.bold_font())
 				else:
 					DeepUi.label(standing, "Their first", small, DeepUi.SLATE_HI if is_read else DeepUi.DIM).add_theme_font_override("font", DeepUi.bold_font())
 		for node in standing.get_children():
@@ -896,15 +924,26 @@ static func birth_row(home: Control, holder: Control, key: String, read: String,
 			crown.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 4)
 			crown.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 			said.append(HomeParts.conquest_words(home.profile, key, stone_key))
-		b.tooltip_text = "\n".join(said) + "\nRight-click for details"
 		var look_close := func() -> void: load("res://view/inspect/inspector.gd").stone(stone)
-		Tips.hold(b, look_close)
+		## One they own and are not wearing is put on by a held press (the owner's request,
+		## December 2, 2026): the button fills green from the left. Its close look stays on the
+		## right-click; a finger reads it on the page with a tap.
+		var wearable: bool = joined and state == "owned"
+		if wearable:
+			said.append("Hold to wear it")
+			var worn_key: String = stone_key
+			HoldPress.wire(b, func() -> void:
+				if is_instance_valid(home):
+					home.wear_birthstone(key, worn_key), {"lean": lean})
+		b.tooltip_text = "\n".join(said) + "\nRight-click for details"
+		if not wearable:
+			Tips.hold(b, look_close)
 		b.gui_input.connect(func(event: InputEvent) -> void:
 			if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 				look_close.call())
 		b.pressed.connect(func() -> void:
 			## The lift that ends a held finger is not a tap.
-			if not Tips.held(b):
+			if not Tips.held(b) and not HoldPress.done(b):
 				DeepAudio.play("ui_tap")
 				home.read_birthstone(key, stone_key))
 	return row
@@ -929,33 +968,40 @@ static func _loadout(home: Control, character_key: String) -> void:
 			filled += 1
 	var worn: Dictionary = Roster.worn_stone(home.profile, character_key)
 	var tone: Color = Roster.field_tone(worn)
-	var at: Dictionary = home.areas(tone)
+	var at: Dictionary = home.areas(tone, {"panel_width": LOADOUT_PANEL, "field_width": LOADOUT_PANEL})
 	var panel: Control = at.panel
 	var work: Control = at.work
 	home.panel_name(panel, str(character.get("name", character_key)))
 	home.panel_strip(panel, "%s's sockets" % str(character.get("name", character_key)))
-	## Their sockets, two rows of four, the Birthstone last.
-	## Placed by hand in their cells (a grid sorted late under a swap hung from its last card).
+	## Their sockets in one row, the Birthstone last and a little apart, the row centred in the
+	## room between the name and the plate. Placed by hand in their cells (a container sorted
+	## late under a swap hung from its last card).
 	var grid := Control.new()
 	grid.name = "LoadoutSockets"
 	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(grid)
 	grid.position = CARDS.position
 	grid.size = CARDS.size
+	var cards: int = sockets.size() + 1
+	var card_w: float = minf(CARD_WIDEST, floorf((CARDS.size.x - CARD_GAP * float(cards - 2) - BIRTH_GAP) / float(cards)))
+	var row_w: float = card_w * float(cards) + CARD_GAP * float(cards - 2) + BIRTH_GAP
+	var left: float = floorf((CARDS.size.x - row_w) * 0.5)
+	var top: float = floorf((CARDS.size.y - CARD_TALL) * 0.5)
+	SocketCard.desk_size = Vector2(card_w, CARD_TALL)
 	var cell := func(at: int) -> Vector2:
-		return Vector2(float(at % 4) * (CARD_SIZE.x + 14.0), float(at / 4) * (CARD_SIZE.y + 14.0))
+		return Vector2(left + float(at) * (card_w + CARD_GAP) + (BIRTH_GAP - CARD_GAP if at >= sockets.size() else 0.0), top)
 	for index in range(sockets.size()):
 		var skill: String = home.rail_skill(record, index)
 		var stone: Dictionary = DeepProfile.owned(home.profile, skill) if DeepProfile.fillable_socket(home.profile, character_key, index) and skill != "" else {}
 		var card: Control = _socket_card(home, grid, index, str(sockets[index]), stone, character_key)
 		card.position = cell.call(index)
-		card.size = CARD_SIZE
+		card.size = SocketCard.desk_size
 		home.enter(card, 0.12 + 0.04 * index)
 	## An opal set where it cannot reach the gem beside or behind it says so (B2).
 	RailWarnings.loadout(home, grid, character_key)
 	var birth := _birth_card(home, grid, character_key, worn)
 	birth.position = cell.call(sockets.size())
-	birth.size = CARD_SIZE
+	birth.size = SocketCard.desk_size
 	home.enter(birth, 0.12 + 0.04 * sockets.size())
 	HomeParts.swap_tile(home, birth, character_key)
 	## How many are set, and what that does to the luck of every stone the mine gives them (S3).
@@ -1052,16 +1098,31 @@ static func _socket_card(home: Control, parent: Node, index: int, socket_color: 
 	parent.add_child(card)
 	var spot: Control = card.spot
 	var box: VBoxContainer = card.words
+	## The room inside the card for its words (the desk's card is as narrow as the fight's).
+	var inner: float = card.inner_width()
 	if locked:
 		card.tooltip_text = home.MINE_SOCKET
-		var lock := DeepUi.icon(card.middle, "lock", DeepUi.pt(16) if phone else 30.0, DeepUi.MUTED, home.MINE_SOCKET)
+		var lock := DeepUi.icon(card.middle, "lock", DeepUi.pt(16) if phone else 28.0, DeepUi.MUTED, home.MINE_SOCKET)
 		lock.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_display(DeepUi.label(box, DeepContent.socket_name(socket_color), 12 if phone else 18, DeepUi.DIM, HORIZONTAL_ALIGNMENT_CENTER))
+		_display(DeepUi.fit_label(box, DeepContent.socket_name(socket_color), 12 if phone else 16, DeepUi.DIM, inner))
 		if index == DeepProfile.open_sockets(home.profile, character_key):
 			var price: int = DeepEconomy.socket_price(home.profile, character_key)
-			var buy := DeepUi.quiet_button(box, "", "" if phone else "Open", func() -> void: home.buy_socket(character_key), false, 11 if phone else 14)
+			var buy: Button
+			if phone:
+				buy = DeepUi.quiet_button(box, "", "", func() -> void: home.buy_socket(character_key), false, 11)
+				DeepUi.priced(buy, HomeParts.gold_words(price))
+			else:
+				## The desk's card is the fight's width: the price alone, on a key that fits it.
+				buy = DeepUi.quiet_button(box, "coin", HomeParts.gold_words(price), func() -> void: home.buy_socket(character_key), false, 12)
+				for look in ["normal", "hover", "pressed", "disabled", "focus", "hover_pressed"]:
+					var face: StyleBox = buy.get_theme_stylebox(look)
+					if face == null:
+						continue
+					var tight: StyleBox = face.duplicate()
+					tight.content_margin_left = 4
+					tight.content_margin_right = 4
+					buy.add_theme_stylebox_override(look, tight)
 			buy.name = "BuySocket"
-			DeepUi.priced(buy, HomeParts.gold_words(price))
 			buy.custom_minimum_size = Vector2(0, DeepUi.pt(DeepUi.FINGER_LEAST) if phone else 34.0)
 			buy.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 			buy.disabled = int(home.profile.get("gold", 0)) < price
@@ -1071,23 +1132,34 @@ static func _socket_card(home: Control, parent: Node, index: int, socket_color: 
 			DeepUi.voice(buy, "buy")
 			Tips.hold(buy, Callable())
 		else:
-			DeepUi.label(box, ("open %d first" if phone else "open socket %d first") % (DeepProfile.open_sockets(home.profile, character_key) + 1), 11 if phone else 13, DeepUi.DIM, HORIZONTAL_ALIGNMENT_CENTER)
+			DeepUi.name_label(box, "open %d first" % (DeepProfile.open_sockets(home.profile, character_key) + 1), 11 if phone else 13, DeepUi.DIM, inner)
 		return card
 	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	card.focus_mode = Control.FOCUS_ALL
 	var socket_index: int = index
 	var data: Dictionary = {}
 	if not stone.is_empty():
-		var thumb := StoneCard.mini(card.middle, stone, DeepUi.pt(34) if phone else 62.0, DeepStone.name(stone))
+		var thumb := StoneCard.mini(card.middle, stone, DeepUi.pt(34) if phone else minf(62.0, inner), DeepStone.name(stone))
 		thumb.mouse_filter = Control.MOUSE_FILTER_PASS
 		var skill: Dictionary = DeepStone.skill_of(stone)
-		var named := _display(DeepUi.label(box, str(skill.get("name", "")), 12 if phone else 20, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_CENTER))
-		named.clip_text = true
-		named.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		var named: Label
+		if phone:
+			named = _display(DeepUi.label(box, str(skill.get("name", "")), 12, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_CENTER))
+			named.clip_text = true
+			named.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		else:
+			## The desk's card is narrow: a long name steps down, then takes a second line.
+			named = _display(DeepUi.name_label(box, str(skill.get("name", "")), 16, DeepUi.PAPER, inner))
+		named.name = "StoneName"
 		var trigger_row := DeepUi.hbox(box, 0)
 		trigger_row.alignment = BoxContainer.ALIGNMENT_CENTER
-		## When it fires, the only such line under the stone: light, at the text floor.
-		DiceIcons.build(trigger_row, DeepPatterns.describe(skill.get("trigger", {"kind": "always"}), int(DeepStone.effective(stone, {}).cut_step)), DeepUi.pt(11) if phone else 20.0, DeepUi.MUTED)
+		## When it fires, the only such line under the stone: light, at the text floor. On the
+		## desk's narrow card a long one ("≥10 Pyrite") steps down, and never widens the card.
+		var fires: Dictionary = DeepPatterns.describe(skill.get("trigger", {"kind": "always"}), int(DeepStone.effective(stone, {}).cut_step))
+		if phone:
+			DiceIcons.build(trigger_row, fires, DeepUi.pt(11), DeepUi.MUTED)
+		else:
+			_fit_fires(trigger_row, fires, inner)
 		var remove := DeepUi.icon_button(spot, "cross_out", "", func() -> void: home.set_socket(character_key, socket_index, null, ""), 11, DeepUi.PAPER)
 		remove.name = "TakeOut"
 		DeepUi.voice(remove, "ui_back")
@@ -1099,8 +1171,8 @@ static func _socket_card(home: Control, parent: Node, index: int, socket_color: 
 		remove.position += Vector2(4, -4) if not phone else Vector2(DeepUi.pt(4), -DeepUi.pt(4))
 		data = {"kind": "loadout_stone", "skill": str(stone.get("skill", "")), "from_socket": index}
 	else:
-		_display(DeepUi.label(box, DeepContent.socket_name(socket_color), 12 if phone else 18, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
-		DeepUi.label(box, ("pick a stone" if phone else "empty · pick a stone") if chosen else "empty", 11 if phone else 13, DeepUi.GOLD_HI if chosen else DeepUi.DIM, HORIZONTAL_ALIGNMENT_CENTER)
+		_display(DeepUi.fit_label(box, DeepContent.socket_name(socket_color), 12 if phone else 16, DeepUi.MUTED, inner))
+		DeepUi.name_label(box, "pick a stone" if chosen else "empty", 11 if phone else 13, DeepUi.GOLD_HI if chosen else DeepUi.DIM, inner)
 	card.tooltip_text = ("Picked: choose a stone for it from the vault. Click again to put it down." if chosen else "Click to pick this socket, then a stone")
 	var here: String = str(stone.get("skill", ""))
 	home.wire(card, data, func() -> Control: return Thumbs.GemThumb.new(stone, 64),
@@ -1122,6 +1194,26 @@ static func _socket_card(home: Control, parent: Node, index: int, socket_color: 
 			toggle.call())
 	return card
 
+static func _fit_fires(row: HBoxContainer, fires: Dictionary, room: float) -> void:
+	## When a stone fires, as large as the card's width lets it stand (16 px down to 12), and cut
+	## to the card past that.
+	for edge in [16.0, 14.0, 12.0]:
+		for old in row.get_children():
+			row.remove_child(old)
+			old.queue_free()
+		var built: Control = DiceIcons.build(row, fires, edge, DeepUi.MUTED)
+		if built.get_combined_minimum_size().x <= room:
+			return
+	var built: Control = row.get_child(0) as Control
+	row.remove_child(built)
+	var holder := Control.new()
+	holder.clip_contents = true
+	holder.custom_minimum_size = Vector2(room, built.get_combined_minimum_size().y)
+	holder.mouse_filter = Control.MOUSE_FILTER_PASS
+	holder.tooltip_text = str(fires.get("words", ""))
+	row.add_child(holder)
+	holder.add_child(built)
+
 static func _birth_card(home: Control, parent: Node, character_key: String, stone: Dictionary) -> Control:
 	## The Birthstone at the end of their sockets, as the fight's card: always set; a press hangs
 	## their three stones under it to put on another (HomeParts.swap_tile).
@@ -1129,12 +1221,16 @@ static func _birth_card(home: Control, parent: Node, character_key: String, ston
 	parent.add_child(card)
 	if stone.is_empty():
 		return card
-	var thumb := StoneCard.mini(card.middle, stone, DeepUi.pt(34) if DeepUi.phone else 62.0, str(stone.get("name", "")) + "\n" + str(stone.get("text", "")))
+	var thumb := StoneCard.mini(card.middle, stone, DeepUi.pt(34) if DeepUi.phone else minf(62.0, card.inner_width()), str(stone.get("name", "")) + "\n" + str(stone.get("text", "")))
 	thumb.mouse_filter = Control.MOUSE_FILTER_PASS
-	var named := _display(DeepUi.label(card.words, str(stone.get("name", "")), 12 if DeepUi.phone else 20, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_CENTER))
-	named.clip_text = true
-	named.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	var foot := DeepUi.stat(card.words, "reroll", "Swap" if DeepUi.phone else "Birthstone", DeepUi.GOLD_HI, 11 if DeepUi.phone else 13, DeepUi.phone_words("Click to change the Birthstone they wear"))
+	var named: Label
+	if DeepUi.phone:
+		named = _display(DeepUi.label(card.words, str(stone.get("name", "")), 12, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_CENTER))
+		named.clip_text = true
+		named.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	else:
+		named = _display(DeepUi.name_label(card.words, str(stone.get("name", "")), 16, DeepUi.PAPER, card.inner_width()))
+	var foot := DeepUi.stat(card.words, "reroll", "Swap", DeepUi.GOLD_HI, 11 if DeepUi.phone else 13, DeepUi.phone_words("Click to change the Birthstone they wear"))
 	foot.alignment = BoxContainer.ALIGNMENT_CENTER
 	return card
 
@@ -1150,10 +1246,12 @@ class SocketCard extends PanelContainer:
 	var words: VBoxContainer = null
 	var ring: Control = null
 	var _hot: bool = false
+	## The desk's card size for the row being laid (`_loadout` sets it before the cards are made).
+	static var desk_size: Vector2 = Vector2(100, 206)
 	func _init(card_look: Dictionary) -> void:
 		look = card_look
 		var phone: bool = DeepUi.phone
-		custom_minimum_size = Vector2(DeepUi.pt(68), DeepUi.pt(96)) if phone else CARD_SIZE
+		custom_minimum_size = Vector2(DeepUi.pt(68), DeepUi.pt(96)) if phone else desk_size
 		mouse_filter = Control.MOUSE_FILTER_STOP
 		var inset: float = DeepUi.pt(3) if phone else 6.0
 		var empty := StyleBoxEmpty.new()
@@ -1169,7 +1267,7 @@ class SocketCard extends PanelContainer:
 		add_child(column)
 		spot = Control.new()
 		spot.name = "Spot"
-		spot.custom_minimum_size = Vector2(0, DeepUi.pt(42) if phone else 74.0)
+		spot.custom_minimum_size = Vector2(0, DeepUi.pt(42) if phone else 112.0)
 		spot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		column.add_child(spot)
 		ring = Ready.new(self)
@@ -1192,6 +1290,11 @@ class SocketCard extends PanelContainer:
 		mouse_exited.connect(func() -> void:
 			_hot = false
 			queue_redraw())
+	func inner_width() -> float:
+		## The width left for the card's words inside its edges and shadow.
+		var wide: float = maxf(size.x, custom_minimum_size.x)
+		var inset: float = DeepUi.pt(3) if DeepUi.phone else 6.0
+		return maxf(24.0, wide - inset * 2.0 - DockLook.CARD_SHADOW - 6.0)
 	func _draw() -> void:
 		var face := Rect2(Vector2(3, 3), size - Vector2(6, 6) - Vector2(DockLook.CARD_SHADOW, DockLook.CARD_SHADOW))
 		var drawn: Dictionary = look.duplicate()
@@ -1238,12 +1341,22 @@ static func _vault_picker(home: Control, work: Control, box: Rect2, character_ke
 		return str(data.get("kind", "")) == "loadout_stone" and int(data.get("from_socket", -1)) >= 0,
 		func(data: Dictionary) -> void:
 			home.set_socket.call_deferred(character_key, int(data.from_socket), null, "ui_back"))
-	var flow := HFlowContainer.new()
+	## A grid of as many columns as the page counts on (`_grid_shape`): a flowing row took one
+	## column more or fewer as the foot's words changed with the picked socket, and a page then
+	## ended in a gap (the owner's request, December 2, 2026).
+	var above: float = 0.0
+	for part in tray.get_children():
+		if part is Control and (part as Control).visible:
+			above += (part as Control).get_combined_minimum_size().y + 10.0
+	var shape: Vector2i = _grid_shape(box, work, above)
+	var flow := GridContainer.new()
 	flow.name = "LoadoutStones"
-	flow.add_theme_constant_override("h_separation", 10)
-	flow.add_theme_constant_override("v_separation", 10)
+	flow.columns = shape.x
+	flow.add_theme_constant_override("h_separation", int(PICK_GAP.x))
+	flow.add_theme_constant_override("v_separation", int(PICK_GAP.y))
 	flow.mouse_filter = Control.MOUSE_FILTER_PASS
 	flow.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	flow.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	tray.add_child(flow)
 	## Stones that fit the picked socket come first; the rest are dimmed after them.
 	var stones: Array = pick_order(home, character_key, StoneBrowser.sorted(home, home.profile.get("vault", {}).values(), "sockets"))
@@ -1260,7 +1373,7 @@ static func _vault_picker(home: Control, work: Control, box: Rect2, character_ke
 	elif stones.is_empty():
 		DeepUi.label(flow, "No kept stone matches.", 15, DeepUi.DIM)
 	var against: Dictionary = DeepProfile.owned(home.profile, home.rail_skill(record, home._bench_socket)) if home._bench_socket >= 0 else {}
-	for stone in home.paged(foot, "sockets_page", stones, _per_page(box)):
+	for stone in home.paged(foot, "sockets_page", stones, mini(PICK_PAGE, shape.x * shape.y)):
 		var chosen_key: String = str(stone.skill)
 		var in_rail: bool = false
 		for index in range(rail_cap):
@@ -1301,23 +1414,49 @@ static func _vault_picker(home: Control, work: Control, box: Rect2, character_ke
 	DeepUi.gap(foot, 6)
 	var how := DeepUi.label(foot, _sockets_how(home), 14, DeepUi.GOLD_HI if home._bench_socket >= 0 else DeepUi.MUTED)
 	how.name = "SocketsHow"
-	DeepUi.spacer(foot)
-	DeepUi.label(foot, "Double-click to set · hold Shift to compare", 13, DeepUi.DIM)
+	## The foot's words never widen the page past the grid: they are cut to the room left.
+	how.clip_text = true
+	how.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	how.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	how.tooltip_text = how.text
+	how.mouse_filter = Control.MOUSE_FILTER_PASS
+	var keys := DeepUi.label(foot, "Double-click to set · hold Shift to compare", 13, DeepUi.DIM)
+	keys.clip_text = true
+	keys.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	tray.move_child(foot, tray.get_child_count() - 1)
 	home.enter(tray, 0.1)
 
-static func _per_page(box: Rect2) -> int:
+static func _per_page(box: Rect2, host: Node = null) -> int:
 	## As many stones a page as the work area holds below the heading and the tools, in whole rows.
+	var shape: Vector2i = _grid_shape(box, host)
+	return mini(PICK_PAGE, shape.x * shape.y)
+
+## The grid's gaps between tiles, across and down.
+const PICK_GAP := Vector2(10, 8)
+
+static func _grid_shape(box: Rect2, host: Node = null, above: float = -1.0) -> Vector2i:
+	## The picker's columns and rows: whole tiles across the work area, and down it below the
+	## heading, the tools and the foot. The tile is measured in the tree (`host`): out of it, its
+	## plate's margins went uncounted and the page counted on a column more than it holds.
 	var probe_parent := Control.new()
+	if host != null and host.is_inside_tree():
+		host.add_child(probe_parent)
 	var stone: Dictionary = DeepStone.make("STRIKE", 4, 2, 2, [], {"source": "vein"}, "picker_probe")
 	stone.appraised = true
 	var probe := StoneCard.tile(probe_parent, stone, 70)
-	var tile: Vector2 = probe.get_combined_minimum_size()
+	## Never under the tile's picture and its plate's own margins.
+	var tile: Vector2 = probe.get_combined_minimum_size().max(Vector2(70.0 + 16.0, 0.0))
+	if probe_parent.get_parent() != null:
+		probe_parent.get_parent().remove_child(probe_parent)
 	probe_parent.free()
-	var room := Vector2(box.size.x, box.size.y - 34.0 - 54.0 - 54.0 - 30.0)
-	var columns: int = maxi(1, int((room.x + 10.0) / (tile.x + 10.0)))
-	var rows: int = maxi(1, int((room.y + 10.0) / (tile.y + 10.0)))
-	return mini(PICK_PAGE, columns * rows)
+	## Down: what stands above the grid (measured when the caller knows it), the foot under it
+	## (the pager's height), and the gaps between; the page's foot may run into the canvas's
+	## bottom margin, as the work area's own foot does.
+	var head: float = above if above >= 0.0 else 34.0 + 54.0 + 54.0
+	var room := Vector2(box.size.x, box.size.y + 14.0 - head - 10.0 - 34.0)
+	var columns: int = maxi(1, int((room.x + PICK_GAP.x) / (tile.x + PICK_GAP.x)))
+	var rows: int = maxi(1, int((room.y + PICK_GAP.y) / (tile.y + PICK_GAP.y)))
+	return Vector2i(columns, rows)
 
 static func _sockets_how(home: Control) -> String:
 	## What to do on the sockets page: how a stone is set, or which socket the next one goes in.

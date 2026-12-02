@@ -246,7 +246,7 @@ func _test_renown() -> void:
 	var e: Dictionary = fired(run_turn(f))
 	check(lit(e) == ["Lance"] and hits(tier(e, "Lance")).size() == 1 and int(hits(tier(e, "Lance"))[0].amount) == 10, "a die showing 6: one Lance of Resonance")
 	check(DeepBattle.trophies(f.unit) == 0, "no kill, no Trophy")
-	## A kill is a Trophy, and every Trophy is a point on the Lance.
+	## A kill is a Trophy, and every Trophy is two points on the Lance (one before December 2, 2026).
 	f = fight("ARDOR", "RENOWN", [6, 1, 2, 3, 4])
 	foe(f).hp = 5
 	e = fired(run_turn(f))
@@ -254,7 +254,7 @@ func _test_renown() -> void:
 	f = fight("ARDOR", "RENOWN", [6, 1, 2, 3, 4])
 	f.unit.run_counts = {DeepBattle.TROPHIES: 4}
 	e = fired(run_turn(f))
-	check(int(hits(tier(e, "Lance"))[0].amount) == 14, "four Trophies: the Lance deals Resonance and four")
+	check(int(hits(tier(e, "Lance"))[0].amount) == 18, "four Trophies: the Lance deals Resonance and eight")
 	## Tourney: every other die showing 6 or more is another Lance, at the weakest.
 	f = fight("ARDOR", "RENOWN", [6, 6, 6, 7, 1], 10, ["CAVE_TICK", "RAIL_RAT"])
 	foe(f, "e1").hp = 50

@@ -2160,6 +2160,13 @@ static func _ui_shapes(glyph: String) -> Array:
 				teeth.append({"op": "add", "poly": _bar(Vector2(0.5, 0.5) + way * 0.26, Vector2(0.5, 0.5) + way * 0.46, 0.15)})
 			teeth.append({"op": "sub", "circle": [0.5, 0.5, 0.13]})
 			return teeth
+		"menu":
+			# The way into the game's menu: three bars leaning as the Poster's names lean.
+			var bars: Array = []
+			for row in range(3):
+				var top: float = 0.16 + float(row) * 0.27
+				bars.append({"op": "add", "poly": _poly([[0.14, top], [0.92, top], [0.86, top + 0.16], [0.08, top + 0.16]])})
+			return bars
 		"flag":
 			return [ {"op": "add", "poly": _rect(0.16, 0.06, 0.25, 0.96)},
 				{"op": "add", "poly": _poly([[0.25, 0.08], [0.90, 0.28], [0.25, 0.50]])}]

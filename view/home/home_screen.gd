@@ -116,9 +116,12 @@ var _work: Control = null
 var _panel_box: Rect2 = Rect2()
 var _work_box: Rect2 = Rect2()
 var _content_holder: Control = null
-## The field's color now, and the last one each place was drawn in (a change re-inks with a wipe).
+## The field's color now, and the last one each place was drawn in (a change re-inks the cave
+## behind the page: CaveBackdrop.carve); the same for its special look (the Vault's stones).
 var _tone_now: Color = Color(0, 0, 0, 0)
 var _tone_drawn: Dictionary = {}
+var _look_now: String = ""
+var _look_drawn: Dictionary = {}
 ## Whether the menu stood as Home's wide column at the last drawing (the narrowing plays on a change).
 var _menu_wide: Variant = null
 ## The page scripts' own status lines (`place_status`), found once per script.
@@ -352,15 +355,20 @@ func _draw_rail() -> void:
 			call_deferred("_cheer_tab", key, str(_cheer.text), _cheer.color, str(_cheer.get("glyph", "chest")))
 			_cheer = {}
 	DeepUi.spacer(_rail_box, false)
-	## The party on the phone's rail (review U1, Steam only): Invite alone or as host with a seat
-	## free, the way out in a party. A build without Steam has no party and no key for it.
+	## The party on the phone's rail (review U1, Steam only): alone, an open seat's plus that
+	## invites (opening the lobby as it does, the owner's request of December 2, 2026: no Invite
+	## key); in a party, the way out. A build without Steam has no party and no key for it.
 	var in_party: bool = PartyDock.in_party(self)
-	var party := _rail_button("party" if not in_party else "door", "Invite" if not in_party else ("Close" if is_host else "Leave"), false, func() -> void:
+	var party := _rail_button("" if not in_party else "door", "Party" if not in_party else ("Close" if is_host else "Leave"), false, func() -> void:
 		if PartyDock.in_party(self):
 			leave_party_requested.emit()
 		else:
 			invite_requested.emit(), DeepUi.pt(40))
 	party.name = "Party"
+	if not in_party:
+		var plus := PartyDock.PlusMark.new()
+		plus.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		(party.get_meta("room") as Control).add_child(plus)
 	party.visible = PartyDock.steam_built()
 	if in_party:
 		HomeParts.pin(party, lobby.get("order", []).size(), PIP_READY, true)
@@ -520,9 +528,12 @@ func areas(tone: Variant = null, opts: Dictionary = {}) -> Dictionary:
 	## The page's two areas: the color panel for the thing on show (its field and K1 cave drawn
 	## under it in `tone`) and the working area on ink. {panel, work, panel_box, work_box}; the
 	## boxes are in each area's own coordinates. Called again in one drawing, the same two.
+	## `opts.look` names a special field (CaveBackdrop.LOOKS: the Vault's white, opal and
+	## Transcendent stones).
 	var color: Color = tone_color(tone)
+	var look: String = str(opts.get("look", ""))
 	if _split and is_instance_valid(_panel) and is_instance_valid(_work):
-		set_tone(color)
+		set_tone(color, look)
 		return {"panel": _panel, "work": _work, "panel_box": _panel_box, "work_box": _work_box}
 	_split = true
 	if is_instance_valid(_content_holder):
@@ -543,10 +554,12 @@ func areas(tone: Variant = null, opts: Dictionary = {}) -> Dictionary:
 		var rail_w: float = DeepUi.safe_left + DeepUi.pt(72)
 		var panel_w: float = DeepUi.pt(float(opts.get("panel_pt", 280.0)))
 		var gap: float = DeepUi.pt(8) if panel_w > 0.0 else 0.0
-		_panel.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+		## With offsets too: anchors alone keep the 0x0 rect it was made with, and a panel with no
+		## height draws no paper edge and takes no wipe.
+		_panel.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
 		_panel.offset_left = 0.0
 		_panel.offset_right = panel_w
-		_work.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_work.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_work.offset_left = panel_w + gap
 		_work.offset_right = -DeepUi.safe_right
 		var foot: float = maxf(DeepUi.safe_bottom, DeepUi.pt(8))
@@ -563,6 +576,15 @@ func areas(tone: Variant = null, opts: Dictionary = {}) -> Dictionary:
 				edge_panel.draw_colored_polygon(PackedVector2Array([Vector2(w - DeepUi.pt(3), 0), Vector2(w, 0), Vector2(w - DeepUi.pt(6), h), Vector2(w - DeepUi.pt(9), h)]), DeepUi.PAPER))
 	else:
 		var panel_w: float = float(opts.get("panel_width", PANEL_WIDTH))
+		## The panel widening or narrowing from the last page's (the Delvers dossier and the sockets,
+		## the owner, December 2, 2026): its edge and the working area slide, as the menu does.
+		if _slide != null and _slide.is_valid():
+			_slide.kill()
+		var from_w: float = _panel_w_last if _panel_w_last > 0.0 else panel_w
+		_panel_w_last = panel_w
+		## The cave may be laid wider than the panel (the frame's ink covers the rest): two views of
+		## one page that differ in width lay it the same, so it does not jump between them.
+		var field_w: float = maxf(panel_w, float(opts.get("field_width", panel_w)))
 		var work_x: float = PANEL_X0 + panel_w + 16.0
 		_panel.position = Vector2(PANEL_X0, 0)
 		_panel.size = Vector2(panel_w, view.y)
@@ -572,11 +594,46 @@ func areas(tone: Variant = null, opts: Dictionary = {}) -> Dictionary:
 		_work_box = Rect2(0, 86, _work.size.x, view.y - 106.0)
 		## The cave runs under the logo head and past the panel's leaning edge; the frame's ink
 		## covers what lies outside the panel.
-		cave_box = Rect2(100, 0, panel_w + 38.0, view.y)
-		field = Rect2(Vector2(PANEL_X0 - 100.0, 0), Vector2(panel_w, view.y))
+		cave_box = Rect2(100, 0, field_w + 38.0, view.y)
+		field = Rect2(Vector2(PANEL_X0 - 100.0, 0), Vector2(field_w, view.y))
 		_frame.panel_x1 = PANEL_X0 + panel_w
-	_lay_field(cave_box, field, color)
+		if not is_equal_approx(from_w, panel_w) and not _headless:
+			_slide_panel(from_w, panel_w)
+	_lay_field(cave_box, field, color, look)
 	return {"panel": _panel, "work": _work, "panel_box": _panel_box, "work_box": _work_box}
+
+## The desk panel's width as last drawn (0 after a page with no panel), and its slide.
+var _panel_w_last: float = 0.0
+var _slide: Tween = null
+
+func _slide_panel(from_w: float, to_w: float) -> void:
+	## The panel's paper edge goes from `from_w` to `to_w` on the menu's own curve and time, the
+	## working area riding beside it; the panel is clipped to the edge while it moves, so what
+	## stands in the wider panel is uncovered as the edge passes. Held weakly: a page drawn again
+	## mid-slide frees them.
+	var panel_ref: WeakRef = weakref(_panel)
+	var work_ref: WeakRef = weakref(_work)
+	var work_to: float = _work.position.x
+	var work_from: float = work_to + (from_w - to_w)
+	_panel.clip_contents = true
+	var step := func(p: float) -> void:
+		var e: float = 1.0 - pow(1.0 - clampf(p, 0.0, 1.0), 3.0)
+		var w: float = lerpf(from_w, to_w, e)
+		if is_instance_valid(_frame):
+			_frame.panel_x1 = PANEL_X0 + w
+		var panel: Control = panel_ref.get_ref() as Control
+		if panel != null:
+			panel.size.x = w
+		var work: Control = work_ref.get_ref() as Control
+		if work != null:
+			work.position.x = lerpf(work_from, work_to, e)
+	step.call(0.0)
+	_slide = create_tween()
+	_slide.tween_method(step, 0.0, 1.0, ShellRail.NARROW)
+	_slide.tween_callback(func() -> void:
+		var panel: Control = panel_ref.get_ref() as Control
+		if panel != null:
+			panel.clip_contents = false)
 
 func home_area(tone: Variant = null) -> Control:
 	## Home's own page (Descend, the desk): the whole screen right of the menu column, on a field
@@ -600,38 +657,34 @@ func home_area(tone: Variant = null) -> Control:
 	_lay_field(Rect2(110, 0, view.x - 110.0, view.y), Rect2(Vector2(350, 0), Vector2(view.x - 460.0, view.y)), tone_color(tone))
 	return page
 
-func _lay_field(cave_box: Rect2, field: Rect2, color: Color) -> void:
+func _lay_field(cave_box: Rect2, field: Rect2, color: Color, look: String = "") -> void:
 	## The cave over `cave_box` (screen), its sheets laid on `field` (the cave's own coordinates).
-	## The same place drawn again in another color re-inks it with the wipe.
+	## The same place drawn again in another color (or look) re-inks the cave: a band carries the
+	## old one off behind the page, whose words and cards stay put (owner, December 2, 2026: the
+	## wipe used to sweep the whole panel, the stone's details with it).
 	var last: Variant = _tone_drawn.get(tab, null)
-	var reink: bool = last is Color and not (last as Color).is_equal_approx(color) and not _fresh and not _headless
+	var changed: bool = last is Color and (not (last as Color).is_equal_approx(color) or str(_look_drawn.get(tab, "")) != look)
+	var reink: bool = changed and not _fresh and not _headless
 	_tone_drawn[tab] = color
+	_look_drawn[tab] = look
 	_tone_now = color
+	_look_now = look
 	_cave.visible = true
 	_cave.position = cave_box.position
 	_cave.size = cave_box.size
-	_cave.call("carve", field, color, reink)
-	if reink:
-		_wipe(color)
+	_cave.call("carve", field, color, reink, look)
 
-func _wipe(color: Color) -> void:
-	## The kit's flat sweep of the new color across the panel (DeepUi.wipe, once the kit has it).
-	var over: Control = _panel if is_instance_valid(_panel) else null
-	if over == null:
-		return
-	var kit: Script = load("res://view/ui_kit.gd")
-	if kit.get_script_method_list().any(func(m: Dictionary) -> bool: return str(m.get("name", "")) == "wipe"):
-		kit.call("wipe", over, CaveBackdrop.family_of(color).get("hi", color), 0.5)
-
-func set_tone(tone: Variant) -> void:
-	## The panel's field re-inked to `tone` (with the wipe) without drawing the page again.
+func set_tone(tone: Variant, look: String = "") -> void:
+	## The panel's field re-inked to `tone` (and `look`, a special field: CaveBackdrop.LOOKS)
+	## without drawing the page again, the cave alone carried off behind the page.
 	var color: Color = tone_color(tone)
-	if not _cave.visible or color.is_equal_approx(_tone_now):
+	if not _cave.visible or (color.is_equal_approx(_tone_now) and look == _look_now):
 		return
 	_tone_drawn[tab] = color
+	_look_drawn[tab] = look
 	_tone_now = color
-	_cave.call("carve", _cave.get("vis"), color, not _headless)
-	_wipe(color)
+	_look_now = look
+	_cave.call("carve", _cave.get("vis"), color, not _headless, look)
 
 func tone() -> Color:
 	## The field color now on show.
@@ -937,6 +990,8 @@ func _render() -> void:
 			"bestiary": BestiaryPage.build(self, content)
 			"profile": ProfilePage.build(self, content)
 	## A page that asked for no field (and not Home, which lays its own) stands on bare ink.
+	if not _split:
+		_panel_w_last = 0.0
 	if not _split and not _home_field:
 		_cave.visible = false
 		if _frame != null:
@@ -1092,18 +1147,30 @@ func _draw_bar() -> void:
 	if from == null or _headless or bool(from) == wide:
 		_frame.t = target
 		return
-	_frame.t = 1.0 - target
-	var tween := _frame.create_tween()
-	tween.tween_property(_frame, "t", target, ShellRail.NARROW)
-	## The logo shrinks into the rail's head (or grows out of it), and the places slide out of the ink.
-	var logo: Control = _bar.get_node_or_null("Logo")
-	if logo != null:
+	## The logo shrinks into the rail's head (or grows out of it) on the ink's own curve, step for
+	## step with it: on a curve of its own it outgrew the column and stood over the page beside it
+	## (the owner, December 2, 2026). The places, then the foot's keys, slide out of the ink after:
+	## the keys stood at once over a column still narrow.
+	## (Held weakly: the bar may be drawn again mid-change, and a freed capture is an error.)
+	var logo_ref: WeakRef = weakref(_bar.get_node_or_null("Logo"))
+	var ratio: float = float(ShellRail.LOGO_RAIL) / float(ShellRail.LOGO_WIDE)
+	var lay_logo := func() -> void:
+		var logo: Control = logo_ref.get_ref() as Control
+		if logo == null or not is_instance_valid(_frame):
+			return
+		var e: float = _frame.eased()
 		logo.pivot_offset = Vector2.ZERO
-		logo.scale = Vector2.ONE * (1.9 if not wide else 0.52)
-		logo.create_tween().tween_property(logo, "scale", Vector2.ONE, ShellRail.NARROW).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		logo.scale = Vector2.ONE * (lerpf(1.0, ratio, e) if wide else lerpf(1.0 / ratio, 1.0, e))
+		logo.position = ShellRail.LOGO_WIDE_AT.lerp(ShellRail.LOGO_RAIL_AT, e)
+	_frame.t = 1.0 - target
+	lay_logo.call()
+	var tween := _frame.create_tween()
+	tween.tween_method(func(v: float) -> void:
+		_frame.t = v
+		lay_logo.call(), 1.0 - target, target, ShellRail.NARROW)
 	var index: int = 0
 	for child in _bar.get_children():
-		if str(child.name).begins_with("Tab_") and child is Control:
+		if (str(child.name).begins_with("Tab_") or str(child.name) in ["PlayerName", "Gear", "StatusSpot"]) and child is Control:
 			var item: Control = child
 			var rest_at: Vector2 = item.position
 			item.position = rest_at - Vector2(24 if not wide else 40, 0)
@@ -1267,7 +1334,7 @@ func _step_back() -> bool:
 		_render()
 		return true
 	## The rail's Birthstone swap, or an unlock waiting on its second press, is put away first.
-	if tab == "delvers" and (_birth_swap or not _birth_sure.is_empty()):
+	if (tab == "delvers" and (_birth_swap or not _birth_sure.is_empty())) or (tab == "descend" and _birth_swap):
 		_birth_swap = false
 		_birth_sure = ""
 		_render()
@@ -1723,11 +1790,12 @@ func wear_birthstone(character_key: String, key: String) -> void:
 	DeepAudio.play("dice_lock", {"volume": 0.7})
 	profile_changed.emit()
 
-func socket_strip(parent: Node, character_key: String, loadout: Dictionary, edge: float, labelled: bool = false, on_click: Callable = Callable(), barred: Array = [], barred_tip: String = "") -> void:
+func socket_strip(parent: Node, character_key: String, loadout: Dictionary, edge: float, labelled: bool = false, on_click: Callable = Callable(), barred: Array = [], barred_tip: String = "", swap: bool = false) -> void:
 	## A delver's sockets at a glance: the stones their loadout sets, a lock on each socket
 	## not yet bought, and the Birthstone at the end. With `on_click`, each socket is a button
 	## that is handed its index. A socket in `barred` keeps its stone home (Narrow Shaft): the
-	## stone is dimmed under a red cross, and `barred_tip` says why.
+	## stone is dimmed under a red cross, and `barred_tip` says why. With `swap`, a press on the
+	## Birthstone hangs the delver's three under it to put on another (HomeParts.swap_tile).
 	var sockets: Array = DeepContent.character(character_key).get("sockets", [])
 	for index in range(sockets.size()):
 		var socket_color: String = str(sockets[index])
@@ -1759,7 +1827,10 @@ func socket_strip(parent: Node, character_key: String, loadout: Dictionary, edge
 	if labelled:
 		birth_holder = DeepUi.vbox(parent, 3)
 		(birth_holder as VBoxContainer).alignment = BoxContainer.ALIGNMENT_CENTER
-	kit_socket(birth_holder, "BIRTHSTONE", birthstone, edge)
+	var birth_slot: Control = kit_socket(birth_holder, "BIRTHSTONE", birthstone, edge)
+	if swap:
+		HomeParts.swap_tile(self, birth_slot, character_key)
+		DeepUi.juice(birth_slot, 1.08)
 	if labelled:
 		DeepUi.label(birth_holder, "Birthstone", 11, HomeParts.birth_name_tone(birthstone), HORIZONTAL_ALIGNMENT_CENTER)
 

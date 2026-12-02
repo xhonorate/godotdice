@@ -1133,7 +1133,8 @@ func _press(control: Node) -> void:
 func _vault_tile(home: Control, caption: String) -> Control:
 	## The loadout's vault tile whose caption is this.
 	var tray: Control = home._targets[home._targets.size() - 1].node
-	var flow: Node = _find_class(tray, "HFlowContainer")
+	## (A grid of fixed columns since December 2, 2026; it flowed before.)
+	var flow: Node = _find_class(tray, "GridContainer")
 	if flow == null:
 		return null
 	for tile in flow.get_children():

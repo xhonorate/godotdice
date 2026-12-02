@@ -33,6 +33,8 @@ const NAME_MOST: int = 172
 const STRIP_AT := Vector2(912, 250)
 const STATS := Rect2(892, 316, 640, 60)
 const CARD := Rect2(904, 394, 672, 482)
+## A head row on the expedition's card, as tall as the pill it may carry.
+const HEAD_TALL: float = 27.0
 
 static func build(home: Control, content: VBoxContainer) -> void:
 	_to_the_quarry(home)
@@ -290,7 +292,7 @@ static func _ways(home: Control, page: Control, who: String, stone: Dictionary) 
 	worn.add_theme_font_override("font", DeepUi.display_font())
 	DeepUi.name_look(worn, 20, Color(0, 0, 0, 0))
 	worn.mouse_filter = Control.MOUSE_FILTER_PASS
-	worn.tooltip_text = "%s wears %s. Change it on their page (Delvers)." % [str(character.get("name", who)), str(stone.get("name", ""))]
+	worn.tooltip_text = "%s wears %s. %s" % [str(character.get("name", who)), str(stone.get("name", "")), DeepUi.phone_words("Click the Birthstone at the end of their sockets to change it.")]
 	var words := HomeParts.stone_words(box, str(stone.get("text", "")), stone, 14, DeepUi.MUTED, rect.size.x - 52.0)
 	words.name = "WornWords"
 	## As tall as what it says: the field shows under it.
@@ -520,7 +522,9 @@ static func _carried(home: Control, page: Control, who: String, stone: Dictionar
 		_bar_rule(row)
 		var rail := DeepUi.hbox(row, 4)
 		rail.name = "Sockets"
-		home.socket_strip(rail, who, loadout, 38.0, false, func(index: int) -> void: home.edit_loadout(who, index), barred(home, who), barred_tip(home))
+		## The Birthstone at the strip's end changes the one worn, here (the owner's request,
+		## December 2, 2026): a press hangs their three under it.
+		home.socket_strip(rail, who, loadout, 38.0, false, func(index: int) -> void: home.edit_loadout(who, index), barred(home, who), barred_tip(home), true)
 	else:
 		var seat: int = maxi(0, home.lobby.get("order", []).find(home.local_id))
 		var stones: Array = DeepEconomy.daily_rail(plan, who, seat)
@@ -551,6 +555,9 @@ static func _mine_card(home: Control, box: VBoxContainer) -> void:
 	var records: Dictionary = DeepProfile.mine_records(home.profile, tier)
 	var head := DeepUi.section(box, "", "Every run", DeepUi.ACCENT, 13)
 	head.name = "EveryRun"
+	## As tall with the Hazard pill as without it: turning a tier on or off moved everything
+	## under it (the owner, December 2, 2026).
+	head.custom_minimum_size.y = HEAD_TALL
 	if tier > 0:
 		var hz := DeepUi.pill(head, "skull", "Hazard %d" % tier, Color("ff7a6b"), 13, MineMap.hazard_list(tier))
 		hz.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -558,12 +565,13 @@ static func _mine_card(home: Control, box: VBoxContainer) -> void:
 	DeepUi.gap(box, 2).name = "RouteGap"
 	route_row(box, records)
 	DeepUi.gap(box, 2).name = "RunGap"
-	var told := DeepUi.wrap(box, "After each boss you choose the next mine or ride up. The gems of the mines you take are the ones you find.", 15, Color("cfd2da"))
+	var told := DeepUi.wrap(box, "After each boss, choose the next mine or ride up: its gems are the ones you find.", 14, Color("cfd2da"))
 	told.name = "RunWords"
 	told.custom_minimum_size.x = CARD.size.x - 48.0
-	DeepUi.gap(box, 6).name = "BeatenGap"
+	DeepUi.gap(box, 1).name = "BeatenGap"
 	var beaten_head := DeepUi.section(box, "", "Mines beaten", DeepUi.ACCENT, 13)
 	beaten_head.name = "MinesBeaten"
+	beaten_head.custom_minimum_size.y = HEAD_TALL
 	var best: String = best_run_words(home.profile)
 	if not best.is_empty():
 		var pill := DeepUi.pill(beaten_head, "crown", "Best: " + best, DeepUi.ACCENT_HI, 13, "Your deepest run: the mines it went through and how far it got.")
@@ -1296,6 +1304,12 @@ static func _go(home: Control, box: VBoxContainer) -> void:
 			_warn(box, "coin", "You can't pay the %d gold fare to %s. The host needs to pick a mine you can afford." % [cost, DeepContent.mine_name(home.chosen_mine())], Color("ffb04a"), "")
 		elif home.status != "joined":
 			DeepUi.stat(box, "hourglass", "Connecting to the host…", DeepUi.MUTED, 13)
+		## What they pay for, over the way down, as the host's is.
+		var guest_foot := DeepUi.hbox(box, 8)
+		guest_foot.name = "Foot"
+		_insurance_toggle(home, guest_foot, insured)
+		DeepUi.spacer(guest_foot)
+		DeepUi.label(guest_foot, "The host picks the mine and the seed.", 13, DeepUi.DIM).size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		## A guest's one green action is their word that they are ready.
 		var ready := _main(box, "check", "Unready" if bool(me.get("ready", false)) else "Ready as %s" % who,
 			func() -> void: home.member_changed.emit({"ready": not bool(me.get("ready", false))}))
@@ -1305,11 +1319,6 @@ static func _go(home: Control, box: VBoxContainer) -> void:
 		_fit_main(ready)
 		ready.tooltip_text = "Tell the host you are ready to go down. The host sets out when everyone is." if not bool(me.get("ready", false)) else "Not ready after all."
 		ready.disabled = home.status != "joined"
-		var guest_foot := DeepUi.hbox(box, 8)
-		guest_foot.name = "Foot"
-		_insurance_toggle(home, guest_foot, insured)
-		DeepUi.spacer(guest_foot)
-		DeepUi.label(guest_foot, "The host picks the mine and the seed.", 13, DeepUi.DIM).size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		return
 	if short.size() == 1 and str(short[0]) == home.local_id and insured and purse >= DeepEconomy.fare(home.chosen_mine()):
 		_wrap_stat(DeepUi.stat(box, "coin", "Your %d gold can't cover the insurance: turn it off to go down." % purse, DeepUi.BAD, 13))
@@ -1322,21 +1331,18 @@ static func _go(home: Control, box: VBoxContainer) -> void:
 			DeepContent.mine_name(home.chosen_mine()), tier], Color("ffb04a"), " and ".join(names), _faces(lobby, _hazard_blocked(home)))
 	elif not home.can_start:
 		DeepUi.stat(box, "hourglass", "Waiting for everyone to be ready.", DeepUi.MUTED, 13)
-	## The one green action: it names the delver (and the tier), and carries the fare.
-	var go := _main(box, "descend", "Descend as %s" % who, func() -> void:
-		home.depart_requested.emit(home.seed_value()))
-	if cost > 0:
-		_price_main(go, cost, 36)
-	_fit_main(go)
-	go.name = "Descend"
-	go.tooltip_text = (("Taken from your purse at the shaft head: the fare%s." % (" and the insurance" if insured else "")) if cost > 0 else "The Quarry costs nothing to go down.") + " (Enter)"
-	DeepUi.voice(go, "depart")
-	go.disabled = not home.can_start or bool(lobby.get("started", false))
+	## What the run is set out with, on one row over the way down (the owner, December 2, 2026:
+	## under the green button they read as an afterthought): the insurance at the left, the seed
+	## at the right.
 	var seed_row := DeepUi.hbox(box, 8)
 	seed_row.name = "Foot"
 	_insurance_toggle(home, seed_row, insured)
-	DeepUi.gap(seed_row, 4)
-	DeepUi.label(seed_row, "Seed", 14, DeepUi.PAPER).add_theme_font_override("font", DeepUi.bold_font())
+	DeepUi.spacer(seed_row)
+	var seed_word := DeepUi.label(seed_row, "Seed", 14, DeepUi.PAPER)
+	seed_word.add_theme_font_override("font", DeepUi.bold_font())
+	seed_word.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	seed_word.tooltip_text = "Go down a seed of your own: the same mines, rooms and stones for anyone who goes down it. Leave it blank for a new one."
+	seed_word.mouse_filter = Control.MOUSE_FILTER_PASS
 	## Kept across the Daily dig's page, which has no field (`typed_seed`, November 20, 2026).
 	var typed: String = home.typed_seed()
 	## A seed sent from a past run (K5) is typed in for the player.
@@ -1348,10 +1354,20 @@ static func _go(home: Control, box: VBoxContainer) -> void:
 	home._seed.max_length = 32
 	home._seed.placeholder_text = "blank for a new one"
 	home._seed.text = typed
-	home._seed.custom_minimum_size = Vector2(120, 0)
-	home._seed.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	home._seed.custom_minimum_size = Vector2(220, 0)
+	home._seed.tooltip_text = seed_word.tooltip_text
 	seed_row.add_child(home._seed)
 	home.keep_seed(home._seed)
+	## The one green action, at the card's foot: it names the delver (and the tier), and carries the fare.
+	var go := _main(box, "descend", "Descend as %s" % who, func() -> void:
+		home.depart_requested.emit(home.seed_value()))
+	if cost > 0:
+		_price_main(go, cost, 36)
+	_fit_main(go)
+	go.name = "Descend"
+	go.tooltip_text = (("Taken from your purse at the shaft head: the fare%s." % (" and the insurance" if insured else "")) if cost > 0 else "The Quarry costs nothing to go down.") + " (Enter)"
+	DeepUi.voice(go, "depart")
+	go.disabled = not home.can_start or bool(lobby.get("started", false))
 
 static func _empty_rail(home: Control, box: VBoxContainer) -> void:
 	## Every socket the delver has open is empty: their rail would do nothing down there.

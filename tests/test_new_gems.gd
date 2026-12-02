@@ -108,7 +108,7 @@ func blue() -> void:
 	var first: int = int(f.player.block)
 	fire(f, "HARDENING", [1, 2, 3, 4, 5])
 	fire(f, "HARDENING", [1, 2, 3, 4, 5])
-	check(first == 3 and int(f.player.block) == 3 + 3 + 4, "Hardening: 3 Block, then a point more for every two fires (every fire before November 17, 2026)")
+	check(first == 3 and int(f.player.block) == 3 + 4 + 5, "Hardening: 3 Block, then a point more for every fire (every second fire November 17 to December 2, 2026)")
 	check(int(f.player.run_counts.get("gem0", 0)) == 3, "its fires are counted on the unit for the run")
 
 	f = setup()
@@ -226,7 +226,7 @@ func red() -> void:
 	fire(f, "HONE", [1, 2, 3, 4, 5])
 	fire(f, "HONE", [1, 2, 3, 4, 5])
 	fire(f, "HONE", [1, 2, 3, 4, 5])
-	check(int(f.foe.hp) == 1000 - 4 - 4 - 5, "Hone: 4, then a point more for every two fires (every fire before November 17, 2026)")
+	check(int(f.foe.hp) == 1000 - 4 - 5 - 6, "Hone: 4, then a point more for every fire (every second fire November 17 to December 2, 2026)")
 
 	f = setup()
 	var flurry: Dictionary = fire(f, "FLURRY", [5, 5, 1, 2, 3])

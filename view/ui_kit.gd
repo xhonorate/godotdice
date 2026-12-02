@@ -110,7 +110,7 @@ const KEYWORD_HINTS: Dictionary = {
  "permanent": "Lasts for the current run, including later fights. Does not alter your stored collection.",
  "stun": "Skips the next action per stack. Enemies break out after three consecutive missed actions and resist Stun through the following turn.",
  ## The variant Birthstones' own words (November 2026).
- "troph": "Renown takes a Trophy for every creature its Lance kills. Kept for the rest of the run; each one adds 1 damage to every Lance.",
+ "troph": "Renown takes a Trophy for every creature its Lance kills. Kept for the rest of the run; each one adds 2 damage to every Lance.",
  "prize": "One-Armed Bandit, by the number matched: 1s heal 8× Resonance, 2s give 8× Resonance Block, 3s poison for 8× Resonance, 4s pay 8× Resonance pyrite, 5s deal 16× Resonance, 7s deal 32× Resonance. Any other number deals Resonance times its points over 3.",
  "happy face": "A die showing its crown, its own top face. Sleight turns it into a Sad Face.",
  "sad face": "A die showing 1. Sleight turns it into a Happy Face.",
@@ -4245,27 +4245,101 @@ static func slam(control: Control, delay: float = 0.0, from: float = -70.0, seco
 			(control.get_parent() as Container).queue_sort())
 
 class Wipe extends Control:
+	## A band of `tone` crossing left to right. With `old` (the picture that stood here the frame
+	## before), the old picture holds right of the band and the new one shows behind it.
+	const BAND: float = 14.0
+	const LEAN: float = 0.05
 	var tone: Color = Color.WHITE
 	var progress: float = 0.0
+	var old: Texture2D = null
+	## Shapes (this control's coordinates) the band keeps off: what is drawn over the page there.
+	var cover: Array = []
 	func _draw() -> void:
-		## 0 to 0.45: a flat sweep grows from the left to the whole; then its left edge runs off right.
-		var lead: float = minf(1.0, progress / 0.45)
-		var tail: float = 0.0 if progress < 0.45 else (progress - 0.45) / 0.55
-		draw_rect(Rect2(size.x * tail, 0, size.x * (lead - tail), size.y), tone)
+		if old == null:
+			## 0 to 0.45: a flat sweep grows from the left to the whole; then its left edge runs off right.
+			var lead: float = minf(1.0, progress / 0.45)
+			var tail: float = 0.0 if progress < 0.45 else (progress - 0.45) / 0.55
+			draw_rect(Rect2(size.x * tail, 0, size.x * (lead - tail), size.y), tone)
+			return
+		## The edge leans as the menu column does (top ahead of the foot); it starts with all of the
+		## old in view and ends with the band past the right side.
+		var w: float = size.x
+		var h: float = size.y
+		var lean: float = h * LEAN
+		var edge: float = progress * (w + lean + BAND)
+		var old_side := PackedVector2Array([Vector2(edge, 0), Vector2(w + lean, 0), Vector2(w + lean, h), Vector2(edge - lean, h)])
+		var uvs := PackedVector2Array()
+		for point in old_side:
+			uvs.append(Vector2(point.x / maxf(w, 1.0), point.y / maxf(h, 1.0)))
+		if edge - lean < w:
+			draw_colored_polygon(old_side, Color.WHITE, uvs, old)
+		var pieces: Array = [PackedVector2Array([Vector2(edge - BAND, 0), Vector2(edge, 0), Vector2(edge - lean, h), Vector2(edge - lean - BAND, h)])]
+		for shape in cover:
+			var left: Array = []
+			for piece in pieces:
+				## The cover all reaches a screen edge, so cutting it from the band leaves no holes.
+				left.append_array(Geometry2D.clip_polygons(piece, shape))
+			pieces = left
+		for piece in pieces:
+			## Cutting leaves slivers with no area along shared edges; they cannot be drawn.
+			if (piece as PackedVector2Array).size() >= 3 and not Geometry2D.triangulate_polygon(piece).is_empty():
+				draw_colored_polygon(piece, tone)
 
-static func wipe(over: Control, tone: Color, seconds: float = 0.5) -> void:
-	## A flat sweep of `tone` across `over`, left to right and gone: a field re-inking to a new color.
-	if headless() or over == null or not over.is_inside_tree():
-		return
+static func wipe(over: Control, tone: Color, seconds: float = 0.5, host: Control = null, cover: Array = []) -> bool:
+	## A band of `tone` across `over`, left to right and gone: a field re-inking to a new color. What
+	## `over` showed the frame before (the viewport still holds it until this frame is drawn) stays
+	## right of the band, so the old page gives way to the new one under it rather than the new one
+	## showing at once. True when it caught that old picture; false when it fell back to a flat sweep.
+	## With `host` (a layer holding `over`), the wipe is drawn last in that layer rather than over the
+	## whole screen, so whatever lies above the layer (the menu, the logo) stays over the band. The
+	## band also keeps off `cover` (polygons in canvas coordinates): ink drawn under the page that
+	## should still read as lying over it (the menu's column, the logo's head).
+	if headless() or over == null or not over.is_inside_tree() or over.size.x < 1.0 or over.size.y < 1.0:
+		return false
+	var holder: Control = host if host != null and host.is_inside_tree() else over
+	for child in holder.get_children():
+		if child is Wipe:
+			## One still running is in the picture caught below; the new one carries on from it.
+			child.queue_free()
 	var sweep := Wipe.new()
 	sweep.tone = tone
 	sweep.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	sweep.top_level = true
-	over.add_child(sweep)
-	sweep.global_position = over.global_position
-	sweep.size = over.size
+	sweep.top_level = holder == over
+	sweep.clip_contents = true
+	var local := Rect2(Vector2.ZERO, over.size)
+	var shot: Dictionary = _wipe_shot(over)
+	if not shot.is_empty():
+		sweep.old = shot.texture
+		local = shot.local
+	holder.add_child(sweep)
+	sweep.global_position = over.global_position + local.position
+	sweep.size = local.size
+	var to_local: Transform2D = sweep.get_global_transform().affine_inverse()
+	for shape in cover:
+		sweep.cover.append(to_local * (shape as PackedVector2Array))
 	var tween := sweep.create_tween()
 	tween.tween_method(func(t: float) -> void:
+		if holder != over and sweep.get_index() != holder.get_child_count() - 1:
+			## Kept last in its layer: the page goes on adding parts under it.
+			holder.move_child(sweep, -1)
 		sweep.progress = t
 		sweep.queue_redraw(), 0.0, 1.0, seconds).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 	tween.tween_callback(sweep.queue_free)
+	return sweep.old != null
+
+static func _wipe_shot(over: Control) -> Dictionary:
+	## The last drawn frame's pixels under `over`, cut to what is on screen: {texture, local} with
+	## `local` the part of `over` (its own coordinates) the picture covers. Empty when there is none.
+	var port: Viewport = over.get_viewport()
+	if port == null or port.get_texture() == null:
+		return {}
+	var frame: Image = port.get_texture().get_image()
+	if frame == null or frame.is_empty():
+		return {}
+	var to_screen: Transform2D = port.get_final_transform() * over.get_global_transform_with_canvas()
+	var on_screen: Rect2 = to_screen * Rect2(Vector2.ZERO, over.size)
+	var pixels := Rect2i(on_screen.position.round(), on_screen.size.round()).intersection(Rect2i(Vector2i.ZERO, frame.get_size()))
+	if pixels.size.x < 2 or pixels.size.y < 2:
+		return {}
+	var cut: Image = frame.get_region(pixels)
+	return {"texture": ImageTexture.create_from_image(cut), "local": to_screen.affine_inverse() * Rect2(pixels)}

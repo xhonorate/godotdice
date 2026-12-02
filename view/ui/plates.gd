@@ -7,6 +7,7 @@ extends RefCounted
 const DiceIcons = preload("res://view/dice/dice_icons.gd")
 const Thumbs = preload("res://view/gems/thumbs.gd")
 const Tips = preload("res://view/ui/tips.gd")
+const CutMarks = preload("res://view/gems/cut_marks.gd")
 
 const WIDTH: float = 330.0
 const FOOTER: String = "Right-click · everything"
@@ -104,13 +105,17 @@ static func gem(stone: Dictionary, context: Dictionary, hand: Array, entry: Dict
 	said.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	DeepUi.effect_text(said, str(described.get("words", "")), 12, DeepUi.PAPER)
 	DeepUi.rule(box, DeepUi.LEDGER_LINE).custom_minimum_size = Vector2(0, 2)
-	DeepUi.effect_text(box, DeepStone.text(stone, context), 13, DeepUi.PAPER)
+	## Cut's raised numbers in its gold, as on the gem sheet (A1, December 2, 2026); a gem that
+	## hits several times says so under its text (C2).
+	CutMarks.effect_text(box, stone, context, 13, DeepUi.PAPER)
+	if CutMarks.multi_hit(stone, context):
+		DeepUi.stat(box, "hit", CutMarks.hit_short(stone), CutMarks.HIT_TONE, 11)
 	if bool(eff.flawless) and skill.get("flawless", null) is Dictionary:
 		var flawless := DeepUi.hbox(box, 6)
 		DeepUi.icon(flawless, "star", 13, DeepUi.tier_color("PEERLESS"))
 		var flawless_said := DeepUi.vbox(flawless, 0)
 		flawless_said.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		DeepUi.effect_text(flawless_said, "Flawless: " + DeepStone.flawless_text(stone, context), 12, DeepUi.tier_color("PEERLESS"))
+		CutMarks.effect_text(flawless_said, stone, context, 12, DeepUi.tier_color("PEERLESS"), "Flawless: ", true)
 	## A growth gem's card says what it does for its count; the count itself is said here.
 	var fired: int = int(context.get("run_fires", 0))
 	if fired > 0 and is_growth(stone):
@@ -440,14 +445,14 @@ static func birth_tally(unit: Dictionary) -> int:
 	return 0
 
 static func birth_count(unit: Dictionary) -> String:
-	## What the stone has come to this run: "Trophies 14 · Lance deals Resonance + 14", or
+	## What the stone has come to this run: "Trophies 14 · Lance deals Resonance + 28", or
 	## "Grown +9 max health this run". "" for a stone that keeps no count.
 	var kept: int = birth_tally(unit)
 	var blow: String = trophy_blow(unit)
 	if not blow.is_empty():
 		if kept <= 0:
 			return "No Trophies yet · a kill with %s takes one" % blow
-		return "Trophies %s · %s deals Resonance + %s" % [DeepUi.number(kept), blow, DeepUi.number(kept)]
+		return "Trophies %s · %s deals Resonance + %s" % [DeepUi.number(kept), blow, DeepUi.number(kept * 2)]
 	var grows: String = growth_tier(unit)
 	if not grows.is_empty():
 		if kept <= 0:

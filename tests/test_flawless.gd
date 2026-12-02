@@ -138,7 +138,7 @@ func attacks() -> void:
 	check(notes(hone, "kill") == 1, "a Flawless Hone's kill is noted")
 	check(int(f.player.run_counts.get("gem0:kills", 0)) == 1, "and counted for the run")
 	var after: Dictionary = fire(f, "HONE", [1, 2, 3, 4, 5], true, 4)
-	check(total_of(after, "damage") == int(float(4 + 0 + 3) * 1.5), "4, one fire (it grows on every second), one kill's 3: %d" % total_of(after, "damage"))
+	check(total_of(after, "damage") == int(float(4 + 1 + 3) * 1.5), "4, one fire's 1, one kill's 3: %d" % total_of(after, "damage"))
 	## Spall throws its two lowest again, so what comes after reads new dice.
 	f = setup()
 	var spall: Dictionary = fire(f, "SPALL", [1, 2, 3, 4, 5])

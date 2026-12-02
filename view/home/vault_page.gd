@@ -61,7 +61,7 @@ static func build(home: Control, content: VBoxContainer) -> void:
 		Homecoming.bench(home, content, false)
 		return
 	settle_pick(home)
-	var areas: Dictionary = home.areas(pick_tone(home))
+	var areas: Dictionary = home.areas(pick_tone(home), {"look": pick_look(home)})
 	var panel: Control = areas.panel
 	var work: Control = areas.work
 	var work_box: Rect2 = areas.work_box
@@ -131,6 +131,21 @@ static func pick_tone(home: Control) -> Variant:
 		return DeepStone.color(held)
 	var color: String = str(DeepContent.skill(key).get("color", ""))
 	return color if not color.is_empty() else null
+
+static func pick_look(home: Control) -> String:
+	## The panel's special field (CaveBackdrop.LOOKS; owner, December 2, 2026): a Transcendent
+	## stands on its own night, an opal on play of color, a white stone on glass.
+	var key: String = home._vault_pick
+	if key.is_empty():
+		return ""
+	var held: Dictionary = DeepProfile.owned(home.profile, key)
+	var skill: Dictionary = DeepStone.skill_of(held) if not held.is_empty() else DeepContent.skill(key)
+	if str(skill.get("rarity", "")) == DeepContent.TRANSCENDENT:
+		return "transcendent"
+	match str(pick_tone(home)):
+		DeepContent.OPAL: return "opal"
+		"WHITE": return "diamond"
+	return ""
 
 static func _family(home: Control) -> Dictionary:
 	var tone: Variant = pick_tone(home)
@@ -521,7 +536,7 @@ static func _lamp(home: Control, holder: Control) -> void:
 	## never found, or an empty vault.
 	var shown: Dictionary = DeepProfile.owned(home.profile, home._vault_pick)
 	var tone: Variant = pick_tone(home)
-	home.set_tone(tone)
+	home.set_tone(tone, pick_look(home))
 	if shown.is_empty() and home.profile.get("seen", []).has(home._vault_pick):
 		_reference(home, holder, home._vault_pick)
 		return

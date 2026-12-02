@@ -32,7 +32,7 @@ static func build(home: Control, content: VBoxContainer) -> void:
 		Homecoming.bench(home, content, false)
 		return
 	VaultPage.settle_pick(home)
-	var areas: Dictionary = home.areas(VaultPage.pick_tone(home), {"panel_pt": PANEL_PT})
+	var areas: Dictionary = home.areas(VaultPage.pick_tone(home), {"panel_pt": PANEL_PT, "look": VaultPage.pick_look(home)})
 	var panel: Control = areas.panel
 	var work: Control = areas.work
 	var box: Rect2 = areas.work_box
@@ -167,7 +167,7 @@ static func _card(home: Control, holder: Control) -> void:
 	## The stone picked on the panel: its name, the jeweller's words, its card (scrolling when it
 	## is long), and Socket it, Wheel, Oven and the star at the foot.
 	var shown: Dictionary = DeepProfile.owned(home.profile, home._vault_pick)
-	home.set_tone(VaultPage.pick_tone(home))
+	home.set_tone(VaultPage.pick_tone(home), VaultPage.pick_look(home))
 	var box: Rect2 = home._panel_box
 	var room: float = box.size.x
 	var column := DeepUi.vbox(holder, int(DeepUi.pt(4)))

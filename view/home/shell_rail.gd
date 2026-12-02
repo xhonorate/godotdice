@@ -3,7 +3,7 @@ extends RefCounted
 ##
 ## On Home (Descend) it is a wide ink column: the cut logo on one line, the five places as big
 ## rows (Descend lit as a gold slab; the rest in their place's color, each with its status line
-## and badge), Player and the gear at its foot with the version. Choosing any other place narrows
+## and badge), Player and Menu at its foot. Choosing any other place narrows
 ## it to a rail 120 px wide in half a second: the logo head across the top, the places as marks
 ## over small names (the current one a slab of its color), a status spot, Player and the gear at
 ## the foot. Going back to Descend widens it again. The places keep one order and one spot.
@@ -21,6 +21,13 @@ const RAIL: float = 120.0
 const HEAD := Vector2(300, 92)
 ## How long the column takes to narrow to the rail, and to widen back.
 const NARROW: float = 0.52
+## The cut logo's size and spot on the column and on the rail's head.
+const LOGO_WIDE: int = 118
+const LOGO_RAIL: int = 62
+const LOGO_WIDE_AT := Vector2(28, 22)
+const LOGO_RAIL_AT := Vector2(20, 12)
+## The foot's keys stand this far over the bottom edge, on both (the owner, December 2, 2026).
+const FOOT_Y: float = 832.0
 
 class Badges:
 	## The places' marks, drawn the same on the column and the rail.
@@ -47,9 +54,9 @@ static func build(home: Control, bar: Control, wide: bool, coming_home: bool) ->
 	## The menu as the workshop stands: the wide column on Home, the rail anywhere else. Coming
 	## home the rail's places wait (dimmed, deaf) and its status spot says where the run came back from.
 	var tabs: Array = home.TABS
-	var logo: Control = DeepUi.cut_title(bar, "DEEP CUT", 118 if wide else 62)
+	var logo: Control = DeepUi.cut_title(bar, "DEEP CUT", LOGO_WIDE if wide else LOGO_RAIL)
 	logo.name = "Logo"
-	logo.position = Vector2(28, 22) if wide else Vector2(20, 12)
+	logo.position = LOGO_WIDE_AT if wide else LOGO_RAIL_AT
 	var status_spot: Label = null
 	if not wide:
 		status_spot = DeepUi.label(bar, "", 13, DeepUi.MUTED)
@@ -145,8 +152,8 @@ static func _foot(home: Control, bar: Control, wide: bool) -> void:
 		chip.add_theme_stylebox_override(look, box)
 	for look in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
 		chip.add_theme_color_override(look, DeepUi.INK if open else DeepUi.PAPER)
-	chip.size = Vector2(150 if wide else 104, 48)
-	chip.position = Vector2(24, 796) if wide else Vector2(8, 760)
+	chip.size = Vector2(WIDE_KEY if wide else 104.0, 48)
+	chip.position = Vector2(WIDE_FOOT_LEFT, FOOT_Y) if wide else Vector2(8, FOOT_Y - 56.0)
 	chip.pressed.connect(func() -> void:
 		DeepAudio.play("ui_tab")
 		home.open("profile"))
@@ -157,29 +164,44 @@ static func _foot(home: Control, bar: Control, wide: bool) -> void:
 	chip.add_child(face)
 	if int(home.profile.get("records", {}).get("best", {}).get("score", -1)) > int(home.profile.get("best_seen", -1)) and not home.profile.get("records", {}).get("best", {}).is_empty():
 		HomeParts.pin(chip, 0, home.PIP_NEW, true)
+	## The way into the game's menu (the owner, December 2, 2026: the gear read as Settings): three
+	## leaning bars and the word, as wide as Player on the narrow rail, beside it on the wide one.
 	var gear := Button.new()
 	gear.name = "Gear"
+	gear.text = "Menu"
 	gear.tooltip_text = "Menu: settings, how to play, quit (Esc)"
 	gear.focus_mode = Control.FOCUS_ALL
 	gear.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	gear.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	DeepUi.set_text_size(gear, 16 if wide else 14)
+	gear.add_theme_font_override("font", DeepUi.bold_font())
+	var mark_px: float = 22.0
 	for look in ["normal", "hover", "pressed", "focus"]:
 		var box: StyleBoxFlat = chip_style(DeepUi.LINE if look in ["hover", "pressed"] else DeepUi.SLATE)
+		box.content_margin_left = 14.0 + mark_px + 8.0
+		box.content_margin_right = 14.0
 		if look == "focus":
 			box = DeepUi.focus_ring(0, 3.0)
 		gear.add_theme_stylebox_override(look, box)
-	gear.size = Vector2(48, 48)
-	gear.position = Vector2(chip.position.x + chip.size.x + 10.0, 796) if wide else Vector2(8, 816)
+	for look in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+		gear.add_theme_color_override(look, DeepUi.PAPER)
+	gear.size = Vector2(chip.size.x, 48)
+	gear.position = Vector2(chip.position.x + chip.size.x + WIDE_FOOT_GAP, FOOT_Y) if wide else Vector2(chip.position.x, FOOT_Y)
 	gear.pressed.connect(func() -> void:
 		DeepAudio.play("ui_open", {"volume": 0.7})
 		home.menu_requested.emit())
 	bar.add_child(gear)
-	var mark := DeepUi.icon(gear, "gear", 26, DeepUi.PAPER)
-	mark.position = Vector2(11, 11)
+	var mark := DeepUi.icon(gear, "menu", mark_px, DeepUi.PAPER)
+	mark.position = Vector2(14, (48.0 - mark_px) * 0.5)
 	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	## The build, quiet beside the gear. tools/release/deploy.ps1 stamps it into the project settings.
-	var version := DeepUi.label(bar, "v" + str(ProjectSettings.get_setting("application/config/version", "0.0.0")), 13, DeepUi.DIM)
-	version.name = "Version"
-	version.position = Vector2(gear.position.x + 48.0 + 18.0, 808) if wide else Vector2(64, 828)
+	## (No version here: the game menu says it, the owner's call of December 2, 2026.)
+
+## On the wide column Player and Menu share its foot half and half (the owner, December 2,
+## 2026): from the left margin to inside the column's leaning edge, a gap between them.
+const WIDE_FOOT_LEFT: float = 24.0
+const WIDE_FOOT_RIGHT: float = COLUMN_FOOT - 28.0
+const WIDE_FOOT_GAP: float = 10.0
+const WIDE_KEY: float = (WIDE_FOOT_RIGHT - WIDE_FOOT_LEFT - WIDE_FOOT_GAP) * 0.5
 
 static func chip_style(fill: Color) -> StyleBoxFlat:
 	## The shell's small slabs (Player, the gear): flat, leaning 6 px ends, no outline.
@@ -211,13 +233,25 @@ class Frame extends Control:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
+	func eased() -> float:
+		## How far the ink has gone from the column (0) to the rail (1), as it is drawn: what rides
+		## the change (the logo) follows this, not a curve of its own.
+		return 1.0 - pow(1.0 - clampf(t, 0.0, 1.0), 3.0)
+
 	func _draw() -> void:
+		for shape in shapes():
+			draw_colored_polygon(shape[0], shape[1])
+
+	func shapes() -> Array:
+		## Every polygon the frame lays, [points, color] in its own coordinates, in drawing order. A
+		## panel's wipe keeps its band off them, so the menu and its logo head stay over it.
+		var out: Array = []
 		var h: float = size.y
 		if panel_x1 > 0.0:
 			## The working area on ink, and the panel's paper edge leaning with it.
 			var x: float = panel_x1
-			draw_colored_polygon(PackedVector2Array([Vector2(x + 7.0, 0), Vector2(size.x, 0), Vector2(size.x, h), Vector2(x - 9.0, h)]), DeepUi.INK)
-			draw_colored_polygon(PackedVector2Array([Vector2(x, 0), Vector2(x + 7.0, 0), Vector2(x - 9.0, h), Vector2(x - 16.0, h)]), DeepUi.PAPER)
+			out.append([PackedVector2Array([Vector2(x + 7.0, 0), Vector2(size.x, 0), Vector2(size.x, h), Vector2(x - 9.0, h)]), DeepUi.INK])
+			out.append([PackedVector2Array([Vector2(x, 0), Vector2(x + 7.0, 0), Vector2(x - 9.0, h), Vector2(x - 16.0, h)]), DeepUi.PAPER])
 		## Home's column and the rail as one shape of six points, so one can become the other.
 		var wide_ink: Array = [Vector2(0, 0), Vector2(482, 0), Vector2(476, 92), Vector2(458, 92), Vector2(458, h), Vector2(0, h)]
 		var rail_ink: Array = [Vector2(0, 0), Vector2(300, 0), Vector2(292, 92), Vector2(120, 92), Vector2(120, h), Vector2(0, h)]
@@ -225,18 +259,19 @@ class Frame extends Control:
 		var rail_edge: Array = [Vector2(300, 0), Vector2(307, 0), Vector2(298, 99), Vector2(127, 99), Vector2(127, h), Vector2(120, h), Vector2(120, 92), Vector2(292, 92)]
 		## Home's column leans its whole height (482 at the top, 458 at the foot).
 		if t <= 0.0:
-			draw_colored_polygon(PackedVector2Array([Vector2(0, 0), Vector2(482, 0), Vector2(458, h), Vector2(0, h)]), DeepUi.INK)
-			draw_colored_polygon(PackedVector2Array([Vector2(482, 0), Vector2(491, 0), Vector2(467, h), Vector2(458, h)]), DeepUi.PAPER)
-			return
-		var ease_t: float = 1.0 - pow(1.0 - clampf(t, 0.0, 1.0), 3.0)
+			out.append([PackedVector2Array([Vector2(0, 0), Vector2(482, 0), Vector2(458, h), Vector2(0, h)]), DeepUi.INK])
+			out.append([PackedVector2Array([Vector2(482, 0), Vector2(491, 0), Vector2(467, h), Vector2(458, h)]), DeepUi.PAPER])
+			return out
+		var ease_t: float = eased()
 		var ink := PackedVector2Array()
 		for i in range(wide_ink.size()):
 			ink.append((wide_ink[i] as Vector2).lerp(rail_ink[i], ease_t))
 		var edge := PackedVector2Array()
 		for i in range(wide_edge.size()):
 			edge.append((wide_edge[i] as Vector2).lerp(rail_edge[i], ease_t))
-		draw_colored_polygon(edge, DeepUi.PAPER)
-		draw_colored_polygon(ink, DeepUi.INK)
+		out.append([edge, DeepUi.PAPER])
+		out.append([ink, DeepUi.INK])
+		return out
 
 # --- Home's rows ------------------------------------------------------------------------------------
 

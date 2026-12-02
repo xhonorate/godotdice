@@ -437,7 +437,7 @@ stones only.
 
 *Spearhead cut, emblem `pennant_lance`, hue b5482a.* Every die showing 6 or more is a pass with the lance, and every kill it makes is a Trophy.
 
-- **Lance**: A die showing 6 or more: deal Resonance, plus 1 for every Trophy. A kill is a Trophy.
+- **Lance**: A die showing 6 or more: deal Resonance, plus 2 for every Trophy (1 before December 2, 2026). A kill is a Trophy.
 - **Tourney**: Each other die showing 6 or more: Lance lands again, on the creature with the least health.
 - **Grand Melee**: All five dice showing 6 or more: every Lance lands twice.
 - Deep start: opens with 40% of the skipped mines' floors as Trophies (`head_start`).

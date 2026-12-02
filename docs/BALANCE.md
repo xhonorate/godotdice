@@ -139,6 +139,8 @@ The full run was then played again on the same seeds and kits (8,400 jobs, paire
 
 The gems, as output a turn carat for carat against the middle gem of their rarity: Thirst 5.7× → 3.1×, Gilded Armor 18.5× → 7.2×, Detonate 5.5× → 3.5×, Bash 3.9× → 2.3×, Hardening 2.0× → 1.0×, Hone 2.3× → 1.7×; Lodestone fires on 63% of turns, was 29%. Siphon (3.1 billion Poison a turn → 600 million) and Fortify (2.3 million block → 23,000) still run away on steps: each feeds on what it made, which only a flat share stops.
 
+December 2, 2026: with runs shortened to three mines and the Rift (docs/RUN_SHAPE.md), the owner undid the Hone and Hardening nerf (they grow 1 every fire again) and doubled Renown's Trophy (each adds 2 damage to every Lance). Not yet played in the balance runs.
+
 Still standing out after the round: Florin, Siphon and Fortify, Encore, the Assayer, the Rift's Drill, the Collapsar, and the Glass Veins' mirrors (Echo Sprite, Prism Golem).
 
 ## The lit-socket rule (November 18, 2026)

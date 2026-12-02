@@ -495,7 +495,8 @@ static func _going_down(home: Control, parent: VBoxContainer) -> void:
 	var rail := DeepUi.hbox(box, int(DeepUi.pt(3)))
 	var loadout: Dictionary = DeepProfile.loadout(home.profile, current)
 	var home_bound: Array = DescendPage.barred(home, current)
-	home.socket_strip(rail, current, loadout, DeepUi.pt(26), false, func(index: int) -> void: home.edit_loadout(current, index), home_bound, DescendPage.barred_tip(home))
+	## The Birthstone at the row's end changes the one worn, here (the owner's request, December 2, 2026).
+	home.socket_strip(rail, current, loadout, DeepUi.pt(26), false, func(index: int) -> void: home.edit_loadout(current, index), home_bound, DescendPage.barred_tip(home), true)
 	DeepUi.spacer(rail)
 	var light: float = DescendPage._loadout_luck(home, current)
 	var empty: int = 0

@@ -417,6 +417,7 @@
       "rarity": "UNCOMMON",
       "tags": ["straight", "attack"],
       "text": "Each die in the straight deals damage equal to the value it shows, plus {bonus}.",
+      "hit_per": "die in the straight",
       "numbers": {
         "bonus": {
           "ladder": [0, 0, 1, 1, 2]
@@ -518,6 +519,7 @@
       "rarity": "UNCOMMON",
       "tags": ["low", "attack"],
       "text": "{hit} damage for every low die.",
+      "hit_per": "low die",
       "numbers": {
         "hit": {
           "ladder": [2, 3, 3, 4, 4]
@@ -777,7 +779,7 @@
       "color": "RED",
       "rarity": "UNCOMMON",
       "tags": ["distinct", "attack", "growth"],
-      "text": "Deal 4 damage, plus 1 for every two times it has fired this run.",
+      "text": "Deal 4 damage, plus 1 for every time it has fired this run.",
       "trigger": {
         "kind": "distinct",
         "ladder": [5, 4, 3, 2, 1]
@@ -791,13 +793,7 @@
             "args": [
               4,
               {
-                "op": "floor_div",
-                "args": [
-                  {
-                    "term": "run_fires"
-                  },
-                  2
-                ]
+                "term": "run_fires"
               }
             ]
           }
@@ -815,13 +811,7 @@
               "args": [
                 4,
                 {
-                  "op": "floor_div",
-                  "args": [
-                    {
-                      "term": "run_fires"
-                    },
-                    2
-                  ]
+                  "term": "run_fires"
                 },
                 {
                   "op": "*",
@@ -844,6 +834,7 @@
       "rarity": "UNCOMMON",
       "tags": ["pair", "attack", "hits"],
       "text": "Deal 2 damage, once for every point of the pair's value.",
+      "hit_per": "point of the pair's value",
       "trigger": {
         "kind": "pair",
         "ladder": [5, 4, 3, 2, 1]
@@ -1482,7 +1473,7 @@
       "color": "BLUE",
       "rarity": "UNCOMMON",
       "tags": ["distinct", "guard", "growth"],
-      "text": "Gain 3 Block, plus 1 for every two times it has fired this run.",
+      "text": "Gain 3 Block, plus 1 for every time it has fired this run.",
       "trigger": {
         "kind": "distinct",
         "ladder": [5, 4, 3, 2, 1]
@@ -1495,13 +1486,7 @@
             "args": [
               3,
               {
-                "op": "floor_div",
-                "args": [
-                  {
-                    "term": "run_fires"
-                  },
-                  2
-                ]
+                "term": "run_fires"
               }
             ]
           }
@@ -1519,13 +1504,7 @@
               "args": [
                 3,
                 {
-                  "op": "floor_div",
-                  "args": [
-                    {
-                      "term": "run_fires"
-                    },
-                    2
-                  ]
+                  "term": "run_fires"
                 },
                 {
                   "op": "*",
@@ -2783,6 +2762,7 @@
       "rarity": "COMMON",
       "tags": ["value", "fortune", "attack"],
       "text": "Deal 7 damage and gain {pay} Pyrite per rolled 7.",
+      "hit_per": "rolled 7",
       "numbers": {
         "pay": {
           "ladder": [1, 2, 3, 4, 5]
@@ -4535,6 +4515,7 @@
       "rarity": "TRANSCENDENT",
       "tags": ["low", "dice", "transcendent"],
       "text": "For each die in the low half of its size: gain 5 Block, then lower the face it shows by 1 for the rest of the fight. A face already at 1 deals 10 damage instead.",
+      "hit_per": "die already showing 1",
       "trigger": {
         "kind": "at_most",
         "ladder": [1, 2, 3, 4, 5]
@@ -5761,7 +5742,7 @@
           "hue": "b5482a",
           "text": "Every die showing 6 or more is a pass with the lance, and every kill it makes is a Trophy.",
           "keywords": {
-            "trophy": "Kept for the rest of the run. Each one adds 1 damage to every Lance."
+            "trophy": "Kept for the rest of the run. Each one adds 2 damage to every Lance."
           },
           "head_start": {
             "trophies": 40
@@ -5774,7 +5755,7 @@
                 "value": 6,
                 "amount": 1
               },
-              "text": "A die showing 6 or more: deal Resonance, plus 1 for every Trophy. A kill is a Trophy.",
+              "text": "A die showing 6 or more: deal Resonance, plus 2 for every Trophy. A kill is a Trophy.",
               "effects": [
                 {
                   "kind": "damage",
@@ -5785,7 +5766,13 @@
                         "term": "resonance"
                       },
                       {
-                        "term": "trophies"
+                        "op": "*",
+                        "args": [
+                          2,
+                          {
+                            "term": "trophies"
+                          }
+                        ]
                       }
                     ]
                   },
@@ -5812,7 +5799,13 @@
                         "term": "resonance"
                       },
                       {
-                        "term": "trophies"
+                        "op": "*",
+                        "args": [
+                          2,
+                          {
+                            "term": "trophies"
+                          }
+                        ]
                       }
                     ]
                   },
@@ -5847,7 +5840,13 @@
                         "term": "resonance"
                       },
                       {
-                        "term": "trophies"
+                        "op": "*",
+                        "args": [
+                          2,
+                          {
+                            "term": "trophies"
+                          }
+                        ]
                       }
                     ]
                   },
@@ -5863,7 +5862,13 @@
                         "term": "resonance"
                       },
                       {
-                        "term": "trophies"
+                        "op": "*",
+                        "args": [
+                          2,
+                          {
+                            "term": "trophies"
+                          }
+                        ]
                       }
                     ]
                   },

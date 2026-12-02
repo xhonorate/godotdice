@@ -25,6 +25,7 @@ const GeodeView = preload("res://view/gems/geode_view.gd")
 const ConquestSheet = preload("res://view/inspect/conquest_sheet.gd")
 const Tips = preload("res://view/ui/tips.gd")
 const Plates = preload("res://view/ui/plates.gd")
+const CutMarks = preload("res://view/gems/cut_marks.gd")
 const CreatureLedger = preload("res://view/inspect/creature_ledger.gd")
 const Look = preload("res://view/battle/creature_look.gd")
 
@@ -1024,6 +1025,8 @@ func _fill_stone(item: Dictionary, opts: Dictionary) -> void:
 	var does := _section(GemIcons.emblem(str(item.get("skill", ""))), "What it does")
 	var skill_row := DeepUi.hbox(does, 8)
 	DeepUi.title(skill_row, str(skill.get("name", "")), 20, DeepUi.PAPER)
+	## Several hits say so beside the name; one hit is the plain case and says nothing (C2).
+	CutMarks.hit_pill(skill_row, item, opts.get("context", {}))
 	var effective: Dictionary = DeepStone.effective(item, opts.get("context", {}))
 	## The carats weight buys with: a Cavity's doubling and an Assayer's cap included, the same
 	## number the inclusion's own line says.
@@ -1064,11 +1067,14 @@ func _fill_stone(item: Dictionary, opts: Dictionary) -> void:
 		## beside the star.
 		var flawless_said := DeepUi.vbox(flawless, 0)
 		flawless_said.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		DeepUi.effect_text(flawless_said, "Flawless: " + DeepStone.flawless_text(item, opts.get("context", {})), 13, DeepUi.tier_color("PEERLESS"))
-	## When it fires: the whole ladder, with the rung this stone stands on.
+		CutMarks.effect_text(flawless_said, item, opts.get("context", {}), 13, DeepUi.tier_color("PEERLESS"), "Flawless: ", true)
+	## When it fires: the whole ladder, with the rung this stone stands on. Each rung ends with
+	## what that Cut makes of the card's number, where Cut moves one (B1).
 	var fires := _section("cut", "When it fires")
 	var trigger: Dictionary = skill.get("trigger", {"kind": "always"})
 	var step: int = int(effective.cut_step)
+	var ladder_key: String = CutMarks.ladder_key(skill)
+	var ladder_numbers: Dictionary = skill.get("numbers", {})
 	for rung in range(5):
 		var described: Dictionary = DeepPatterns.describe(trigger, rung)
 		var here: bool = rung == mini(step, 4)
@@ -1086,6 +1092,8 @@ func _fill_stone(item: Dictionary, opts: Dictionary) -> void:
 		var said := DeepUi.vbox(cells, 0)
 		said.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		DeepUi.effect_text(said, str(described.words), 12, DeepUi.PAPER if here else DeepUi.DIM)
+		if not ladder_key.is_empty():
+			_rung_value(cells, skill, ladder_numbers, ladder_key, rung, here, float(effective.magnitude))
 	if step > int(item.get("cut", 0)):
 		DeepUi.stat(fires, "spark", "It is judged %s above its cut." % DeepUi.plural(step - int(item.get("cut", 0)), "rung"), DeepUi.INFO, 12)
 	var cut_override_mods: Array = mods.filter(func(m: Dictionary) -> bool: return str(m.get("kind", "")) == "cut_override")
@@ -1208,7 +1216,10 @@ func _effect_line(parent: Node, item: Dictionary, mods: Array, context: Dictiona
 	var small: int = DeepUi.readable(15) if DeepUi.phone else 15
 	rtl.push_font_size(big)
 	rtl.push_color(DeepUi.PAPER)
-	DeepUi.push_effect_text(rtl, DeepStone.text(item, context))
+	## A number Cut raised over a Poor stone's is in Cut's gold with Cut's mark, its ladder a
+	## hover (or a hold) away (A1).
+	var eff: Dictionary = DeepStone.effective(item, context)
+	CutMarks.push(rtl, CutMarks.stone_text(item, context), DeepStone.skill_of(item).get("numbers", {}), int(eff.cut_step), float(eff.magnitude), big)
 	rtl.pop_all()
 	if scales and base_mult != 1.0:
 		rtl.add_text("  ")
@@ -1238,6 +1249,23 @@ func _effect_line(parent: Node, item: Dictionary, mods: Array, context: Dictiona
 	## Held on the phone, a keyword (or a ×) says what it means, as the pointer does on a desk.
 	if DeepUi.phone or DisplayServer.is_touchscreen_available():
 		Tips.word_hold(rtl)
+
+func _rung_value(cells: HBoxContainer, skill: Dictionary, numbers: Dictionary, key: String, rung: int, here: bool, magnitude: float) -> void:
+	## The card's number at this rung, at the row's end: Cut's gold on the stone's own rung,
+	## paper where it beats a Poor stone's, dim where it does not, and a small arrow where it
+	## moved on from the rung above (down for a cost, which a better Cut lowers).
+	var value: int = CutMarks.value_at(numbers, key, rung, magnitude)
+	var cell := DeepUi.hbox(cells, 3)
+	cell.alignment = BoxContainer.ALIGNMENT_END
+	cell.custom_minimum_size.x = 84
+	cell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if rung > 0 and CutMarks.better(key, value, CutMarks.value_at(numbers, key, rung - 1, magnitude)):
+		var arrow := DeepUi.icon(cell, "fall" if CutMarks.LOWER_IS_BETTER.has(key) else "rise", 12, CutMarks.TONE)
+		arrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var rose: bool = CutMarks.raised(numbers, key, rung)
+	var tone: Color = CutMarks.TONE if here else (DeepUi.PAPER if rose else DeepUi.DIM)
+	var said := DeepUi.label(cell, CutMarks.rung_words(skill, key, value), 13, tone)
+	said.add_theme_font_override(&"font", DeepUi.bold_font())
 
 func _inclusion_note(parent: Node, mod: Dictionary, text: String) -> void:
 	## What an inclusion is doing to a stat behind the scenes: its own mark and color, with

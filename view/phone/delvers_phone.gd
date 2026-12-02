@@ -92,6 +92,7 @@ static func _dossier(home: Control, current: String, unlocked: Array) -> void:
 					DelversPage._look_at(home, who))
 		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tile.custom_minimum_size.x = 0
+		DelversPage.hold_to_go(home, tile, who, open, current)
 	var holder := VBoxContainer.new()
 	holder.name = "BirthstoneArea"
 	holder.add_theme_constant_override("separation", int(DeepUi.pt(5)))

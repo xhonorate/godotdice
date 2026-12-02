@@ -61,14 +61,14 @@ static func dock(home: Control, bar: HBoxContainer) -> void:
 			home._render())
 
 ## The party at the top right of every place (the owner's workshop review U1, December 2, 2026:
-## Steam only, no party menu): your face first and each friend's after it, then Invite, which
-## opens a Steam lobby on its first press and the Steam overlay's invite list, and in a party a
-## way out. A friend's face shows their showcase; the host takes one out with a right-click (or a
-## hold). A build without Steam (the phone) shows your face alone.
+## Steam only, no party menu): your face first and each friend's after it, then an open seat with
+## a plus for each place left (the owner's request, December 2, 2026: no Invite key). A press on
+## an open seat opens a Steam lobby if there is none yet and the Steam overlay's invite list; in
+## a party a way out follows. A friend's face shows their showcase; the host takes one out with a
+## right-click. A build without Steam (the phone) shows your face alone.
 const SEATS: int = 4
 const SEAT: float = 48.0
-## The Invite key's width, and the way out's.
-const INVITE_W: float = 128.0
+## The way out's width.
 const OUT_W: float = 48.0
 
 static func steam_built() -> bool:
@@ -102,45 +102,30 @@ static func seats(home: Control, bar: Control, right: float = 1576.0, top: float
 		var extra: int = ids.size() - SEATS if index == SEATS - 1 and ids.size() > SEATS else 0
 		row.add_child(_seat(home, str(ids[index]), index, extra))
 	if can_invite(home):
-		row.add_child(_invite_key(home))
+		for index in range(maxi(0, SEATS - ids.size())):
+			row.add_child(_open_seat(home, ids.size() + index))
 	if in_party(home) or (home.is_host and not home.invite_code.is_empty()):
 		row.add_child(_way_out(home))
 	row.reset_size()
 	row.position = Vector2(right - row.get_combined_minimum_size().x, top)
 	return row
 
-static func _invite_key(home: Control) -> Button:
-	## Invite: an ink slab with a person and the word; green under the pointer.
-	var key := SeatButton.new()
-	key.name = "Invite"
-	key.open_seat = true
-	key.custom_minimum_size = Vector2(INVITE_W, SEAT)
-	key.focus_mode = Control.FOCUS_ALL
-	key.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	key.show_plus = false
-	## (Its words are children: a button's own words are drawn under its slab.)
-	var row := DeepUi.hbox(key, 6)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var mark := DeepUi.icon(row, "person", 18.0, DeepUi.PAPER)
-	mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var said := DeepUi.label(row, "Invite", 15, DeepUi.PAPER)
-	said.add_theme_font_override("font", DeepUi.bold_font())
-	key.mouse_entered.connect(func() -> void:
-		mark.modulate = DeepUi.INK
-		said.add_theme_color_override("font_color", DeepUi.INK))
-	key.mouse_exited.connect(func() -> void:
-		mark.modulate = Color.WHITE
-		said.add_theme_color_override("font_color", DeepUi.PAPER))
+static func _open_seat(home: Control, index: int) -> Button:
+	## A seat no one sits in: an ink slab with a plus, green under the pointer. A press invites:
+	## the lobby opens on Steam first if there is none.
+	var seat := SeatButton.new()
+	seat.name = "Open%d" % index
+	seat.open_seat = true
+	seat.custom_minimum_size = Vector2(SEAT, SEAT)
+	seat.focus_mode = Control.FOCUS_ALL
+	seat.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	var opening: bool = home.status == "opening"
-	key.disabled = opening
-	key.tooltip_text = "Opening a Steam lobby..." if opening else ("Invite friends through Steam's overlay. Your party opens on Steam as you do; friends who accept come straight in." if home.invite_code.is_empty() else "Invite more friends through Steam's overlay.")
-	key.pressed.connect(func() -> void:
+	seat.disabled = opening
+	seat.tooltip_text = "Opening a Steam lobby..." if opening else ("An open seat. Press to invite a friend through Steam: your party opens on Steam as you do, and friends who accept come straight in." if home.invite_code.is_empty() else "An open seat. Press to invite a friend through Steam.")
+	seat.pressed.connect(func() -> void:
 		DeepAudio.play("ui_open", {"volume": 0.7})
 		home.invite_requested.emit())
-	return key
+	return seat
 
 static func _way_out(home: Control) -> Button:
 	## Out of the party: a door in warning red. A host with friends in it presses twice.
@@ -228,8 +213,6 @@ class SeatButton extends Button:
 	## pointer when open; a paper outline while the party is open.
 	var mine: bool = false
 	var open_seat: bool = false
-	## Whether an open seat draws its plus (Invite carries its own words instead).
-	var show_plus: bool = true
 	var lit: bool = false
 	var bar_tone: Color = Color(0, 0, 0, 0)
 
@@ -256,11 +239,22 @@ class SeatButton extends Button:
 		draw_colored_polygon(shape, fill)
 		if mine and bar_tone.a > 0.0:
 			draw_colored_polygon(PackedVector2Array([Vector2(0.6, h - 4.0), Vector2(w - 6.4, h - 4.0), Vector2(w - 7.0, h), Vector2(0, h)]), bar_tone)
-		if open_seat and show_plus:
+		if open_seat:
 			var tint: Color = DeepUi.INK if hot else DeepUi.MUTED
 			var c: Vector2 = size * 0.5
 			draw_line(c + Vector2(0, -8), c + Vector2(0, 8), tint, 3.0, true)
 			draw_line(c + Vector2(-8, 0), c + Vector2(8, 0), tint, 3.0, true)
+
+class PlusMark extends Control:
+	## An open seat's plus, for the phone rail's party key.
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		var c: Vector2 = size * 0.5
+		var arm: float = minf(size.x, size.y) * 0.42
+		var thick: float = maxf(2.0, arm * 0.38)
+		draw_line(c + Vector2(0, -arm), c + Vector2(0, arm), DeepUi.MUTED, thick, true)
+		draw_line(c + Vector2(-arm, 0), c + Vector2(arm, 0), DeepUi.MUTED, thick, true)
 
 static func _on_opener(home: Control, at: Vector2) -> bool:
 	## Whether a point is on the party's own way in: the bar's dock, or the phone rail's Party.

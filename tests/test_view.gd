@@ -24,6 +24,7 @@ const GemRock = preload("res://view/gems/gem_rock.gd")
 const Appraisal = preload("res://view/gems/appraisal.gd")
 const Roster = preload("res://view/home/roster.gd")
 const Plates = preload("res://view/ui/plates.gd")
+const CutMarks = preload("res://view/gems/cut_marks.gd")
 
 var checks: int = 0
 var failures: Array = []
@@ -39,6 +40,7 @@ func _init() -> void:
 	_test_look()
 	_test_effects()
 	_test_plates()
+	_test_cut_marks()
 	_test_counts()
 	_test_mine()
 	_test_faces()
@@ -703,6 +705,31 @@ func _test_look() -> void:
 	check(outward, "a spike's facets face out of it")
 	check(Thumbs.gem_key(DeepStone.make("STRIKE", 3, 1, 3, [], {}, "a")) != Thumbs.gem_key(DeepStone.make("STRIKE", 3, 1, 3, [], {}, "b")), "two stones of one skill are photographed apart")
 	check(Thumbs.request("x", "gem", {}, func(_t: Texture2D) -> void: pass ) == null, "with no screen there is no photographer, and asking is harmless")
+
+
+func _test_cut_marks() -> void:
+	## The gem sheet's review (December 2, 2026, db `gemsheet1`): only a number Cut made better
+	## than a Poor stone's is marked (a cost counts when it falls), every rung of a Cut ladder
+	## says its number, and every gem whose damage lands more than once is known and says per what.
+	var ember: Dictionary = DeepContent.skill("EMBER")
+	var poor: String = CutMarks.stone_text(DeepStone.make("EMBER", 5, 0, 2, [], {}, "e0"))
+	var keen: String = CutMarks.stone_text(DeepStone.make("EMBER", 5, 3, 2, [], {}, "e3"))
+	check(not poor.contains(CutMarks.OPEN), "a Poor Ember marks nothing: %s" % poor)
+	check(keen.contains(CutMarks.OPEN + "hit" + CutMarks.SEP + "4" + CutMarks.CLOSE), "a Keen Ember marks its 4: %s" % keen)
+	var wager: String = CutMarks.stone_text(DeepStone.make("WAGER", 5, 2, 2, [], {}, "w2"))
+	check(wager.contains(CutMarks.OPEN + "cost" + CutMarks.SEP + "40"), "a Good Wager's lower cost is Cut's work: %s" % wager)
+	var plain: String = CutMarks.stone_text(DeepStone.make("EMBER", 5, 3, 2, [], {}, "e3")).replace(CutMarks.OPEN + "hit" + CutMarks.SEP, "").replace(CutMarks.CLOSE, "")
+	check(plain == DeepStone.text(DeepStone.make("EMBER", 5, 3, 2, [], {}, "e3")), "the marked text reads as DeepStone.text once its marks are gone: %s" % plain)
+	check(CutMarks.ladder_key(ember) == "hit" and CutMarks.ladder_key(DeepContent.skill("CROSSCUT")).is_empty(), "Ember's ladder shows its damage; Crosscut's has no number to show")
+	check(CutMarks.rung_words(DeepContent.skill("GRUDGE"), "share", 65) == "65%", "Grudge's rung reads as a share")
+	for key in DeepContent.section("skills"):
+		var skill: Dictionary = DeepContent.skill(str(key))
+		var stone: Dictionary = DeepStone.make(str(key), 5, 2, 2, [], {}, "m_" + str(key))
+		if CutMarks.multi_hit(stone):
+			check(not str(skill.get("hit_per", "")).is_empty(), "%s hits more than once, so its content says per what (hit_per)" % str(key))
+		elif skill.has("hit_per"):
+			check(false, "%s carries hit_per but lands one hit" % str(key))
+	check(CutMarks.multi_hit(DeepStone.make("BARRAGE", 5, 2, 2, [], {}, "b")) and not CutMarks.multi_hit(DeepStone.make("CROSSCUT", 5, 2, 2, [], {}, "c")), "Barrage hits per die; Crosscut lands one hit")
 
 func _test_plates() -> void:
 	## A gem's plate: a growth gem says how far it has come, and a hand that merely misses the

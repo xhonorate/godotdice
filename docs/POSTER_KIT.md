@@ -217,7 +217,7 @@ static func status_chip(parent: Node, glyph: String, value: String, tone: Color,
 ```gdscript
 static func slam(control: Control, delay: float = 0.0, from: float = -70.0, seconds: float = 0.36) -> void
 ## Slides in from `from` pixels to the left as it fades in (the mockups' slam); a banner, a big name, a title strip.
-static func wipe(over: Control, tone: Color, seconds: float = 0.5) -> void
+static func wipe(over: Control, tone: Color, seconds: float = 0.5) -> bool
 ## A flat sweep of `tone` across `over`, left to right and gone: a field re-inking to a new color.
 static func pop_in / stagger / pulse / spring / juice / breathe / shake   ## kept
 ## `pulse` is the pop. `juice` (the hover swell) stays at its grow; a poster piece lifts its face by LIFT instead.
@@ -305,7 +305,7 @@ As in part 1. `family()` returns hand-tuned values for red, violet, gold, blue, 
 
 ### Motion
 
-`slam(control, delay, from, seconds)`: position-based for a control you placed yourself; a control in a container is put back by a re-sort at the end (a re-sort in the middle just ends it early). Banners slam through their own layout. `wipe(over, tone)`: a top-level sweep over `over` (safe on a container), freed at the end. `LIFT` 3, `CARD_LIFT` 8, `TAKEN_LIFT` 18. Every Poster piece moves its face, never its hit area.
+`slam(control, delay, from, seconds)`: position-based for a control you placed yourself; a control in a container is put back by a re-sort at the end (a re-sort in the middle just ends it early). Banners slam through their own layout. `wipe(over, tone)`: a top-level band of `tone` across `over` (safe on a container), freed at the end. Call it in the same frame as the change: it catches what `over` showed the frame before from the viewport and keeps that right of the band, so the old gives way to the new under it; true when it caught it (false falls back to a flat sweep). `LIFT` 3, `CARD_LIFT` 8, `TAKEN_LIFT` 18. Every Poster piece moves its face, never its hit area.
 
 ### Defaults that moved (read this if your screen looked right before)
 
