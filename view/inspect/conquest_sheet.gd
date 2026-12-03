@@ -1,50 +1,54 @@
-## The sheet a mine's final boss leaves behind (Inspector.conquest): the run's fork (December
-## 2026, docs/RUN_SHAPE.md, review page screens S1 to S3, approved December 1, 2026). What the
-## kill opened stands as pills under the title. Down the left, the run so far: the mines beaten,
-## those passed by (struck through), the mines on offer for the run's next place as cards to
-## choose between, the places still to come and the Rift at the end. Beside it, the mine chosen:
-## the gems first found there and how heavy its stones get, the creatures down there, who its
-## boss brings to the workshop, and what is risked going on. After the run's last mine the run is
-## won and the Rift stands alone on offer: the gems this run has not found, its creatures, its
-## Wardens (the bosses of the mines passed by). The two ways out of the hall stand under it.
+## The screen a mine's final boss leaves behind (Inspector.conquest): the run's planned route as a
+## map, and the mine chosen beside it (December 3, 2026, review page 5r5HJwDJ823ZDSTSzme9JP round 4,
+## docs/RUN_SHAPE.md "The planned route"). The whole route is drawn when the run starts
+## (DeepDescent.route_map): the Quarry, two mine II, three mine III (the middle one reached from
+## either mine II, each side one only through its own), and the Rift at the foot.
 ##
-## `view` is drawn from the run and the lapidary's profile (`view_of`):
-##   {mine, tier, depth, boss, opened, unlocked, purse, fare, slot, slots, won, done: [{mine,
-##   depth}], passed: [mine], offers: [mine], pick, shapes: {mine: {depth, cap, soft}}, was_cap,
-##   joins: {mine: character}, met: [creature], picks: {mine: [{name, seat}]}, wardens: [name],
-##   unseen: [skill]}
-## `pick` is the mine the right column reads and the dig button names; a card pressed changes it.
+## Down the left, the map: a plate a mine, joined by rails. A plate is cleared (solid gold, a
+## check, its boss in color), your pick (its own color in a gold frame), on offer, kept open by
+## the pick (teal), given up by it (grey, a lock), passed by (grey, stamped) or still to come
+## (faded). The places past the choice in hand stand back, so the eye goes to what is chosen now.
+## On the right, the title (only CONQUERED is cut), one quiet line of what the kill opened, and
+## the mine chosen: its words, its numbers once, the gems first found there, its creatures with
+## the boss last. A mine further down the route, pointed at, is read there instead.
+##
+## `view` is drawn from the run and the lapidary's profile (`view_of`); `pick` is the mine the
+## page reads and the dig button names, `read` a mine pointed at to look at ("" for none).
 
 const StoneCard = preload("res://view/gems/stone_card.gd")
 const GemIcons = preload("res://view/gems/gem_icons.gd")
+const Thumbs = preload("res://view/gems/thumbs.gd")
+const Tips = preload("res://view/ui/tips.gd")
+const Plates = preload("res://view/ui/plates.gd")
 
 const NUMERALS: Array = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
 const COUNT_WORDS: Array = ["no", "one", "two", "three", "four", "five", "six"]
 const PORTRAITS: String = "res://view/creatures/portraits/"
 ## A creature not met yet, as the bestiary draws one: its shape and nothing else.
-const UNSEEN := Color(0.02, 0.03, 0.07, 0.92)
-## A delver not at the workshop yet: their face, gone dark.
-const UNMET_FACE := Color(0.2, 0.24, 0.36)
-## The run's column (the stage) and the page beside it, on the desk.
-const ROUTE_WIDTH: float = 400.0
-const PAGE_WIDTH: float = 720.0
-const PAGE_HEIGHT: float = 560.0
-## The phone's run column, in points.
-const ROUTE_WIDTH_PT: float = 212.0
+const UNSEEN := Color(0.02, 0.03, 0.07, 0.95)
 const FLAVOR := Color("c3cadb")
-## The done rows' gold (the review page's `.node.done`).
-const DONE_FILL := Color("4a4031")
-const DONE_NAME := Color("f2e3c0")
-const DONE_SUB := Color("c9b48a")
-## Each middle mine said in a few words, on its card (the review page's taglines).
+## A cleared mine's plate: the gold of a conquered thing.
+const CLEARED_FILL := Color("6b5520")
+const CLEARED_HI := Color("ffd76a")
+## Kept open by the pick: the route's teal.
+const KEPT := Color("4fd6c0")
+## Given up, passed by: the grey of a way not taken.
+const GONE_FILL := Color("1a1f2c")
+const GONE_TEXT := Color("7d859c")
+## How far the places past the choice in hand stand back (owner, December 3, 2026: "a little
+## more greyed out or transparent, so it is more clear that they are not what you are selecting").
+const FUTURE_FADE: float = 0.55
+## Each middle mine said in a few words, on its plate.
 const TAGS: Dictionary = {"SEEPS": "Flooded · drags your dice down", "GLASS_VEINS": "Crystal · punishes straights",
 	"WARRENS": "Fungus · healing is scarce", "FURNACE": "Burning · hits through block", "GEODE": "Gold-lined · steals pyrite"}
-## The eight gems that were found only in the Rift before December 2026 and now have a mine of
-## their own: marked "Was Rift" on the sheet (review card R6).
-const WAS_RIFT: Array = ["THIRST", "LIFELINE", "BLOODLETTING", "BIRTHRIGHT", "HEARTWOOD", "PETRIFY", "FORTIFY", "GRUDGE"]
+## The desk: the map's area and the page's.
+const MAP_SIZE := Vector2(760, 872)
+const PAGE_WIDTH: float = 790.0
+const PAGE_HEIGHT: float = 596.0
 ## How many gems the Rift's page shows of those this run has not found.
 const RIFT_GEMS: int = 12
-const RIFT_GEMS_PHONE: int = 8
+
+static var _stones: Dictionary = {}
 
 static func numeral(key: String) -> String:
 	## A mine's place on the old chain (the delvers' pages and the maps still read it).
@@ -67,6 +71,11 @@ static func short_name(key: String) -> String:
 	var named: String = DeepContent.mine_name(key)
 	return "the " + named.substr(4) if named.begins_with("The ") else named
 
+static func tag_of(key: String) -> String:
+	if DeepContent.is_endless(key):
+		return "No bottom · every gem can turn up"
+	return str(TAGS.get(key, str(DeepContent.mine(key).get("text", "")).get_slice(".", 0)))
+
 static func dig_words(view: Dictionary) -> String:
 	## The yellow button's words: the mine it digs into.
 	var key: String = str(view.get("pick", ""))
@@ -84,6 +93,21 @@ static func subtitle(view: Dictionary) -> String:
 		return "%s is dead · all %s mines beaten · the run is won" % [boss, COUNT_WORDS[slots] if slots < COUNT_WORDS.size() else str(slots)]
 	return "%s is dead · mine %s of %s" % [boss, slot_numeral(int(view.get("slot", 1))), slot_numeral(slots)]
 
+static func opened_line(view: Dictionary) -> String:
+	## What the kill opened, as one quiet line (the new delver has had a sheet of its own already).
+	var said: Array = []
+	for entry in view.get("unlocked", []):
+		if entry.has("character"):
+			said.append("%s joined the workshop" % str(DeepContent.character(str(entry.character)).get("name", entry.character)))
+	for entry in view.get("unlocked", []):
+		if entry.has("mine"):
+			said.append("%s is open" % DeepContent.mine_name(str(entry.mine)))
+		elif entry.has("tier"):
+			said.append("Hazard %d is open" % int(entry.tier))
+	if int(view.get("purse", 0)) > 0:
+		said.append("+%d gold waits at home" % int(view.purse))
+	return " · ".join(said)
+
 # --- what the sheet reads ------------------------------------------------------------------------
 
 static func view_of(run: Dictionary, profile: Dictionary, item: Dictionary = {}, me_id: String = "") -> Dictionary:
@@ -93,31 +117,73 @@ static func view_of(run: Dictionary, profile: Dictionary, item: Dictionary = {},
 	var tier: int = DeepDescent.hazard_tier(run)
 	var depth: int = int(run.get("depth", 0))
 	var offers: Array = DeepDescent.fork_offers(run)
-	var done: Array = []
-	for record in run.get("mines_done", []):
-		done.append({"mine": str(record.get("mine", "")), "depth": int(record.get("deepest", 0))})
-	done.append({"mine": mine_key, "depth": depth})
+	var been: Array = DeepDescent.visited_mines(run)
 	var rift_next: bool = offers.size() == 1 and DeepContent.is_endless(str(offers[0]))
-	## Passed by: after the last mine every middle mine not gone into (the Rift's Wardens are
-	## their bosses); before it, those offered at a fork and not taken, unless on offer again.
-	var passed: Array = DeepDescent.passed_by(run) if rift_next else forks_passed(run).filter(func(k: Variant) -> bool: return not offers.has(str(k)))
-	## How each mine on offer would be met in the run's next place: its length and its stones.
+	## The map: the planned route, or for a run not drawn that way the mines it went through and
+	## the ones on offer now, each joined to the next.
+	var route: Dictionary = DeepDescent.route_map(run) if DeepDescent.on_route(run) else {}
+	var tiers: Array = []
+	var reach: Dictionary = {}
+	if not route.is_empty():
+		tiers = route.tiers.duplicate(true)
+		reach = route.reach.duplicate(true)
+	else:
+		for key in been:
+			tiers.append([str(key)])
+		if not offers.is_empty() and not rift_next:
+			tiers.append(offers.duplicate())
+		for index in range(tiers.size() - 1):
+			for key in tiers[index]:
+				reach[str(key)] = tiers[index + 1].duplicate()
+	## Passed by: after the last mine every middle mine not gone into (the Rift's Wardens are their
+	## bosses); before it, every mine of the map not gone into and out of reach now.
+	var passed: Array = DeepDescent.passed_by(run) if rift_next else []
+	if not rift_next:
+		for index in range(1, tiers.size()):
+			for key in tiers[index]:
+				if not been.has(str(key)) and not offers.has(str(key)) and index < been.size() + (1 if offers.is_empty() else 0):
+					passed.append(str(key))
+		## A mine III the mine II taken does not reach is passed by as soon as mine II is taken.
+		if been.size() >= 2 and tiers.size() >= 3:
+			for key in tiers[2]:
+				if not been.has(str(key)) and not offers.has(str(key)) and not passed.has(str(key)):
+					passed.append(str(key))
+	## How each mine of the map would be met in its place: its length and its stones.
 	var shapes: Dictionary = {}
-	var ahead: Array = run.get("mines_done", []).duplicate(true)
-	ahead.append({"mine": mine_key})
+	for index in range(1, tiers.size()):
+		for key in tiers[index]:
+			var behind: Array = []
+			for at in range(index):
+				behind.append({"mine": str(been[at]) if at < been.size() else str(tiers[at][0])})
+			var shaped: Dictionary = DeepDescent.mine_of(_state_at(run, str(key), behind))
+			var band: Dictionary = DeepForge.carat_band(shaped, 1)
+			shapes[str(key)] = {"depth": int(shaped.get("depth", 0)), "cap": int(band.get("cap", 0)), "soft": int(band.get("soft", 0)),
+				"wardens": shaped.get("warden_depths", []).duplicate(), "slot": index + 1}
 	for key in offers:
-		var shaped: Dictionary = DeepDescent.mine_of(_state_at(run, str(key), ahead))
-		var band: Dictionary = DeepForge.carat_band(shaped, 1)
-		shapes[str(key)] = {"depth": 0 if bool(shaped.get("endless", false)) else int(shaped.get("depth", 0)),
-			"cap": int(band.get("cap", 0)), "soft": int(band.get("soft", 0)), "skills": shaped.get("skills", [])}
-	var here_band: Dictionary = DeepForge.carat_band(DeepDescent.mine_of(run), 1)
+		if DeepContent.is_endless(str(key)):
+			var shaped: Dictionary = DeepDescent.mine_of(_state_at(run, str(key), been.map(func(k: Variant) -> Dictionary: return {"mine": str(k)})))
+			var band: Dictionary = DeepForge.carat_band(shaped, 1)
+			shapes[str(key)] = {"depth": 0, "cap": int(band.get("cap", 0)), "soft": int(band.get("soft", 0)), "wardens": [], "slot": DeepDescent.run_mines() + 1}
+	var caps: Dictionary = {}
+	for slot in range(1, DeepDescent.run_mines() + 2):
+		caps[slot] = int(DeepDescent.slot_tuning(slot).get("carat", {}).get("cap", 0))
 	var beaten: Array = DeepProfile.bosses_beaten(profile) if not profile.is_empty() else [mine_key]
 	if not beaten.has(mine_key):
 		beaten.append(mine_key)
 	var joins: Dictionary = {}
 	var met: Array = []
-	for key in offers:
-		joins[str(key)] = joins_after(profile, beaten, str(key))
+	var looked: Array = []
+	for row in tiers:
+		looked.append_array(row)
+	looked.append_array(offers)
+	for key in looked:
+		## A mine further down is reached with a boss more behind it: who joins counts those too.
+		var ahead: Array = beaten.duplicate()
+		for index in range(tiers.size()):
+			if tiers[index].has(str(key)):
+				for extra in range(maxi(0, index - been.size())):
+					ahead.append("?%d" % extra)
+		joins[str(key)] = joins_after(profile, ahead, str(key))
 		for creature in DeepBestiary.in_mine(str(key)):
 			if DeepBestiary.known(profile, str(creature)) or int(run.get("bestiary", {}).get(str(creature), {}).get("met", 0)) > 0:
 				met.append(str(creature))
@@ -134,11 +200,13 @@ static func view_of(run: Dictionary, profile: Dictionary, item: Dictionary = {},
 		if str(player.get("id", "")) == me_id:
 			mine_pick = via
 	var wardens: Array = []
+	var warden_keys: Array = []
 	var unseen: Array = []
 	if rift_next:
 		for key in passed:
 			var boss_key: String = str(DeepContent.mine(str(key)).get("boss", ""))
 			if not boss_key.is_empty():
+				warden_keys.append(boss_key)
 				wardens.append(str(DeepContent.creature(boss_key).get("name", boss_key)))
 		## The gems no mine of this run gave, taken in turn from each mine passed by.
 		var pool: Array = DeepDescent.mine_of(run).get("skills", [])
@@ -155,8 +223,10 @@ static func view_of(run: Dictionary, profile: Dictionary, item: Dictionary = {},
 		boss_name = str(DeepContent.creature(DeepDescent.warden_key(run, depth)).get("name", "The boss"))
 	return {"mine": mine_key, "tier": tier, "depth": depth, "boss": boss_name, "opened": str(item.get("opened", "")), "unlocked": item.get("unlocked", []),
 		"purse": int(item.get("purse", 0)), "fare": DeepDescent.lift_cost(run), "slot": DeepDescent.run_slot(run), "slots": DeepDescent.run_mines(),
-		"won": DeepDescent.run_won(run), "done": done, "passed": passed, "offers": offers, "pick": mine_pick if not mine_pick.is_empty() else (str(offers[0]) if not offers.is_empty() else ""),
-		"shapes": shapes, "was_cap": int(here_band.get("cap", 0)), "joins": joins, "met": met, "picks": picks, "wardens": wardens, "unseen": unseen}
+		"won": DeepDescent.run_won(run), "been": been, "passed": passed, "offers": offers, "read": "",
+		"pick": mine_pick if not mine_pick.is_empty() else (str(offers[0]) if not offers.is_empty() else ""),
+		"tiers": tiers, "reach": reach, "shapes": shapes, "caps": caps, "joins": joins, "met": met, "picks": picks,
+		"wardens": wardens, "warden_keys": warden_keys, "unseen": unseen}
 
 static func _state_at(run: Dictionary, mine_key: String, done: Array) -> Dictionary:
 	## The run as it would stand in `mine_key` with `done` behind it: enough of it for the rules
@@ -166,21 +236,6 @@ static func _state_at(run: Dictionary, mine_key: String, done: Array) -> Diction
 		if run.has(field):
 			state[field] = run[field]
 	return state
-
-static func forks_passed(run: Dictionary) -> Array:
-	## The mines offered at this run's earlier forks and not taken, in the order they were passed.
-	var been: Array = DeepDescent.visited_mines(run)
-	var out: Array = []
-	if not DeepDescent.branching(run):
-		return out
-	for at in range(1, been.size()):
-		var behind: Array = []
-		for index in range(at - 1):
-			behind.append({"mine": str(been[index])})
-		for key in DeepDescent.fork_offers(_state_at(run, str(been[at - 1]), behind)):
-			if not been.has(str(key)) and not out.has(str(key)):
-				out.append(str(key))
-	return out
 
 static func joins_after(profile: Dictionary, beaten: Array, mine_key: String) -> String:
 	## Who comes to the workshop when this mine's boss falls: the next delver due by the number of
@@ -194,289 +249,556 @@ static func joins_after(profile: Dictionary, beaten: Array, mine_key: String) ->
 			return str(key)
 	return ""
 
-# --- under the title -----------------------------------------------------------------------------
-
-static func header(view: Dictionary, column: Control) -> void:
-	## What the kill opened, one pill each, kept whichever way the party goes: the next place's
-	## choice or the Rift, a Hazard tier, a delver, the first conquest's gold, the run won. The
-	## phone leaves them to the sheets that came before (review page S1 phone).
-	if DeepUi.phone:
-		return
-	var row := DeepUi.hbox(column, 10)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	var size: int = 15
-	var tier: int = int(view.get("tier", 0))
+static func state_of(view: Dictionary, key: String) -> String:
+	## How a mine stands on the map: here (beaten just now), cleared, pick, offer, open (kept open
+	## by the pick), shut (given up by it), passed, next (the Rift, on offer) or future.
+	var been: Array = view.get("been", [])
 	var offers: Array = view.get("offers", [])
-	if offers.size() > 1:
-		var last: bool = int(view.get("slot", 1)) + 1 >= int(view.get("slots", 3))
-		DeepUi.pill(row, "map", "Choose your last mine" if last else "Choose your next mine", DeepUi.ACCENT_HI, size,
-			"The mines on offer are drawn for the run. Their gems join the run when the party goes in.")
-	for entry in view.get("unlocked", []):
-		if entry.has("mine"):
-			var opened: String = str(entry.mine)
-			DeepUi.pill(row, "infinity" if DeepContent.is_endless(opened) else "lock_open", "%s is open%s" % [DeepContent.mine_name(opened), " on Hazard %d" % tier if tier > 0 else ""],
-				tone_of(opened).lightened(0.3), size)
-	for entry in view.get("unlocked", []):
-		if entry.has("tier"):
-			DeepUi.pill(row, "skull", "Hazard %d is open" % int(entry.tier), DeepUi.BAD, size)
-	for entry in view.get("unlocked", []):
-		if entry.has("character"):
-			var who: String = str(entry.character)
-			_face_pill(row, who, "%s joined the workshop" % str(DeepContent.character(who).get("name", who)), DeepUi.TRADE, size)
-	if int(view.get("purse", 0)) > 0:
-		DeepUi.pill(row, "coin", "+%d gold%s" % [int(view.purse), "" if bool(view.get("won", false)) else ", fall or ride"], DeepUi.ACCENT_HI, size,
-			"The first conquest's purse waits at the workshop, whether the party rides up or falls.")
-	if bool(view.get("won", false)):
-		DeepUi.pill(row, "crown", "Run won", DeepUi.GOOD, size, "All %s mines of the run are beaten. Ride up free, or go on into the Rift." % COUNT_WORDS[mini(int(view.get("slots", 3)), COUNT_WORDS.size() - 1)])
-	if row.get_child_count() == 0:
-		DeepUi.pill(row, "crown", "Beaten before · nothing new opened this time", DeepUi.MUTED, size)
+	if key == str(view.get("mine", "")):
+		return "here"
+	if been.has(key):
+		return "cleared"
+	if offers.has(key):
+		if DeepContent.is_endless(key):
+			return "next"
+		return "pick" if key == str(view.get("pick", "")) else "offer"
+	if view.get("passed", []).has(key):
+		return "passed"
+	if DeepContent.is_endless(key):
+		return "future"
+	## A mine one place past the fork in hand: kept open or given up by the mine picked.
+	var tiers: Array = view.get("tiers", [])
+	var at: int = -1
+	for index in range(tiers.size()):
+		if tiers[index].has(key):
+			at = index
+	if at == been.size() + 1 and not offers.is_empty():
+		return "open" if view.get("reach", {}).get(str(view.get("pick", "")), []).has(key) else "shut"
+	return "future"
 
-static func _face_pill(parent: Node, character_key: String, text: String, tone: Color, size: int) -> PanelContainer:
-	## A pill whose mark is a delver's face, cut like every other pill.
-	var box := PanelContainer.new()
-	var style := DeepUi.facet_ends(box, DeepUi.flat(DeepUi.SLATE_LOW.lerp(tone, 0.17), Color(0, 0, 0, 0), 20, 3))
-	style.content_margin_left = 6
-	style.content_margin_right = 11
-	box.add_theme_stylebox_override("panel", style)
-	box.mouse_filter = Control.MOUSE_FILTER_PASS
-	parent.add_child(box)
-	var line := DeepUi.hbox(box, 7)
-	_face(line, character_key, 24.0, Color.WHITE)
-	DeepUi.label(line, text, size, tone)
-	return box
+static func future(view: Dictionary, key: String) -> bool:
+	## A place past the choice in hand: it stands back.
+	return state_of(view, key) in ["open", "shut", "future"]
 
-static func _face(parent: Node, character_key: String, edge: float, tint: Color) -> Control:
-	var path: String = "res://view/home/delvers/%s/idle.png" % character_key.to_lower()
-	if not ResourceLoader.exists(path):
-		return DeepUi.icon(parent, "person", edge, tint)
-	var face := TextureRect.new()
-	face.texture = load(path)
-	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	face.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	face.custom_minimum_size = Vector2(edge, edge)
-	face.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	face.self_modulate = tint
-	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(face)
-	return face
+static func cleared_boss(view: Dictionary, key: String) -> bool:
+	return state_of(view, key) in ["here", "cleared"]
 
-# --- the run, down the left ----------------------------------------------------------------------
+static func reach_words(view: Dictionary, key: String) -> String:
+	## How a mine III is reached: "only through the Seeps", "through either mine".
+	var from: Array = []
+	for parent in view.get("reach", {}).keys():
+		if view.reach[parent].has(key):
+			from.append(str(parent))
+	if from.size() > 1:
+		return "Through either mine"
+	if from.size() == 1:
+		return "Only through %s" % short_name(str(from[0]))
+	return ""
 
-static func route(stage: Control, view: Dictionary, chosen: Callable = Callable()) -> VBoxContainer:
-	## The run so far and what comes next, top to bottom. `chosen` is called with a mine's key
-	## when its card is pressed. Returns the column.
+# --- the map -------------------------------------------------------------------------------------
+
+static func map(stage: Control, view: Dictionary, picked: Callable = Callable(), read: Callable = Callable()) -> Control:
+	## The route drawn into `stage`: rails underneath, a plate a mine. `picked` is called with a
+	## mine on offer when its plate is pressed; `read` with a mine pointed at to look at (or "").
 	var phone: bool = DeepUi.phone
 	for child in stage.get_children():
 		if child.name == "Route":
 			stage.remove_child(child)
 			child.queue_free()
-	var rows := DeepUi.vbox(stage, int(DeepUi.pt(4)) if phone else 8)
-	rows.name = "Route"
-	rows.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var slot: int = int(view.get("slot", 1))
-	var slots: int = int(view.get("slots", DeepDescent.run_mines()))
-	var offers: Array = view.get("offers", [])
-	var pick: String = str(view.get("pick", ""))
-	var rift_next: bool = offers.size() == 1 and DeepContent.is_endless(str(offers[0]))
-	## The head: "Your run", and what the winch wants from here.
-	var head := DeepUi.hbox(rows, 8)
-	head.custom_minimum_size.y = DeepUi.pt(22) if phone else 36.0
-	var title := DeepUi.heading(head, "Your run", 12 if phone else 14, DeepUi.PAPER)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var fare: int = int(view.get("fare", 0))
-	var ride: String
-	if fare <= 0:
-		ride = "Free ride" if phone else "Free ride up: run won" if bool(view.get("won", false)) else "Free ride up"
-	else:
-		ride = str(fare) if phone else "%d to ride up" % fare
-	DeepUi.pill(head, "crown" if fare <= 0 else "ore", ride, DeepUi.ACCENT_HI if fare <= 0 else DeepUi.ORE, 12 if phone else 13,
-		"What the winch wants to haul the party up from here." if fare > 0 else "The run is won: the cage up from this hall is free.").size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	## The mines beaten, the last of them the one the party stands at the bottom of.
-	var done: Array = view.get("done", [])
-	for index in range(done.size()):
-		var entry: Dictionary = done[index]
-		var key: String = str(entry.get("mine", ""))
-		var here: bool = index == done.size() - 1
-		var named: String = "%s · %s" % [slot_numeral(index + 1), DeepContent.mine_name(key)]
-		var band := _band(rows, DeepUi.pt(28) if phone else 58.0, DONE_FILL)
-		var line: HBoxContainer = band.get_child(0)
-		if phone:
-			var name_label := _caps(line, named, 13, DONE_NAME)
-			name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			name_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			name_label.clip_text = true
-			name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			DeepUi.pill(line, "crown", "", DeepUi.ACCENT_HI, 11, "Conquered").size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		else:
-			var words := _words(line)
-			_caps(words, named, 17, DONE_NAME)
-			DeepUi.label(words, "You are here · depth %d" % int(entry.get("depth", 0)) if here else "Beaten", 13, DONE_SUB)
-			DeepUi.pill(line, "crown", "Conquered", DeepUi.ACCENT_HI, 13).size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	## The mines passed by at the forks, struck through: their gems do not turn up this run.
-	var passed: Array = view.get("passed", [])
-	if not passed.is_empty() and not phone:
-		var band := _band(rows, 34.0, Color(DeepUi.SLATE_LOW, 1.0))
-		var said := RichTextLabel.new()
-		said.bbcode_enabled = true
-		said.fit_content = true
-		said.scroll_active = false
-		said.autowrap_mode = TextServer.AUTOWRAP_OFF
-		said.mouse_filter = Control.MOUSE_FILTER_PASS
-		said.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		said.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		said.custom_minimum_size = Vector2(ROUTE_WIDTH - 60.0, 18)
-		said.add_theme_font_size_override("normal_font_size", 13)
-		said.add_theme_color_override("default_color", DeepUi.MUTED)
-		said.text = "Passed by: [s]%s[/s]" % ", ".join(passed.map(func(k: Variant) -> String: return DeepContent.mine_name(str(k))))
-		said.tooltip_text = "Their gems will not turn up this run. The Rift has them all."
-		band.get_child(0).add_child(said)
-	## The fork: the mines on offer for the run's next place.
-	if not offers.is_empty() and not rift_next:
-		var depth: int = int(view.get("shapes", {}).get(pick, {}).get("depth", 0))
-		if not phone:
-			DeepUi.gap(rows, 8.0)
-		var fork := DeepUi.section(rows, "", ("Choose mine %s" % slot_numeral(slot + 1)) if phone else ("Choose mine %s · %d depths" % [slot_numeral(slot + 1), depth] if depth > 0 else "Choose mine %s" % slot_numeral(slot + 1)),
-			DeepUi.ACCENT, 12 if phone else 13)
-		fork.custom_minimum_size.y = DeepUi.pt(12) if phone else 16.0
-		for key in offers:
-			_offer(rows, view, str(key), str(key) == pick, chosen)
-		## The places after this one, chosen later.
-		if not phone:
-			for later in range(slot + 2, slots + 1):
-				DeepUi.gap(rows, 4)
-				var dashed := _Dashed.new()
-				dashed.custom_minimum_size = Vector2(0, 44)
-				dashed.text = "%s · chosen after mine %s" % [slot_numeral(later), slot_numeral(later - 1)]
-				rows.add_child(dashed)
-	## The Rift at the end: open and chosen once the run is won.
+	var area: Vector2 = stage.custom_minimum_size if stage.custom_minimum_size != Vector2.ZERO else stage.size
+	var holder := Control.new()
+	holder.name = "Route"
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.custom_minimum_size = area
+	holder.size = area
+	stage.add_child(holder)
+	var rails := _Rails.new()
+	rails.name = "Rails"
+	rails.size = area
+	holder.add_child(rails)
+	var tiers: Array = view.get("tiers", []).duplicate(true)
 	var rift: String = DeepDescent.endless_mine()
+	## Rows down the map: the mines' places, then the Rift. Their heights share what the map has.
+	var rows: Array = []
+	for row in tiers:
+		rows.append(row)
 	if not rift.is_empty():
-		if rift_next:
-			DeepUi.gap(rows, DeepUi.pt(4) if phone else 8.0)
-			_offer(rows, view, rift, true, chosen)
+		rows.append([rift])
+	var heights: Array = []
+	for index in range(rows.size()):
+		var count: int = rows[index].size()
+		var endless: bool = DeepContent.is_endless(str(rows[index][0]))
+		if phone:
+			heights.append(DeepUi.pt(34) if index == 0 else (DeepUi.pt(44) if endless else DeepUi.pt(54)))
 		else:
-			_rift_row(rows, slots)
-	return rows
+			heights.append(88.0 if index == 0 else (120.0 if endless else (176.0 if count <= 2 else 216.0)))
+	var used: float = 0.0
+	for h in heights:
+		used += float(h)
+	var gap: float = maxf(DeepUi.pt(10) if phone else 28.0, (area.y - used) / maxf(1.0, float(rows.size() - 1)))
+	var y: float = 0.0
+	var spots: Dictionary = {}
+	for index in range(rows.size()):
+		var row: Array = rows[index]
+		var h: float = float(heights[index])
+		var count: int = row.size()
+		var space: float = DeepUi.pt(8) if phone else 16.0
+		var w: float
+		if index == 0:
+			w = area.x * 0.5
+		elif DeepContent.is_endless(str(row[0])):
+			w = area.x * (0.66 if phone else 0.82)
+		else:
+			w = (area.x - space * float(count - 1)) / float(count)
+		var total: float = w * float(count) + space * float(count - 1)
+		var x: float = (area.x - total) * 0.5
+		for key in row:
+			var rect := Rect2(Vector2(x, y), Vector2(w, h))
+			spots[str(key)] = rect
+			var plate: Control = _plate(view, str(key), index, rect, picked, read)
+			holder.add_child(plate)
+			x += w + space
+		y += h + gap
+	## The rails: each mine to the ones it reaches, each mine of the last place to the Rift.
+	var lines: Array = []
+	var reach: Dictionary = view.get("reach", {})
+	for index in range(tiers.size()):
+		for key in tiers[index]:
+			var next: Array = reach.get(str(key), []) if index < tiers.size() - 1 else ([rift] if not rift.is_empty() else [])
+			for to in next:
+				if spots.has(str(key)) and spots.has(str(to)):
+					lines.append({"from": spots[str(key)], "to": spots[str(to)], "look": _rail_look(view, str(key), str(to))})
+	rails.lines = lines
+	rails.queue_redraw()
+	return holder
 
-static func _offer(rows: VBoxContainer, view: Dictionary, key: String, on: bool, chosen: Callable) -> PanelContainer:
-	## A mine on offer: a card in its color with a radio mark, its name and its few words; the
-	## chosen one brighter and edged. The party's picks stand at its right end as seat marks.
+static func _rail_look(view: Dictionary, from: String, to: String) -> String:
+	## gold: the way the run went; teal: the pick to what it keeps open; violet: on into the Rift;
+	## dashed: a way still open but not taken; faint: a way closed.
+	var a: String = state_of(view, from)
+	var b: String = state_of(view, to)
+	var done: Array = ["here", "cleared"]
+	if done.has(a) and (done.has(b) or b == "pick"):
+		return "gold"
+	if done.has(a) and b == "next":
+		return "violet"
+	if done.has(a) and b == "offer":
+		return "dashed"
+	if a == "pick" and b == "open":
+		return "teal"
+	if a == "pick" and b == "future" and DeepContent.is_endless(to):
+		return "violet_faint"
+	if a in ["passed", "shut"] or b in ["passed", "shut"]:
+		return "faint"
+	if a == "offer":
+		return "dashed"
+	if a == "open" and DeepContent.is_endless(to):
+		return "violet_faint"
+	return "faint"
+
+static func _plate(view: Dictionary, key: String, row: int, rect: Rect2, picked: Callable, read: Callable) -> Control:
+	## One mine's plate on the map, laid out by hand inside its rectangle.
 	var phone: bool = DeepUi.phone
+	var state: String = state_of(view, key)
 	var endless: bool = DeepContent.is_endless(key)
 	var tone: Color = tone_of(key)
-	var fill: Color = DeepUi.SLATE.lerp(tone, 0.42) if on else DeepUi.SLATE_LOW.lerp(tone, 0.2)
-	if endless:
-		fill = Color("2f2766").lerp(tone, 0.25) if on else Color("221c48")
-	var card := _band(rows, DeepUi.pt(44) if phone else 66.0, fill)
-	card.name = "Offer_" + key
-	## The chosen card edged in its color, leaning like every band of the column.
-	if on:
-		var style: DeepUi.PosterBox = card.get_theme_stylebox("panel")
-		style.line = tone.lightened(0.35)
-		style.line_width = DeepUi.pt(1.5) if phone else 2.0
-	var line: HBoxContainer = card.get_child(0)
-	var several: bool = view.get("offers", []).size() > 1
-	if several:
-		var radio := _Radio.new()
-		radio.on = on
-		radio.custom_minimum_size = Vector2.ONE * (DeepUi.pt(16) if phone else 24.0)
-		radio.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		line.add_child(radio)
-		DeepUi.gap(line, DeepUi.pt(2) if phone else 2.0)
-	var words := _words(line)
-	var named: String = ("∞ · " + DeepContent.mine_name(key)) if endless else DeepContent.mine_name(key)
-	_caps(words, named, 13 if phone else 17, tone.lightened(0.55) if on else tone.lightened(0.35))
-	var under: String = "Open · no bottom" if endless else str(TAGS.get(key, "%d depths" % int(view.get("shapes", {}).get(key, {}).get("depth", 0))))
-	var said := DeepUi.label(words, under, 11 if phone else 13, Color(DeepUi.PAPER, 0.72))
-	said.clip_text = true
-	said.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var plate := Panel.new()
+	plate.name = "Mine_" + key
+	plate.position = rect.position
+	plate.size = rect.size
+	plate.custom_minimum_size = rect.size
+	plate.clip_contents = false
+	plate.mouse_filter = Control.MOUSE_FILTER_STOP
+	var fill: Color
+	var line := Color(0, 0, 0, 0)
+	var line_width: float = 0.0
+	var shade: Color = DeepUi.INK_DEEP
+	match state:
+		"here", "cleared":
+			fill = CLEARED_FILL
+			line = CLEARED_HI
+			line_width = DeepUi.pt(1.5) if phone else 3.0
+			shade = DeepUi.GOLD_SHADOW
+		"pick":
+			fill = DeepUi.SLATE.lerp(tone, 0.45)
+			line = DeepUi.ACCENT_HI
+			line_width = DeepUi.pt(1.5) if phone else 3.0
+			shade = tone.darkened(0.7)
+		"offer":
+			fill = DeepUi.SLATE_LOW.lerp(tone, 0.28)
+			line = tone.darkened(0.1)
+			line_width = DeepUi.pt(1) if phone else 2.0
+			shade = tone.darkened(0.75)
+		"open":
+			fill = DeepUi.SLATE_LOW.lerp(tone, 0.3)
+			line = KEPT
+			line_width = DeepUi.pt(1.5) if phone else 3.0
+			shade = KEPT.darkened(0.7)
+		"next":
+			fill = Color("2f2766").lerp(tone, 0.3)
+			line = tone.lightened(0.35)
+			line_width = DeepUi.pt(1.5) if phone else 3.0
+			shade = tone.darkened(0.6)
+		"future":
+			fill = Color("221c48") if endless else DeepUi.SLATE_LOW.lerp(tone, 0.16)
+			line = tone.darkened(0.2)
+			line_width = DeepUi.pt(1) if phone else 2.0
+		_:
+			fill = GONE_FILL
+			line = Color("2c3245")
+			line_width = DeepUi.pt(1) if phone else 2.0
+	var style := DeepUi.poster_box(fill, shade, DeepUi.pt(3) if phone else 7.0, DeepUi.pt(5) if phone else 10.0, 0.0)
+	style.dots = true
+	style.dot_alpha = 0.35
+	style.line = line
+	style.line_width = line_width
+	plate.add_theme_stylebox_override("panel", style)
+	## Past the choice in hand, a plate stands back: greyed and darkened, never see-through.
+	if state in ["shut", "future", "passed"]:
+		plate.modulate = Color(FUTURE_FADE, FUTURE_FADE + 0.02, FUTURE_FADE + 0.06)
+	elif state == "open":
+		plate.modulate = Color(0.78, 0.82, 0.84)
+	if phone:
+		_plate_phone(plate, view, key, row, state)
+	else:
+		_plate_desk(plate, view, key, row, state)
+	## What a press does: a mine on offer is picked; any other mine is read on the page.
+	var pickable: bool = state in ["pick", "offer"]
+	## The Rift reads only once it is on offer: before, there is nothing of it to show yet.
+	var readable: bool = state in ["open", "shut", "future", "passed"] and not endless
+	if pickable or readable:
+		plate.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	plate.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+			if pickable and picked.is_valid() and state != "pick":
+				DeepAudio.play("ui_confirm", {"volume": 0.7})
+				picked.call(key)
+			elif readable and read.is_valid() and not pickable:
+				## A tap reads it; a second tap puts the pick back.
+				read.call("" if str(view.get("read", "")) == key else key))
+	if readable and not pickable and not phone:
+		plate.mouse_entered.connect(func() -> void:
+			if read.is_valid():
+				read.call(key))
+		plate.mouse_exited.connect(func() -> void:
+			if read.is_valid() and str(view.get("read", "")) == key:
+				read.call(""))
+	plate.tooltip_text = ""
+	return plate
+
+static func _put(parent: Control, child: Control, at: Vector2, size: Vector2 = Vector2.ZERO) -> Control:
+	parent.add_child(child)
+	child.position = at
+	if size != Vector2.ZERO:
+		child.size = size
+		child.custom_minimum_size = size
+	return child
+
+static func _text(parent: Control, text: String, size: int, color: Color, at: Vector2, width: float, bold: bool = false) -> Label:
+	var l := Label.new()
+	l.text = DeepUi.phone_words(text) if DeepUi.phone else text
+	DeepUi.set_text_size(l, size)
+	l.add_theme_color_override("font_color", color)
+	if bold:
+		l.add_theme_font_override("font", DeepUi.bold_font())
+	l.clip_text = true
+	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(l)
+	l.position = at
+	l.size = Vector2(width, 0)
+	l.custom_minimum_size.x = width
+	return l
+
+static func _caps_text(parent: Control, text: String, size: int, color: Color, at: Vector2, width: float) -> Label:
+	var l := _text(parent, text.to_upper(), size, color, at, width)
+	l.add_theme_font_override("font", DeepUi.caps_font())
+	return l
+
+static func _name_text(parent: Control, text: String, size: int, color: Color, shade: Color, at: Vector2, width: float) -> Label:
+	## A mine's name in the display face, leaning over a hard shadow, stepped down to fit `width`.
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_override("font", DeepUi.display_font())
+	l.add_theme_color_override("font_color", color)
+	var px: int = size
+	var face: Font = DeepUi.display_font()
+	var scale: float = DeepUi.PT if DeepUi.phone else 1.0
+	while px > 10 and face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, int(px * scale)).x > width:
+		px -= 1
+	l.add_theme_font_size_override("font_size", int(px * scale))
+	DeepUi.name_look(l, px, shade)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(l)
+	l.position = at
+	l.size = Vector2(width, 0)
+	return l
+
+static func _boss_art(parent: Control, view: Dictionary, key: String, edge: float, at: Vector2, state: String) -> void:
+	## The mine's boss at the plate's corner, the pill naming it directly under the picture: in
+	## color once beaten (DEFEATED), its shadow while it waits (BOSS).
+	var boss_key: String = str(DeepContent.mine(key).get("boss", ""))
+	if DeepContent.is_endless(key):
+		return
+	var shot := TextureRect.new()
+	var path: String = PORTRAITS + boss_key.to_lower() + ".png"
+	shot.texture = load(path) if ResourceLoader.exists(path) else null
+	shot.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shot.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	shot.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	shot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var beaten: bool = cleared_boss(view, key)
+	var known: bool = beaten or view.get("met", []).has(boss_key)
+	if not known:
+		shot.self_modulate = UNSEEN
+	_put(parent, shot, at, Vector2(edge, edge))
+	var tag := PanelContainer.new()
+	var fill: Color = DeepUi.GOLD_HI if beaten else DeepUi.BAD
+	var style := DeepUi.flat(fill, Color(0, 0, 0, 0), 0, 0)
+	style.content_margin_left = DeepUi.pt(3) if DeepUi.phone else 6
+	style.content_margin_right = DeepUi.pt(3) if DeepUi.phone else 6
+	tag.add_theme_stylebox_override("panel", DeepUi.lean(style, DeepUi.LEAN_STRIP))
+	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tag.name = "BossTag"
+	var said := DeepUi.label(tag, "DEFEATED" if beaten else "BOSS", 11 if DeepUi.phone else 12, DeepUi.INK, HORIZONTAL_ALIGNMENT_CENTER)
+	said.add_theme_font_override("font", DeepUi.bold_font())
+	parent.add_child(tag)
+	## Centred under the picture, whatever the pill's width (it settles once its words are measured).
+	var lift: float = DeepUi.pt(4) if DeepUi.phone else 6.0
+	var place := func() -> void:
+		tag.position = Vector2(at.x + (edge - tag.size.x) * 0.5, at.y + edge - lift)
+	tag.resized.connect(place)
+	tag.reset_size()
+	place.call()
+
+static func _strip(parent: Control, text: String, glyph: String, fill: Color, ink: Color, rect: Rect2) -> void:
+	## The band along a plate's foot that says what the pick does to it.
+	var band := PanelContainer.new()
+	var style := DeepUi.flat(fill, Color(0, 0, 0, 0), 0, 0)
+	band.add_theme_stylebox_override("panel", DeepUi.lean(style, 0.25))
+	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	band.name = "Strip"
+	var row := DeepUi.hbox(band, 6)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if not glyph.is_empty():
+		DeepUi.icon(row, glyph, DeepUi.glyph_px(12) if DeepUi.phone else 14.0, ink).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var said := DeepUi.label(row, text.to_upper(), 11 if DeepUi.phone else 13, ink)
+	said.add_theme_font_override("font", DeepUi.caps_font())
+	_put(parent, band, rect.position, rect.size)
+
+static func _stamp(parent: Control, at: Vector2, width: float) -> void:
+	## PASSED BY, stamped across a plate where it covers neither name nor tag line.
+	var stamp := PanelContainer.new()
+	var style := DeepUi.flat(DeepUi.INK, Color("6a7396"), 0, 0, 2)
+	stamp.add_theme_stylebox_override("panel", style)
+	stamp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stamp.name = "PassedBy"
+	var said := DeepUi.label(stamp, "PASSED BY", 11 if DeepUi.phone else 14, Color("c3cbe0"), HORIZONTAL_ALIGNMENT_CENTER)
+	said.add_theme_font_override("font", DeepUi.caps_font())
+	stamp.rotation = deg_to_rad(-3.0)
+	_put(parent, stamp, at, Vector2(width, DeepUi.pt(18) if DeepUi.phone else 30.0))
+
+static func _seats(parent: Control, view: Dictionary, key: String, at: Vector2) -> float:
+	## The party's picks on a plate: a dot in each seat's color. Returns the width used.
+	var x: float = 0.0
 	for pick in view.get("picks", {}).get(key, []):
 		var seat := _Seat.new()
 		seat.tone = _seat_tone(int(pick.get("seat", 0)))
-		seat.custom_minimum_size = Vector2.ONE * (DeepUi.pt(12) if phone else 16.0)
-		seat.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		seat.tooltip_text = "%s chose %s" % ["You" if bool(pick.get("me", false)) else str(pick.get("name", "")), DeepContent.mine_name(key)]
 		seat.mouse_filter = Control.MOUSE_FILTER_PASS
-		line.add_child(seat)
-	if endless and not phone:
-		DeepUi.pill(line, "lock_open", "Open", tone.lightened(0.4), 13).size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	card.tooltip_text = str(DeepContent.mine(key).get("text", ""))
-	if several:
-		card.mouse_filter = Control.MOUSE_FILTER_STOP
-		card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		card.gui_input.connect(func(event: InputEvent) -> void:
-			if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed and not on and chosen.is_valid():
-				DeepAudio.play("ui_confirm", {"volume": 0.7})
-				chosen.call(key))
-	return card
+		var edge: float = DeepUi.pt(10) if DeepUi.phone else 16.0
+		_put(parent, seat, at + Vector2(x, 0), Vector2(edge, edge))
+		x += edge + 4.0
+	return x
 
-static func _rift_row(rows: VBoxContainer, slots: int) -> void:
-	## The Rift waiting at the end of the run, before it is open.
-	var phone: bool = DeepUi.phone
-	var rift: String = DeepDescent.endless_mine()
-	var tone: Color = tone_of(rift)
-	var band := _band(rows, DeepUi.pt(28) if phone else 44.0, Color("221c48"))
-	band.name = "RiftRow"
-	var line: HBoxContainer = band.get_child(0)
-	var after: String = "after %s" % slot_numeral(slots) if phone else "After mine %s" % slot_numeral(slots)
-	if phone:
-		var named := _caps(line, "∞ · " + DeepContent.mine_name(rift), 13, tone.lightened(0.35))
-		named.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		named.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		DeepUi.label(line, after, 11, DeepUi.MUTED).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+static func _plate_desk(plate: Control, view: Dictionary, key: String, row: int, state: String) -> void:
+	var size: Vector2 = plate.size
+	var tone: Color = tone_of(key)
+	var endless: bool = DeepContent.is_endless(key)
+	var ink: Color = DeepUi.PAPER if state != "passed" and state != "shut" else GONE_TEXT
+	var name_tone: Color = tone.lightened(0.55)
+	if state in ["here", "cleared"]:
+		name_tone = Color("fff1c8")
+	elif state in ["passed", "shut"]:
+		name_tone = GONE_TEXT
+	if endless:
+		## The Rift at the foot of every route: its mark, its name, its few words.
+		var mark := _put(plate, _Infinity.new(), Vector2(28, size.y * 0.5 - 30), Vector2(96, 60)) as _Infinity
+		mark.tone = Color("e4dcff") if state == "next" else tone.lightened(0.25)
+		_caps_text(plate, "Open · next" if state == "next" else "Every route ends here", 13, tone.lightened(0.45), Vector2(150, 16), size.x - 170)
+		_name_text(plate, DeepContent.mine_name(key), 40, Color("f3f0ff"), tone.darkened(0.55), Vector2(150, 36), size.x - 170)
+		_text(plate, tag_of(key), 15, DeepUi.PAPER, Vector2(150, size.y - 38), size.x - 170)
+		## The Rift's keys, once the Rift is locked behind them (docs/RUN_SHAPE.md "Later"): their
+		## sockets will stand on this plate, filled as each is collected.
+		return
+	var big: bool = row <= 1
+	var art: float = 96.0 if big else 84.0
+	if row == 0:
+		art = 62.0
+	var art_at := Vector2(size.x - art - 20.0, 6.0)
+	_boss_art(plate, view, key, art, art_at, state)
+	var text_w: float = size.x - art - 44.0
+	var eyebrow: String = ""
+	match state:
+		"here":
+			eyebrow = "Mine %s · cleared" % slot_numeral(row + 1) + (" · you are here" if row == 0 else "")
+		"cleared":
+			eyebrow = "Mine %s · cleared" % slot_numeral(row + 1)
+		"pick":
+			eyebrow = "Your pick"
+		"offer":
+			eyebrow = "Click to pick"
+		_:
+			eyebrow = reach_words(view, key) if row >= 2 else "Mine %s" % slot_numeral(row + 1)
+	var top: float = 14.0
+	if row >= 2:
+		var reach_said := _caps_text(plate, eyebrow, 13, tone.lightened(0.35) if not state in ["passed", "shut"] else GONE_TEXT, Vector2(18, top), text_w + 6.0)
+		reach_said.clip_text = false
+		reach_said.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		reach_said.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+		if state in ["here", "cleared"]:
+			reach_said.text = "MINE %s · CLEARED" % slot_numeral(row + 1)
+			reach_said.add_theme_color_override("font_color", DeepUi.ACCENT_HI)
+		_seats(plate, view, key, Vector2(18, top + 40))
+		_name_text(plate, DeepContent.mine_name(key), 30, name_tone, tone.darkened(0.6), Vector2(18, art + 26.0), size.x - 36.0)
+		_text(plate, tag_of(key), 15, ink, Vector2(18, art + 64.0), size.x - 36.0, true)
+		_plate_foot(plate, view, key, state, tone)
+		return
+	var eyebrow_tone: Color = DeepUi.ACCENT_HI if state in ["pick", "here", "cleared"] else (tone.lightened(0.35) if state != "passed" else GONE_TEXT)
+	if state in ["here", "cleared"]:
+		var check := DeepUi.icon(plate, "check", 16.0, CLEARED_HI)
+		check.position = Vector2(20, top + 1)
+		_caps_text(plate, eyebrow, 13, eyebrow_tone, Vector2(42, top), text_w - 22)
 	else:
-		var words := _words(line)
-		_caps(words, "∞ · " + DeepContent.mine_name(rift), 15, tone.lightened(0.35))
-		DeepUi.label(words, after, 12, DeepUi.MUTED)
-	band.tooltip_text = "The Rift opens once the run's last mine is beaten: no bottom, and every gem can turn up there."
+		var label := _caps_text(plate, eyebrow, 13, eyebrow_tone, Vector2(20, top), text_w)
+		var wide: float = label.get_theme_font("font").get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.get_theme_font_size("font_size")).x
+		_seats(plate, view, key, Vector2(minf(20.0 + wide + 10.0, text_w - 20.0), top + 1))
+	if row == 0:
+		_name_text(plate, DeepContent.mine_name(key), 34, name_tone, tone.darkened(0.6), Vector2(20, 36), text_w)
+		return
+	_name_text(plate, DeepContent.mine_name(key), 36, name_tone, tone.darkened(0.6), Vector2(20, 40), text_w)
+	_text(plate, tag_of(key), 15, ink, Vector2(20, 92), text_w + 10.0, true)
+	if state == "here":
+		_caps_text(plate, "You are here", 13, CLEARED_HI, Vector2(20, size.y - 34), text_w)
+	elif state in ["pick", "offer"] and view.get("reach", {}).has(key):
+		var opens: Array = view.reach[key].map(func(k: Variant) -> String: return DeepContent.mine_name(str(k)).trim_prefix("The "))
+		_text(plate, "Opens %s" % " · ".join(opens), 14, tone.lightened(0.4) if state == "pick" else muted_on(tone), Vector2(20, size.y - 38), text_w)
+	if state == "passed":
+		_stamp(plate, Vector2(20, size.y - 44), 170.0)
 
-static func _band(parent: Node, height: float, fill: Color) -> PanelContainer:
-	## One leaning band of the column; its first child is the row its words and marks go in.
-	var box := PanelContainer.new()
-	var style := DeepUi.poster_box(fill, Color(0, 0, 0, 0), 0.0, DeepUi.pt(5) if DeepUi.phone else 10.0, 0.0)
-	style.content_margin_left = DeepUi.pt(10) if DeepUi.phone else 22.0
-	style.content_margin_right = DeepUi.pt(8) if DeepUi.phone else 14.0
-	box.add_theme_stylebox_override("panel", style)
-	box.custom_minimum_size.y = height
-	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(box)
-	var line := DeepUi.hbox(box, int(DeepUi.pt(6)) if DeepUi.phone else 10)
-	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return box
+static func _plate_foot(plate: Control, view: Dictionary, key: String, state: String, tone: Color) -> void:
+	## A mine III's foot: what the pick does to it, or the fork's own words.
+	var size: Vector2 = plate.size
+	var band := Rect2(Vector2(14, size.y - 40), Vector2(size.x - 28, 28))
+	match state:
+		"open":
+			_strip(plate, "Kept open", "check", KEPT.darkened(0.55), KEPT.lightened(0.3), band)
+		"shut":
+			_strip(plate, "Given up", "lock", Color("10131c"), GONE_TEXT, band)
+		"pick":
+			_strip(plate, "Your pick", "", DeepUi.ACCENT_HI, DeepUi.INK, band)
+		"offer":
+			_strip(plate, "Click to pick", "", DeepUi.SLATE_LOW, tone.lightened(0.45), band)
+		"passed":
+			_stamp(plate, Vector2(34, size.y - 46), size.x - 68)
+		"here":
+			_strip(plate, "You are here", "", CLEARED_HI, DeepUi.INK, band)
 
-static func _words(line: HBoxContainer) -> VBoxContainer:
-	var words := DeepUi.vbox(line, 0 if DeepUi.phone else 1)
-	words.alignment = BoxContainer.ALIGNMENT_CENTER
-	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	words.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return words
+static func muted_on(tone: Color) -> Color:
+	return DeepUi.MUTED.lerp(tone, 0.25)
 
-static func _caps(parent: Node, text: String, size: int, color: Color) -> Label:
-	## A name in the capitals face, at any size.
-	var l := DeepUi.label(parent, text, size, color)
-	l.add_theme_font_override("font", DeepUi.caps_font())
-	l.uppercase = true
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return l
+static func _plate_phone(plate: Control, view: Dictionary, key: String, row: int, state: String) -> void:
+	## The phone's plate: a line saying how it stands, and its name; the boss small at the corner.
+	var size: Vector2 = plate.size
+	var tone: Color = tone_of(key)
+	var endless: bool = DeepContent.is_endless(key)
+	var pad: float = DeepUi.pt(7)
+	var name_tone: Color = tone.lightened(0.55)
+	if state in ["here", "cleared"]:
+		name_tone = Color("fff1c8")
+	elif state in ["passed", "shut"]:
+		name_tone = GONE_TEXT
+	var named: String = DeepContent.mine_name(key)
+	if row >= 2 or endless:
+		named = named.trim_prefix("The ")
+	if endless:
+		var mark := _put(plate, _Infinity.new(), Vector2(pad, size.y * 0.5 - DeepUi.pt(9)), Vector2(DeepUi.pt(30), DeepUi.pt(18))) as _Infinity
+		mark.tone = Color("e4dcff") if state == "next" else tone.lightened(0.25)
+		_name_text(plate, "The Rift", 17, Color("f3f0ff"), tone.darkened(0.55), Vector2(pad + DeepUi.pt(36), DeepUi.pt(5)), size.x - DeepUi.pt(110))
+		_text(plate, "next" if state == "next" else "no bottom", 11, DeepUi.PAPER, Vector2(size.x - DeepUi.pt(66), DeepUi.pt(9)), DeepUi.pt(60))
+		return
+	var art: float = (size.y - DeepUi.pt(12) if row == 1 else size.y - DeepUi.pt(22)) if row > 0 else size.y - DeepUi.pt(4)
+	if row == 0:
+		_boss_art_small(plate, view, key, art, Vector2(pad, DeepUi.pt(2)))
+		_name_text(plate, named, 16, name_tone, tone.darkened(0.6), Vector2(pad + art + DeepUi.pt(4), DeepUi.pt(5)), size.x - art - pad * 2.0 - DeepUi.pt(30))
+		_text(plate, "here" if state == "here" else "✓", 11, CLEARED_HI, Vector2(size.x - DeepUi.pt(34), DeepUi.pt(9)), DeepUi.pt(30))
+		return
+	## A mine III plate on the phone is too narrow for a picture beside its words, unless its boss
+	## is beaten (the approved phone board).
+	if row >= 2 and not state in ["here", "cleared"]:
+		art = 0.0
+	else:
+		_boss_art_small(plate, view, key, art, Vector2(size.x - art - DeepUi.pt(4), DeepUi.pt(2)))
+	var label: String
+	var label_tone: Color = tone.lightened(0.4)
+	var label_x: float = pad
+	match state:
+		"here", "cleared":
+			label = "✓ here" if state == "here" else "✓ cleared"
+			label_tone = CLEARED_HI
+		"pick":
+			label = "◆ picked"
+			label_tone = DeepUi.ACCENT_HI
+		"offer":
+			label = "tap to pick"
+		"open":
+			label = "✓ " + _via(view, key)
+			label_tone = KEPT.lightened(0.2)
+		"shut":
+			label = _via(view, key)
+			label_tone = GONE_TEXT
+			var lock := DeepUi.icon(plate, "lock", DeepUi.glyph_px(11), GONE_TEXT)
+			lock.position = Vector2(pad, DeepUi.pt(5))
+			label_x += DeepUi.pt(14)
+		"passed":
+			label = "passed by"
+			label_tone = GONE_TEXT
+		_:
+			label = _via(view, key)
+	var line := _text(plate, label, 11, label_tone, Vector2(label_x, DeepUi.pt(4)), size.x - art - label_x - DeepUi.pt(4), true)
+	if state in ["pick", "offer"]:
+		var wide: float = line.get_theme_font("font").get_string_size(line.text, HORIZONTAL_ALIGNMENT_LEFT, -1, line.get_theme_font_size("font_size")).x
+		_seats(plate, view, key, Vector2(label_x + wide + DeepUi.pt(4), DeepUi.pt(6)))
+	_name_text(plate, named, 17 if row == 1 else 15, name_tone, tone.darkened(0.6), Vector2(pad, size.y * 0.42), size.x - pad * 2.0 - art * 0.4)
+
+static func _via(view: Dictionary, key: String) -> String:
+	## The phone's few words for how a mine III is reached: "via Seeps", "via either".
+	var from: Array = []
+	for parent in view.get("reach", {}).keys():
+		if view.reach[parent].has(key):
+			from.append(str(parent))
+	if from.size() > 1:
+		return "via either"
+	if from.size() == 1:
+		return "via %s" % DeepContent.mine_name(str(from[0])).trim_prefix("The ")
+	return ""
+
+static func _boss_art_small(parent: Control, view: Dictionary, key: String, edge: float, at: Vector2) -> void:
+	var boss_key: String = str(DeepContent.mine(key).get("boss", ""))
+	var shot := TextureRect.new()
+	var path: String = PORTRAITS + boss_key.to_lower() + ".png"
+	shot.texture = load(path) if ResourceLoader.exists(path) else null
+	shot.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shot.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	shot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if not (cleared_boss(view, key) or view.get("met", []).has(boss_key)):
+		shot.self_modulate = UNSEEN
+	_put(parent, shot, at, Vector2(edge, edge))
 
 static func _seat_tone(seat: int) -> Color:
 	var seats: Array = load("res://view/run/shaft_map.gd").SEATS
 	return seats[posmod(seat, seats.size())]
-
-class _Radio extends Control:
-	## The card's radio mark: a ring, filled with a gold dot when its mine is the one chosen.
-	var on: bool = false
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-	func _draw() -> void:
-		var c: Vector2 = size * 0.5
-		var r: float = minf(size.x, size.y) * 0.5 - 1.0
-		draw_circle(c, r, Color("0b0e14"))
-		draw_arc(c, r, 0.0, TAU, 40, DeepUi.ACCENT_HI if on else DeepUi.MUTED, maxf(1.5, r * 0.18), true)
-		if on:
-			draw_circle(c, r * 0.5, DeepUi.ACCENT_HI)
 
 class _Seat extends Control:
 	## A seat of the party that chose this mine: a dot of the seat's color.
@@ -487,258 +809,378 @@ class _Seat extends Control:
 		draw_circle(c, r, Color("0b0e14"))
 		draw_circle(c, r - 2.0, tone)
 
-class _Dashed extends Control:
-	## A place in the run still to be chosen: dashed edges and a muted line.
-	var text: String = ""
+class _Infinity extends Control:
+	## The Rift's mark, drawn: two loops.
+	var tone: Color = Color.WHITE
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 	func _draw() -> void:
-		var lean: float = 10.0
-		var points := [Vector2(lean, 0), Vector2(size.x, 0), Vector2(size.x - lean, size.y), Vector2(0, size.y), Vector2(lean, 0)]
-		for index in range(points.size() - 1):
-			draw_dashed_line(points[index], points[index + 1], DeepUi.LINE.lightened(0.15), 1.5, 5.0)
-		var px: int = 13
-		var face: Font = DeepUi.text_face(px)
-		draw_string(face, Vector2(22.0, size.y * 0.5 + px * 0.36), text, HORIZONTAL_ALIGNMENT_LEFT, size.x - 30.0, px, DeepUi.MUTED)
+		var points := PackedVector2Array()
+		var w: float = size.x * 0.46
+		var h: float = size.y * 0.42
+		for step in range(65):
+			var t: float = TAU * float(step) / 64.0
+			var d: float = 1.0 + sin(t) * sin(t)
+			points.append(size * 0.5 + Vector2(w * cos(t) / d, h * 2.0 * sin(t) * cos(t) / d))
+		draw_polyline(points, tone, maxf(3.0, size.y * 0.16), true)
 
-# --- the mine chosen, on the right ---------------------------------------------------------------
+class _Rails extends Control:
+	## The map's rails: a curve from the foot of each plate to the head of each it reaches.
+	var lines: Array = []
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		var phone: bool = DeepUi.phone
+		for entry in lines:
+			var a: Rect2 = entry.from
+			var b: Rect2 = entry.to
+			var start := Vector2(a.get_center().x, a.end.y - 4.0)
+			var finish := Vector2(b.get_center().x, b.position.y + 4.0)
+			var bend: float = (finish.y - start.y) * 0.55
+			var points := PackedVector2Array()
+			for step in range(33):
+				var t: float = float(step) / 32.0
+				var u: float = 1.0 - t
+				points.append(start * u * u * u + (start + Vector2(0, bend)) * 3.0 * u * u * t + (finish - Vector2(0, bend)) * 3.0 * u * t * t + finish * t * t * t)
+			var look: String = str(entry.look)
+			var width: float = (DeepUi.pt(3.5) if phone else 8.0)
+			match look:
+				"gold":
+					_track(points, DeepUi.GOLD_HI, DeepUi.GOLD_SHADOW, width)
+				"teal":
+					_track(points, KEPT, KEPT.darkened(0.6), width)
+				"violet":
+					_track(points, Color("b3a8ff"), Color("3a2f8a"), width)
+				"violet_faint":
+					_dashed(points, Color("8b7dff", 0.55), width * 0.55, 10.0, 8.0)
+				"dashed":
+					_dashed(points, Color("aab4d0", 0.6), width * 0.6, 12.0, 9.0)
+				_:
+					_dashed(points, Color("5a6480", 0.45), width * 0.4, 4.0, 8.0)
+	func _track(points: PackedVector2Array, tone: Color, dark: Color, width: float) -> void:
+		## A rail: a dark bed, the bright line in it, and ties across it.
+		draw_polyline(points, dark, width + 4.0, true)
+		draw_polyline(points, tone, width * 0.55, true)
+		var walked: float = 0.0
+		for index in range(1, points.size()):
+			var seg: Vector2 = points[index] - points[index - 1]
+			walked += seg.length()
+			if walked >= width * 2.0:
+				walked = 0.0
+				var across: Vector2 = seg.normalized().orthogonal() * (width * 0.75)
+				draw_line(points[index] - across, points[index] + across, tone.darkened(0.25), maxf(1.5, width * 0.22), true)
+	func _dashed(points: PackedVector2Array, tone: Color, width: float, on: float, off: float) -> void:
+		var drawing: bool = true
+		var left: float = on
+		for index in range(1, points.size()):
+			var from: Vector2 = points[index - 1]
+			var to: Vector2 = points[index]
+			var seg: float = from.distance_to(to)
+			var done: float = 0.0
+			while done < seg:
+				var step: float = minf(left, seg - done)
+				var a: Vector2 = from.lerp(to, done / seg)
+				var b: Vector2 = from.lerp(to, (done + step) / seg)
+				if drawing:
+					draw_line(a, b, tone, width, true)
+				done += step
+				left -= step
+				if left <= 0.0:
+					drawing = not drawing
+					left = on if drawing else off
+
+static func passed_line(view: Dictionary) -> String:
+	## What the pick in hand passes by: the other mine on offer and what only it reaches. Their
+	## gems will not turn up this run (the Rift has them all).
+	if bool(view.get("won", false)):
+		## The map stamps them; the page names their bosses as the Rift's Wardens.
+		return ""
+	var pick: String = str(view.get("pick", ""))
+	var gone: Array = view.get("passed", []).duplicate()
+	for key in view.get("offers", []):
+		if str(key) != pick and not gone.has(str(key)):
+			gone.append(str(key))
+	var tiers: Array = view.get("tiers", [])
+	var been: Array = view.get("been", [])
+	if tiers.size() > been.size() + 1:
+		for key in tiers[been.size() + 1]:
+			if not view.get("reach", {}).get(pick, []).has(str(key)) and not gone.has(str(key)):
+				gone.append(str(key))
+	if gone.is_empty():
+		return ""
+	return "Passed by this run: %s" % ", ".join(gone.map(func(k: Variant) -> String: return short_name(str(k))))
+
+# --- the title -----------------------------------------------------------------------------------
+
+static func title(parent: Control, view: Dictionary, size: int) -> Control:
+	## "THE QUARRY CONQUERED": the mine's name plain, CONQUERED cut (the logo's slice).
+	var row := DeepUi.hbox(parent, int(size * 0.28))
+	row.name = "Title"
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var plain := Label.new()
+	plain.text = DeepContent.mine_name(str(view.get("mine", ""))).to_upper()
+	plain.add_theme_font_override("font", DeepUi.display_font())
+	plain.add_theme_font_size_override("font_size", size)
+	plain.material = DeepUi.gold_material(DeepUi.display_font().get_height(size))
+	plain.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plain.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(plain)
+	DeepUi.cut_title(row, "CONQUERED", size)
+	return row
+
+# --- the page: the mine chosen, or the one pointed at --------------------------------------------
 
 static func below(page: VBoxContainer, view: Dictionary) -> void:
-	## The mine the party would dig into: its name and words, the gems first found in it (with how
-	## big its stones grow in the run's next place), the creatures it keeps, who its boss brings,
-	## what is risked going on. The Rift's: the gems not found this run, its creatures, its Wardens.
+	## The mine the party would dig into, or one further down pointed at: its name and words, its
+	## numbers (said once, here), the gems first found in it, its creatures with the boss last.
+	## The Rift's: the gems this run has not found, its creatures and its Wardens.
 	DeepUi.clear(page)
 	page.add_theme_constant_override("separation", 0)
 	var phone: bool = DeepUi.phone
-	var width: float = DeepUi.pt(470) if phone else PAGE_WIDTH
-	var key: String = str(view.get("pick", ""))
+	var reading: String = str(view.get("read", ""))
+	var key: String = reading if not reading.is_empty() else str(view.get("pick", ""))
 	if key.is_empty():
-		DeepUi.wrap(page, "There is nowhere further down. Ride the lift home.", 12 if phone else 16, DeepUi.PAPER).custom_minimum_size.x = width
+		DeepUi.wrap(page, "There is nowhere further down. Ride the lift home.", 12 if phone else 16, DeepUi.PAPER)
 		return
+	var preview: bool = not reading.is_empty() and reading != str(view.get("pick", ""))
 	var mine: Dictionary = DeepContent.mine(key)
 	var tone: Color = tone_of(key)
 	var endless: bool = DeepContent.is_endless(key)
 	var shape: Dictionary = view.get("shapes", {}).get(key, {})
-	var next_slot: String = slot_numeral(int(view.get("slot", 1)) + 1)
-	var eyebrow: String
-	if endless:
-		eyebrow = "Below you · the end of the run" if bool(view.get("won", false)) else "Below you"
-	elif phone:
-		eyebrow = "Mine %s · %d depths" % [next_slot, int(shape.get("depth", 0))]
-	else:
-		eyebrow = "Mine %s · your pick" % next_slot
-	var brow := DeepUi.heading(page, eyebrow, 12 if phone else 14, tone.lightened(0.35))
-	brow.name = "Eyebrow"
-	DeepUi.gap(page, DeepUi.pt(1) if phone else 4.0)
-	## The mine's name as a Facet name in its own color, over a hard shadow of its shade.
-	var named := DeepUi.facet_name(page, DeepContent.mine_name(key), 22 if phone else 40, tone.lightened(0.45), tone.darkened(0.6))
+	var slot: int = int(shape.get("slot", int(view.get("slot", 1)) + 1))
+	var width: float = floorf(page.custom_minimum_size.x if page.custom_minimum_size.x > 0.0 else (DeepUi.pt(380) if phone else PAGE_WIDTH - 48.0)) - 1.0
+	## The head: the eyebrow and the name on the left, the tag line and its sentence on the right.
+	var head := DeepUi.hbox(page, int(DeepUi.pt(8)) if phone else 18)
+	head.name = "Head"
+	var left := DeepUi.vbox(head, 0)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not phone:
+		var eyebrow: String
+		if endless:
+			eyebrow = "Below you · the end of the run" if bool(view.get("won", false)) else "Preview · after mine III"
+		elif preview:
+			eyebrow = "Preview · mine %s · %s" % [slot_numeral(slot), reach_words(view, key).to_lower()] if not reach_words(view, key).is_empty() else "Preview · mine %s" % slot_numeral(slot)
+		else:
+			eyebrow = "Mine %s · your pick" % slot_numeral(slot)
+		var brow := DeepUi.heading(left, eyebrow, 13, tone.lightened(0.4) if preview or endless else DeepUi.ACCENT_HI)
+		brow.name = "Eyebrow"
+	var named := DeepUi.facet_name(left, DeepContent.mine_name(key), 24 if phone else 54, Color("f3f0ff") if endless else DeepUi.PAPER, tone.darkened(0.55))
 	named.uppercase = false
 	named.name = "MineName"
-	DeepUi.gap(page, DeepUi.pt(1) if phone else 4.0)
-	var text := DeepUi.wrap(page, str(mine.get("text", "")), 12 if phone else 16, FLAVOR)
-	text.custom_minimum_size.x = width
-	DeepUi.gap(page, DeepUi.pt(5) if phone else 14.0)
-	var cap: int = int(shape.get("cap", 0))
-	var skills: Array = view.get("unseen", []) if endless else mine.get("batch", [])
-	var head := DeepUi.section(page, "", ("Every gem can turn up" if phone else "Every gem can turn up here") if endless else ("First found here" if phone else "First found here · %s" % DeepUi.plural(skills.size(), "gem")),
-		DeepUi.ACCENT, 12 if phone else 13)
-	head.name = "GemsHead"
-	if cap > 0:
-		var was: int = int(view.get("was_cap", 0))
-		var said: String = ("to %d ct" % cap) if phone else ("Up to %d ct" % cap + (" · up from %d" % was if was > 0 and was != cap and not endless else ""))
-		DeepUi.pill(head, "gem", said, DeepUi.ACCENT_HI, 12 if phone else 13,
-			"Stones here usually come up to %d carats, and never over %d." % [int(shape.get("soft", cap)), cap]).size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	if endless:
-		head.tooltip_text = "Every gem can turn up in the Rift, these and the ones this run has already found."
-	DeepUi.gap(page, DeepUi.pt(3) if phone else 10.0)
+	var words := DeepUi.vbox(head, 2)
+	words.custom_minimum_size.x = DeepUi.pt(178) if phone else 350.0
+	words.alignment = BoxContainer.ALIGNMENT_CENTER
+	var tag := DeepUi.label(words, tag_of(key), 13 if phone else 19, tone.lightened(0.35))
+	tag.add_theme_font_override("font", DeepUi.bold_font())
+	tag.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tag.custom_minimum_size.x = words.custom_minimum_size.x
 	if phone:
-		_gem_pills(page, skills.slice(0, RIFT_GEMS_PHONE) if endless else skills)
+		if not endless and view.get("reach", {}).has(key) and not preview:
+			var opens: Array = view.reach[key].map(func(k: Variant) -> String: return DeepContent.mine_name(str(k)).trim_prefix("The "))
+			DeepUi.label(words, "keeps open %s" % ", ".join(opens), 11, DeepUi.MUTED)
+		elif preview and not endless:
+			DeepUi.label(words, reach_words(view, key).to_lower(), 11, DeepUi.MUTED)
 	else:
-		_gem_grid(page, skills.slice(0, RIFT_GEMS) if endless else skills)
-		DeepUi.gap(page, 16)
-		_creatures(page, key, view)
-	if endless:
-		var wardens: Array = view.get("wardens", [])
-		DeepUi.gap(page, DeepUi.pt(4) if phone else 12.0)
-		var said: String = "Wardens: the bosses you passed by." if phone else ("Its Wardens are the bosses of the mines you passed by: %s." % ", ".join(wardens) if not wardens.is_empty() else "Its Wardens are the bosses of the mines.")
-		var line := DeepUi.wrap(page, said, 12 if phone else 15, DeepUi.MUTED)
-		line.custom_minimum_size.x = width
-		line.name = "Wardens"
-		if phone and not wardens.is_empty():
-			line.tooltip_text = ", ".join(wardens)
-		DeepUi.gap(page, DeepUi.pt(3) if phone else 8.0)
-		_warning(page, ("The run is won. Fall here and you lose your bag." if phone else "The run is already won. Fall in the Rift and you lose the bag you carry.") if bool(view.get("won", false))
-			else "You carry your bag with you. Fall and risk losing everything.")
-		return
-	var lapidary: String = str(view.get("joins", {}).get(key, ""))
-	if not lapidary.is_empty():
-		DeepUi.gap(page, DeepUi.pt(4) if phone else 12.0)
-		var line := DeepUi.hbox(page, 5)
-		line.name = "Joins"
-		_face(line, lapidary, DeepUi.pt(14) if phone else 24.0, UNMET_FACE)
-		DeepUi.gap(line, 3)
-		DeepUi.label(line, "Beat its boss and", 12 if phone else 15, DeepUi.PAPER)
-		var who := DeepUi.label(line, str(DeepContent.character(lapidary).get("name", lapidary)), 12 if phone else 15, DeepUi.TRADE)
-		who.add_theme_font_override("font", DeepUi.bold_font())
-		DeepUi.label(line, "joins." if phone else "joins the workshop.", 12 if phone else 15, DeepUi.PAPER)
-	if view.get("offers", []).size() > 1 and not phone:
-		DeepUi.gap(page, 8)
-		DeepUi.wrap(page, "The gems of the mines you don't take won't turn up this run. The Rift has them all.", 15, DeepUi.MUTED).custom_minimum_size.x = width
+		var sentence := DeepUi.wrap(words, str(mine.get("text", "")), 14, FLAVOR)
+		sentence.custom_minimum_size.x = words.custom_minimum_size.x
+		sentence.max_lines_visible = 4
 	DeepUi.gap(page, DeepUi.pt(3) if phone else 8.0)
-	_warning(page, "You carry your bag. Fall and risk losing everything." if phone else "You carry your bag with you. Fall and risk losing everything.")
+	## The numbers, said once: this mine's, in its place in the run.
+	var facts := DeepUi.wrap(page, numbers_line(view, key), 11 if phone else 15, DeepUi.PAPER)
+	facts.name = "Numbers"
+	facts.custom_minimum_size.x = width
+	DeepUi.gap(page, DeepUi.pt(4) if phone else 10.0)
+	var skills: Array = view.get("unseen", []).slice(0, RIFT_GEMS) if endless else mine.get("batch", [])
+	if not phone:
+		var gems_head := DeepUi.section(page, "", ("Every gem can turn up · from the mines you passed by" if endless else "First found here · %s" % DeepUi.plural(skills.size(), "gem")), DeepUi.ACCENT, 13)
+		gems_head.name = "GemsHead"
+		DeepUi.label(gems_head, "Hover a stone to read it", 13, DeepUi.MUTED)
+		DeepUi.gap(page, 6)
+	_gem_grid(page, skills, width)
+	DeepUi.gap(page, DeepUi.pt(3) if phone else 8.0)
+	if not phone:
+		var met_any: bool = false
+		for creature in _creature_keys(view, key):
+			if view.get("met", []).has(str(creature)):
+				met_any = true
+		var c_head := DeepUi.section(page, "", "Down there" if met_any else "Down there · none met yet", DeepUi.ACCENT, 13)
+		c_head.name = "CreaturesHead"
+		DeepUi.gap(page, 4)
+	_creatures(page, key, view, width)
 
-static func _warning(page: VBoxContainer, text: String) -> void:
-	var warning := DeepUi.hbox(page, 8)
-	warning.name = "Warning"
-	DeepUi.icon(warning, "skull", DeepUi.glyph_px(12) if DeepUi.phone else 16.0, DeepUi.BAD).size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	DeepUi.label(warning, text, 12 if DeepUi.phone else 15, DeepUi.BAD.lightened(0.2))
+static func numbers_line(view: Dictionary, key: String) -> String:
+	## "22 depths · Wardens at 8 and 16 · stones up to 11 ct (up from 7) · ×3.4 tougher, ×1.5 harder
+	## than the Quarry · its boss brings Cadence".
+	var shape: Dictionary = view.get("shapes", {}).get(key, {})
+	var slot: int = int(shape.get("slot", int(view.get("slot", 1)) + 1))
+	var caps: Dictionary = view.get("caps", {})
+	var parts: Array = []
+	var endless: bool = DeepContent.is_endless(key)
+	if endless:
+		parts.append("No bottom")
+	else:
+		var wardens: Array = shape.get("wardens", [])
+		parts.append("%d depths" % int(shape.get("depth", 0)) + (" · Wardens at %s" % " and ".join(wardens.map(func(d: Variant) -> String: return str(int(d)))) if not wardens.is_empty() else ""))
+	var cap: int = int(shape.get("cap", 0))
+	var was: int = int(caps.get(slot - 1, 0))
+	if cap > 0:
+		parts.append("stones up to %d ct" % cap + (" (up from %d)" % was if was > 0 and was != cap else ""))
+	var tuning: Dictionary = DeepDescent.slot_tuning(slot)
+	var before: Dictionary = DeepDescent.slot_tuning(slot - 1)
+	var hp: float = float(tuning.get("hp_mult", 1.0)) / maxf(0.01, float(before.get("hp_mult", 1.0)))
+	var damage: float = float(tuning.get("damage_mult", 1.0)) / maxf(0.01, float(before.get("damage_mult", 1.0)))
+	if not endless:
+		var than: String = "the Quarry" if slot - 1 == 1 else "mine %s" % slot_numeral(slot - 1)
+		parts.append("×%.1f tougher, ×%.1f harder than %s" % [hp, damage, than])
+	else:
+		parts.append("its creatures grow every depth")
+		var wardens: Array = view.get("wardens", [])
+		if not wardens.is_empty():
+			parts.append("its Wardens are the bosses you passed by")
+	var joins: String = str(view.get("joins", {}).get(key, ""))
+	if not joins.is_empty():
+		parts.append("its boss brings %s" % str(DeepContent.character(joins).get("name", joins)))
+	return " · ".join(parts)
 
-static func _skill_tip(skill_key: String) -> String:
+static func _stone_of(skill_key: String) -> Dictionary:
+	## A stone to picture a gem by: Good, Clear, eight carats (the data browser's hero picture).
+	if not _stones.has(skill_key):
+		var stone: Dictionary = DeepStone.make(skill_key, 8, 2, DeepContent.clear_index(), [], {"source": "preview"}, "preview_%s" % skill_key)
+		stone.appraised = true
+		stone.inclusions_revealed = true
+		_stones[skill_key] = stone
+	return _stones[skill_key]
+
+static func _gem_tip(skill_key: String) -> Control:
+	var stone: Dictionary = _stone_of(skill_key)
 	var def: Dictionary = DeepContent.skill(skill_key)
-	var rarity: String = str(def.get("rarity", "COMMON"))
-	return "%s · %s %s skill%s" % [str(def.get("name", skill_key)), rarity.capitalize(), str(DeepContent.color(str(def.get("color", ""))).get("name", "")).to_lower(),
-		"\nFound only in the Rift until now: it has a mine of its own." if WAS_RIFT.has(skill_key) else ""]
+	var box := Plates.plate(300.0)
+	Plates.head(box, str(def.get("name", skill_key)), "%s %s" % [str(def.get("rarity", "COMMON")).capitalize(), str(DeepContent.color(str(def.get("color", ""))).get("name", "")).to_lower()],
+		DeepUi.color(str(def.get("color", ""))).lightened(0.25))
+	StoneCard.skill_lines(box, stone, 13, 290.0)
+	return box
 
-static func _was_rift_tag(parent: Node, size: int) -> PanelContainer:
-	## "Was Rift": a small gold tag on a gem that has moved out of the Rift into a mine.
-	var tag := PanelContainer.new()
-	var style := DeepUi.flat(DeepUi.ACCENT, Color(0, 0, 0, 0), 0, 0)
-	style.content_margin_left = 4
-	style.content_margin_right = 4
-	tag.add_theme_stylebox_override("panel", style)
-	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tag.name = "WasRift"
-	parent.add_child(tag)
-	var said := DeepUi.label(tag, "WAS RIFT", size, DeepUi.INK)
-	said.add_theme_font_override("font", DeepUi.bold_font())
-	return tag
-
-static func _gem_grid(page: VBoxContainer, skills: Array) -> void:
-	## The desk's gems: a leaning slate tile each, four to a row, a bar of the gem's color down its
-	## left, its mark, its name and its rarity; a gem that was the Rift's wears a gold tag.
-	var columns: int = 4
+static func _gem_grid(page: VBoxContainer, skills: Array, width: float) -> void:
+	## The gems first found there, as their stones, six to a row. On the desk each has its name
+	## and rarity under it; on the phone the stone alone, a hold reading it.
+	var phone: bool = DeepUi.phone
+	var columns: int = 6
 	var grid := GridContainer.new()
 	grid.name = "Gems"
 	grid.columns = columns
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 9)
+	grid.add_theme_constant_override("h_separation", int(DeepUi.pt(4)) if phone else 8)
+	grid.add_theme_constant_override("v_separation", int(DeepUi.pt(2)) if phone else 6)
 	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	page.add_child(grid)
-	var width: float = floorf((PAGE_WIDTH - 8.0 * (columns - 1)) / columns)
+	var cell_w: float = floorf((width - (DeepUi.pt(4) if phone else 8.0) * float(columns - 1)) / float(columns))
+	var edge: float = minf(cell_w, DeepUi.pt(48)) if phone else 84.0
 	for skill in skills:
 		var skill_key: String = str(skill)
 		var def: Dictionary = DeepContent.skill(skill_key)
-		var color: Color = DeepUi.color(str(def.get("color", "")))
 		var rarity: String = str(def.get("rarity", "COMMON"))
-		var card := PanelContainer.new()
-		var style := DeepUi.lean(DeepUi.flat(DeepUi.SLATE.lerp(color, 0.08), Color(0, 0, 0, 0), 10, 0))
-		style.border_color = color
-		style.border_width_left = 4
-		style.content_margin_left = 12
-		style.content_margin_right = 6
-		card.add_theme_stylebox_override("panel", style)
-		card.custom_minimum_size = Vector2(width, 48)
-		card.mouse_filter = Control.MOUSE_FILTER_PASS
-		card.tooltip_text = _skill_tip(skill_key)
-		grid.add_child(card)
-		var line := DeepUi.hbox(card, 9)
-		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		DeepUi.icon(line, GemIcons.emblem(skill_key), 26, color).size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		var words := DeepUi.vbox(line, -2)
-		words.alignment = BoxContainer.ALIGNMENT_CENTER
-		words.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var moved: bool = WAS_RIFT.has(skill_key)
-		DeepUi.fit_label(words, str(def.get("name", skill_key)), 15, DeepUi.PAPER, width - 56.0, HORIZONTAL_ALIGNMENT_LEFT)
-		DeepUi.label(words, rarity.capitalize(), 12, StoneCard._rarity_color(rarity))
-		if moved:
-			## The tag straddles the tile's top edge at its right end, clear of the name.
-			var over := Control.new()
-			over.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			card.add_child(over)
-			var tag := _was_rift_tag(over, 12)
-			tag.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-			tag.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-			tag.position.y = -9.0
-			tag.reset_size()
-			tag.offset_right = 0.0
-			tag.offset_top = -9.0
+		var tile := VBoxContainer.new()
+		tile.name = "Gem_" + skill_key
+		tile.add_theme_constant_override("separation", 0)
+		tile.custom_minimum_size = Vector2(cell_w, 0)
+		tile.mouse_filter = Control.MOUSE_FILTER_PASS
+		grid.add_child(tile)
+		var holder := CenterContainer.new()
+		holder.custom_minimum_size = Vector2(cell_w, edge)
+		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tile.add_child(holder)
+		if Thumbs.headless():
+			DeepUi.icon(holder, GemIcons.emblem(skill_key), edge * 0.6, DeepUi.color(str(def.get("color", ""))))
+		else:
+			var thumb := Thumbs.GemThumb.new(_stone_of(skill_key), edge)
+			thumb.live_on_hover = false
+			## The sheet is the only one up: a stone's close look would put it away.
+			thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			holder.add_child(thumb)
+		if not phone:
+			DeepUi.fit_label(tile, str(def.get("name", skill_key)), 15, DeepUi.PAPER, cell_w)
+			var kind := DeepUi.label(tile, rarity.to_upper(), 11, StoneCard._rarity_color(rarity), HORIZONTAL_ALIGNMENT_CENTER)
+			kind.add_theme_font_override("font", DeepUi.caps_font())
+		Tips.attach(tile, func() -> Control: return _gem_tip(skill_key), {"tone": DeepUi.color(str(def.get("color", "")))})
 
-static func _gem_pills(page: VBoxContainer, skills: Array) -> void:
-	## The phone's gems: a name capsule each in the gem's color; a hold reads it.
-	var flow := HFlowContainer.new()
-	flow.name = "Gems"
-	flow.add_theme_constant_override("h_separation", int(DeepUi.pt(4)))
-	flow.add_theme_constant_override("v_separation", int(DeepUi.pt(3)))
-	flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	page.add_child(flow)
-	for skill in skills:
-		var skill_key: String = str(skill)
-		var def: Dictionary = DeepContent.skill(skill_key)
-		var pill := DeepUi.pill(flow, GemIcons.emblem(skill_key), str(def.get("name", skill_key)), DeepUi.color(str(def.get("color", ""))).lightened(0.25), 11, _skill_tip(skill_key))
-		if WAS_RIFT.has(skill_key):
-			var row: Node = pill.get_child(0)
-			_was_rift_tag(row, 11).size_flags_vertical = Control.SIZE_SHRINK_CENTER
-
-static func _creatures(page: VBoxContainer, key: String, view: Dictionary) -> void:
-	## The creatures filed under the mine, a few of the ordinary ones and then its boss; the
-	## Rift's own. One not met yet is its shadow and no name.
-	var endless: bool = DeepContent.is_endless(key)
-	var head := DeepUi.section(page, "", "Down there", DeepUi.ACCENT, 13)
-	head.name = "CreaturesHead"
-	var tuning: Dictionary = DeepDescent.slot_tuning(int(view.get("slot", 1)) + 1)
-	var was: Dictionary = DeepDescent.slot_tuning(int(view.get("slot", 1)))
-	var hp: float = float(tuning.get("hp_mult", 1.0)) / maxf(0.01, float(was.get("hp_mult", 1.0)))
-	var damage: float = float(tuning.get("damage_mult", 1.0)) / maxf(0.01, float(was.get("damage_mult", 1.0)))
-	DeepUi.pill(head, "heart", "Rift strength · grows every depth" if endless else "Mine %s strength" % slot_numeral(int(view.get("slot", 1)) + 1), DeepUi.BAD, 13,
-		"Its creatures are bred ×%.1f as tough and hit ×%.1f as hard as the last mine's." % [hp, damage]).size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	DeepUi.gap(page, 10)
+static func _creature_keys(view: Dictionary, key: String) -> Array:
+	## The creatures shown for a mine: its ordinary ones (up to six), its Wardens, its boss last.
+	## The Rift's: six of its own, the bosses passed by as its Wardens, the Infinite Void last.
 	var all: Array = DeepBestiary.in_mine(key).filter(func(k: Variant) -> bool: return DeepBestiary.role(str(k)) != "escort")
-	var keys: Array = []
-	if endless:
-		keys = all.slice(0, 6)
-	else:
-		keys = all.filter(func(k: Variant) -> bool: return not DeepBestiary.role(str(k)) in ["warden", "boss", "unmade"]).slice(0, 4)
-		keys.append_array(all.filter(func(k: Variant) -> bool: return DeepBestiary.role(str(k)) == "boss"))
-	var row := DeepUi.hbox(page, 5)
+	var plain: Array = all.filter(func(k: Variant) -> bool: return not DeepBestiary.role(str(k)) in ["warden", "boss", "unmade"]).slice(0, 6)
+	var wardens: Array = all.filter(func(k: Variant) -> bool: return DeepBestiary.role(str(k)) == "warden")
+	if DeepContent.is_endless(key):
+		wardens = view.get("warden_keys", []).duplicate()
+	var bosses: Array = all.filter(func(k: Variant) -> bool: return DeepBestiary.role(str(k)) in ["boss", "unmade"])
+	return plain + wardens + bosses
+
+static func _creatures(page: VBoxContainer, key: String, view: Dictionary, width: float) -> void:
+	## A row of the mine's creatures: shadows until met, the Wardens marked with their depths
+	## and the boss last and larger.
+	var phone: bool = DeepUi.phone
+	var row := DeepUi.hbox(page, int(DeepUi.pt(2)) if phone else 6)
 	row.name = "Creatures"
+	row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	var keys: Array = _creature_keys(view, key)
 	var met: Array = view.get("met", [])
-	var tile_w: float = 74.0
+	var endless: bool = DeepContent.is_endless(key)
+	var warden_depths: Array = view.get("shapes", {}).get(key, {}).get("wardens", [])
+	var count: int = maxi(1, keys.size())
+	var tile_w: float = floorf((width - (DeepUi.pt(2) if phone else 6.0) * float(count - 1)) / float(count))
+	tile_w = minf(tile_w, DeepUi.pt(48) if phone else 104.0)
+	var warden_index: int = 0
 	for creature in keys:
 		var creature_key: String = str(creature)
 		var role: String = DeepBestiary.role(creature_key)
-		var leader: bool = role in ["warden", "boss", "unmade"]
+		var warden: bool = role == "warden" or (endless and view.get("warden_keys", []).has(creature_key))
+		var boss: bool = role == "unmade" or (role == "boss" and not warden)
 		var known: bool = met.has(creature_key)
 		var def: Dictionary = DeepContent.creature(creature_key)
-		var tile := PanelContainer.new()
-		## A leaning slate tile; a boss's in coral.
-		var style := DeepUi.lean(DeepUi.flat(DeepUi.SLATE.lerp(DeepUi.BAD, 0.16) if leader else DeepUi.SLATE, Color(0, 0, 0, 0), 4, 0))
-		style.content_margin_top = 3
-		style.content_margin_bottom = 4
-		tile.add_theme_stylebox_override("panel", style)
-		tile.custom_minimum_size = Vector2(tile_w, 84)
+		var tile := VBoxContainer.new()
+		tile.add_theme_constant_override("separation", 0)
+		tile.custom_minimum_size = Vector2(tile_w, 0)
 		tile.mouse_filter = Control.MOUSE_FILTER_PASS
-		var called: String = {"warden": "A Warden", "boss": "Its final boss", "unmade": "The Rift's own"}.get(role, "")
-		tile.tooltip_text = (str(def.get("name", creature_key)) if known else "Not met yet") + ("\n" + called if not called.is_empty() else "")
+		tile.alignment = BoxContainer.ALIGNMENT_END
 		row.add_child(tile)
-		var stack := DeepUi.vbox(tile, 0)
-		stack.alignment = BoxContainer.ALIGNMENT_END
-		stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var shot := TextureRect.new()
+		var edge: float = (DeepUi.pt(48) if boss else DeepUi.pt(38)) if phone else (116.0 if boss else 88.0)
+		var art := Control.new()
+		art.custom_minimum_size = Vector2(minf(tile_w, edge), edge)
+		art.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tile.add_child(art)
 		var path: String = PORTRAITS + creature_key.to_lower() + ".png"
-		shot.texture = load(path) if ResourceLoader.exists(path) else null
-		shot.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		shot.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		shot.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		shot.custom_minimum_size = Vector2(50, 50)
-		shot.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		shot.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		shot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		if not known:
-			shot.self_modulate = UNSEEN
-		stack.add_child(shot)
-		var tint: Color = DeepUi.BAD.lightened(0.3) if leader else (DeepUi.PAPER if known else DeepUi.MUTED)
-		if known:
-			var said := DeepUi.fit_label(stack, str(def.get("name", creature_key)), 12, tint, tile_w - 4.0)
-			said.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var picture: Texture2D = load(path) if ResourceLoader.exists(path) else null
+		## An unmet creature is its shadow, lit from behind in the mine's color so it reads on ink.
+		var layers: Array = [[Color(tone_of(key).lightened(0.35), 0.85), 4.0], [UNSEEN, 0.0]] if not known else [[Color.WHITE, 0.0]]
+		for layer in layers:
+			var shot := TextureRect.new()
+			shot.texture = picture
+			shot.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			shot.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			shot.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			shot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			shot.self_modulate = layer[0]
+			shot.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			var grow: float = (DeepUi.pt(1.5) if phone else float(layer[1])) if float(layer[1]) > 0.0 else 0.0
+			shot.offset_left = -grow
+			shot.offset_top = -grow
+			shot.offset_right = grow
+			shot.offset_bottom = grow
+			art.add_child(shot)
+		var tag: String = ""
+		if boss:
+			tag = "Boss"
+		elif warden:
+			if endless:
+				tag = "Warden"
+			else:
+				tag = "d%d" % int(warden_depths[warden_index]) if warden_index < warden_depths.size() else "Warden"
+				warden_index += 1
+		var said: String = str(def.get("name", creature_key)) if known else "???"
+		if phone:
+			var mark := DeepUi.label(tile, tag if not tag.is_empty() else ("" if not known else said), 11, DeepUi.BAD if boss else (DeepUi.MUTED if warden else DeepUi.PAPER), HORIZONTAL_ALIGNMENT_CENTER)
+			mark.clip_text = true
 		else:
-			DeepUi.label(stack, "???", 12, tint, HORIZONTAL_ALIGNMENT_CENTER).mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var words := said if tag.is_empty() else "%s · %s" % [said, tag if tag.begins_with("d") else tag.to_upper()]
+			DeepUi.fit_label(tile, words, 13, DeepUi.BAD.lightened(0.2) if boss else (DeepUi.PAPER if known else DeepUi.MUTED), tile_w)
+		var called: String = {"warden": "A Warden", "boss": "Its final boss", "unmade": "The Rift's own"}.get(role, "A Warden" if warden else "")
+		tile.tooltip_text = (str(def.get("name", creature_key)) if known else "Not met yet") + ("\n" + called if not called.is_empty() else "")

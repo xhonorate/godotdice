@@ -106,10 +106,10 @@ static func gem(stone: Dictionary, context: Dictionary, hand: Array, entry: Dict
 	DeepUi.effect_text(said, str(described.get("words", "")), 12, DeepUi.PAPER)
 	DeepUi.rule(box, DeepUi.LEDGER_LINE).custom_minimum_size = Vector2(0, 2)
 	## Cut's raised numbers in its gold, as on the gem sheet (A1, December 2, 2026); a gem that
-	## hits several times says so under its text (C2).
+	## hits several times, splashes, works on the next gem or grows says so under its text.
 	CutMarks.effect_text(box, stone, context, 13, DeepUi.PAPER)
-	if CutMarks.multi_hit(stone, context):
-		DeepUi.stat(box, "hit", CutMarks.hit_short(stone), CutMarks.HIT_TONE, 11)
+	for t in CutMarks.traits(stone, context):
+		DeepUi.stat(box, str(t.glyph), str(t.short), t.tone, 11)
 	if bool(eff.flawless) and skill.get("flawless", null) is Dictionary:
 		var flawless := DeepUi.hbox(box, 6)
 		DeepUi.icon(flawless, "star", 13, DeepUi.tier_color("PEERLESS"))

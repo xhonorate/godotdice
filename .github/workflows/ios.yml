@@ -74,7 +74,17 @@ jobs:
           python3 .github/scripts/ios_preset.py export_presets.cfg "${{ steps.version.outputs.short }}" "${{ steps.version.outputs.build }}"
           mkdir -p ci_logs build/ios
           "$godot" --headless --path . --import 2>&1 | tee ci_logs/import.log
-          "$godot" --headless --path . --export-release "iOS" "build/ios/${APP_NAME}.ipa" 2>&1 | tee ci_logs/export.log
+          # The shader baker needs a rendering device, which a headless editor does not make:
+          # exported headless, the phone compiled every shader the first time it drew it, and
+          # the workshop lagged for half a minute (December 2, 2026). The runner has a desktop,
+          # so the editor exports with a window on Metal; headless only if that fails.
+          status=0
+          perl -e 'alarm 1800; exec @ARGV' "$godot" --path . --rendering-driver metal --export-release "iOS" "build/ios/${APP_NAME}.ipa" > ci_logs/export.log 2>&1 || status=$?
+          if [ "$status" -ne 0 ] || [ ! -d "build/ios/${APP_NAME}.xcodeproj" ]; then
+            echo "Windowed export failed ($status); exporting headless, without baked shaders."
+            "$godot" --headless --path . --export-release "iOS" "build/ios/${APP_NAME}.ipa" 2>&1 | tee ci_logs/export_headless.log
+          fi
+          grep -iE "shader|baker" ci_logs/export*.log | head -20 || true
           ls -la build/ios
           test -d "build/ios/${APP_NAME}.xcodeproj"
 

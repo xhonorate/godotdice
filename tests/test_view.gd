@@ -730,6 +730,17 @@ func _test_cut_marks() -> void:
 		elif skill.has("hit_per"):
 			check(false, "%s carries hit_per but lands one hit" % str(key))
 	check(CutMarks.multi_hit(DeepStone.make("BARRAGE", 5, 2, 2, [], {}, "b")) and not CutMarks.multi_hit(DeepStone.make("CROSSCUT", 5, 2, 2, [], {}, "c")), "Barrage hits per die; Crosscut lands one hit")
+	## The pills beside the name (December 2, 2026): read from the effects, none on a plain gem.
+	var named: Callable = func(key: String, clarity: int = 2) -> Array:
+		return CutMarks.traits(DeepStone.make(key, 5, 2, clarity, [], {}, "t_" + key)).map(func(t: Dictionary) -> String: return str(t.name))
+	check(named.call("CROSSCUT").is_empty(), "a gem that hits once, on one target, wears no pill: %s" % str(named.call("CROSSCUT")))
+	check(named.call("EMBER") == ["Multi-hit"], "Ember is Multi-hit: %s" % str(named.call("EMBER")))
+	check(named.call("CLEAVE") == ["Splash"], "Cleave splashes: %s" % str(named.call("CLEAVE")))
+	check(named.call("STRIKE").is_empty() and named.call("STRIKE", DeepContent.clarities().size() - 1) == ["Splash"], "a Strike splashes only once its Flawless line says so: %s" % str(named.call("STRIKE", DeepContent.clarities().size() - 1)))
+	for key in ["BLOODLETTING", "STAKE", "PRELUDE", "DOUBLE_DOWN"]:
+		check(named.call(key).has("Next gem"), "%s works on the next gem" % key)
+	check(named.call("HONE").has("Grows") and named.call("HARDENING").has("Grows"), "Hone and Hardening grow")
+	check(str(CutMarks.traits(DeepStone.make("HONE", 5, 2, 2, [], {}, "h"))[0].words).contains("run"), "Hone grows for the run")
 
 func _test_plates() -> void:
 	## A gem's plate: a growth gem says how far it has come, and a hand that merely misses the

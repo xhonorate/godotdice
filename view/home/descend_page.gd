@@ -622,7 +622,8 @@ static func route_row(parent: Node, records: Dictionary = {}) -> HBoxContainer:
 		var from: int = offered if place == 2 else maxi(1, offered)
 		steps.append({"kind": "pick", "name": "%s · your pick" % Numerals.slot_numeral(place), "short": "%s pick" % Numerals.slot_numeral(place),
 			"under": "1 of %d mines" % from if place == 2 else "1 of %d" % from, "tone": DeepUi.ACCENT,
-			"tip": "After mine %s's boss: one of %d mines drawn for the run, or ride up." % [Numerals.slot_numeral(place - 1), from]})
+			"tip": ("After the Quarry's boss: one of %d mines, or ride up. The whole route is drawn when the run starts, so you can see where each leads." % from) if place == 2
+				else "After mine %s's boss: one of the %d mines the mine before it leads to, or ride up." % [Numerals.slot_numeral(place - 1), from]})
 	var rift: String = DeepDescent.endless_mine()
 	if not rift.is_empty():
 		var open: bool = bool(records.get(rift, {}).get("unlocked", false))

@@ -5393,8 +5393,8 @@
       "key": "ruby",
       "rarity": "UNCOMMON",
       "color": "RED",
-      "hue": "e0473c",
-      "edge": "6b1d18",
+      "hue": "c81f3c",
+      "edge": "520613",
       "text": "+50% strength for every red gem it helps activate."
     },
     "SAPPHIRE": {
@@ -5402,8 +5402,8 @@
       "key": "sapphire",
       "rarity": "UNCOMMON",
       "color": "BLUE",
-      "hue": "3f7fe0",
-      "edge": "1c3a6b",
+      "hue": "2a5fe0",
+      "edge": "0c1f63",
       "text": "+50% strength for every blue gem it helps activate."
     },
     "EMERALD": {
@@ -5411,8 +5411,8 @@
       "key": "emerald",
       "rarity": "UNCOMMON",
       "color": "GREEN",
-      "hue": "3fb56b",
-      "edge": "1c5636",
+      "hue": "16a056",
+      "edge": "05452a",
       "text": "+50% strength for every green gem it helps activate."
     },
     "AMETHYST": {
@@ -5420,8 +5420,8 @@
       "key": "amethyst",
       "rarity": "UNCOMMON",
       "color": "VIOLET",
-      "hue": "8b5fd6",
-      "edge": "402a6b",
+      "hue": "8044d0",
+      "edge": "2f1063",
       "text": "+50% strength for every violet gem it helps activate."
     },
     "CITRINE": {
@@ -5429,8 +5429,8 @@
       "key": "citrine",
       "rarity": "UNCOMMON",
       "color": "GOLD",
-      "hue": "e2b23a",
-      "edge": "6f5313",
+      "hue": "b8780f",
+      "edge": "4e2a03",
       "text": "+50% strength for every gold gem it helps activate."
     },
     "DIAMOND": {
@@ -5438,31 +5438,31 @@
       "key": "diamond",
       "rarity": "UNCOMMON",
       "color": "WHITE",
-      "hue": "e8eef5",
-      "edge": "8e9bad",
+      "hue": "b9d2ef",
+      "edge": "6d8bb6",
       "text": "+50% strength for every white gem it helps activate."
     },
     "OPAL": {
       "name": "Opal",
       "key": "opal",
       "rarity": "LEGENDARY",
-      "hue": "eceaf6",
-      "edge": "9a93c4",
+      "hue": "ece9f4",
+      "edge": "6f6a9a",
       "text": "+50% strength for every gem it helps activate, regardless of color."
     },
     "GLASS": {
       "name": "Glass",
       "key": "glass",
       "rarity": "RARE",
-      "hue": "bfe6ef",
-      "edge": "5b8c99",
+      "hue": "a6e2ec",
+      "edge": "4f8e9e",
       "text": "+50% strength for every gem it helps activate. Each throw has a 10% chance to break it."
     },
     "CRYSTAL": {
       "name": "Crystal",
       "key": "crystal",
       "rarity": "RARE",
-      "hue": "ded0ff",
+      "hue": "e2d8ff",
       "edge": "7a68b5",
       "text": "+1 Resonance every time it's rolled."
     },
@@ -5472,38 +5472,38 @@
       "rarity": "UNCOMMON",
       "hue": "9aa7b8",
       "edge": "3c4656",
-      "text": "Rolls twice and keeps the higher result."
+      "text": "Rolls twice and keeps the lower result."
     },
     "CLOUD": {
       "name": "Cloud",
       "key": "cloud",
       "rarity": "UNCOMMON",
-      "hue": "c8d0dc",
-      "edge": "6f7a8c",
-      "text": "Rolls twice and keeps the lower result."
+      "hue": "d3ddef",
+      "edge": "a3b2d6",
+      "text": "Rolls twice and keeps the higher result."
     },
-    "FOOLS_GOLD": {
-      "name": "Fool's Gold",
-      "key": "fools_gold",
+    "COPPER": {
+      "name": "Copper",
+      "key": "copper",
       "rarity": "UNCOMMON",
-      "hue": "e6c65a",
-      "edge": "7a5f18",
+      "hue": "c8693a",
+      "edge": "6b2c12",
       "text": "Pays 2 pyrite every time it is thrown."
     },
     "GRANITE": {
       "name": "Granite",
       "key": "granite",
       "rarity": "COMMON",
-      "hue": "9a968f",
-      "edge": "4a4742",
+      "hue": "6b665f",
+      "edge": "302c29",
       "text": "Creatures can't break, blank or shrink it."
     },
     "BLOOD": {
       "name": "Blood",
       "key": "blood",
       "rarity": "RARE",
-      "hue": "a32b2b",
-      "edge": "4d1212",
+      "hue": "961a2a",
+      "edge": "3a0409",
       "text": "Rerolling it costs 2 HP. Its face goes up by 1 every time something dies."
     }
   },
@@ -14520,9 +14520,9 @@
     },
     "OVERCAST": {
       "name": "Overcast",
-      "kind": "hazard",
+      "kind": "blessing",
       "glyph": "depth",
-      "text": "Every die is cloud: it rolls twice and keeps the lower result.",
+      "text": "Every die is cloud: it rolls twice and keeps the higher result.",
       "group": "material"
     },
     "SHAKY_HANDS": {
@@ -14660,9 +14660,9 @@
     },
     "IRON_BOWL": {
       "name": "Iron Bowl",
-      "kind": "blessing",
+      "kind": "hazard",
       "glyph": "anvil",
-      "text": "Every die is iron: it rolls twice and keeps the higher result.",
+      "text": "Every die is iron: it rolls twice and keeps the lower result.",
       "group": "material"
     },
     "WILD_CARD": {

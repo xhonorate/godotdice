@@ -151,9 +151,9 @@ Rare by design: a material is the biggest single thing that can happen to a die.
 | **Opal**                                                     | +50% strength to _any_ gem it helps activate                                                                                     | LEGENDARY |
 | **Glass**                                                    | +50% to any gem it helps activate; **10% per roll to shatter and be destroyed**                                                  | RARE      |
 | **Crystal**                                                  | +1 Resonance on every roll and every reroll, no limit                                                                            | RARE      |
-| **Iron**                                                     | thrown twice, keeps the higher face (a tie keeps the first)                                                                      | UNCOMMON  |
-| **Cloud**                                                    | thrown twice, keeps the lower face (a tie keeps the first)                                                                       | UNCOMMON  |
-| **Fool's Gold**                                              | +2 pyrite on every roll and every reroll                                                                                         | UNCOMMON  |
+| **Iron**                                                     | thrown twice, keeps the lower face (a tie keeps the first)                                                                       | UNCOMMON  |
+| **Cloud**                                                    | thrown twice, keeps the higher face (a tie keeps the first)                                                                      | UNCOMMON  |
+| **Copper**                                                   | +2 pyrite on every roll and every reroll                                                                                         | UNCOMMON  |
 | **Granite**                                                  | immune to every enemy die effect: etch, lock, destroy, grind, downgrade                                                          | COMMON    |
 | **Blood**                                                    | −2 HP whenever it is **rerolled** (never on the opening roll); the showing face gains +1 permanently whenever an enemy unit dies | RARE      |
 
@@ -161,8 +161,10 @@ Notes:
 
 - **Citrine** covers the GOLD color, which the first draft missed. The game has six
   colors plus OPAL: RED, BLUE, GREEN, VIOLET, GOLD, WHITE.
-- **Fool's Gold** is the pyrite material, named apart from the GOLD _color_ so "gold"
-  never means two things. It is thematically the currency itself.
+- **Copper** is the money material (it was Fool's Gold until December 3, 2026: same effect, a new
+  name and look, kept apart from Citrine's gold; a save's Fool's Gold dice read as Copper).
+- **Iron** keeps the lower of two throws and **Cloud** the higher (swapped December 3, 2026:
+  heavy iron sinks, light cloud floats). The Iron Bowl daily is now a hazard and Overcast a blessing.
 - **Glass** rolls its 10% on the opening roll as well as on rerolls, so a Glass die is
   expected to survive about three turns. That is the price of a colorless +50%.
 - **Granite** is the answer to the enemy abilities in §11; it is common on purpose.
@@ -180,27 +182,27 @@ Notes:
 `DIE_PALETTE` in `view/dice/dice_icons.gd` stops being keyed by variant key: the shape
 keys stay, every variant key goes, and a material table is added.
 
-### How each material looks on the solid (November 10, 2026)
+### How each material looks on the solid (December 3, 2026)
 
-The 3D die (`view/dice/dice_view.gd`, `MATERIAL_LOOKS`) wears its material. The owner picked
-every look in three review rounds (artifact dbs `dice1`, `dice2`, `dice3`). Most are drawn by
-their own shaders (`view/dice/gem_cut.gd`, `view/dice/cuts/`) on the solid fanned out from each
-face's middle, so a cut can follow the face's outline. A clear look is two passes (its far
-faces, then a tinted skin over them) and an opaque one a single pass; each compiles only the
-features it uses.
+Every die is drawn in the Poster style: the rounded d6, the flat rest, flat tones with no lamp,
+the ink edge and the hard shadow. A die made of a material is the same flat die with its material
+drawn on in flat, hard-edged shapes (`MATERIAL_SHADER` and `MATERIALS` in
+`view/dice/dice_style.gd`, one shader for all of them). The owner picked every look over six
+review rounds on the page JaLX4Dq7RBw1mGTUvGmWAV (its db `mat1`..`mat6`); the November looks
+(`gem_cut.gd`, lit and see-through) are gone.
 
 | Material | Look |
 | --- | --- |
-| Ruby, Sapphire, Emerald, Amethyst, Citrine | Cut as a brilliant: deep color going near-black at each face's rim, a pavilion of bright and near-black facets inside that flash as the die turns, a crown of white sparkles on the skin. |
-| Diamond | The brilliant, ice-white, its flashes split into rainbow fire. The middle of each face, behind the numeral, is quiet and the numerals carry a heavier dark ring, so they read at dock size. |
-| Opal | Milky white with harlequin patches of color that flare and change hue as it turns; quiet behind the numeral, heavily ringed numerals. |
-| Glass | Clear with a faint aqua tint, its far edges showing through, bright white rims and a shallow facet relief that breaks the highlight into glints (StandardMaterial3D). |
-| Crystal | Clear, with bands of rainbow light running through its inside, each a little spectrum, sliding as it turns. |
-| Iron | Brushed steel (StandardMaterial3D, unchanged). |
-| Cloud | A silvery storm cloud roiling slowly, lightning flickering through it. |
-| Fool's Gold | A polished brassy nugget, softly dented, its reflections bending over the dents. |
-| Granite | Charcoal grey and rough-hewn: angular mineral grains, unpolished relief, mica flakes glinting when tipped to a lamp. |
-| Blood | Opaque wet oxblood marbled with darker veins under a glossy coat. |
+| Ruby, Sapphire, Emerald, Amethyst, Citrine | A gem cut flat: a calm table under the numeral and a ring of facets, each one flat tone by how it faces the light, so they flip as the die turns; the gem cards' white sparkle on the crown. Citrine is a deep gold so its numerals are white like the other gems'. |
+| Diamond | Pale ice cut into triangles radiating from the middle, toned by the light, round a small calm table; white numerals ringed in ink. |
+| Opal | Soft spectral color over the whole die, each zone darker at its rim and pale at its core, shifting as it turns, under a polished cabochon's curved glare and a sparkle; white numerals ringed in ink. |
+| Glass | Pale aqua with a lighter inset rim for its thickness and two white glare bars across the corner toward the light. |
+| Crystal | Pale lilac with glass's rim and a flat spectrum band through it that slides as it turns. |
+| Iron | A steel plate: hard comic-metal bands, an inset groove and a rivet in each corner. |
+| Copper | Warm copper with metal bands and green verdigris creeping in from the edges. |
+| Cloud | Round puffs melted into one billowing surface through the whole die, in three flat tones (white, pale blue, deeper blue), no outlines. |
+| Granite | Charcoal with flecks of black, cream and feldspar pink, fewer behind the numeral. |
+| Blood | Oxblood with darker pools and a hard white wet glint; it swells as a kill feeds it. |
 | none | Flat, in the shape's palette (the Poster dice, below). |
 
 Blood also bleeds (`view/dice/blood_fx.gd`). Thrown again (it costs its owner 2 HP), a ribbon
@@ -411,10 +413,9 @@ for the interface to work out for itself:
 - `gem_fire` carries `die_boost` and the `materials` that earned it.
 
 The battle screen plays them on their own beats — Crystal rings the Resonance count,
-Fool's Gold and a Golden face send coins arcing into the purse, Blood takes its price off
+Copper and a Golden face send coins arcing into the purse, Blood takes its price off
 the health bar, a Tally face climbs with a mark, and Glass breaks — and the 3D die wears
-its material: glass goes see-through, crystal lights from inside, iron reads as metal,
-granite as stone.
+its material (§7).
 
 ## 16. Numbers to tune first
 
@@ -423,4 +424,4 @@ granite as stone.
    matching dice on one gem is ×7.59.
 3. Crystal's +1 per roll: up to 3 Resonance a turn from one die, about a gem's worth.
 4. Material weight in the merchant axis roll (20 of 100) and the ×2.0 price.
-5. Fool's Gold at +2 pyrite, against 10.5 pyrite per depth per player for the lift.
+5. Copper at +2 pyrite, against 10.5 pyrite per depth per player for the lift.

@@ -210,7 +210,12 @@ func _ready() -> void:
 	_toasts.add_theme_constant_override("separation", 6)
 	_toasts.z_index = 100
 	add_child(_toasts)
+	## Starting the party alone sets its lobby and its status, and each drew the whole workshop:
+	## three drawings in the first frame where one will do (December 2, 2026: a phone pays a
+	## quarter second and more for each). Held, then drawn once below.
+	_home_held += 1
 	session.start_local(member())
+	_home_held -= 1
 	var checkpoint: Dictionary = saves.load_checkpoint()
 	if bool(checkpoint.get("ok", false)):
 		session.resume_run(checkpoint.run, checkpoint.lobby)
@@ -304,7 +309,8 @@ func _fetch_steam_avatar() -> void:
 			return
 		var image := Image.create_from_data(width, width, false, Image.FORMAT_RGBA8, data)
 		Engine.set_meta("steam_face", ImageTexture.create_from_image(image))
-		_refresh_home())
+		## The face stands on the bar (the player's key, the party's seats): the bar alone.
+		_refresh_home(true))
 	api.call("getPlayerAvatar", 2, api.call("getSteamID"))
 
 func _prewarm() -> void:
@@ -316,15 +322,25 @@ func _prewarm() -> void:
 	## The phone's pages are compiled on a worker too, so a page's first visit is as quick as
 	## its second (the owner's workshop review L5: 150 to 280 ms the first time).
 	if DeepUi.phone:
+		## The run's screen is half the game's scripts, and compiling it on a phone's worker took
+		## half a minute while every page waited on it (December 2, 2026): the pages first, and one
+		## at a time (scripts that share classes, compiled on two workers at once, can race).
 		for page in PHONE_PAGES:
-			ResourceLoader.load_threaded_request(page, "", false)
-	## The creatures' models (the Bestiary and the inspector show them) come with the run's screen.
-	ResourceLoader.load_threaded_request("res://view/creatures/creature_stage.gd", "", false)
+			if ResourceLoader.has_cached(page) or ResourceLoader.load_threaded_request(page, "", false) != OK:
+				continue
+			while ResourceLoader.load_threaded_get_status(page) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+				await get_tree().process_frame
+			if ResourceLoader.load_threaded_get_status(page) == ResourceLoader.THREAD_LOAD_LOADED:
+				ResourceLoader.load_threaded_get(page)
 	## The run's screen, loaded on a worker thread while the workshop is looked at, then made and
-	## warmed (its shaders paid for) a frame later.
+	## warmed (its shaders paid for) a frame later. Not on a phone: drawing a hidden room there
+	## held the workshop back for seconds, and it is paid for behind the lift's cage instead.
 	await _await_descent()
+	## The creatures' models (the Bestiary and the inspector show them) after it, not beside it.
+	ResourceLoader.load_threaded_request("res://view/creatures/creature_stage.gd", "", false)
 	await get_tree().process_frame
-	_descent.warm_up()
+	if not DeepUi.phone:
+		_descent.warm_up()
 	## One photograph a frame, not all in one (review L5: the batch was a 343 ms frame a second
 	## after the workshop came up).
 	var loadout: Dictionary = member()
@@ -339,10 +355,6 @@ func _prewarm() -> void:
 	await get_tree().process_frame
 	if home != null and is_instance_valid(home):
 		home.prewarm()
-	if DeepUi.phone:
-		for page in PHONE_PAGES:
-			if ResourceLoader.load_threaded_get_status(page) == ResourceLoader.THREAD_LOAD_LOADED:
-				ResourceLoader.load_threaded_get(page)
 
 func member() -> Dictionary:
 	var character_key: String = str(profile.get("current_character", DeepContent.starter_character()))
@@ -587,6 +599,15 @@ func _on_run_started(state: Dictionary) -> void:
 	if not session.in_run():
 		_behind_cage = false
 		return
+	## A phone pays for the room's shaders here, behind the cage (see `_prewarm`).
+	if caged and DeepUi.phone and not bool(_descent.get_meta("warmed", false)):
+		_descent.set_meta("warmed", true)
+		_descent.warm_up()
+		for _i in range(4):
+			await get_tree().process_frame
+		if not session.in_run():
+			_behind_cage = false
+			return
 	_descent.daily_best = attempt
 	_descent.bind(session.local_id, session.forecast)
 	_descent.show_state(session.run)

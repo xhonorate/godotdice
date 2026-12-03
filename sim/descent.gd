@@ -814,11 +814,57 @@ static func shaped_mine(state: Dictionary, def: Dictionary) -> Dictionary:
 	_shaped[key] = mine
 	return mine
 
+static func route_map(state: Dictionary) -> Dictionary:
+	## The run's planned route (December 3, 2026, docs/RUN_SHAPE.md "The planned route"): the whole
+	## map is drawn from the run's seed when it starts, so the first fork already shows where each
+	## choice leads. Mine II offers two; mine III offers three, the middle one reached from either
+	## mine II, each side one only through the mine II above it; every way ends in the Rift.
+	## {tiers: [[first], [a, b], [left, middle, right]], reach: {a: [left, middle], b: [middle, right]}},
+	## or {} for a run that is not drawn this way (one from before forks, one set down deeper for
+	## a test, a pack without five middle mines or with a run that is not three mines long).
+	if not branching(state) or int(state.get("slot_from", 0)) > 0 or run_mines() != 3:
+		return {}
+	var middle: Array = middle_mines()
+	if middle.size() < 5:
+		return {}
+	var draw := RandomNumberGenerator.new()
+	draw.seed = hash("route:%d" % int(state.get("seed", 0)))
+	for index in range(middle.size() - 1, 0, -1):
+		var other: int = draw.randi_range(0, index)
+		var held: Variant = middle[index]
+		middle[index] = middle[other]
+		middle[other] = held
+	## The two mine II stand shallowest first (the order the forks have always shown them in);
+	## the mine III each keeps to itself stands on its side.
+	var order: Array = DeepContent.mines_in_order()
+	var second: Array = [str(middle[0]), str(middle[1])]
+	second.sort_custom(func(a: String, b: String) -> bool: return order.find(a) < order.find(b))
+	var left: String = str(middle[2])
+	var centre: String = str(middle[3])
+	var right: String = str(middle[4])
+	var first: Array = state.get("mines_done", []).map(func(m: Dictionary) -> String: return str(m.get("mine", "")))
+	var start: String = str(first[0]) if not first.is_empty() else str(state.get("mine", DeepContent.starter_mine()))
+	return {"tiers": [[start], second, [left, centre, right]], "reach": {second[0]: [left, centre], second[1]: [centre, right]}}
+
+static func on_route(state: Dictionary) -> bool:
+	## Whether the run has kept to its planned route so far (a run saved before the route was
+	## drawn may have gone another way, and goes on by the old draw).
+	var map: Dictionary = route_map(state)
+	if map.is_empty():
+		return false
+	var been: Array = visited_mines(state)
+	if been.size() >= 2 and not map.tiers[1].has(str(been[1])):
+		return false
+	if been.size() >= 3 and not map.reach.get(str(been[1]), []).has(str(been[2])):
+		return false
+	return true
+
 static func fork_offers(state: Dictionary) -> Array:
-	## The mines on offer from the bottom of this one: `fork_offers` of the middle mines this run
-	## has not been in, drawn from the run's seed alone (a day's dig shows everyone the same),
-	## or past the last fork the Rift alone. An endless mine has no bottom and no fork. A run
-	## from before forks goes on down its mine's `next`.
+	## The mines on offer from the bottom of this one: on the planned route (`route_map`) the two
+	## mine II, then the two mine III the mine II taken reaches; past the last fork the Rift alone.
+	## A run off the route draws `fork_offers` of the middle mines it has not been in from the
+	## run's seed. Either way a day's dig shows everyone the same. An endless mine has no bottom
+	## and no fork. A run from before forks goes on down its mine's `next`.
 	var mine: Dictionary = mine_of(state)
 	if bool(mine.get("endless", false)):
 		return []
@@ -827,6 +873,12 @@ static func fork_offers(state: Dictionary) -> Array:
 	if run_slot(state) >= run_mines():
 		return [endless_mine()] if not endless_mine().is_empty() else []
 	var been: Array = visited_mines(state)
+	if on_route(state):
+		var map: Dictionary = route_map(state)
+		if been.size() == 1:
+			return map.tiers[1].duplicate()
+		if been.size() == 2:
+			return map.reach.get(str(been[1]), []).duplicate()
 	var left: Array = middle_mines().filter(func(k: Variant) -> bool: return not been.has(str(k)))
 	var draw := RandomNumberGenerator.new()
 	draw.seed = hash("fork:%d:%d:%s" % [int(state.get("seed", 0)), run_slot(state), ",".join(been)])

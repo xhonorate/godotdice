@@ -206,7 +206,10 @@ try {
         if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
         New-Item -ItemType Directory -Path $dir | Out-Null
         Write-Step "Exporting $($build.preset)"
-        & $godotExe --headless --path $root --export-release $build.preset (Join-Path $dir $build.file) | Out-Host
+        # Not headless: the shader baker needs a rendering device, and a headless editor exports
+        # without baked shaders (31 MB pack, not 40), leaving every shader to compile on the
+        # player's machine the first time it is drawn (December 2, 2026).
+        & $godotExe --path $root --export-release $build.preset (Join-Path $dir $build.file) | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "The $name export failed (Godot exited with $LASTEXITCODE)." }
         foreach ($file in $build.expect) {
             if (-not (Test-Path -LiteralPath (Join-Path $dir $file))) { throw "The $name export did not write $file." }

@@ -95,46 +95,102 @@ func _fork_cases(profile: Dictionary) -> Array:
 	return out
 
 func _conquest_fork(app: Control) -> void:
-	## The run's column and the chosen mine's page keep to the sheet: the column to its 400 by 560,
-	## the page to its 720 by 560 (the sheet never scrolls on the desk); a card pressed reads its
-	## mine; the dig button names it.
+	## The route's map keeps to its 760 by 874 and the page beside it to its width and the room the
+	## screen leaves it (December 3, 2026: ConquestSheet.map and below). Plates never overlap, their
+	## words keep inside them, a boss's pill stands under its picture, a mine on offer pressed is
+	## picked, one further down is read, and the dig button names the mine picked.
 	var Sheet: Script = load("res://view/inspect/conquest_sheet.gd")
+	var map_size := Vector2(Sheet.MAP_SIZE.x, 874.0)
+	var page_w: float = Sheet.PAGE_WIDTH - 48.0
 	for case in _fork_cases(app.profile):
 		var what: String = str(case[0])
 		var view: Dictionary = case[1]
-		var holder := HBoxContainer.new()
-		holder.add_theme_constant_override("separation", 24)
+		var holder := Control.new()
+		holder.size = Vector2(CANVAS)
 		screen.add_child(holder)
 		var stage := Control.new()
-		stage.custom_minimum_size = Vector2(Sheet.ROUTE_WIDTH, Sheet.PAGE_HEIGHT)
+		stage.position = Vector2(16, 12)
+		stage.custom_minimum_size = map_size
+		stage.size = map_size
 		holder.add_child(stage)
 		var page := DeepUi.vbox(holder, 0)
+		page.position = Vector2(810, 140)
+		page.custom_minimum_size.x = page_w
 		var picked: Array = []
-		var rows: Control = Sheet.route(stage, view, func(key: String) -> void: picked.append(key))
+		var read: Array = []
+		Sheet.map(stage, view, func(key: String) -> void: picked.append(key), func(key: String) -> void: read.append(key))
 		Sheet.below(page, view)
 		await _fits(holder, what)
-		var column: Vector2 = rows.get_combined_minimum_size()
-		check(column.x <= Sheet.ROUTE_WIDTH + 0.5 and column.y <= Sheet.PAGE_HEIGHT + 0.5, "%s: the run's column keeps to %dx%d (%dx%d)" % [what, int(Sheet.ROUTE_WIDTH), int(Sheet.PAGE_HEIGHT), int(column.x), int(column.y)])
+		var plates: Array = stage.find_children("Mine_*", "Control", true, false)
+		var keys: Array = []
+		for row in view.get("tiers", []):
+			keys.append_array(row)
+		keys.append(DeepDescent.endless_mine())
+		check(plates.size() == keys.size(), "%s: a plate for every mine of the route and the Rift (%d of %d)" % [what, plates.size(), keys.size()])
+		var area := Rect2(stage.global_position, map_size)
+		var crowded: Array = []
+		for a in range(plates.size()):
+			var ra: Rect2 = (plates[a] as Control).get_global_rect()
+			if not area.grow(1.0).encloses(ra):
+				crowded.append("%s outside the map" % plates[a].name)
+			for b in range(a + 1, plates.size()):
+				if ra.intersects((plates[b] as Control).get_global_rect()):
+					crowded.append("%s on %s" % [plates[a].name, plates[b].name])
+			for word in (plates[a] as Control).find_children("*", "Label", true, false):
+				var l: Label = word
+				if not l.is_visible_in_tree() or l.text.is_empty():
+					continue
+				var wide: float = l.get_theme_font("font").get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.get_theme_font_size("font_size")).x
+				var room: float = ra.end.x - l.get_global_rect().position.x
+				if l.autowrap_mode == TextServer.AUTOWRAP_OFF and wide > room + 2.0 and l.text_overrun_behavior == TextServer.OVERRUN_NO_TRIMMING:
+					crowded.append("'%s' runs out of %s" % [l.text, plates[a].name])
+				elif l.clip_text and l.autowrap_mode == TextServer.AUTOWRAP_OFF and wide > l.size.x + 2.0:
+					crowded.append("'%s' cut short on %s" % [l.text, plates[a].name])
+		check(crowded.is_empty(), "%s: the plates keep apart and inside the map, their words inside them: %s" % [what, "; ".join(crowded.slice(0, 4))])
+		var off_centre: Array = []
+		for tag in stage.find_children("BossTag", "Control", true, false):
+			var art: Control = null
+			for sibling in tag.get_parent().get_children():
+				if sibling is TextureRect and sibling.get_index() == tag.get_index() - 1:
+					art = sibling
+			if art == null or absf(art.get_global_rect().get_center().x - (tag as Control).get_global_rect().get_center().x) > 2.0:
+				off_centre.append(str(tag.get_parent().name))
+		check(off_centre.is_empty(), "%s: each boss's pill stands centred under its picture: %s" % [what, str(off_centre)])
 		var said: Vector2 = page.get_combined_minimum_size()
-		check(said.x <= Sheet.PAGE_WIDTH + 0.5 and said.y <= Sheet.PAGE_HEIGHT + 0.5, "%s: the mine's page keeps to %dx%d (%dx%d)" % [what, int(Sheet.PAGE_WIDTH), int(Sheet.PAGE_HEIGHT), int(said.x), int(said.y)])
+		check(said.x <= page_w + 0.5 and said.y <= 600.0, "%s: the mine's page keeps to %dx600 (%dx%d)" % [what, int(page_w), int(said.x), int(said.y)])
 		var offers: Array = view.get("offers", [])
-		check(not offers.is_empty() and offers.all(func(k: Variant) -> bool: return stage.find_child("Offer_" + str(k), true, false) != null), "%s: a card for each mine on offer (%s)" % [what, str(offers)])
+		check(not offers.is_empty() and offers.all(func(k: Variant) -> bool: return stage.find_child("Mine_" + str(k), true, false) != null), "%s: a plate for each mine on offer (%s)" % [what, str(offers)])
 		if bool(view.get("won", false)):
-			check(offers == [DeepDescent.endless_mine()] and Sheet.dig_words(view) == "Descend into the Rift" and page.find_child("Wardens", true, false) != null,
-				"%s: the Rift alone, its Wardens named, the button says Descend into the Rift" % what)
+			check(offers == [DeepDescent.endless_mine()] and Sheet.dig_words(view) == "Descend into the Rift" and Sheet.state_of(view, DeepDescent.endless_mine()) == "next",
+				"%s: the Rift alone and lit, the button says Descend into the Rift" % what)
 			check(not view.get("unseen", []).is_empty() and page.find_child("Gems", true, false).get_child_count() == mini(Sheet.RIFT_GEMS, view.unseen.size()), "%s: the gems not found this run" % what)
+			check(view.get("passed", []).size() == 3 and view.passed.all(func(k: Variant) -> bool: return Sheet.state_of(view, str(k)) == "passed"), "%s: the three mines not gone into are passed by" % what)
 		else:
-			check(offers.size() == int(DeepContent.constant("fork_offers", 2)) and Sheet.dig_words(view) == "Dig into %s" % Sheet.short_name(str(view.pick)), "%s: %d mines on offer, the button names the one read" % [what, offers.size()])
-			var other: Control = stage.find_child("Offer_" + str(offers[-1]), true, false)
+			check(offers.size() == int(DeepContent.constant("fork_offers", 2)) and Sheet.dig_words(view) == "Dig into %s" % Sheet.short_name(str(view.pick)), "%s: %d mines on offer, the button names the one picked" % [what, offers.size()])
+			var other: Control = stage.find_child("Mine_" + str(offers[-1]), true, false)
 			if other != null and str(view.pick) != str(offers[-1]):
 				var release := InputEventMouseButton.new()
 				release.button_index = MOUSE_BUTTON_LEFT
 				release.pressed = false
 				other.gui_input.emit(release)
-				check(picked == [str(offers[-1])], "%s: a card pressed reads its mine (%s)" % [what, str(picked)])
+				check(picked == [str(offers[-1])], "%s: a plate pressed picks its mine (%s)" % [what, str(picked)])
+			## A mine one place further: kept open or given up by the pick, and read when pointed at.
+			var tiers: Array = view.get("tiers", [])
+			var next_row: int = view.get("been", []).size() + 1
+			if next_row < tiers.size():
+				var states: Array = tiers[next_row].map(func(k: Variant) -> String: return Sheet.state_of(view, str(k)))
+				check(states.count("open") == 2 and states.count("shut") == 1, "%s: the pick keeps two of mine III open and gives one up: %s" % [what, str(states)])
+				var further: Control = stage.find_child("Mine_" + str(tiers[next_row][0]), true, false)
+				further.mouse_entered.emit()
+				check(read == [str(tiers[next_row][0])], "%s: a mine further down, pointed at, is read (%s)" % [what, str(read)])
+				view.read = str(tiers[next_row][0])
+				Sheet.below(page, view)
+				await process_frame
+				check(Sheet.dig_words(view) == "Dig into %s" % Sheet.short_name(str(view.pick)) and page.find_child("Eyebrow", true, false).text.to_lower().begins_with("preview"), "%s: read, it is a preview and the dig button still names the pick" % what)
+				view.read = ""
 		if view.get("picks", {}).size() > 0:
 			var seat: Variant = view.picks.values()[0][0]
-			check(int(seat.get("seat", -1)) == 1 and not bool(seat.get("me", true)), "%s: the other seat's pick stands on its card" % what)
+			check(int(seat.get("seat", -1)) == 1 and not bool(seat.get("me", true)), "%s: the other seat's pick stands on its plate" % what)
 		holder.free()
 	await process_frame
 

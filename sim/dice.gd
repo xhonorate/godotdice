@@ -40,11 +40,14 @@ const BANE_FACES: Array = ["locked", "blank"]
 
 const PATTERNS: Array = ["even", "odd", "split", "gamblers", "paired", "stretched", "shallow"]
 const MATERIALS: Array = ["ruby", "sapphire", "emerald", "amethyst", "citrine", "diamond",
-	"opal", "glass", "crystal", "iron", "cloud", "fools_gold", "granite", "blood"]
-## The materials that are thrown twice and keep one of the two faces: Iron the higher, Cloud
-## the lower. Only the face it lands on first is thrown twice; what an Exploding face throws
-## after it is thrown once, as on any die.
-const THROWN_TWICE: Dictionary = {"iron": 1, "cloud": - 1}
+	"opal", "glass", "crystal", "iron", "cloud", "copper", "granite", "blood"]
+## The materials that are thrown twice and keep one of the two faces: heavy Iron the lower, light
+## Cloud the higher (swapped by the owner, December 3, 2026). Only the face it lands on first is
+## thrown twice; what an Exploding face throws after it is thrown once, as on any die.
+const THROWN_TWICE: Dictionary = {"iron": - 1, "cloud": 1}
+## Copper was Fool's Gold until December 3, 2026 (the same effect, a new name and look): a save
+## written before then names it by its old key, read as this one (DeepSaveStore).
+const RENAMED_MATERIALS: Dictionary = {"fools_gold": "copper"}
 ## The materials that answer to one color, and the ones that answer to all of them.
 const MATERIAL_COLORS: Dictionary = {"ruby": "RED", "sapphire": "BLUE", "emerald": "GREEN",
 	"amethyst": "VIOLET", "citrine": "GOLD", "diamond": "WHITE"}
@@ -58,7 +61,7 @@ const MAX_EXPLOSIONS: int = 3
 const STRENGTH_STEP: float = 1.5
 const GLASS_SHATTER_PCT: float = 10.0
 const CRYSTAL_RESONANCE: int = 1
-const FOOLS_GOLD_PYRITE: int = 2
+const COPPER_PYRITE: int = 2
 const GOLDEN_FACE_PYRITE: int = 2
 const BLOOD_HP: int = 2
 
@@ -420,7 +423,7 @@ static func rerollable(hand: Array) -> Array:
 
 static func throw_dues(rolls: Array) -> Dictionary:
 	## What a throw owes the table, read off the dice that were actually thrown: Crystal's
-	## Resonance, the pyrite a Fool's Gold die and a Golden face pay out, the blood a Blood
+	## Resonance, the pyrite a Copper die and a Golden face pay out, the blood a Blood
 	## die takes for being thrown again, the Tally faces that climbed and the Glass that
 	## broke. Shiny is not here: it is paid when a gem fires, not when the die lands.
 	var out: Dictionary = {"resonance": 0, "pyrite": 0, "hp": 0, "climbed": [], "shattered": []}
@@ -432,8 +435,8 @@ static func throw_dues(rolls: Array) -> Dictionary:
 		var id: String = str(roll.get("die_id", ""))
 		if material == "crystal":
 			out.resonance += CRYSTAL_RESONANCE
-		if material == "fools_gold":
-			out.pyrite += FOOLS_GOLD_PYRITE
+		if material == "copper":
+			out.pyrite += COPPER_PYRITE
 		if kind == "golden":
 			out.pyrite += GOLDEN_FACE_PYRITE
 		if material == "blood" and int(roll.get("rerolls", 0)) > 0:

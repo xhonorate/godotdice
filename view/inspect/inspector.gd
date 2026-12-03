@@ -91,6 +91,8 @@ var _closing: bool = false
 var _back: Plates.Back
 ## Its buttons are a choice the game waits on: nothing but one of them puts it away.
 var _holds_choice: bool = false
+## The conquest's line of what the pick passes by (`_frame_route`).
+var _conquest_note: Label = null
 
 # --- opening -------------------------------------------------------------------------------
 
@@ -182,9 +184,8 @@ static func announce(title: String, text: String, glyph: String, tone: Color = D
 static func conquest(view: Dictionary, actions: Array, footnote: String = "") -> CanvasLayer:
 	## A mine's final boss is dead: the map of the mines beside the mine below, and the two
 	## ways out of the hall under the sheet. `view` is what ConquestSheet draws.
-	var sheet := _begin(DeepUi.ACCENT_HI, {"title": "%s conquered" % DeepContent.mine_name(str(view.get("mine", ""))), "subtitle": ConquestSheet.subtitle(view),
-		"header": func(column: Control) -> void: ConquestSheet.header(view, column), "actions": actions, "footnote": footnote, "title_size": 56,
-		"title_color": DeepUi.ACCENT_HI, "title_shade": DeepUi.family(DeepUi.ACCENT).shadow})
+	var sheet := _begin(DeepUi.ACCENT_HI, {"layout": "route", "view": view, "title": "%s conquered" % DeepContent.mine_name(str(view.get("mine", ""))),
+		"subtitle": ConquestSheet.subtitle(view), "actions": actions, "footnote": footnote})
 	if sheet != null:
 		sheet.call("_fill_conquest", view)
 	return sheet
@@ -215,6 +216,9 @@ static func lapidary(character_key: String) -> void:
 # --- the frame -----------------------------------------------------------------------------
 
 func _frame(tone: Color, fanfare: Dictionary) -> void:
+	if str(fanfare.get("layout", "")) == "route":
+		_frame_route(tone, fanfare)
+		return
 	layer = 60
 	var root := Control.new()
 	DeepUi.use_theme(root)
@@ -1025,8 +1029,9 @@ func _fill_stone(item: Dictionary, opts: Dictionary) -> void:
 	var does := _section(GemIcons.emblem(str(item.get("skill", ""))), "What it does")
 	var skill_row := DeepUi.hbox(does, 8)
 	DeepUi.title(skill_row, str(skill.get("name", "")), 20, DeepUi.PAPER)
-	## Several hits say so beside the name; one hit is the plain case and says nothing (C2).
-	CutMarks.hit_pill(skill_row, item, opts.get("context", {}))
+	## Beside the name, what the card does not make plain: Multi-hit, Splash, Next gem, Grows.
+	## One hit on one target is the plain case and says nothing (C2 and after).
+	CutMarks.pills(skill_row, item, opts.get("context", {}))
 	var effective: Dictionary = DeepStone.effective(item, opts.get("context", {}))
 	## The carats weight buys with: a Cavity's doubling and an Assayer's cap included, the same
 	## number the inclusion's own line says.
@@ -2239,35 +2244,214 @@ func _fill_gathering(title: String, text: String, glyph: String, stones: Array, 
 	if pages > 1:
 		show_page("1 to %d" % GATHERING_PAGE)
 
+func _frame_route(tone: Color, fanfare: Dictionary) -> void:
+	## A mine's boss is dead (Inspector.conquest, ConquestSheet): the whole screen is the run's
+	## route. The map down the left; on the right the title, a quiet line of what the kill opened,
+	## the page of the mine chosen, a line of what is risked, and the two ways out of the hall.
+	## On the phone the same halves inside its safe edges: the map and Return home on the left,
+	## the page and Dig on the right.
+	layer = 60
+	var view: Dictionary = fanfare.get("view", {})
+	var phone: bool = DeepUi.phone
+	var root := Control.new()
+	DeepUi.use_theme(root)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(root)
+	_dim = ColorRect.new()
+	_dim.color = Color(0.01, 0.015, 0.03, 0.93)
+	_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_holds_choice = true
+	_dim.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed and _panel != null and not DeepUi.headless():
+			DeepUi.shake(_panel, 4.0, 0.2))
+	root.add_child(_dim)
+	_rays = Rays.new(tone)
+	_rays.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_rays.modulate.a = 0.22
+	root.add_child(_rays)
+	var area: Vector2 = root.get_viewport_rect().size
+	var left: float = DeepUi.safe_left if phone else 16.0
+	var right_edge: float = area.x - (DeepUi.safe_right if phone else 16.0)
+	var top: float = DeepUi.pt(5) if phone else 12.0
+	var bottom: float = area.y - (DeepUi.safe_bottom + DeepUi.pt(2) if phone else 14.0)
+	var screen := Control.new()
+	screen.name = "RouteScreen"
+	screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(screen)
+	var actions: Array = fanfare.get("actions", [])
+	var button_h: float = DeepUi.pt(46) if phone else 66.0
+	var map_w: float = (right_edge - left) * 0.44 if phone else ConquestSheet.MAP_SIZE.x
+	var gap: float = DeepUi.pt(12) if phone else 18.0
+	var page_x: float = left + map_w + gap
+	var page_w: float = right_edge - page_x
+	## The left: (on the phone the title over) the map, and on the phone Return home under it.
+	var left_col := VBoxContainer.new()
+	left_col.add_theme_constant_override("separation", int(DeepUi.pt(4)) if phone else 0)
+	left_col.position = Vector2(left, top)
+	left_col.size = Vector2(map_w, bottom - top)
+	left_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	screen.add_child(left_col)
+	var right_col := VBoxContainer.new()
+	right_col.add_theme_constant_override("separation", int(DeepUi.pt(4)) if phone else 10)
+	right_col.position = Vector2(page_x, top)
+	right_col.size = Vector2(page_w, bottom - top)
+	right_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	screen.add_child(right_col)
+	if phone:
+		_title = ConquestSheet.title(left_col, view, int(DeepUi.pt(24))).get_child(0) as Label
+	else:
+		_title = ConquestSheet.title(right_col, view, 62).get_child(0) as Label
+	## The boss's line and what the kill opened, quietly.
+	var said: BoxContainer = VBoxContainer.new() if phone else HBoxContainer.new()
+	said.add_theme_constant_override("separation", 0 if phone else 14)
+	said.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	right_col.add_child(said)
+	var sub := DeepUi.label(said, str(fanfare.get("subtitle", "")), 12 if phone else 17, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_RIGHT if phone else HORIZONTAL_ALIGNMENT_LEFT)
+	sub.name = "Subtitle"
+	var opened: String = ConquestSheet.opened_line(view)
+	if not opened.is_empty():
+		var quiet := DeepUi.label(said, opened, 11 if phone else 15, DeepUi.TRADE.lerp(DeepUi.PAPER, 0.25), HORIZONTAL_ALIGNMENT_RIGHT if phone else HORIZONTAL_ALIGNMENT_LEFT)
+		quiet.name = "Opened"
+		quiet.clip_text = true
+		quiet.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		quiet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	## The map's stage takes what the left column has left.
+	_stage = Control.new()
+	_stage.name = "RouteStage"
+	_stage.mouse_filter = Control.MOUSE_FILTER_PASS
+	_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var map_h: float = bottom - top
+	if phone:
+		var title_h: float = DeepUi.display_font().get_height(int(DeepUi.pt(24))) + DeepUi.pt(6)
+		map_h = bottom - top - title_h - button_h - DeepUi.pt(16)
+	_stage.custom_minimum_size = Vector2(map_w, map_h)
+	left_col.add_child(_stage)
+	## The page of the mine chosen.
+	_panel = PanelContainer.new()
+	_panel.name = "RoutePage"
+	var style := DeepUi.poster_box(DeepUi.INK, DeepUi.family(DeepUi.ACCENT).shadow as Color, DeepUi.pt(3) if phone else 10.0, DeepUi.pt(4) if phone else 12.0, DeepUi.pt(9) if phone else 24.0)
+	style.line = DeepUi.ACCENT_HI
+	style.line_width = DeepUi.pt(1.5) if phone else 3.0
+	style.dots = true
+	style.dot_alpha = 0.25
+	style.content_margin_top = DeepUi.pt(7) if phone else 20.0
+	style.content_margin_bottom = DeepUi.pt(6) if phone else 16.0
+	_panel.add_theme_stylebox_override("panel", style)
+	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_col.add_child(_panel)
+	_book = DeepUi.vbox(_panel, 0)
+	_book.name = "ConquestPage"
+	_book.custom_minimum_size.x = page_w - style.content_margin_left - style.content_margin_right
+	## The line of what is risked, and of what the pick passes by.
+	var notes := HBoxContainer.new()
+	notes.add_theme_constant_override("separation", 16)
+	notes.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	right_col.add_child(notes)
+	_conquest_note = DeepUi.label(notes, "", 14, DeepUi.MUTED)
+	_conquest_note.name = "PassedLine"
+	_conquest_note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_conquest_note.clip_text = true
+	_conquest_note.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_conquest_note.visible = not phone
+	var warn := DeepUi.hbox(notes, 6)
+	warn.name = "Warning"
+	DeepUi.icon(warn, "skull", DeepUi.glyph_px(11) if phone else 16.0, DeepUi.BAD).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var won: bool = bool(view.get("won", false))
+	DeepUi.label(warn, ("The run is won. Fall in the Rift and you lose the bag you carry." if won else "You carry your bag with you. Fall and risk losing everything."), 11 if phone else 15, DeepUi.BAD.lightened(0.2))
+	if phone:
+		warn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	## The two ways out: on the desk side by side under the page; on the phone Return home under
+	## the map and Dig under the page.
+	var footnote: String = str(fanfare.get("footnote", ""))
+	if phone:
+		if not footnote.is_empty():
+			var note := DeepUi.label(left_col, footnote, 11, DeepUi.MUTED)
+			note.clip_text = true
+			note.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			note.custom_minimum_size.x = map_w
+			_stage.custom_minimum_size.y -= DeepUi.pt(16)
+		for index in range(actions.size()):
+			var holder: Control = left_col if index == 0 else right_col
+			_action_button(holder, actions[index], 17)
+	else:
+		if not footnote.is_empty():
+			var note := DeepUi.label(right_col, footnote, 14, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
+			note.name = "Footnote"
+		var foot := DeepUi.hbox(right_col, 18)
+		foot.alignment = BoxContainer.ALIGNMENT_END
+		for index in range(actions.size()):
+			var go: Button = _action_button(foot, actions[index], 26)
+			go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			go.size_flags_stretch_ratio = 0.75 if index == 0 else 1.25
+	## In: the dimmer fades up, the screen pops, a burst of gold over the title.
+	_dim.modulate.a = 0.0
+	create_tween().tween_property(_dim, "modulate:a", 1.0, 0.18)
+	DeepUi.pop_in(screen, 0.0, 0.94, 0.32)
+	var burst := create_tween()
+	burst.tween_interval(0.12)
+	burst.tween_callback(func() -> void:
+		if _title != null and is_instance_valid(_title):
+			var at: Vector2 = _title.get_global_rect().get_center()
+			DeepUi.burst(root, at, tone.lightened(0.3), 70, 480.0, 1.2, 8.0)
+			DeepUi.pulse(_title, 1.15, 0.45))
+
+func _action_button(parent: Node, action: Dictionary, size: int) -> Button:
+	## One of a choice's buttons: closing the sheet, then doing what it says.
+	var call: Callable = action.get("call", Callable())
+	var chosen := func() -> void:
+		_dismiss()
+		if call.is_valid():
+			call.call()
+	## The Poster's big leaning button (go_button's look) in the action's own tone.
+	var tone: Color = action.get("tone", DeepUi.GO)
+	var height: float = DeepUi.pt(46) if DeepUi.phone else 66.0
+	var styles: Dictionary = DeepUi._face_styles(tone, tone.lightened(0.14), DeepUi.family(tone).shadow, DeepUi.DEPTH, 12.0, DeepUi.gap_px(22), 0.0, DeepUi.LIFT)
+	var go: Button = DeepUi._poster_button(parent, str(action.get("glyph", "check")), str(action.get("label", "")), chosen, size, DeepUi.display_font(), DeepUi.INK, DeepUi.INK, height, styles, true)
+	if action.has("price"):
+		DeepUi.priced(go, str(action.price), -1, str(action.get("price_glyph", "coin")))
+	if action.has("name"):
+		go.name = str(action.name)
+	go.disabled = bool(action.get("disabled", false))
+	if _close == null and not go.disabled:
+		_close = go
+	return go
+
 func _fill_conquest(view: Dictionary) -> void:
-	## The run's fork in place of a thing to turn: the run down the left, the mine chosen on the
-	## page. A mine's card pressed reads that mine instead, and the dig button names it.
-	_stage_hint.visible = false
-	for child in _stage.get_children():
-		child.queue_free()
-	_stage.custom_minimum_size = Vector2(DeepUi.pt(ConquestSheet.ROUTE_WIDTH_PT), 0) if DeepUi.phone else Vector2(ConquestSheet.ROUTE_WIDTH, ConquestSheet.PAGE_HEIGHT)
-	if not DeepUi.phone and _head != null:
-		(_head.get_parent() as Control).custom_minimum_size = Vector2(ConquestSheet.PAGE_WIDTH, ConquestSheet.PAGE_HEIGHT)
-	var page := _page("", "")
-	page.name = "ConquestPage"
+	## The route down the left, the mine chosen on the page. A mine on offer pressed is picked;
+	## one further down pointed at (or tapped) is read on the page until the pointer leaves it.
+	var page: VBoxContainer = _book
 	page.set_meta("view", view)
-	ConquestSheet.route(_stage, view, _conquest_pick.bind(view, page))
+	ConquestSheet.map(_stage, view, _conquest_pick.bind(view, page), _conquest_read.bind(view, page))
 	ConquestSheet.below(page, view)
 	_conquest_dig(view)
 
 func _conquest_pick(key: String, view: Dictionary, page: VBoxContainer) -> void:
-	## Another mine on offer, read: the column's radio marks, the page and the dig button follow.
-	if _closing or str(view.get("pick", "")) == key:
+	## Another mine on offer, picked: the map, the page, the note and the dig button follow.
+	if _closing or (str(view.get("pick", "")) == key and str(view.get("read", "")).is_empty()):
 		return
 	view.pick = key
-	ConquestSheet.route(_stage, view, _conquest_pick.bind(view, page))
+	view.read = ""
+	ConquestSheet.map(_stage, view, _conquest_pick.bind(view, page), _conquest_read.bind(view, page))
 	ConquestSheet.below(page, view)
 	_conquest_dig(view)
+
+func _conquest_read(key: String, view: Dictionary, page: VBoxContainer) -> void:
+	## A mine further down, pointed at: read on the page (the pick stands, and Dig still names it).
+	if _closing or str(view.get("read", "")) == key:
+		return
+	view.read = key
+	ConquestSheet.below(page, view)
 
 func _conquest_dig(view: Dictionary) -> void:
 	var dig: Button = get_child(0).find_child("Dig", true, false) as Button if get_child_count() > 0 else null
 	if dig != null:
 		dig.text = ConquestSheet.dig_words(view)
+	if _conquest_note != null and is_instance_valid(_conquest_note):
+		_conquest_note.text = ConquestSheet.passed_line(view)
 
 func conquest_choose(key: String) -> void:
 	## A mine read from outside (a tunnel mouth in the hall pressed): the sheet turns to it.

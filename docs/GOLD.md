@@ -296,7 +296,7 @@ The seed is `hash("deep-cut-daily:<UTC date>:<pack version>:<DAILY_RULES>")`. `D
 | **Drought**        | One color does not come out of the rock.                                              |
 | **Sharp Claws**    | Creatures deal a quarter more damage.                                                 |
 | **Warden's Wrath** | Wardens and bosses have half again their health. Their hoards have one more pedestal. |
-| **Overcast**       | Every die is cloud: it rolls twice and keeps the lower result.                        |
+| **Iron Bowl**      | Every die is iron: it rolls twice and keeps the lower result.                         |
 | **Shaky Hands**    | One fewer reroll every turn.                                                          |
 | **Short-Handed**   | Your smallest die sits out every turn.                                                |
 | **One Road**       | Each floor has one chamber, so there is no choice of path.                            |
@@ -323,7 +323,7 @@ The seed is `hash("deep-cut-daily:<UTC date>:<pack version>:<DAILY_RULES>")`. `D
 | **Lamplight**       | Stones come out of the rock already read.                          |
 | **Torpor**          | Every creature is stunned on its first turn.                       |
 | **Fireworks**       | Every die's highest face explodes.                                 |
-| **Iron Bowl**       | Every die is iron: it rolls twice and keeps the higher result.     |
+| **Overcast**        | Every die is cloud: it rolls twice and keeps the higher result.    |
 | **Wild Card**       | Your biggest die has a wild face.                                  |
 | **Ringing Bowl**    | Every die is crystal: each throw adds Resonance.                   |
 | **An Extra Die**    | A plain d6 joins your bowl.                                        |

@@ -241,7 +241,7 @@ These are attached to stones. Their effects generally last while the stone has t
 | **Blank face**       | Contributes no numerical value and is excluded from value/set analysis; the hand still records whether the die was held or rerolled.                                                                                                                 |
 | **Pattern**          | Even, Odd, Split, Gambler's, Paired, Stretched or Shallow: which numbers sit on the faces, nothing else. Shallow keeps the die's own size as its top, so every face of it is low.                                                                    |
 | **colored material** | Ruby, Sapphire, Emerald, Amethyst, Citrine, Diamond: ×1.5 magnitude on every gem of that color the die helps fire, multiplying with each other. Opal answers to every color; Glass does too, and breaks on one throw in ten.                         |
-| **Other materials**  | Crystal rings a Resonance every throw; Iron never shows less than a quarter of its top; Fool's Gold pays 2 pyrite a throw; Granite is immune to every enemy die effect; Blood costs 2 health to throw again and grows by 1 whenever a creature dies. |
+| **Other materials**  | Crystal rings a Resonance every throw; Iron is thrown twice and keeps the lower face, Cloud the higher; Copper pays 2 pyrite a throw; Granite is immune to every enemy die effect; Blood costs 2 health to throw again and grows by 1 whenever a creature dies. |
 
 Patterns, etchings, materials and die sizes all change a build's odds; they are item configurations rather than separate statuses. The full rules are in [docs/DICE.md](docs/DICE.md).
 

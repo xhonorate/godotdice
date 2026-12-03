@@ -10,6 +10,13 @@ extends Node
 ##
 ## With no display the service never starts and every thumb keeps its flat 2D stand-in,
 ## which is drawn from the same outline the 3D stone is cut from.
+##
+## Photographs are kept on disk too (December 2, 2026: the phone lagged for half a minute every
+## launch while each stone on the first pages was photographed again): a picture taken once is
+## read back from user://thumbs on every later launch, on a worker thread. The folder is named
+## for the build and for what a picture is drawn by, so a new look takes new photographs. And a
+## photograph is read off the GPU without waiting on it where the renderer allows (the readback
+## that stalled every photograph's frame).
 
 const GemView = preload("res://view/gems/gem_view.gd")
 const GeodeView = preload("res://view/gems/geode_view.gd")
@@ -32,6 +39,12 @@ static var _service: Node = null
 static var _textures: Dictionary = {}
 static var _order: Array = []
 static var _waiting: Dictionary = {}
+## The folder photographs are kept in on disk ("" until the service starts, or with no disk).
+static var _disk: String = ""
+## How many kept photographs make the folder start again (it is not tidied stone by stone).
+const DISK_MOST := 1500
+## Bumped whenever how a stone or die is drawn changes without its script changing.
+const LOOK_STAMP := "1"
 
 var _queue: Array = []
 var _gem_stations: Array = []
@@ -39,6 +52,8 @@ var _die_stations: Array = []
 var _jobs: Array = []
 ## Photographs read back and having their mipmaps made on a worker thread: {task, image, key}.
 var _minting: Array = []
+## The worker emptying old photograph folders (-1 for none).
+var _tidying: int = -1
 
 static func headless() -> bool:
 	return DisplayServer.get_name() == "headless"
@@ -53,6 +68,9 @@ static func service() -> Node:
 		return null
 	_service = load("res://view/gems/thumbs.gd").new()
 	_service.name = "Thumbs"
+	## The disk's folder at once, not when the service is ready a frame later: the first page's
+	## stones are asked for in this very frame, and missed what was kept for them.
+	_service.call("_open_disk")
 	tree.root.add_child.call_deferred(_service)
 	return _service
 
@@ -81,7 +99,12 @@ static func request(key: String, kind: String, data: Dictionary, callback: Calla
 		## A copy: the photograph is of the thing as it was when its key was taken, not as it is
 		## by the time a station comes free. A stone read at the tray in between came out cut
 		## and emblemed under its raw key, on the raw stone's row.
-		node.call("_enqueue", {"key": key, "kind": kind, "data": data.duplicate(true)})
+		var job: Dictionary = {"key": key, "kind": kind, "data": data.duplicate(true)}
+		## Taken on an earlier launch: read from disk on a worker, no station needed.
+		if not _disk.is_empty() and FileAccess.file_exists(disk_path(key)):
+			node.call("_from_disk", job)
+		else:
+			node.call("_enqueue", job)
 	_waiting[key].append(callback)
 	return null
 
@@ -92,6 +115,49 @@ static func release() -> void:
 
 func _enqueue(job: Dictionary) -> void:
 	_queue.append(job)
+
+static func disk_path(key: String) -> String:
+	return _disk.path_join(key.md5_text() + ".png")
+
+static func _disk_folder() -> String:
+	## The folder for this build and this look: the game's version, and (where the scripts are on
+	## disk as text, a desk build) what the scripts that draw stones and dice say.
+	var stamp: String = LOOK_STAMP + "|" + str(ProjectSettings.get_setting("application/config/version", "")) + "|" + Engine.get_version_info().string
+	for script in ["res://view/gems/gem_view.gd", "res://view/gems/gem_mesh.gd", "res://view/gems/gem_rock.gd", "res://view/gems/gem_icons.gd", "res://view/gems/motes.gd", "res://view/dice/dice_view.gd", "res://view/dice/dice_icons.gd"]:
+		if FileAccess.file_exists(script):
+			stamp += "|" + FileAccess.get_md5(script)
+	return "user://thumbs".path_join(stamp.md5_text().left(12))
+
+func _open_disk() -> void:
+	## Readies the folder; folders of other builds and looks are emptied on a worker, and this
+	## one too once it has grown past DISK_MOST.
+	var folder: String = _disk_folder()
+	DirAccess.make_dir_recursive_absolute(folder)
+	if DirAccess.dir_exists_absolute(folder):
+		_disk = folder
+	var root: String = "user://thumbs"
+	var own: String = folder.get_file()
+	## (Every task is waited on, here once it is done or as the service closes: a task left
+	## unclaimed held its lambda past the script's end and crashed the engine on quitting.)
+	_tidying = WorkerThreadPool.add_task(func() -> void:
+		for name in DirAccess.get_directories_at(root):
+			var at: String = root.path_join(name)
+			var files: PackedStringArray = DirAccess.get_files_at(at)
+			if name != own or files.size() > DISK_MOST:
+				for file in files:
+					DirAccess.remove_absolute(at.path_join(file))
+				if name != own:
+					DirAccess.remove_absolute(at))
+
+func _from_disk(job: Dictionary) -> void:
+	## A kept photograph, read and given its mipmaps on a worker. If it will not read, the stone
+	## is photographed after all.
+	var image := Image.new()
+	var path: String = disk_path(str(job.key))
+	var task: int = WorkerThreadPool.add_task(func() -> void:
+		if image.load(path) == OK and not image.is_empty():
+			image.generate_mipmaps())
+	_minting.append({"task": task, "image": image, "key": job.key, "job": job})
 
 func _ready() -> void:
 	## Stations stand far off the edge of the screen. They are real controls in the tree so
@@ -124,6 +190,9 @@ func _exit_tree() -> void:
 	for entry in _minting:
 		WorkerThreadPool.wait_for_task_completion(int(entry.task))
 	_minting.clear()
+	if _tidying >= 0:
+		WorkerThreadPool.wait_for_task_completion(_tidying)
+		_tidying = -1
 	for station in _gem_stations + _die_stations:
 		var viewport := _viewport_of(station.view)
 		if viewport != null:
@@ -144,29 +213,38 @@ func _idle(station: Dictionary) -> void:
 		viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 func _process(_delta: float) -> void:
+	if _tidying >= 0 and WorkerThreadPool.is_task_completed(_tidying):
+		WorkerThreadPool.wait_for_task_completion(_tidying)
+		_tidying = -1
 	## Mipmaps made on a worker are turned into textures here, on the main thread.
 	for entry in _minting.duplicate():
 		if not WorkerThreadPool.is_task_completed(int(entry.task)):
 			continue
 		WorkerThreadPool.wait_for_task_completion(int(entry.task))
 		_minting.erase(entry)
+		if (entry.image as Image).is_empty():
+			## A kept photograph that would not read: taken again.
+			if entry.has("job"):
+				_queue.append(entry.job)
+			else:
+				_store(str(entry.key), null)
+			continue
 		_store(str(entry.key), ImageTexture.create_from_image(entry.image))
 	for job in _jobs.duplicate():
 		job.frames -= 1
 		if job.frames > 0:
 			continue
 		_jobs.erase(job)
+		## Read without waiting on the GPU where the renderer can (the station stays taken until
+		## the picture arrives, a frame or two later); else the plain read, which waits.
+		if _read_async(job):
+			continue
 		var viewport := _viewport_of(job.station.view)
 		var image: Image = null
 		if viewport != null:
-			## The read back itself waits on the GPU. It stays a plain read: the game can fall
-			## back to the Compatibility renderer, which has no asynchronous one.
 			image = viewport.get_texture().get_image()
 		_idle(job.station)
-		if image != null and not image.is_empty():
-			_minting.append({"task": WorkerThreadPool.add_task(image.generate_mipmaps), "image": image, "key": job.key})
-		else:
-			_store(str(job.key), null)
+		_mint(str(job.key), image)
 	## One new subject a frame. Cutting a stone is the expensive half of a photograph, and
 	## loading all three stations at once put three of them in the same frame. Staggered,
 	## each station still comes free every few frames, so a page fills just as fast.
@@ -178,6 +256,42 @@ func _process(_delta: float) -> void:
 				_queue.pop_front()
 				_shoot(station, job)
 				break
+
+func _mint(key: String, image: Image) -> void:
+	## A photograph just taken: kept on disk and given its mipmaps on a worker, then a texture.
+	if image == null or image.is_empty():
+		_store(key, null)
+		return
+	var path: String = disk_path(key) if not _disk.is_empty() else ""
+	var task: int = WorkerThreadPool.add_task(func() -> void:
+		if not path.is_empty():
+			image.save_png(path)
+		image.generate_mipmaps())
+	_minting.append({"task": task, "image": image, "key": key})
+
+func _read_async(job: Dictionary) -> bool:
+	## Asks the GPU for the station's picture without waiting (RenderingDevice renderers, RGBA8
+	## pictures). False where it cannot, for the plain read.
+	var device: RenderingDevice = RenderingServer.get_rendering_device()
+	var viewport := _viewport_of(job.station.view)
+	if device == null or viewport == null:
+		return false
+	var rid: RID = RenderingServer.texture_get_rd_texture(viewport.get_texture().get_rid())
+	if not rid.is_valid():
+		return false
+	var format: RDTextureFormat = device.texture_get_format(rid)
+	if format == null or not format.format in [RenderingDevice.DATA_FORMAT_R8G8B8A8_UNORM, RenderingDevice.DATA_FORMAT_R8G8B8A8_SRGB]:
+		return false
+	return device.texture_get_data_async(rid, 0, _arrived_data.bind(str(job.key), job.station, int(format.width), int(format.height))) == OK
+
+func _arrived_data(data: PackedByteArray, key: String, station: Dictionary, width: int, height: int) -> void:
+	if not is_inside_tree():
+		return
+	_idle(station)
+	if data.size() != width * height * 4:
+		_store(key, null)
+		return
+	_mint(key, Image.create_from_data(width, height, false, Image.FORMAT_RGBA8, data))
 
 func _shoot(station: Dictionary, job: Dictionary) -> void:
 	station.busy = true

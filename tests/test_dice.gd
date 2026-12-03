@@ -257,11 +257,11 @@ func _test_materials() -> void:
 	check(DeepDice.shiny_count([shiny_roll, plain_roll]) == 1, "a Shiny face is counted for the Resonance it rings")
 	## What a throw owes the table.
 	var dues: Dictionary = DeepDice.throw_dues([{"die_id": "c", "kind": "plain", "material": "crystal", "rerolls": 0},
-		{"die_id": "g", "kind": "plain", "material": "fools_gold", "rerolls": 0},
+		{"die_id": "g", "kind": "plain", "material": "copper", "rerolls": 0},
 		{"die_id": "f", "kind": "golden", "material": "", "rerolls": 0},
 		{"die_id": "b", "kind": "plain", "material": "blood", "rerolls": 1}])
 	check(int(dues.resonance) == DeepDice.CRYSTAL_RESONANCE, "Crystal rings once a throw")
-	check(int(dues.pyrite) == DeepDice.FOOLS_GOLD_PYRITE + DeepDice.GOLDEN_FACE_PYRITE, "Fool's Gold and a Golden face both pay")
+	check(int(dues.pyrite) == DeepDice.COPPER_PYRITE + DeepDice.GOLDEN_FACE_PYRITE, "Copper and a Golden face both pay")
 	check(int(dues.hp) == DeepDice.BLOOD_HP, "Blood takes its price for being thrown again")
 	var opening: Dictionary = DeepDice.throw_dues([{"die_id": "b", "kind": "plain", "material": "blood", "rerolls": 0}])
 	check(int(opening.hp) == 0, "but never on the opening roll")
@@ -272,15 +272,15 @@ func _test_materials() -> void:
 		if bool(DeepDice.roll_one(glass, rng).shattered):
 			broke += 1
 	check(broke > 120 and broke < 280, "Glass breaks about one throw in ten: %d in 2000" % broke)
-	## Iron is thrown twice and keeps the higher face, Cloud the lower: on a d6 they average
-	## 161/36 (4.47) and 91/36 (2.53), against 3.5 for a plain one.
+	## Iron is thrown twice and keeps the lower face, Cloud the higher (swapped December 3, 2026):
+	## on a d6 they average 91/36 (2.53) and 161/36 (4.47), against 3.5 for a plain one.
 	var sums: Dictionary = {"": 0, "iron": 0, "cloud": 0}
 	for material in sums:
 		var thrown: Dictionary = d6("t_" + material, {"material": material})
 		for _i in range(6000):
 			sums[material] += int(DeepDice.roll_one(thrown, rng).value)
-	check(absf(float(sums["iron"]) / 6000.0 - 4.47) < 0.1, "an Iron d6 averages about 4.47: %.2f" % (float(sums["iron"]) / 6000.0))
-	check(absf(float(sums["cloud"]) / 6000.0 - 2.53) < 0.1, "a Cloud d6 averages about 2.53: %.2f" % (float(sums["cloud"]) / 6000.0))
+	check(absf(float(sums["iron"]) / 6000.0 - 2.53) < 0.1, "an Iron d6 averages about 2.53: %.2f" % (float(sums["iron"]) / 6000.0))
+	check(absf(float(sums["cloud"]) / 6000.0 - 4.47) < 0.1, "a Cloud d6 averages about 4.47: %.2f" % (float(sums["cloud"]) / 6000.0))
 	check(absf(float(sums[""]) / 6000.0 - 3.5) < 0.1, "and a plain one about 3.5")
 	check(DeepDice.describe(DeepDice.make("D12", "x", {"material": "ruby", "pattern": "split"})) == "Ruby Split d12", "a die says what it is")
 

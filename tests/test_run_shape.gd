@@ -9,6 +9,7 @@ var failures: Array = []
 
 func _init() -> void:
 	_test_fork_offers()
+	_test_planned_route()
 	_test_fork_votes()
 	_test_slot_tuning()
 	_test_gem_pool()
@@ -101,6 +102,48 @@ func _test_fork_offers() -> void:
 			"one on offer: the way down goes without naming it (seed %d)" % (100 + seed_value))
 		check(DeepDescent.fork_offers(run).is_empty() and DeepDescent.run_slot(run) == DeepDescent.run_mines() + 1, "the Rift has no fork (seed %d)" % (100 + seed_value))
 	check(ever.size() == middle.size(), "over forty seeds every middle mine is offered: %s" % str(ever.keys()))
+
+func _test_planned_route() -> void:
+	## The whole route is drawn when the run starts (December 3, 2026): two mine II, three mine
+	## III; the middle mine III is reached from either mine II, each side one only through its own.
+	var middle: Array = DeepDescent.middle_mines()
+	var centres: Dictionary = {}
+	for seed_value in range(30):
+		var run: Dictionary = DeepDescent.new_run(config(800 + seed_value))
+		var map: Dictionary = DeepDescent.route_map(run)
+		check(not map.is_empty() and map.tiers.size() == 3 and map.tiers[0] == ["QUARRY"] and map.tiers[1].size() == 2 and map.tiers[2].size() == 3, "a new run draws its route: %s" % str(map.get("tiers", [])))
+		var drawn: Array = map.tiers[1] + map.tiers[2]
+		var unique: Dictionary = {}
+		for key in drawn:
+			unique[str(key)] = true
+		check(unique.size() == 5 and drawn.all(func(k: Variant) -> bool: return middle.has(str(k))), "the route holds the five middle mines once each (seed %d)" % (800 + seed_value))
+		var a: String = str(map.tiers[1][0])
+		var b: String = str(map.tiers[1][1])
+		var left: String = str(map.tiers[2][0])
+		var centre: String = str(map.tiers[2][1])
+		var right: String = str(map.tiers[2][2])
+		centres[centre] = true
+		check(map.reach[a] == [left, centre] and map.reach[b] == [centre, right], "each mine II reaches its own side and the middle (seed %d)" % (800 + seed_value))
+		check(DeepDescent.fork_offers(run) == map.tiers[1], "the first fork offers the two mine II of the route (seed %d)" % (800 + seed_value))
+		check(DeepDescent.route_map(DeepDescent.new_run(config(800 + seed_value))) == map, "the same seed, the same route (seed %d)" % (800 + seed_value))
+		var into: String = b if seed_value % 2 == 1 else a
+		push_into(run, into)
+		check(DeepDescent.route_map(run) == map and DeepDescent.on_route(run), "the route stands as drawn once the run is under way (seed %d)" % (800 + seed_value))
+		var second: Array = DeepDescent.fork_offers(run)
+		check(second == map.reach[into], "the second fork offers the two mine III %s reaches: %s (seed %d)" % [into, str(second), 800 + seed_value])
+		var shut: String = right if into == a else left
+		to_hall(run)
+		check(not cmd(run, "a", "choose", {"choice": "descend", "via": shut}).ok, "the mine III on the other side is out of reach: %s (seed %d)" % [shut, 800 + seed_value])
+		push_into(run, str(second[1]))
+		check(DeepDescent.fork_offers(run) == [DeepDescent.endless_mine()], "and after it the Rift (seed %d)" % (800 + seed_value))
+	check(centres.size() >= 4, "over thirty seeds the middle mine III varies: %s" % str(centres.keys()))
+	## A run set down deeper for a test, or one that went off the route, draws as before.
+	check(DeepDescent.route_map(DeepDescent.new_run(config(850, "FURNACE", 2))).is_empty(), "a run started deeper has no planned route")
+	var off: Dictionary = DeepDescent.new_run(config(851))
+	var map2: Dictionary = DeepDescent.route_map(off)
+	var outside: String = str(map2.tiers[2][0])
+	DeepDescent._push_on(off, DeepDescent.streams_of(off), outside)
+	check(not DeepDescent.on_route(off) and DeepDescent.fork_offers(off).size() == 2 and not DeepDescent.fork_offers(off).has(outside), "a run off its route draws its second fork from the mines left: %s" % str(DeepDescent.fork_offers(off)))
 
 func _test_fork_votes() -> void:
 	var run: Dictionary = DeepDescent.new_run(config(200))

@@ -2357,7 +2357,7 @@ static func _loaded(unit: Dictionary, ids: Array, rng: RandomNumberGenerator) ->
 	return thrown
 
 static func _pay_dues(state: Dictionary, unit: Dictionary, ids: Array = []) -> Dictionary:
-	## What a throw owed the table, paid out: Crystal rings, Fool's Gold and a Golden face
+	## What a throw owed the table, paid out: Crystal rings, Copper and a Golden face
 	## pay pyrite, Blood takes its price for being thrown again, and the Glass that broke is
 	## gone. `ids` limits it to the dice just thrown; empty means the whole hand.
 	var thrown: Array = []

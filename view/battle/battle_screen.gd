@@ -7906,7 +7906,7 @@ func _die_world(die_id: String) -> Vector3:
 
 func _dice_dues(dues: Dictionary, die_ids: Array = []) -> void:
 	## What the dice themselves paid out this throw, played where it happened. A Crystal die
-	## rings the Resonance count up, a Golden face and a Fool's Gold die send pyrite into the
+	## rings the Resonance count up, a Golden face and a Copper die send pyrite into the
 	## purse, Blood takes its price out of the health bar, a Tally face climbs, and Glass
 	## breaks. Nothing here decides anything: the fight already paid it.
 	if dues.is_empty() or _headless:

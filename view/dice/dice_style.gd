@@ -223,6 +223,360 @@ void fragment() {
 }
 """
 
+## The materials (the owner's picks, December 3, 2026, six review rounds on the page
+## JaLX4Dq7RBw1mGTUvGmWAV, marks in its db `mat1`..`mat6`): a die made of a material is the flat die
+## above with its material drawn on in flat shapes, no lamp and no gradient. Which face a pixel
+## belongs to is worked out as the faces shader does; each face also knows its own frame (right,
+## up, middle, inradius, sides, where its first edge points), so a gem's facets and a plate's
+## rivets are drawn in the face's own outline. The noise-made materials (opal, cloud, granite,
+## blood) are cut from the solid in its own space, so they run on across the edges.
+## `look`: 1 gem cut, 2 diamond brilliant, 3 opal, 4 glass, 5 crystal, 6 iron, 7 copper, 8 cloud,
+## 9 granite, 10 blood.
+const MATERIAL_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_back, depth_draw_opaque;
+
+const int MAX_FACES = 20;
+uniform int face_count = 0;
+uniform vec3 normals[MAX_FACES];
+uniform float offsets[MAX_FACES];
+uniform vec3 rights[MAX_FACES];
+uniform vec3 ups[MAX_FACES];
+uniform vec3 centres[MAX_FACES];
+uniform float radii[MAX_FACES];
+uniform float sides[MAX_FACES];
+uniform float angle0[MAX_FACES];
+// An etched face keeps its tint over the material (`tint_amt` 0 on a plain face).
+uniform vec3 tints[MAX_FACES];
+uniform float tint_amt[MAX_FACES];
+uniform float hide_from = 0.02;
+
+uniform int look = 1;
+uniform vec3 base_col = vec3(0.9);
+uniform vec3 hi_col = vec3(1.0);
+uniform vec3 lo_col = vec3(0.3);
+uniform vec3 acc_col = vec3(1.0);
+uniform vec3 acc2_col = vec3(0.0);
+
+uniform vec2 light_from = vec2(-0.5, 0.866);
+uniform float turn_from = 0.22;
+uniform float turn_full = 0.55;
+uniform float bias = 0.35;
+uniform float lift = 0.45;
+uniform float drop = 0.75;
+// A blood die's swell as a kill's blood runs into it (blood_fx.gd): one die feeds at a time.
+instance uniform float pulse = 0.0;
+
+varying vec3 obj;
+
+void vertex() {
+	obj = VERTEX;
+}
+
+vec3 to_linear(vec3 c) {
+	return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+}
+
+float hash13(vec3 p) {
+	p = fract(p * 0.1031);
+	p += dot(p, p.zyx + 31.32);
+	return fract((p.x + p.y) * p.z);
+}
+
+float vnoise(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(hash13(i), hash13(i + vec3(1, 0, 0)), f.x), mix(hash13(i + vec3(0, 1, 0)), hash13(i + vec3(1, 1, 0)), f.x), f.y),
+		mix(mix(hash13(i + vec3(0, 0, 1)), hash13(i + vec3(1, 0, 1)), f.x), mix(hash13(i + vec3(0, 1, 1)), hash13(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+
+float fbm(vec3 p) {
+	return 0.55 * vnoise(p) + 0.3 * vnoise(p * 2.03 + 7.1) + 0.15 * vnoise(p * 4.1 + 3.3);
+}
+
+// The nearest cell point (3D Voronoi): distance to it and its id.
+vec2 cells(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	float d1 = 9.0;
+	float id = 0.0;
+	for (int z = -1; z <= 1; z++) {
+		for (int y = -1; y <= 1; y++) {
+			for (int x = -1; x <= 1; x++) {
+				vec3 g = vec3(float(x), float(y), float(z));
+				vec3 r = g + vec3(hash13(i + g), hash13(i + g + 17.0), hash13(i + g + 41.0)) - f;
+				float d = dot(r, r);
+				if (d < d1) {
+					d1 = d;
+					id = hash13(i + g + 91.0);
+				}
+			}
+		}
+	}
+	return vec2(sqrt(d1), id);
+}
+
+// A hard edge, a pixel wide.
+float hard(float edge, float x) {
+	return clamp((x - edge) / max(fwidth(x), 1e-5) + 0.5, 0.0, 1.0);
+}
+
+vec3 toned(vec3 base, vec3 n) {
+	float across = length(n.xy);
+	float turned = smoothstep(turn_from, turn_full, across);
+	float side = across > 0.0001 ? dot(n.xy / across, normalize(light_from)) : 0.0;
+	float v = side - bias;
+	vec3 c = mix(base, hi_col, clamp(v / (1.0 - bias), 0.0, 1.0) * turned * lift);
+	return mix(c, lo_col, clamp(-v / (1.0 + bias), 0.0, 1.0) * turned * drop);
+}
+
+float seen(vec3 zrow, vec3 normal) {
+	return smoothstep(hide_from - 0.02, hide_from + 0.02, dot(zrow, normal));
+}
+
+vec3 spectrum(float t) {
+	int k = int(floor(fract(t) * 5.0));
+	if (k == 0) return vec3(1.0, 0.45, 0.55);
+	if (k == 1) return vec3(1.0, 0.82, 0.35);
+	if (k == 2) return vec3(0.45, 0.92, 0.6);
+	if (k == 3) return vec3(0.42, 0.72, 1.0);
+	return vec3(0.75, 0.55, 1.0);
+}
+
+// The cards' four-point sparkle.
+float sparkle(vec2 d, float size) {
+	vec2 a = abs(d);
+	float r = length(d);
+	float taper = 0.11 * size * max(0.0, 1.0 - r / size);
+	return max(hard(0.0, taper - min(a.x, a.y)) * hard(0.0, size - r), hard(0.0, 0.26 * size - r));
+}
+
+void fragment() {
+	vec3 n = normalize(NORMAL);
+	mat3 to_view = mat3(VIEW_MATRIX) * mat3(MODEL_MATRIX);
+	vec3 zrow = vec3(to_view[0][2], to_view[1][2], to_view[2][2]);
+	vec2 L = normalize(light_from);
+	// The light, up and left and in front, in view space.
+	vec3 Lv = normalize(vec3(L * 0.85, 0.55));
+	// The face this pixel belongs to (the plane it lies nearest; a face turned away gives its
+	// sliver to the next), and where the pixel lies in that face's own frame. A solid of more
+	// surfaces than the shader holds draws only what needs no face.
+	int f = 0;
+	vec3 N = normalize(obj);
+	vec2 p = vec2(0.0);
+	float pr = 0.0;
+	float sd = 4.0;
+	float step_a = 1.5707963;
+	float sector_a = 0.0;
+	float half_side = 1.0;
+	vec3 R = vec3(1.0, 0.0, 0.0);
+	vec3 U = vec3(0.0, 1.0, 0.0);
+	if (face_count > 0) {
+		float s1 = -1e6;
+		float s2 = -1e6;
+		int f2 = 0;
+		for (int i = 0; i < MAX_FACES; i++) {
+			if (i >= face_count) {
+				break;
+			}
+			float s = dot(obj, normals[i]) - offsets[i];
+			if (s > s1) {
+				s2 = s1; f2 = f;
+				s1 = s; f = i;
+			} else if (s > s2) {
+				s2 = s; f2 = i;
+			}
+		}
+		if (seen(zrow, normals[f]) < 0.5) {
+			f = f2;
+		}
+		N = normals[f];
+		R = rights[f];
+		U = ups[f];
+		vec3 q = obj - centres[f];
+		p = vec2(dot(q, R), dot(q, U)) / radii[f];
+		sd = sides[f];
+		step_a = 6.2831853 / sd;
+		// The regular polygon's distance (1 at an edge) and the edge the pixel lies toward.
+		pr = -1e6;
+		float sector = 0.0;
+		for (int k = 0; k < 12; k++) {
+			if (float(k) >= sd) {
+				break;
+			}
+			float d = dot(p, vec2(cos(angle0[f] + float(k) * step_a), sin(angle0[f] + float(k) * step_a)));
+			if (d > pr) {
+				pr = d;
+				sector = float(k);
+			}
+		}
+		sector_a = angle0[f] + sector * step_a;
+		half_side = sign(cos(sector_a) * p.y - sin(sector_a) * p.x);
+	}
+	bool framed = face_count > 0;
+	// Across the face: toward the light (g) and up the screen (h).
+	vec3 Rv = to_view * R;
+	vec3 Uv = to_view * U;
+	vec2 g = vec2(dot(L, Rv.xy), dot(L, Uv.xy));
+	g = length(g) > 0.001 ? normalize(g) : vec2(-0.7, 0.7);
+	vec2 h = vec2(Rv.y, Uv.y);
+	h = length(h) > 0.001 ? normalize(h) : vec2(0.0, 1.0);
+	float facing = dot(zrow, N);
+	vec3 c = base_col;
+	bool tone_whole = true;
+
+	if ((look == 1 || look == 2) && framed) {
+		tone_whole = false;
+		float table = 0.5;
+		if (look == 1) {
+			// A gem cut flat: a table under the numeral and a ring of facets round it, each one flat
+			// tone by how its tipped plane faces the light, so they flip as the die turns.
+			vec3 Ed = cos(sector_a) * R + sin(sector_a) * U;
+			float lit = dot(to_view * normalize(N + 0.75 * Ed + 0.32 * half_side * cross(N, Ed)), Lv);
+			vec3 facet = lit > 0.64 ? hi_col : (lit > 0.42 ? mix(base_col, hi_col, 0.5) : (lit > 0.18 ? base_col
+				: (lit > -0.08 ? mix(base_col, lo_col, 0.4) : mix(base_col, lo_col, 0.65))));
+			vec3 table_c = dot(to_view * N, Lv) > 0.45 ? base_col : mix(base_col, lo_col, 0.3);
+			c = mix(table_c, facet, hard(table, pr));
+		} else {
+			// The diamond: the whole face cut into triangles from the middle, four to an edge, toned
+			// alternately and by the light, round a small calm table for the numeral.
+			float slices = sd * 4.0;
+			float idx = floor((atan(p.y, p.x) - angle0[f]) / 6.2831853 * slices + 100.0 * slices);
+			float mid_a = angle0[f] + (idx + 0.5) * 6.2831853 / slices;
+			float lit = dot(to_view * normalize(N + 0.6 * (cos(mid_a) * R + sin(mid_a) * U)), Lv) + (mod(idx, 2.0) < 0.5 ? 0.12 : -0.12);
+			c = lit > 0.66 ? vec3(1.0) : (lit > 0.45 ? hi_col : (lit > 0.2 ? base_col : (lit > -0.05 ? mix(base_col, lo_col, 0.5) : lo_col)));
+			c = mix(c, base_col, 1.0 - hard(0.0, pr - 0.3));
+		}
+		c = mix(c, vec3(1.0), sparkle(p - g * (sd < 3.5 ? 0.95 : 0.7), 0.26) * smoothstep(0.55, 0.7, facing));
+	} else if (look == 3) {
+		// Opal: color over the whole die, in zones of soft spectral color that darken toward their
+		// rims and lift to pale cores, shifting as it turns, under a polished cabochon's glare.
+		float turn = dot(to_view * N, vec3(0.7, 0.5, 0.0)) * 0.35;
+		float z = (fbm(obj * vec3(0.85, 1.25, 0.85) + 2.0) * 2.1 + fbm(obj * 2.4 + 7.0) * 0.3 + turn) * 4.0;
+		float mid = min(fract(z), 1.0 - fract(z));
+		vec3 col = mix(spectrum(floor(z) / 5.0 + 0.001), vec3(0.66, 0.62, 0.82), 0.45);
+		c = mix(col * 0.8, col, hard(0.1, mid));
+		c = mix(c, mix(col, vec3(1.0), 0.3), hard(0.36, mid));
+		if (framed) {
+			float on = smoothstep(0.45, 0.6, facing);
+			float r = length(p);
+			float along = dot(normalize(p + 1e-4), g);
+			float glare = max(hard(0.82, r) * (1.0 - hard(0.93, r)) * hard(0.55, along), hard(0.98, r) * (1.0 - hard(1.02, r)) * hard(0.75, along));
+			c = mix(c, vec3(1.0), glare * on);
+			c = mix(c, vec3(1.0), sparkle(p - (g * 0.62 + vec2(-g.y, g.x) * 0.5), 0.2) * on);
+		}
+	} else if ((look == 4 || look == 5) && framed) {
+		// Glass and crystal: a pale tint, a lighter inset rim for the thickness, two glare bars
+		// across the corner toward the light; crystal adds a spectrum band sliding as it turns.
+		c = mix(base_col, hi_col, hard(0.8, pr) * (1.0 - hard(0.9, pr)) * 0.9);
+		if (look == 5) {
+			float b = fract(dot(obj, normalize(vec3(0.55, 1.0, 0.3))) * 1.15 + dot(to_view * N, vec3(0.5, 0.3, 0.0)) * 0.6);
+			c = mix(c, mix(spectrum(b / 0.3), base_col, 0.25), hard(0.0, 0.3 - b) * (pr < 0.8 ? 1.0 : 0.0));
+		}
+		float w = dot(p, g);
+		float bars = max(hard(0.44, w) * (1.0 - hard(0.64, w)), hard(0.72, w) * (1.0 - hard(0.81, w)));
+		c = mix(c, vec3(1.0), bars * hard(0.0, 0.84 - pr) * smoothstep(0.35, 0.5, facing));
+	} else if ((look == 6 || look == 7) && framed) {
+		// Metal the comic way: hard bands of light and dark across each face.
+		float w = dot(p, h) + 0.25 * dot(p, vec2(-h.y, h.x));
+		float shift = (dot(to_view * N, Lv) - 0.55) * 0.9;
+		c = mix(c, hi_col, hard(0.18 - shift, w) * (1.0 - hard(0.52 - shift, w)));
+		c = mix(c, lo_col, 1.0 - hard(-0.42 - shift, w));
+		if (look == 6) {
+			// iron: a second thin band, an inset groove and a rivet in each corner
+			c = mix(c, hi_col, hard(0.64 - shift, w) * (1.0 - hard(0.72 - shift, w)));
+			c = mix(c, lo_col, hard(0.84, pr) * (1.0 - hard(0.89, pr)));
+			float corner_r = 0.7 / cos(step_a * 0.5);
+			for (int k = 0; k < 12; k++) {
+				if (float(k) >= sd) {
+					break;
+				}
+				float a = angle0[f] + (float(k) + 0.5) * step_a;
+				vec2 at = vec2(cos(a), sin(a)) * corner_r;
+				c = mix(c, lo_col, hard(0.0, 0.1 - length(p - at)));
+				c = mix(c, hi_col, hard(0.0, 0.045 - length(p - at - g * 0.035)));
+			}
+		} else {
+			// copper: verdigris creeping in from the edges
+			c = mix(c, acc_col, hard(0.64, fbm(obj * 3.0 + 5.0) + (pr - 0.6) * 0.35));
+		}
+	} else if (look == 8) {
+		// Cloud: round puffs melted into one billowing surface through the whole die (a metaball
+		// field), cel-shaded in three tones by that surface's own normal, with no outlines.
+		vec3 P = obj + 7.0;
+		vec3 ip = floor(P);
+		vec3 grad = vec3(0.0);
+		for (int z = -1; z <= 1; z++) {
+			for (int y = -1; y <= 1; y++) {
+				for (int x = -1; x <= 1; x++) {
+					vec3 cell = ip + vec3(float(x), float(y), float(z));
+					vec3 d = P - (cell + vec3(hash13(cell), hash13(cell + 17.0), hash13(cell + 41.0)) * 0.6 + 0.2);
+					float r = 1.05 + 0.35 * hash13(cell + 63.0);
+					float q = 1.0 - dot(d, d) / (r * r);
+					if (q > 0.0) {
+						grad += -6.0 * q * q * d / (r * r);
+					}
+				}
+			}
+		}
+		float lit = dot(normalize(to_view * normalize(-grad + N * 0.3)), Lv);
+		c = lit > 0.3 ? hi_col : (lit < -0.25 ? lo_col : base_col);
+	} else if (look == 9) {
+		// Granite: flecks of black, cream and feldspar pink, fewer behind the numeral.
+		vec2 v = cells(obj * 9.5);
+		float calm = framed ? 1.0 - hard(0.0, 0.5 - pr) : 1.0;
+		vec3 col = v.y < 0.3 ? acc2_col : (v.y < 0.42 ? hi_col : (v.y < 0.52 ? acc_col : base_col));
+		c = mix(base_col, col, hard(0.0, 0.3 * mix(0.55, 1.0, calm) - v.x));
+	} else if (look == 10) {
+		// Blood: oxblood with darker pools and a hard white wet glint; it swells as it feeds.
+		c = mix(base_col, acc2_col, 1.0 - hard(0.4, vnoise(obj * 2.0) * 0.8 + vnoise(obj * 5.0 + 9.0) * 0.2));
+		if (framed && facing > 0.55) {
+			vec2 at = g * (sd < 3.5 ? 1.0 : 0.74);
+			vec2 t = vec2(-g.y, g.x);
+			vec2 d = p - at;
+			vec2 e = vec2(dot(d, t), dot(d, g) + 0.35 * dot(d, t) * dot(d, t));
+			float wet = max(hard(0.0, 1.0 - length(e / vec2(0.3, 0.07))), hard(0.0, 0.055 - length(p - (at + t * 0.42 - g * 0.1))));
+			c = mix(c, vec3(1.0, 0.94, 0.92), wet);
+		}
+		c = mix(c, acc_col, pulse * 0.6);
+	}
+	if (framed) {
+		c = mix(c, tints[f], tint_amt[f]);
+	}
+	if (tone_whole) {
+		c = toned(c, n);
+	} else {
+		// a gem's facets carry its light already: only the far side drops into shade
+		float across = length(n.xy);
+		float side = across > 0.0001 ? dot(n.xy / across, L) : 0.0;
+		c = mix(c, lo_col, clamp(-(side - bias) / (1.0 + bias), 0.0, 1.0) * smoothstep(turn_from, turn_full, across) * drop * 0.6);
+	}
+	ALBEDO = to_linear(clamp(c, 0.0, 1.0));
+}
+"""
+
+## Each material's look: `look` (above), its colors (sRGB: `base` the body, `hi` its lit tone, `lo`
+## its shade, `acc` and `acc2` what its look draws besides), the `ink` its numerals are written in
+## and, for the busiest faces, an ink `ring` round white numerals (the interface's title lettering).
+## `bleeds`: blood runs from it when it is thrown again and into it on a kill (blood_fx.gd).
+const MATERIALS := {
+	"ruby": {"look": 1, "base": "c81f3c", "hi": "ff7a90", "lo": "520613", "ink": "fff4f0"},
+	"sapphire": {"look": 1, "base": "2a5fe0", "hi": "7fb0ff", "lo": "0c1f63", "ink": "f4f7fb"},
+	"emerald": {"look": 1, "base": "16a056", "hi": "6fe8a6", "lo": "05452a", "ink": "f4f7fb"},
+	"amethyst": {"look": 1, "base": "8044d0", "hi": "c39bff", "lo": "2f1063", "ink": "f4f7fb"},
+	"citrine": {"look": 1, "base": "b8780f", "hi": "eeb646", "lo": "4e2a03", "ink": "fff8ec"},
+	"diamond": {"look": 2, "base": "b9d2ef", "hi": "e6f1ff", "lo": "6d8bb6", "ink": "f4f7fb", "ring": 20},
+	"opal": {"look": 3, "base": "ece9f4", "hi": "ffffff", "lo": "6f6a9a", "ink": "f4f7fb", "ring": 20},
+	"glass": {"look": 4, "base": "a6e2ec", "hi": "e9fbff", "lo": "4f8e9e", "ink": "0a0d18"},
+	"crystal": {"look": 5, "base": "e2d8ff", "hi": "f8f4ff", "lo": "7a68b5", "ink": "0a0d18"},
+	"iron": {"look": 6, "base": "9aa7b8", "hi": "dfe7f1", "lo": "3c4656", "ink": "0a0d18"},
+	"copper": {"look": 7, "base": "c8693a", "hi": "f4a878", "lo": "6b2c12", "acc": "4fbfa0", "ink": "fff4ec"},
+	"cloud": {"look": 8, "base": "d3ddef", "hi": "ffffff", "lo": "a3b2d6", "ink": "0a0d18"},
+	"granite": {"look": 9, "base": "6b665f", "hi": "e8dfcc", "lo": "302c29", "acc": "c4907a", "acc2": "1c1a19", "ink": "f4efe4"},
+	"blood": {"look": 10, "base": "961a2a", "hi": "c8505a", "lo": "3a0409", "acc": "c23642", "acc2": "5c0a14", "ink": "fff1ee", "bleeds": true},
+}
+
 const MAX_FACES: int = 20
 
 const Geometry = preload("res://view/dice/dice_geometry.gd")
@@ -251,7 +605,12 @@ static func prop(die: Dictionary, edge_share: float = 0.0016) -> Node3D:
 	var mesh: ArrayMesh = Geometry.rounded(shape, 0.17, 8) if shape == "D6" else Geometry.mesh(shape, colors)
 	var body := MeshInstance3D.new()
 	body.mesh = mesh
-	body.material_override = faces_material(shape, colors, groups_of(faces, built.faces.size(), frames.size(), false), built.surface_frames)
+	var material: String = str(die.get("material", ""))
+	var made_of: Dictionary = MATERIALS.get(material, {})
+	if made_of.is_empty():
+		body.material_override = faces_material(shape, colors, groups_of(faces, built.faces.size(), frames.size(), false), built.surface_frames)
+	else:
+		body.material_override = material_faces(shape, material, etched_tints(faces, frames.size()))
 	node.add_child(body)
 	var shell := MeshInstance3D.new()
 	shell.mesh = mesh
@@ -260,6 +619,8 @@ static func prop(die: Dictionary, edge_share: float = 0.0016) -> Node3D:
 	shell.material_override = edge
 	node.add_child(shell)
 	var numeral: Color = NUMERAL_INK if Color(palette.body).get_luminance() > 0.45 else Color("f4f7fb")
+	if not made_of.is_empty():
+		numeral = Color(str(made_of.ink))
 	for index in range(frames.size()):
 		var frame: Dictionary = frames[index]
 		var face: Variant = faces[index] if index < faces.size() else index + 1
@@ -268,6 +629,7 @@ static func prop(die: Dictionary, edge_share: float = 0.0016) -> Node3D:
 		label.font = DeepUi.bold_font()
 		label.font_size = 96
 		label.modulate = numeral
+		ring_numeral(label, made_of)
 		label.double_sided = false
 		label.shaded = false
 		label.alpha_cut = Label3D.ALPHA_CUT_DISCARD
@@ -322,6 +684,93 @@ static func faces_material(shape: String, colors: PackedColorArray, groups: Pack
 	material.set_shader_parameter("light_from", LIGHT_FROM)
 	_faces[key] = material
 	return material
+
+static func etched_tints(faces: Array, playable: int) -> PackedColorArray:
+	## The tint each face of a die made of a material keeps over it: an etching's (DiceIcons), clear
+	## on a plain face.
+	var out := PackedColorArray()
+	for index in playable:
+		var kind: String = str(faces[index].get("kind", "plain")) if index < faces.size() and faces[index] is Dictionary else "plain"
+		out.append(DiceIcons.face_kind_tint(kind) if kind != "plain" else Color(0, 0, 0, 0))
+	return out
+
+static func ring_numeral(label: Label3D, look: Dictionary) -> void:
+	## White numerals ringed in ink, on the busiest faces (the diamond, the opal): the interface's
+	## title lettering. Drawn after the face, the numeral over its ring.
+	var ring: int = int(look.get("ring", 0))
+	if ring <= 0:
+		return
+	label.outline_size = ring
+	label.outline_modulate = NUMERAL_INK
+	label.outline_render_priority = 1
+	label.render_priority = 2
+
+static var _materials: Dictionary = {}
+
+static func material_faces(shape: String, material: String, tints: PackedColorArray) -> ShaderMaterial:
+	## The faces of a die made of `material` (MATERIALS): one material for each shape, material and
+	## set of etched faces' tints, shared by every die that matches. `tints` has a color for each
+	## face whose own color is not the material's (an etching, a raised face) and a clear color for
+	## each that is plain.
+	var key: String = "%s|%s|%s" % [shape, material, ",".join(Array(tints).map(func(c: Color) -> String: return c.to_html(true)))]
+	if _materials.has(key):
+		return _materials[key]
+	var look: Dictionary = MATERIALS.get(material, {})
+	var built: Dictionary = Geometry.solid(shape)
+	var planes: Array = built.surface_frames
+	var count: int = planes.size() if planes.size() <= MAX_FACES else 0
+	var normals := PackedVector3Array()
+	var offsets := PackedFloat32Array()
+	var rights := PackedVector3Array()
+	var ups := PackedVector3Array()
+	var centres := PackedVector3Array()
+	var radii := PackedFloat32Array()
+	var sides := PackedFloat32Array()
+	var angles := PackedFloat32Array()
+	var face_tints := PackedVector3Array()
+	var amounts := PackedFloat32Array()
+	for i in MAX_FACES:
+		if i < count:
+			var frame: Dictionary = planes[i]
+			var normal: Vector3 = frame.normal
+			var face: PackedInt32Array = built.faces[i]
+			normals.append(normal)
+			offsets.append(Vector3(frame.centre).dot(normal))
+			rights.append(frame.right)
+			ups.append(frame.up)
+			centres.append(frame.centre)
+			radii.append(float(frame.inradius))
+			sides.append(float(face.size()))
+			## Where the face's first edge lies from its middle, so its outline can be drawn in.
+			var mid: Vector3 = (built.vertices[face[0]] + built.vertices[face[1]]) * 0.5 - Vector3(frame.centre)
+			angles.append(atan2(mid.dot(frame.up), mid.dot(frame.right)))
+			var tint: Color = tints[i] if i < tints.size() else Color(0, 0, 0, 0)
+			face_tints.append(Vector3(tint.r, tint.g, tint.b))
+			amounts.append(0.45 * tint.a)
+		else:
+			normals.append(Vector3.UP)
+			offsets.append(1e6)
+			rights.append(Vector3.RIGHT)
+			ups.append(Vector3.FORWARD)
+			centres.append(Vector3.ZERO)
+			radii.append(1.0)
+			sides.append(4.0)
+			angles.append(0.0)
+			face_tints.append(Vector3.ZERO)
+			amounts.append(0.0)
+	var made := ShaderMaterial.new()
+	made.shader = _shader("material", MATERIAL_SHADER)
+	for uniform in [["face_count", count], ["normals", normals], ["offsets", offsets], ["rights", rights], ["ups", ups],
+			["centres", centres], ["radii", radii], ["sides", sides], ["angle0", angles], ["tints", face_tints], ["tint_amt", amounts],
+			["look", int(look.get("look", 1))], ["light_from", LIGHT_FROM]]:
+		made.set_shader_parameter(str(uniform[0]), uniform[1])
+	## Colors go in as plain numbers: the shader works in sRGB and turns its result linear itself
+	## (a Color given to a vec3 arrives already linear).
+	for name in ["base", "hi", "lo", "acc", "acc2"]:
+		var tone := Color(str(look.get(name, "000000")))
+		made.set_shader_parameter(name + "_col", Vector3(tone.r, tone.g, tone.b))
+	_materials[key] = made
+	return made
 
 static func edge_material() -> ShaderMaterial:
 	## A view's own: its width follows the view's size.

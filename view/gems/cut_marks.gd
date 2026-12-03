@@ -7,12 +7,22 @@ const GemIcons = preload("res://view/gems/gem_icons.gd")
 ## `gemsheet1`): A1, a number Cut made better than a Poor stone's is drawn in Cut's gold with
 ## Cut's mark after it and its ladder on hover; B1, each rung of the Cut ladder ends with that
 ## number at that Cut; C2, a Multi-hit pill beside the skill's name, only for gems that hit more
-## than once (one hit is the plain case and says nothing).
+## than once (one hit is the plain case and says nothing). The owner then asked for the same pill
+## for three more ways a gem works that its card does not make plain (December 2, 2026):
+## Splash, Next gem and Grows. Each is read from the gem's effects, never tagged by hand.
 
 ## Cut's gold: the Cut bar on the merchant's counter (CounterMarks.CUT_TONE).
 const TONE := Color("ffd76a")
 ## A multi-hit gem's pill: the damage keyword's coral.
 const HIT_TONE := Color("ff7a6b")
+## Splash: a warmer orange than Multi-hit's coral, so the two read apart side by side.
+const SPLASH_TONE := Color("ffa45c")
+## Next gem: the info blue a rule about the rail is written in.
+const NEXT_TONE := Color("76b6ff")
+## Grows: the green of a gain.
+const GROW_TONE := Color("6fe3b0")
+## The effects that work on the next gem to fire rather than on the fight.
+const NEXT_KINDS: Array = ["amplify_next", "stake", "coin_flip", "repeat_next", "cut_step_next", "empower_next", "double_resonance_next", "blank_next"]
 ## Numbers that cost the gem's owner something: a better Cut asks less of them.
 const LOWER_IS_BETTER: Array = ["cost"]
 ## Marks a raised number inside text on its way to `push`: OPEN key SEP number CLOSE. Control
@@ -206,7 +216,7 @@ static func _hits_more(effects: Array) -> bool:
 			continue
 		if (times is int or times is float) and int(times) <= 1:
 			continue
-		if times is Dictionary and times.has("const") and int(times.const) <= 1:
+		if times is Dictionary and times.has("const") and int(times.const ) <= 1:
 			continue
 		return true
 	return false
@@ -223,14 +233,77 @@ static func hit_short(stone: Dictionary) -> String:
 	var per: String = str(DeepStone.skill_of(stone).get("hit_per", ""))
 	return "Multi-hit · once per %s" % per if not per.is_empty() else "Multi-hit"
 
-static func hit_pill(parent: Node, stone: Dictionary, context: Dictionary = {}, size: int = 13) -> Control:
-	## The Multi-hit pill beside a skill's name, or nothing for a gem that hits once.
-	if not multi_hit(stone, context):
-		return null
-	var pill: PanelContainer = DeepUi.pill(parent, "hit", "Multi-hit", HIT_TONE, size)
-	pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var words: String = hit_words(stone)
+static func _flawless_counts(stone: Dictionary, context: Dictionary) -> bool:
+	return DeepStone.skill_of(stone).get("flawless", null) is Dictionary and bool(DeepStone.effective(stone, context).flawless)
+
+static func _effects(stone: Dictionary, context: Dictionary) -> Array:
+	## Its effects as they fire for this stone: a Flawless one's line changed and added in.
+	var skill: Dictionary = DeepStone.skill_of(stone)
+	var effects: Array = (skill.get("effects", []) as Array).duplicate(true)
+	if _flawless_counts(stone, context):
+		effects = DeepStone.apply_flawless(effects, skill.flawless)
+		effects.append_array(skill.flawless.get("effects", []))
+	return effects.filter(func(e: Variant) -> bool: return e is Dictionary)
+
+static func splash_words(stone: Dictionary, context: Dictionary = {}) -> String:
+	## "" for a gem whose damage stays on its target; else what reaches the enemies beside it.
+	for effect in _effects(stone, context):
+		if str(effect.get("kind", "")) != "damage":
+			continue
+		var share: int = int(effect.get("splash", 0))
+		if share > 0:
+			var much: String = "half the damage" if share == 50 else ("the full damage" if share >= 100 else "%d%% of the damage" % share)
+			return "Also hits the enemies beside the target for %s." % much
+		if str(effect.get("target", "")) == "enemy_adjacent":
+			return "Also hits an enemy beside the target."
+	return ""
+
+static func next_gem(stone: Dictionary, context: Dictionary = {}) -> bool:
+	return _effects(stone, context).any(func(e: Dictionary) -> bool: return NEXT_KINDS.has(str(e.get("kind", ""))))
+
+static func grows(stone: Dictionary, context: Dictionary = {}) -> String:
+	## "run" for a gem that counts its own firings this run (Hone, Hardening), "fight" for one that
+	## raises itself each time it fires (Quintessence), "" for one that stays as it is.
+	var said: String = str(DeepStone.skill_of(stone).get("effects", [])) + (str(DeepStone.skill_of(stone).flawless) if _flawless_counts(stone, context) else "")
+	if said.contains("run_fires"):
+		return "run"
+	for effect in _effects(stone, context):
+		if str(effect.get("kind", "")) == "gem_rank" and str(effect.get("scope", "")) == "self":
+			return "fight"
+	return ""
+
+static func traits(stone: Dictionary, context: Dictionary = {}) -> Array:
+	## Every pill this gem wears beside its name, in reading order: what it is called, its mark,
+	## its tone, its hover, and a short line for the rail's small plate.
+	var out: Array = []
+	if multi_hit(stone, context):
+		out.append({"name": "Multi-hit", "glyph": "hit", "tone": HIT_TONE, "words": hit_words(stone), "short": hit_short(stone)})
+	var splash: String = splash_words(stone, context)
+	if not splash.is_empty():
+		out.append({"name": "Splash", "glyph": "formation", "tone": SPLASH_TONE, "words": splash, "short": "Splash · hits beside the target too"})
+	if next_gem(stone, context):
+		out.append({"name": "Next gem", "glyph": "next", "tone": NEXT_TONE,
+			"words": "Works on the next gem to fire after it. Socket it just before the gem you want it to affect.",
+			"short": "Next gem · works on the gem after it"})
+	var growth: String = grows(stone, context)
+	if not growth.is_empty():
+		out.append({"name": "Grows", "glyph": "climb", "tone": GROW_TONE,
+			"words": "Grows stronger every time it fires, for the rest of the %s." % growth,
+			"short": "Grows · every time it fires this %s" % growth})
+	return out
+
+static func pills(parent: Node, stone: Dictionary, context: Dictionary = {}, size: int = 13) -> Array:
+	## The pills beside a skill's name, each with its hover (held on a phone). None for a gem
+	## that hits once and does nothing out of the way.
+	var made: Array = []
 	var Tips = load("res://view/ui/tips.gd")
 	var Plates = load("res://view/ui/plates.gd")
-	Tips.attach(pill, func() -> Control: return Plates.words("Multi-hit", words, "", HIT_TONE), {"tone": HIT_TONE, "below": true})
-	return pill
+	for t in traits(stone, context):
+		var pill: PanelContainer = DeepUi.pill(parent, str(t.glyph), str(t.name), t.tone, size)
+		pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var title: String = str(t.name)
+		var words: String = str(t.words)
+		var tone: Color = t.tone
+		Tips.attach(pill, func() -> Control: return Plates.words(title, words, "", tone), {"tone": tone, "below": true})
+		made.append(pill)
+	return made

@@ -47,7 +47,25 @@ func _parse(path: String) -> Variant:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null or file.get_length() > MAX_BYTES:
 		return null
-	return JSON.parse_string(file.get_as_text())
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	_rename_materials(parsed)
+	return parsed
+
+static func _rename_materials(value: Variant) -> void:
+	## A die made of a material that has since been renamed (DeepDice.RENAMED_MATERIALS: Fool's Gold
+	## is Copper) is read as the new one, wherever in the save it lies: the bowl, a delver's dice, a
+	## run's hands and rolls.
+	if value is Dictionary:
+		var material: Variant = value.get("material", null)
+		if material is String and DeepDice.RENAMED_MATERIALS.has(material):
+			value.material = DeepDice.RENAMED_MATERIALS[material]
+		for key in value:
+			if value[key] is Dictionary or value[key] is Array:
+				_rename_materials(value[key])
+	elif value is Array:
+		for item in value:
+			if item is Dictionary or item is Array:
+				_rename_materials(item)
 
 func write(file_name: String, record: Dictionary) -> Dictionary:
 	var bytes := JSON.stringify(record).to_utf8_buffer()

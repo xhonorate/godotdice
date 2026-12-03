@@ -332,43 +332,60 @@ func _fork_cases(profile: Dictionary) -> Array:
 	return out
 
 func _conquest_fork(app: Control) -> void:
-	## The phone's fork (review page S1-S3 phone): the run's column in its 212 points and the
-	## inside of the sheet's height, the mine's page in the rest without scrolling, every word at
-	## the floor, every mine's card a finger's height.
+	## The phone's route (December 3, 2026): the map in the left 44% of the safe width and the
+	## height the title and Return home leave it, the mine's page in the rest without scrolling;
+	## every word at the floor, every mine a finger can press at least 44 points either way, the
+	## plates apart and inside the map.
 	var Sheet: Script = load("res://view/inspect/conquest_sheet.gd")
-	var inside: float = DeepUi.pt(236)
+	var width: float = float(DeepUi.PHONE_CANVAS.x) - DeepUi.safe_left - DeepUi.safe_right
+	var map_w: float = width * 0.44
+	var map_h: float = float(DeepUi.PHONE_CANVAS.y) - DeepUi.safe_bottom - DeepUi.pt(7) - (DeepUi.display_font().get_height(int(DeepUi.pt(24))) + DeepUi.pt(6)) - DeepUi.pt(46) - DeepUi.pt(16)
+	var page_w: float = width - map_w - DeepUi.pt(12) - DeepUi.pt(18)
+	var page_h: float = DeepUi.pt(256)
 	for case in _fork_cases(app.profile):
 		var what: String = "the phone's %s" % str(case[0])
 		var view: Dictionary = case[1]
-		var holder := HBoxContainer.new()
-		holder.add_theme_constant_override("separation", int(DeepUi.pt(12)))
-		holder.position = Vector2(DeepUi.safe_left, DeepUi.pt(60))
+		var holder := Control.new()
+		holder.size = Vector2(DeepUi.PHONE_CANVAS)
 		screen.add_child(holder)
 		var stage := Control.new()
-		stage.custom_minimum_size = Vector2(DeepUi.pt(Sheet.ROUTE_WIDTH_PT), inside)
+		stage.position = Vector2(DeepUi.safe_left, DeepUi.pt(44))
+		stage.custom_minimum_size = Vector2(map_w, map_h)
+		stage.size = stage.custom_minimum_size
 		holder.add_child(stage)
 		var page := DeepUi.vbox(holder, 0)
+		page.position = Vector2(DeepUi.safe_left + map_w + DeepUi.pt(21), DeepUi.pt(52))
+		page.custom_minimum_size.x = page_w
 		var picked: Array = []
-		var rows: Control = Sheet.route(stage, view, func(key: String) -> void: picked.append(key))
+		Sheet.map(stage, view, func(key: String) -> void: picked.append(key), func(_key: String) -> void: pass)
 		Sheet.below(page, view)
 		await _fits(holder, what)
-		var column: Vector2 = rows.get_combined_minimum_size()
-		check(column.x <= DeepUi.pt(Sheet.ROUTE_WIDTH_PT) + 0.5 and column.y <= inside, "%s: the run's column keeps to its %d points (%dx%d px)" % [what, int(Sheet.ROUTE_WIDTH_PT), int(column.x), int(column.y)])
 		var said: Vector2 = page.get_combined_minimum_size()
-		check(said.x <= DeepUi.pt(480) and said.y <= inside, "%s: the mine's page keeps to the sheet without scrolling (%dx%d px)" % [what, int(said.x), int(said.y)])
+		check(said.x <= page_w + 0.5 and said.y <= page_h, "%s: the mine's page keeps to %dx%d px without scrolling (%dx%d px)" % [what, int(page_w), int(page_h), int(said.x), int(said.y)])
+		var plates: Array = stage.find_children("Mine_*", "Control", true, false)
+		var area := Rect2(stage.global_position, stage.size)
+		var crowded: Array = []
+		for a in range(plates.size()):
+			var ra: Rect2 = (plates[a] as Control).get_global_rect()
+			if not area.grow(1.0).encloses(ra):
+				crowded.append("%s outside the map" % plates[a].name)
+			for b in range(a + 1, plates.size()):
+				if ra.intersects((plates[b] as Control).get_global_rect()):
+					crowded.append("%s on %s" % [plates[a].name, plates[b].name])
+		check(crowded.is_empty(), "%s: the plates keep apart and inside the map: %s" % [what, "; ".join(crowded.slice(0, 4))])
 		var short: Array = []
 		for key in view.get("offers", []):
-			var card: Control = stage.find_child("Offer_" + str(key), true, false)
-			if card == null or card.size.y < DeepUi.pt(44) - 0.5 or card.size.x < DeepUi.pt(44):
+			var plate: Control = stage.find_child("Mine_" + str(key), true, false)
+			if plate == null or plate.size.y < DeepUi.pt(44) - 0.5 or plate.size.x < DeepUi.pt(44):
 				short.append(str(key))
-		check(short.is_empty(), "%s: every mine on offer is a card a finger can take (%s)" % [what, str(short)])
+		check(short.is_empty(), "%s: every mine on offer is a plate a finger can take (%s)" % [what, str(short)])
 		var offers: Array = view.get("offers", [])
 		if offers.size() > 1 and str(view.pick) != str(offers[-1]):
 			var release := InputEventMouseButton.new()
 			release.button_index = MOUSE_BUTTON_LEFT
 			release.pressed = false
-			(stage.find_child("Offer_" + str(offers[-1]), true, false) as Control).gui_input.emit(release)
-			check(picked == [str(offers[-1])], "%s: a tap on a card reads its mine" % what)
+			(stage.find_child("Mine_" + str(offers[-1]), true, false) as Control).gui_input.emit(release)
+			check(picked == [str(offers[-1])], "%s: a tap on a plate picks its mine" % what)
 		holder.free()
 	await process_frame
 

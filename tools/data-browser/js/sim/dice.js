@@ -11,16 +11,16 @@ export const FACE_KINDS = ['plain', 'wild', 'exploding', 'shiny', 'golden', 'tal
 export const BOON_FACES = ['wild', 'exploding', 'shiny', 'golden', 'tally', 'sticky', 'twin', 'doubled'];
 export const BANE_FACES = ['locked', 'blank'];
 export const PATTERNS = ['even', 'odd', 'split', 'gamblers', 'paired', 'stretched', 'shallow'];
-export const MATERIALS = ['ruby', 'sapphire', 'emerald', 'amethyst', 'citrine', 'diamond', 'opal', 'glass', 'crystal', 'iron', 'cloud', 'fools_gold', 'granite', 'blood'];
-// Thrown twice, keeping one of the two faces: Iron the higher, Cloud the lower. A tie keeps the first.
-export const THROWN_TWICE = { iron: 1, cloud: -1 };
+export const MATERIALS = ['ruby', 'sapphire', 'emerald', 'amethyst', 'citrine', 'diamond', 'opal', 'glass', 'crystal', 'iron', 'cloud', 'copper', 'granite', 'blood'];
+// Thrown twice, keeping one of the two faces: heavy Iron the lower, light Cloud the higher. A tie keeps the first.
+export const THROWN_TWICE = { iron: -1, cloud: 1 };
 export const MATERIAL_COLORS = { ruby: 'RED', sapphire: 'BLUE', emerald: 'GREEN', amethyst: 'VIOLET', citrine: 'GOLD', diamond: 'WHITE' };
 export const ANY_COLOR_MATERIALS = ['opal', 'glass'];
 export const MAX_EXPLOSIONS = 3;
 export const STRENGTH_STEP = 1.5;
 export const GLASS_SHATTER_PCT = 10;
 export const CRYSTAL_RESONANCE = 1;
-export const FOOLS_GOLD_PYRITE = 2;
+export const COPPER_PYRITE = 2;
 export const GOLDEN_FACE_PYRITE = 2;
 export const BLOOD_HP = 2;
 
@@ -319,7 +319,7 @@ export function throwDues(rolls) {
 		const material = roll.material || '';
 		const kind = roll.kind || 'plain';
 		if (material === 'crystal') out.resonance += CRYSTAL_RESONANCE;
-		if (material === 'fools_gold') out.pyrite += FOOLS_GOLD_PYRITE;
+		if (material === 'copper') out.pyrite += COPPER_PYRITE;
 		if (kind === 'golden') out.pyrite += GOLDEN_FACE_PYRITE;
 		if (material === 'blood' && (roll.rerolls | 0) > 0) out.hp += BLOOD_HP;
 		if (roll.climbed) out.climbed.push({ die: roll.die_id, value: roll.value | 0 });

@@ -5,7 +5,6 @@ extends SceneTree
 ## Headless: the dice draw nothing, but their effects keep their clocks.
 
 const DiceView = preload("res://view/dice/dice_view.gd")
-const GemCut = preload("res://view/dice/gem_cut.gd")
 const BloodFx = preload("res://view/dice/blood_fx.gd")
 const Style = preload("res://view/dice/dice_style.gd")
 const Geometry = preload("res://view/dice/dice_geometry.gd")
@@ -30,26 +29,33 @@ func _looks() -> void:
 		var look: Dictionary = DiceView.look_of(str(material))
 		check(not look.is_empty(), "%s has a shipped look" % material)
 		check(bool(look.get("bleeds", false)) == (material == "blood"), "only blood bleeds (%s)" % material)
-		if look.has("cut"):
-			## A cut look names the passes it is drawn with and nothing else.
-			check(look.has("solid") or (look.has("near") and look.has("far")), "%s's cut look has its passes" % material)
+		check(int(look.get("look", 0)) >= 1 and int(look.get("look", 0)) <= 10 and Color(str(look.get("ink", ""))).a > 0.0, "%s names its drawing and its numerals' ink" % material)
 	check(DiceView.look_of("").is_empty(), "a die made of nothing in particular keeps the plain look")
-	var names: Array = []
-	for property in (DiceView as Script).get_script_property_list():
-		names.append(str(property.name))
-	check(not names.has("look_variant"), "no look under review is left to switch on")
-	check(not (GemCut as Script).get_script_constant_map().has("OPTIONS") and not names.has("OPTIONS"), "no review options are left in gem_cut.gd")
+	## The owner's picks (December 3, 2026): white numerals ringed in ink on the diamond and the
+	## opal only; Copper took Fool's Gold's place, and a save naming Fool's Gold reads as Copper.
+	for material in Style.MATERIALS:
+		check(Style.MATERIALS[material].has("ring") == (material in ["diamond", "opal"]), "only the diamond and the opal ring their numerals (%s)" % material)
+	check(not DeepDice.MATERIALS.has("fools_gold") and DeepDice.MATERIALS.has("copper") and not DeepContent.material("copper").is_empty(), "Copper is a material and Fool's Gold is gone")
+	var old_save: Dictionary = {"bowl": [{"id": "d", "material": "fools_gold"}], "run": {"players": [{"dice": [{"material": "fools_gold"}, {"material": "ruby"}]}]}}
+	DeepSaveStore._rename_materials(old_save)
+	check(old_save.bowl[0].material == "copper" and old_save.run.players[0].dice[0].material == "copper" and old_save.run.players[0].dice[1].material == "ruby", "a save's Fool's Gold dice read as Copper, wherever they lie")
+	var shader: ShaderMaterial = Style.material_faces("D6", "ruby", Style.etched_tints(DeepDice.make("D6", "looks_ruby").faces, 6))
+	check(int(shader.get_shader_parameter("face_count")) == 6 and int(shader.get_shader_parameter("look")) == 1, "a ruby d6 is drawn by the materials shader from its six planes")
+	check(Style.material_faces("D6", "ruby", Style.etched_tints(DeepDice.make("D6", "looks_ruby2").faces, 6)) == shader, "and every plain ruby d6 shares that material")
+	check(not shader.shader.code.contains("dFdxFine"), "nothing the Compatibility renderer lacks in the materials shader")
+	var etched: Array = Style.etched_tints(DeepDice.make("D6", "looks_etch", {"etches": {0: "exploding"}}).faces, 6)
+	check(etched[0].a > 0.0 and etched[1].a == 0.0, "an etched face keeps its tint over the material, a plain one shows the material")
 	check(BloodFx.active("stream", 0.0) and BloodFx.active("thread", 0.0), "a reroll and a kill each have an effect")
 	check(not BloodFx.active("stream", 10.0) and not BloodFx.active("thread", 10.0), "and both end")
 	check(is_zero_approx(BloodFx.pulse("thread", float(BloodFx.SECONDS.thread))), "the vein pulse is back to nothing when the thread ends")
 
 func _poster() -> void:
 	## The Poster dice (the owner's pick, November 27, 2026): a plain die and a creature's are drawn
-	## flat and rest square on; a die of a material keeps its own look and turn; the d6 is rounded;
+	## flat and rest square on, and since December 3, 2026 so does a die of a material; the d6 is rounded;
 	## a face is colored per pixel from its plane with the crease between kinds; the throw has room.
 	check(DiceView.tilt_for("D6") == DiceView.FLAT_TILT and DiceView.tilt_for("D8") == DiceView.FLAT_TILT_ROUND, "a flat die rests square on, tipped only about the horizontal")
 	check(is_zero_approx(DiceView.FLAT_TILT.y) and is_zero_approx(DiceView.FLAT_TILT.z) and DiceView.FLAT_TILT.x < 0.0, "so a lip of the face below shows under the rolled face, and no side face")
-	check(DiceView.tilt_for("D6", "ruby") == DiceView.TILT and DiceView.tilt_for("D8", "glass") == DiceView.OCTA_TILT, "a die of a material keeps its own turn")
+	check(DiceView.tilt_for("D6", "ruby") == DiceView.FLAT_TILT and DiceView.tilt_for("D8", "glass") == DiceView.FLAT_TILT_ROUND, "a die of a material rests as a plain one does")
 	var cube: float = DiceView.rest_extent("D6", DiceView.FLAT_TILT)
 	check(cube > 1.3 and cube < 1.42, "a d6 at rest stands about 1.36 tall (%.3f)" % cube)
 	check(DiceView.ROOM >= 1.5 and DiceView.FILL > 0.6 and DiceView.FILL < 0.75, "the throw has half a cell of room and a die at rest fills about two thirds of its cell")
@@ -90,7 +96,7 @@ func _poster() -> void:
 	check(not faces.shader.code.contains("dFdxFine"), "nothing the Compatibility renderer lacks")
 	check(is_equal_approx(Style.edge_width(100.0, 1.5), 2.0 / 150.0) and is_equal_approx(Style.edge_width(20.0, 1.0), 1.0 / 20.0), "the edge is 2 px on the dock's die and never under a pixel")
 	## A view knows which dice are flat.
-	for case in [["", "D6", true], ["ruby", "D6", false], ["glass", "D8", false]]:
+	for case in [["", "D6", true], ["ruby", "D6", true], ["glass", "D8", true]]:
 		var view := DiceView.new()
 		view.configure(DeepDice.make(str(case[1]), "looks_flat", {"material": str(case[0])}), {}, false, false, Color.WHITE)
 		check(bool(view.get("_flat")) == bool(case[2]), "a %s %s is %s" % [case[0] if not str(case[0]).is_empty() else "plain", case[1], "drawn flat" if case[2] else "drawn in its material"])

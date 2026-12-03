@@ -32,6 +32,10 @@ var _line: Control = null
 var _picture: Control = null
 var _clock: float = 0.0
 var _loading: bool = false
+## On a phone the first page's own script loads behind the title too: made in the app's first
+## drawing, it held the title's line still for a third of a second on a desk, seconds on a phone.
+const PHONE_FIRST: String = "res://view/phone/descend_phone.gd"
+var _also: Array = []
 var _studio: Control = null
 var _studio_ending: bool = false
 var _title_since: float = -1.0
@@ -42,7 +46,17 @@ func _ready() -> void:
 		_hand_over(load(APP))
 		return
 	_loading = true
+	if _phone_likely():
+		_also.append(PHONE_FIRST)
 	_build_card()
+
+func _phone_likely() -> bool:
+	## The phone form as DeepUi.detect_phone has it, without loading the kit to ask: a phone or a
+	## window asked to stand in for one (a tablet loads the page for nothing, and no harm).
+	var asked: PackedStringArray = OS.get_cmdline_args() + OS.get_cmdline_user_args()
+	if asked.has("--desktop") or OS.get_environment("DEEPCUT_FORM") == "desktop":
+		return false
+	return asked.has("--phone") or OS.get_environment("DEEPCUT_FORM") == "phone" or OS.has_feature("ios") or OS.has_feature("android")
 	if _intro_wanted():
 		_play_studio()
 	## While the studio's mark is up the title waits unseen, so it does not flash before the
@@ -197,6 +211,21 @@ func _process(delta: float) -> void:
 	var status: int = ResourceLoader.load_threaded_get_status(APP)
 	if status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		return
+	## The first page after the app, never beside it: two scripts that share classes, compiled on
+	## two workers at once, raced and failed to find each other's classes (an export, December 2).
+	if not _also.is_empty():
+		var page: String = str(_also[0])
+		if not bool(get_meta("asked", false)):
+			set_meta("asked", true)
+			if ResourceLoader.load_threaded_request(page, "", false) != OK:
+				_also.clear()
+			return
+		var page_status: int = ResourceLoader.load_threaded_get_status(page)
+		if page_status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			return
+		if page_status == ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(page)
+		_also.clear()
 	_loading = false
 	var script: Script = ResourceLoader.load_threaded_get(APP) if status == ResourceLoader.THREAD_LOAD_LOADED else load(APP)
 	_hand_over(script)
