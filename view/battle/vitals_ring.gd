@@ -26,6 +26,8 @@ const POISON_TONE := DockLook.POISON
 const CUT: float = 0.11
 ## The health number at a quarter or less.
 const LOW_TONE := Color("ff9d90")
+## How tall the phone's vitals stand, in points: the numbers, two rows of pills, the bar.
+const PHONE_STAND_PT: float = 66.0
 
 var ratio: float = 1.0
 var fill: Color = DeepUi.HP
@@ -117,7 +119,9 @@ func _init(edge: float = 92.0, character: String = "") -> void:
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	_face = edge
 	_gap = DeepUi.pt(4) if DeepUi.phone else 12.0
-	_bar_w = DeepUi.pt(50) if DeepUi.phone else 136.0
+	## (The phone's slab is a little wider since the phone pass D4/P1, December 3, 2026: its
+	## bar runs the slab's width, and two pills stand beside the face.)
+	_bar_w = DeepUi.pt(64) if DeepUi.phone else 136.0
 	_bar_h = DeepUi.pt(13) if DeepUi.phone else 36.0
 	_number_px = 20 if DeepUi.phone else 46
 	custom_minimum_size = Vector2(_face + _gap + _bar_w, _stand())
@@ -217,8 +221,10 @@ func _init(edge: float = 92.0, character: String = "") -> void:
 	_badges.resized.connect(_place)
 
 func _stand() -> float:
-	## How tall the vitals stand at the least: the phone's bar goes under the face.
-	return _face + DeepUi.pt(3) + _bar_h if DeepUi.phone else _face
+	## How tall the vitals stand at the least. The phone's (the phone pass D4/P1, December 3,
+	## 2026): the face and the numbers along the top, two rows of pills over the bar's right end,
+	## the bar along the foot.
+	return DeepUi.pt(PHONE_STAND_PT) if DeepUi.phone else _face
 
 func _badge(parent: Node, glyph: String, tone: Color) -> PanelContainer:
 	var badge := PanelContainer.new()
@@ -252,8 +258,11 @@ func _place() -> void:
 	var numbers: Control = plate
 	var stacked: bool = _fit_numbers(room)
 	numbers.reset_size()
-	numbers.position = Vector2(left, -(DeepUi.pt(1) if DeepUi.phone else 2.0))
-	if not DeepUi.phone:
+	if DeepUi.phone:
+		## The phone's numbers stand over the bar's right end (D4).
+		numbers.position = Vector2(maxf(left, size.x - numbers.size.x - DeepUi.pt(1)), -DeepUi.pt(1)).round()
+	else:
+		numbers.position = Vector2(left, -2.0)
 		var most: Vector2 = _max_label.get_combined_minimum_size()
 		_max_label.size = most
 		if stacked:
@@ -264,25 +273,16 @@ func _place() -> void:
 	var tall: float = maxf(size.y, _stand())
 	bar.position = Vector2(0, tall - _bar_h)
 	bar.size = Vector2(maxf(40.0, size.x), _bar_h)
-	## (The phone's slab has the numbers right over its pills: they keep one row there.)
-	_sort_pills(INF if DeepUi.phone else maxf(40.0, bar.size.x - _face - _gap * 0.5))
-	_badges.reset_size()
-	_badges_up.reset_size()
-	## The pills: right ends level with the bar's own right end. On the desk they stand in the
-	## room between the face and the bar; on the phone beside the face, under the numbers. Those
-	## that will not fit beside the face stand in a row over them.
-	var pills_y: float = bar.position.y - _badges.size.y - (DeepUi.pt(2) if DeepUi.phone else 5.0)
-	_badges.position = Vector2(bar.position.x + bar.size.x - _badges.size.x, pills_y).round()
-	_badges_up.position = Vector2(bar.position.x + bar.size.x - _badges_up.size.x, pills_y - _badges_up.size.y - (DeepUi.pt(1) if DeepUi.phone else 3.0)).round()
-	## The name plate straddles the face's foot on the desk; on the phone, where the bar stands
-	## right under the face, it sits just inside it.
+	## The name plate straddles the face's foot on the desk; on the phone, where the pills stand
+	## level with it, it keeps inside the face (and a player alone has none there: P1).
+	var name_end: float = 0.0
 	if _name_tag.visible:
 		## Its whole name, unless that is wider than the face and a little: then trimmed.
 		## (A label that may trim measures as narrow as its ellipsis: measured untrimmed.)
 		_name_label.clip_text = false
 		_name_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 		_name_label.custom_minimum_size.x = 0.0
-		var most: float = _face + (DeepUi.pt(8) if DeepUi.phone else 30.0)
+		var most: float = _face if DeepUi.phone else _face + 30.0
 		var said: Vector2 = _name_tag.get_combined_minimum_size()
 		if said.x > most:
 			var pad: float = said.x - _name_label.get_combined_minimum_size().x
@@ -294,6 +294,23 @@ func _place() -> void:
 		_name_tag.size = said
 		var foot: float = _face - said.y + DeepUi.pt(1) if DeepUi.phone else _face - said.y * 0.45
 		_name_tag.position = Vector2((_face - wide) * 0.5, foot).round()
+		name_end = _name_tag.position.x + said.x
+	## The pills never reach the name (the phone pass P1): the first row has the room right of
+	## the face, or of the name where that runs past it; what will not fit stands in a row over
+	## it. On the phone a player alone has no name plate and the first row the whole width.
+	var clear: float = _face + _gap * 0.5
+	if DeepUi.phone:
+		clear = 0.0 if not _name_tag.visible else _face + _gap
+	elif _name_tag.visible:
+		clear = maxf(clear, name_end + _gap * 0.5)
+	_sort_pills(maxf(40.0, bar.size.x - clear))
+	_badges.reset_size()
+	_badges_up.reset_size()
+	## The pills: right ends level with the bar's own right end, in the room between the
+	## numbers and the bar.
+	var pills_y: float = bar.position.y - _badges.size.y - (DeepUi.pt(2) if DeepUi.phone else 5.0)
+	_badges.position = Vector2(bar.position.x + bar.size.x - _badges.size.x, pills_y).round()
+	_badges_up.position = Vector2(bar.position.x + bar.size.x - _badges_up.size.x, pills_y - _badges_up.size.y - (DeepUi.pt(1) if DeepUi.phone else 3.0)).round()
 	if not is_equal_approx(custom_minimum_size.y, _stand()):
 		custom_minimum_size.y = _stand()
 	queue_redraw()

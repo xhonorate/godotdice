@@ -229,6 +229,9 @@ func _process(delta: float) -> void:
 	_glyph.modulate = Color(color.lightened(0.1) * (0.7 + 0.5 * lit), 0.0 if plain else clampf(0.15 + 0.85 * lit, 0.0, 1.0) * (0.45 if hidden else 1.0))
 	var swell: float = 1.0 + (0.12 if hovered and state == "open" else 0.0) + (0.04 * sin(_clock * 3.0) if bool(entry.get("mine", false)) and state == "open" else 0.0)
 	_plaque.scale = _plaque.scale.lerp(Vector3.ONE * swell, clampf(delta * 10.0, 0.0, 1.0))
+	## Its tag up over the view carries the same mark: the plaque steps out meanwhile (the phone
+	## pass, W2: one mark a way, the tag's). The stage says when the tag is shown (`_sync_names`).
+	_plaque.visible = not bool(_tag.get_meta("tag_shown", false))
 	for i in range(_glints.size()):
 		var blink: float = clampf(sin(_clock * 0.9 + float(i) * 1.7) * 4.0, 0.0, 1.0)
 		(_glints[i] as Sprite3D).modulate.a = (0.9 * blink * _level) if hidden else 0.0

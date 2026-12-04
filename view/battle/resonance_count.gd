@@ -281,7 +281,7 @@ func _call_out() -> void:
 	var at: Vector2 = _centre(_anchor())
 	DeepAudio.play_at(at, "tally_fuse", {"pitch": (chain.pitch(_step, 0) if chain != null else 1.0) * 0.75, "vary": 0.0, "gap": 0.0, "volume": 0.7 * volume})
 	DeepAudio.play_at(at, "resonance", {"pitch": 0.95 + 0.06 * float(mini(_step, 6)), "vary": 0.0, "gap": 0.0, "volume": 0.6 * volume})
-	_rumble(0.35, 0.45, 0.1)
+	_buzz("tap")
 
 func _fade() -> void:
 	## A tier with no figure: its name has been read, and goes.
@@ -303,7 +303,7 @@ func _crown(id: String) -> void:
 			DeepUi.spring(die, 0.3, 10.0, 0.4)
 		from.y -= die.size.y * 0.4
 	_voice(tick, from, 0.5 + 0.04 * float(_step - start_step))
-	_rumble(0.16, 0.0, 0.03)
+	_buzz("tick")
 	_step += 1
 	_fly(from, _centre(_base_box), "+1", "", DeepUi.ACCENT_HI, DeepBattle.TALLY_FLIGHT * _pace, func() -> void: _set_base(_base + 1), "crown")
 
@@ -369,7 +369,7 @@ func _flowed(value: int, index: int, motes: int, first: int) -> void:
 		## In: the whole of it, ringing.
 		_rainbow_sparks(_centre(_res_box), 26 if not compact else 8, 170.0)
 		_voice("tally_mult", _centre(_res_box), 0.8, first + 4)
-		_rumble(0.25, 0.35, 0.07)
+		_buzz("tap")
 		DeepUi.spring(_res_box, 0.38, 8.0, 0.45)
 		_step = first + 5
 
@@ -463,7 +463,7 @@ func _bank_in(seconds: float) -> void:
 		_set_base(_base + moved)
 		_voice("tally_mult", _centre(_base_box), 0.75, step)
 		DeepAudio.play_at(_centre(_base_box), "ore", {"volume": 0.6 * volume, "gap": 0.0})
-		_rumble(0.22, 0.32, 0.06)
+		_buzz("tap")
 		if on_pot.is_valid():
 			on_pot.call(int(pot.get("total", 0))), "coins")
 
@@ -514,7 +514,7 @@ func _tier_fuse(whole: bool) -> void:
 	_voice("tally_fuse", at, 0.85, _step)
 	if blaze:
 		DeepAudio.play_at(at, "tally_blaze", {"volume": 0.8 * volume, "gap": 0.0})
-	_rumble(0.45 if blaze else 0.35, 0.8 if blaze else 0.55, 0.16 if blaze else 0.09)
+	_buzz("thud" if blaze else "tap")
 	_step += 1
 	if on_fuse.is_valid():
 		on_fuse.call(_total, blaze)
@@ -605,7 +605,7 @@ func _repeat_in(seconds: float) -> void:
 		over.tooltip_text = "Lands this many times"
 		DeepUi.spring(_total_box, 0.3, 7.0, 0.4)
 		_voice("tally_mult", _centre(_total_box), 0.8, step)
-		_rumble(0.3, 0.45, 0.08), "die")
+		_buzz("tap"), "die")
 
 func toss(from: Vector2, to: Vector2, text: String, note: String, tint: Color, seconds: float, landed: Callable, glyph: String = "") -> void:
 	## One number thrown from one place to another on its own (a Study's reroll onto the
@@ -667,7 +667,7 @@ func swell(by: int) -> void:
 	DeepUi.shake(self, 2.0 + 0.6 * float(mini(_swells, 10)), 0.22)
 	_rainbow_sparks(_centre(_total_box), (10 if compact else 18) + 3 * mini(_swells, 10), 120.0 + 12.0 * float(mini(_swells, 10)), true)
 	_voice(tick, _centre(_total_box), minf(1.0, 0.5 + 0.06 * float(_swells)), start_step + _swells - 1)
-	_rumble(minf(0.5, 0.15 + 0.04 * float(_swells)), minf(0.6, 0.05 * float(_swells)), 0.05)
+	_buzz("tick" if _swells < 4 else "tap")
 	if _swells >= 3 and not _burning and not compact:
 		_burning = true
 		_ignite(_total_box)

@@ -140,6 +140,9 @@ func build(raw: Dictionary, opts: Dictionary = {}) -> void:
 	if DeepUi.phone:
 		centre.offset_top = DeepUi.safe_top + PHONE_EDGE
 		centre.offset_bottom = -(DeepUi.safe_bottom + PHONE_EDGE)
+		## Centred between the side insets, which differ since the island keeps its own (E1).
+		centre.offset_left = DeepUi.safe_left
+		centre.offset_right = -DeepUi.safe_right
 	var column := DeepUi.vbox(centre, int(DeepUi.pt(3)) if DeepUi.phone else 12)
 	_column = column
 	## The moment's banner: its title a Facet name in paper over a hard shadow of the stone's color.

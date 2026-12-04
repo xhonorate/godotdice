@@ -1078,7 +1078,7 @@ static func _loadout(home: Control, character_key: String) -> void:
 	var way: Array = home.sockets_way()
 	var back := DeepUi.way_out(str(way[0]), func() -> void:
 		_pick_order = {}
-		home.sockets_back(), true, str(way[1]), str(way[2]))
+		home.sockets_back(), true, str(way[1]), str(way[2]), false, false)
 	back.name = "LoadoutBack"
 	work.add_child(back)
 	back.position = Vector2(0, 22)

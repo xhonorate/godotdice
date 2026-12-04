@@ -2460,6 +2460,10 @@ func _sync_names() -> void:
 				## landing's lift its far mouths stand among the stations' own tags.
 				alpha = 0.0
 			label.visible = spot.is_visible_in_tree() and alpha > 0.01 and not camera.is_position_behind(point)
+			if label.has_meta("mouth_index"):
+				## A way's tag carries its mark: the plaque over the arch steps out while the tag is
+				## up, so the mark is not shown twice (the phone pass, W2; `Mouth._process`).
+				spot.set_meta("tag_shown", label.visible)
 			if label.visible:
 				var at: Vector2 = camera.unproject_position(point) * view_scale() + frame.position
 				label.position = (at - label.size * 0.5).round()

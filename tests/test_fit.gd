@@ -1121,10 +1121,13 @@ func _run(app: Control) -> void:
 		descent._spoils_choose(0)
 		await _fits(screen, "the spoils of %s, a card chosen" % ("an elite" if elite else "a fight"))
 		var chosen: Array = spoils_row.get_children().filter(func(c: Node) -> bool: return c is DeepUi.HeadedCard).map(func(c: Node) -> String: return str(c.state))
-		check(chosen == ["taken", "passed", "passed"] and str(descent._way_out_key.get_meta("way_out", "")) == "Onward" and descent._main_button == descent._way_out_key,
-			"a chosen card is taken, the others passed, and Onward stands in Skip's corner as the main action: %s" % str(chosen))
+		## Mobile pass R1/R2 (December 3, 2026): the chosen card's own foot is the commit (Take it,
+		## the main action) and the corner keeps Skip.
+		var take: Variant = descent._main_button
+		check(chosen == ["taken", "passed", "passed"] and str(descent._way_out_key.get_meta("way_out", "")) == "Skip" and take is Button and is_instance_valid(take) and str((take as Button).name) == "FootTake",
+			"a chosen card is taken, the others passed, its foot's Take it is the main action and Skip keeps the corner: %s" % str(chosen))
 		descent._spoils_choose(0)
-		check(str(descent._way_out_key.get_meta("way_out", "")) == "Skip", "put back, Skip is in the corner again")
+		check(str(descent._way_out_key.get_meta("way_out", "")) == "Skip" and descent._main_button == null, "put back, nothing is the main action and Skip is in the corner")
 	## The Warden's hoard (review card R2): read stones as cards along the bottom, the opal raw.
 	var hall: Dictionary = run.duplicate(true)
 	hall.depth = 8

@@ -721,6 +721,12 @@ class DieThumb extends Control:
 			hollow = value
 			material = load("res://view/battle/void_marks.gd").hollow_material(DeepUi.INFO.lerp(Color.WHITE, 0.45), true, 3) if value else null
 			queue_redraw()
+	## How much larger than its box the die is drawn (the phone's run dock matches the fight's
+	## dice, which fill more of their cells: the phone pass D1).
+	var zoom: float = 1.0:
+		set(value):
+			zoom = value
+			queue_redraw()
 	var _texture: Texture2D = null
 	var _fade: float = 0.0
 	var _key: String = ""
@@ -800,7 +806,7 @@ class DieThumb extends Control:
 		var edge: float = minf(size.x, size.y)
 		var centre: Vector2 = size * 0.5
 		var palette: Dictionary = DiceIcons.die_palette(die)
-		var lift: float = 1.0 + 0.08 * _hover
+		var lift: float = (1.0 + 0.08 * _hover) * zoom
 		var halo: float = edge * (1.3 + 0.2 * _hover)
 		if not hollow:
 			draw_texture_rect(DeepUi.glow_texture(), Rect2(centre - Vector2(halo, halo) * 0.5, Vector2(halo, halo)), false, Color(palette.body, 0.10 + 0.12 * _hover))

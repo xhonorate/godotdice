@@ -835,8 +835,10 @@ func _worn_stone(app: Control, descent: Control) -> void:
 	## The run's shape on the strip (review page S5): its places as marks, and where it stands.
 	var route_marks: Node = descent._strip.find_child("RouteMarks", true, false)
 	check(route_marks != null and route_marks.get_child_count() >= DeepDescent.run_mines(), "the strip marks the run's mines, done, here and left")
-	var placed: Array = descent._strip.find_children("*", "Label", true, false).filter(func(l: Node) -> bool: return (l as Label).text.contains("I of III"))
-	check(not placed.is_empty(), "and says which mine of the run it is in")
+	var strip_words: Array = descent._strip.find_children("*", "Label", true, false).map(func(l: Node) -> String: return (l as Label).text)
+	check(strip_words.any(func(t: String) -> bool: return t.begins_with("Depth ")), "and says how deep it is beside them")
+	## The marks say which mine of the run it is; the words do not say it again (phone pass W4).
+	check(not strip_words.any(func(t: String) -> bool: return t.contains(" of III")), "and not \"I of III\" over again: %s" % str(strip_words))
 	## Its tip and its sheet: Rampart, with no count to keep.
 	var tip: Control = dock._birth_plate(unit, DeepStone.birthstone_for(unit))
 	check(_label_count(tip, "Rampart") == 1 and tip.find_child("BirthCount", true, false) == null and tip.find_child("BirthOpened", true, false) == null, "Rampart's tip names it and keeps no count")

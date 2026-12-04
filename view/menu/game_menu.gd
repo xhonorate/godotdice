@@ -244,6 +244,12 @@ func _show(page: String) -> void:
 	_foot = null
 	_name_field = null
 	DeepUi.clear(_body)
+	## On the phone a sheet centres between the safe edges, which are not the same at both sides
+	## since the island keeps its inset alone (review E1); the menu's narrow card centres on the
+	## screen (`_phone_card`).
+	if DeepUi.phone:
+		_centre.offset_left = DeepUi.safe_left
+		_centre.offset_right = -DeepUi.safe_right
 	match page:
 		"main": _lay_main("")
 		"settings": _page_settings()
@@ -514,15 +520,75 @@ func _page_main() -> void:
 	var tone: Color = _tone()
 	var family: Dictionary = DeepUi.family(tone)
 	var cards: bool = (in_run and host and context.has("party")) or bool(context.get("host_lost", false))
-	var parts: Array
+	var parts: Array = []
+	var work: VBoxContainer
 	if DeepUi.phone:
-		var full: Vector2 = _phone_full()
-		parts = _sheet(Vector2(full.x, 0), DeepUi.pt(PHONE_FIELD), tone, Vector4(DeepUi.pt(18), DeepUi.pt(14), DeepUi.pt(16), DeepUi.pt(10)))
+		## The phone's menu (review B2, December 3, 2026): the 260 point card docs/PHONE_UI.md
+		## planned, centred, its rows 32 points (the Primary tier): a band with the pause mark and
+		## its name, where the game is in a line, then Resume and the rest.
+		work = _phone_card(tone, family, cards)
 	else:
 		parts = _sheet(MENU_SHEET, MENU_FIELD, tone, Vector4(48, 52, 52, 30))
-	var field: Control = parts[0]
-	var work: VBoxContainer = parts[1]
-	## The field: the pause mark, MENU, where the game is, the version at its foot.
+		_menu_field(parts[0], family, cards)
+		work = parts[1]
+	## The work: the cards (desk), Resume, the settings and the controls, the ways out, the foot.
+	if cards and not DeepUi.phone:
+		_cards(work)
+	var resume := _resume(work)
+	_focus.call_deferred(resume)
+	DeepUi.menu_button(work, "gear", "Settings", func() -> void: _show("settings"))
+	DeepUi.menu_button(work, "book", "How to play" if DeepUi.phone else "Controls", func() -> void: _show("controls"))
+	DeepUi.gap(work, DeepUi.pt(2) if DeepUi.phone else 10)
+	_main_ways(work, in_run, host)
+	## The field is laid by its box, which tells the sheet how tall it must be.
+	if not parts.is_empty():
+		(parts[2] as Control).custom_minimum_size.y = (parts[0] as Control).get_combined_minimum_size().y
+
+const PHONE_MENU_CARD: float = 260.0
+
+func _phone_card(tone: Color, family: Dictionary, cards: bool) -> VBoxContainer:
+	## The phone's menu card: PHONE_MENU_CARD points wide, a 34 point band of the page's color with
+	## the pause mark and "Menu", where the game is on one line under it, and the work's column.
+	_panel.custom_minimum_size = Vector2(DeepUi.pt(PHONE_MENU_CARD), 0)
+	_centre.offset_left = 0.0
+	_centre.offset_right = 0.0
+	var column := VBoxContainer.new()
+	column.name = "Layout"
+	column.add_theme_constant_override("separation", 0)
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_body.add_child(column)
+	var field := _field_of(column, tone)
+	field.size_flags_vertical = Control.SIZE_FILL
+	field.custom_minimum_size.y = DeepUi.pt(34)
+	var head := DeepUi.hbox(field, int(DeepUi.pt(8)))
+	head.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	head.offset_left = DeepUi.pt(12)
+	head.offset_right = -DeepUi.pt(16)
+	var bars := PauseMark.new()
+	bars.custom_minimum_size = Vector2(DeepUi.pt(13), DeepUi.pt(15))
+	bars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(bars)
+	var said := DeepUi.facet_name(head, "Menu", 30, family.ink, family.c2 if family.ink == DeepUi.INK else family.shadow)
+	said.name = "MenuName"
+	said.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var pad := MarginContainer.new()
+	pad.name = "Work"
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for side in ["left", "right"]:
+		pad.add_theme_constant_override("margin_" + side, int(DeepUi.pt(14)))
+	pad.add_theme_constant_override("margin_top", int(DeepUi.pt(8)))
+	pad.add_theme_constant_override("margin_bottom", int(DeepUi.pt(10)))
+	column.add_child(pad)
+	var work := DeepUi.vbox(pad, int(DeepUi.pt(6)))
+	var where := DeepUi.wrap(work, " · ".join(_where()), 11, family.hl)
+	where.name = "Where"
+	where.add_theme_font_override("font", DeepUi.bold_font())
+	if cards:
+		_cards(work)
+	return work
+
+func _menu_field(field: Control, family: Dictionary, cards: bool) -> void:
+	## The desk's field: the pause mark, MENU, where the game is, the version at its foot.
 	var lean: float = DeepUi.pt(10) if DeepUi.phone else FIELD_LEAN
 	field.add_theme_constant_override("margin_left", int(DeepUi.pt(16)) if DeepUi.phone else 40)
 	field.add_theme_constant_override("margin_top", int(DeepUi.pt(14)) if DeepUi.phone else 44)
@@ -547,14 +613,10 @@ func _page_main() -> void:
 	if not DeepUi.phone:
 		var version := DeepUi.label(column, "v%s" % str(ProjectSettings.get_setting("application/config/version", "")), 14, family.ink)
 		version.add_theme_font_override("font", DeepUi.bold_font())
-	## The work: the cards (desk), Resume, the settings and the controls, the ways out, the foot.
-	if cards and not DeepUi.phone:
-		_cards(work)
-	var resume := _resume(work)
-	_focus.call_deferred(resume)
-	DeepUi.menu_button(work, "gear", "Settings", func() -> void: _show("settings"))
-	DeepUi.menu_button(work, "book", "How to play" if DeepUi.phone else "Controls", func() -> void: _show("controls"))
-	DeepUi.gap(work, DeepUi.pt(2) if DeepUi.phone else 10)
+
+func _main_ways(work: VBoxContainer, in_run: bool, host: bool) -> void:
+	## The menu's ways out (each asking for a second press in place) and the foot that says what
+	## the one asking does.
 	var reserve: Array = []
 	if in_run:
 		if host:
@@ -591,13 +653,11 @@ func _page_main() -> void:
 	_foot.name = "WayFoot"
 	var room: float = MENU_SHEET.x - MENU_FIELD - 100.0
 	if DeepUi.phone:
-		room = _phone_full().x - DeepUi.pt(PHONE_FIELD) - DeepUi.pt(34)
+		room = DeepUi.pt(PHONE_MENU_CARD) - DeepUi.pt(28)
 	var tall: float = 0.0
 	for text in reserve:
 		tall = maxf(tall, _text_height(_foot_words(str(text)), _foot, room))
 	_foot.custom_minimum_size.y = tall
-	## The field is laid by its box, which tells the sheet how tall it must be (the phone's cards).
-	(parts[2] as Control).custom_minimum_size.y = field.get_combined_minimum_size().y
 
 func _where_strip(parent: Node, text: String, ink: Color) -> PanelContainer:
 	## One line of where the game is: bold words on a leaning ink strip (the boards' where2).
@@ -773,7 +833,9 @@ class Armed extends Button:
 					box.fill = tone.darkened(0.12)
 			add_theme_stylebox_override(state, box)
 		add_theme_stylebox_override("focus", DeepUi.focus_box(lean, 5.0))
-		custom_minimum_size = Vector2(0, DeepUi.pt(44) if DeepUi.phone else 66.0)
+		## On the phone the menu's own row height (32 points, review B2), reaching to 44.
+		custom_minimum_size = Vector2(0, DeepUi.pt(DeepUi.PHONE_PRIMARY_TALL) if DeepUi.phone else 66.0)
+		DeepUi.finger_reach(self)
 		var row := HBoxContainer.new()
 		row.name = "Words"
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -783,7 +845,7 @@ class Armed extends Button:
 		row.offset_left = DeepUi.pt(14) if DeepUi.phone else 30.0
 		row.offset_right = -(DeepUi.pt(12) if DeepUi.phone else 26.0)
 		DeepUi.icon(row, glyph, DeepUi.glyph_px(20) if DeepUi.phone else 26.0, DeepUi.INK).mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var said := DeepUi.label(row, words, 30, DeepUi.INK)
+		var said := DeepUi.label(row, words, DeepUi.PHONE_PRIMARY_TEXT if DeepUi.phone else 30, DeepUi.INK)
 		said.name = "Word"
 		said.add_theme_font_override("font", DeepUi.display_font())
 		said.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -796,6 +858,8 @@ class Armed extends Button:
 		line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		line.custom_minimum_size.x = DeepUi.pt(80) if DeepUi.phone else 120.0
+		## The phone's row is one line tall: the foot under the rows says it in full.
+		line.visible = not DeepUi.phone
 		mouse_entered.connect(func() -> void: DeepAudio.play("ui_hover", {"volume": 0.5, "gap": 0.07}))
 
 # --- the party's cards -----------------------------------------------------------------------------
@@ -1197,7 +1261,7 @@ func _changed(key: String, value: Variant) -> void:
 		DeepAudio.play("ui_tap", {"gap": 0.1})
 	## Likewise a rumble switched on is felt at once.
 	if key == "rumble" and bool(value):
-		DeepAudio.rumble(0.4, 0.5, 0.15)
+		DeepAudio.tap()
 
 func _toggle(key: String, fallback: bool) -> CheckButton:
 	var box := CheckButton.new()

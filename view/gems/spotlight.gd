@@ -407,7 +407,7 @@ func _land_stamp() -> void:
 	DeepAudio.play(DeepSoundBank.grade_sound(tier), {"volume": 0.95})
 	if tier in ["EXQUISITE", "PEERLESS"] or DeepStone.is_opal(stone):
 		DeepAudio.play("jackpot", {"delay": 0.18, "volume": 0.7})
-	DeepAudio.rumble(0.3, 0.5, 0.12)
+	DeepAudio.tap()
 	if _stamp.is_inside_tree():
 		DeepUi.shake(_stamp.get_parent() as Control, 5.0, 0.2)
 		DeepUi.burst(_root, _stamp.global_position + _stamp.size * 0.5, _tone, 40, 260.0, 0.8, 6.0)

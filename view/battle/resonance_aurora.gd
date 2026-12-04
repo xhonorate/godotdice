@@ -1,29 +1,24 @@
 extends Control
-## Resonance as light in the whole bar (the owner's picks of December 1, 2026: the Aurora's
-## place, the ridgelines' look, "the fire's range" for its rules, and one set of waves from the
-## bar's foot to over its top, not two): a range of ridges, drawn line behind line, each hiding
-## the lines behind it, each with its own light hanging under it.
+## Resonance as light along the bar (the owner's picks of December 4, 2026: B2 "Glow edge" and
+## the X4 "Flare" plate, his ladder L2, S1 at 2,500 and F3 at 5,000; review page
+## https://claude.ai/artifact/D8LuScETT9fZ3GUK7jJQP8): the bar's top edge glows in the step's
+## color, a short bloom stands over it, and the light hangs down from it into the bar.
 ##
-## Up to the rail's reach the range stands inside the bar, behind the rail and the dice: three
-## ridges, nothing at 0, low and lavender up to five, then the whole wheel, taller with every
-## point until at twenty-five their peaks touch the bar's top line.
-## Past the rail's reach it burns and climbs out over the bar: the same ridges grow through the
-## top line and more stand behind them over the room, in the fire's own color, white-hot just
-## over the bar and its dark tone at the back. The fire changes as the count passes each of
-## `ResonanceMeter.HEATS` (the owner: a thousand and ten thousand deserve their own):
-##   26     Ablaze: orange, five ridges over the bar.
-##   100    Blue fire: six, taller, faster, sharper, embers climbing off them.
-##   1,000  Starfire: white and violet, seven.
-##   10,000 Prismatic: eight, every color of the wheel laid along the bar and drifting.
-## A fire catches with a surge (the whole range leaps and settles, the bar flashes). No gem owns
-## a ridge: each gem that rings sends a peak of its own color running along the whole range from
-## its card, bigger for a bigger gain.
+## Under 25 the bar never changes (the plate alone climbs). From 25 the edge lights; the light
+## in the bar is plain to see by 100 and colors the whole bar by 10,000, one smooth color with
+## no gaps; motion stays over the bar, never behind the gems and the dice. Each step brings its
+## own color (`ResonanceMeter.step_tone`): every color from 1,000, stars twinkling in it from
+## 2,500, aurora rays standing over it from 5,000, and at 10,000 Transcendent's moving gold with
+## motes rising off the edge. A step reached flashes the light once.
 ##
-## It is one node behind the dock's pages (the dock's first child) and one shader on one rect,
-## from over the bar to the screen's foot and from edge to edge; `follow` gives it the meter of
-## the page that is up, `ring` the card that rang. The damage count's glowing lights
-## (`Tally._ignite`) are its embers. Anyone who asked for fewer flashes gets it standing still.
-## Headless it draws nothing.
+## Each gem that rings sends a wave of its color out both ways along the edge from its card.
+## The waves are a pool: each runs on its own clock and they add up, so gems ringing together
+## never cut each other off (eight live at once; only a ninth pushes the oldest out).
+##
+## It is one node behind the dock's pages (the dock's first child): one shader on one rect, from
+## over the bar to the screen's foot and from edge to edge, and the plate's halo behind the
+## cards. `follow` gives it the meter of the page that is up, `ring` the card that rang. Anyone
+## who asked for fewer flashes gets it standing still. Headless it draws nothing.
 
 const ScreenFx = preload("res://view/battle/screen_fx.gd")
 const DockLook = preload("res://view/battle/dock_look.gd")
@@ -31,146 +26,170 @@ const ResonanceMeter = preload("res://view/battle/resonance_meter.gd")
 
 const SHADER: String = """
 shader_type canvas_item;
-uniform sampler2D noise_tex : repeat_enable, filter_linear;
+render_mode blend_premul_alpha;
 uniform vec2 extent = vec2(1600.0, 490.0);
-// How tall the bar stands from the screen's foot to its top line, in this rect's pixels.
-uniform float band_tall = 190.0;
+// How tall the light's room over the bar's top line is, and one desk pixel in this rect's pixels.
+uniform float over = 300.0;
+uniform float unit = 1.0;
 uniform float clock = 0.0;
-// The range inside the bar: 0 nothing, 1 its peaks at the top line, a little more once it burns.
-uniform float grow = 0.0;
-uniform float power = 0.0;
-uniform float wheel = 0.0;
-uniform float burn = 0.0;
-uniform float prism = 0.0;
-// The ridges over the bar: how many, how far apart, how tall; how fast and how sharp all of them are.
-uniform float over_rows = 0.0;
-uniform float over_gap = 12.0;
-uniform float reach = 0.0;
-uniform float tempo = 1.0;
-uniform float grain = 1.0;
-uniform float thick = 1.0;
+// The count as the light reads it (ResonanceMeter.level_of): 0 under 25, 1 at 25, 9 at 10,000.
+uniform float lvl = 0.0;
 uniform float surge = 0.0;
-uniform float flash = 0.0;
-uniform vec4 lavender : source_color = vec4(0.89, 0.8, 1.0, 1.0);
-uniform vec4 fire_core : source_color = vec4(1.0, 0.97, 0.7, 1.0);
-uniform vec4 fire_body : source_color = vec4(1.0, 0.6, 0.15, 1.0);
-uniform vec4 fire_tip : source_color = vec4(0.8, 0.15, 0.05, 1.0);
-uniform vec4 wave_a = vec4(0.0);
-uniform vec4 wave_b = vec4(0.0);
-uniform vec4 wave_c = vec4(0.0);
-uniform vec4 tone_a : source_color = vec4(1.0);
-uniform vec4 tone_b : source_color = vec4(1.0);
-uniform vec4 tone_c : source_color = vec4(1.0);
-const vec3 INK = vec3(0.04, 0.05, 0.094);
+uniform float prism = 0.0;
+uniform float gold = 0.0;
+uniform float starlit = 0.0;
+uniform float aurora = 0.0;
+uniform vec4 bright : source_color = vec4(1.0);
+uniform vec4 own : source_color = vec4(1.0);
+uniform vec4 deep : source_color = vec4(1.0);
+uniform vec4 wave_0 = vec4(0.0); uniform vec4 wave_1 = vec4(0.0); uniform vec4 wave_2 = vec4(0.0); uniform vec4 wave_3 = vec4(0.0);
+uniform vec4 wave_4 = vec4(0.0); uniform vec4 wave_5 = vec4(0.0); uniform vec4 wave_6 = vec4(0.0); uniform vec4 wave_7 = vec4(0.0);
+uniform vec4 tone_0 : source_color = vec4(1.0); uniform vec4 tone_1 : source_color = vec4(1.0); uniform vec4 tone_2 : source_color = vec4(1.0); uniform vec4 tone_3 : source_color = vec4(1.0);
+uniform vec4 tone_4 : source_color = vec4(1.0); uniform vec4 tone_5 : source_color = vec4(1.0); uniform vec4 tone_6 : source_color = vec4(1.0); uniform vec4 tone_7 : source_color = vec4(1.0);
+const vec3 GOLD = vec3(1.0, 0.851, 0.541);
 
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float fbm(vec2 p) {
+	float s = 0.0; float a = 0.5;
+	for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; }
+	return s / 0.9375;
+}
 vec3 hsv(float h, float s, float v) {
 	vec3 k = clamp(abs(fract(vec3(h) + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
 	return v * mix(vec3(1.0), k, s);
 }
-
-float swell(vec4 wave, float x) {
-	// A ring's wave: a band `wave.z` wide at `wave.x`, as strong as `wave.y`.
-	float d = (x - wave.x) / max(1.0, wave.z);
-	return wave.y * exp(-d * d);
+// Transcendent: the game's moving gold with a narrow band of every color sweeping through it.
+vec3 gold_tone(float k, float x) {
+	float s = fract(x / (extent.x * 1.25) - clock * 0.12);
+	float band = exp(-pow((s - 0.5) / 0.09, 2.0));
+	vec3 g = k < 0.5 ? mix(vec3(0.62, 0.36, 0.05), vec3(1.0, 0.72, 0.25), k * 2.0) : mix(vec3(1.0, 0.72, 0.25), mix(GOLD, vec3(1.0), 0.45), k * 2.0 - 1.0);
+	return mix(g, hsv(s * 1.4, mix(0.75, 0.4, k), mix(0.85, 1.0, k)), band * 0.75);
 }
-
-float crest(float x, float tt, float row) {
-	// A ridge's height along the bar (0 to about 1): broad humps that drift, finer peaks on
-	// them, a ripple running along.
-	float hump = pow(clamp(texture(noise_tex, vec2(x / 520.0 + row * 0.19, tt * 0.22 + row * 0.11)).r * 1.6 - 0.3, 0.0, 1.0), 1.5);
-	float fine = texture(noise_tex, vec2(x / 190.0 * grain + row * 0.37, tt * 0.7 + row * 0.5)).r;
-	float ripple = 0.5 + 0.5 * sin(x * 0.07 * grain - tt * 6.0 + row * 1.7);
-	return hump * (0.4 + 0.6 * fine) * (0.86 + 0.14 * ripple) + 0.02 * ripple;
+// The step's color: k 0 its deep shade, 0.5 its own, 1 its bright; every color, then gold, by place.
+vec3 tone(float k, float x) {
+	k = clamp(k, 0.0, 1.0);
+	vec3 c = k < 0.5 ? mix(deep.rgb, own.rgb, k * 2.0) : mix(own.rgb, bright.rgb, k * 2.0 - 1.0);
+	vec3 p = hsv(fract(x / (extent.x * 0.9) - clock * 0.06 + k * 0.1), mix(0.85, 0.3, k), mix(0.78, 1.0, k));
+	return mix(mix(c, p, prism), gold_tone(k, x), gold);
 }
+float lit() { return clamp(lvl, 0.0, 1.0); }
+float climb() { return clamp((lvl - 1.0) / 8.0, 0.0, 1.0); }
+float room_fade(float h) { return 1.0 - smoothstep(over * 0.6, over * 0.97, h); }
+vec4 lay(vec4 under, vec3 c, float a) { a = clamp(a, 0.0, 1.0); return vec4(c * a, a) + under * (1.0 - a); }
+vec4 shine(vec4 under, vec3 c, float a) { a = clamp(a, 0.0, 1.0); return vec4(min(under.rgb + c * a, vec3(1.0)), clamp(under.a + a * 0.85, 0.0, 1.0)); }
 
-vec3 fire_tone(float x, float k) {
-	// The fire's three tones along `k` (0 its dark tip, 0.5 its own color, 1 its core); the
-	// prism lays the wheel along the bar.
-	float hue = fract(x / 620.0 - clock / 9.0);
-	vec3 core = mix(fire_core.rgb, hsv(hue, 0.3, 1.0), prism);
-	vec3 body = mix(fire_body.rgb, hsv(hue + 0.04, 0.72, 1.0), prism);
-	vec3 tip = mix(fire_tip.rgb, hsv(hue + 0.14, 0.9, 0.92), prism);
-	return k < 0.5 ? mix(tip, body, clamp(k * 2.0, 0.0, 1.0)) : mix(body, core, clamp(k * 2.0 - 1.0, 0.0, 1.0));
+// A ring's wave: [where it started, its age in seconds, how strong, live].
+float swell(vec4 w, float x, float wide) {
+	if (w.w < 0.5 || w.y > 1.4) return 0.0;
+	float life = 1.0 - w.y / 1.4; life *= life;
+	float sp = 760.0 * unit;
+	float d1 = (x - w.x - sp * w.y) / wide; float d2 = (x - w.x + sp * w.y) / wide;
+	float o = (x - w.x) / (wide * 0.7);
+	return w.z * life * (exp(-d1 * d1) + exp(-d2 * d2) + 1.6 * exp(-w.y * 5.0) * exp(-o * o));
 }
-
-vec4 over(vec4 under, vec3 tone, float alpha) {
-	float a = clamp(alpha, 0.0, 1.0);
-	float out_a = a + under.a * (1.0 - a);
-	vec3 out_c = (tone * a + under.rgb * under.a * (1.0 - a)) / max(0.0001, out_a);
-	return vec4(out_c, out_a);
+vec4 waves(float x, float wide) {
+	float a0 = swell(wave_0, x, wide); float a1 = swell(wave_1, x, wide); float a2 = swell(wave_2, x, wide); float a3 = swell(wave_3, x, wide);
+	float a4 = swell(wave_4, x, wide); float a5 = swell(wave_5, x, wide); float a6 = swell(wave_6, x, wide); float a7 = swell(wave_7, x, wide);
+	float s = a0 + a1 + a2 + a3 + a4 + a5 + a6 + a7;
+	vec3 c = tone_0.rgb * a0 + tone_1.rgb * a1 + tone_2.rgb * a2 + tone_3.rgb * a3 + tone_4.rgb * a4 + tone_5.rgb * a5 + tone_6.rgb * a6 + tone_7.rgb * a7;
+	return vec4(c / max(s, 0.0001), s);
+}
+// The light hanging down into the bar: plain to see by 100, the whole bar by 10,000.
+vec4 fall(vec4 acc, float x, float d, float bar, float k) {
+	if (d < 0.0) return acc;
+	float g = climb();
+	float depth = bar * mix(0.2, 1.7, g);
+	float a = lit() * k * exp(-d / (depth * 0.5 + 1.0)) * mix(0.52, 0.92, g) * (1.0 + 0.4 * surge);
+	a = max(a, smoothstep(0.42, 1.0, g) * 0.9 * (1.0 - 0.18 * d / bar));
+	vec3 col = tone(mix(0.82, 0.25, clamp(d / bar, 0.0, 1.0)) + 0.06 * sin(x / 310.0 + clock * 0.3), x);
+	return lay(acc, col, a);
+}
+// From 2,500: four-point stars, Resonance's own mark, twinkling in the light and the bar.
+float stars(vec2 p, float cell, float density) {
+	vec2 id = floor(p / cell);
+	float r = hash(id);
+	if (r > density) return 0.0;
+	vec2 off = vec2(hash(id + 3.1), hash(id + 7.7)) - 0.5;
+	vec2 q = (fract(p / cell) - 0.5 - off * 0.55) * cell;
+	float tw = pow(0.5 + 0.5 * sin(clock * (2.2 + 3.0 * r) + r * 40.0), 3.0);
+	float arm = 5.5 * unit * (0.6 + 0.6 * tw);
+	float s = exp(-length(q) / (1.3 * unit)) + exp(-abs(q.x) / (0.7 * unit)) * exp(-abs(q.y) / arm) + exp(-abs(q.y) / (0.7 * unit)) * exp(-abs(q.x) / arm);
+	return s * tw;
+}
+// From 5,000: aurora rays standing tall over the glow.
+vec4 rays(vec4 acc, float x, float h, float reach, float amount) {
+	float t = clock * 0.4;
+	float drift = x + t * 55.0 * unit;
+	float len = reach * (0.5 + 0.8 * fbm(vec2(drift / (48.0 * unit), t * 0.8)));
+	float stri = 0.55 + 0.45 * pow(vnoise(vec2(drift / (5.5 * unit), t * 2.2)), 1.2);
+	float k = clamp(1.0 - h / (len + 1.0), 0.0, 1.0);
+	float up = smoothstep(len, len * 0.3, h) * stri;
+	return lay(acc, tone(0.06 + 0.7 * pow(k, 1.5), x + 200.0), up * amount * room_fade(h));
 }
 
 void fragment() {
 	vec2 p = UV * extent;
 	float x = p.x;
-	// From the screen's foot up: the bar's top line is at `band_tall`.
-	float y = extent.y - p.y;
-	float t = clock * tempo;
-	float wa = swell(wave_a, x);
-	float wb = swell(wave_b, x);
-	float wc = swell(wave_c, x);
-	float ring = wa + wb + wc;
-	float pulse = clamp(ring, 0.0, 1.0);
-	vec3 pulse_tone = (tone_a.rgb * wa + tone_b.rgb * wb + tone_c.rgb * wc) / max(0.001, ring);
-	float push = 1.0 + 0.6 * surge + 1.2 * ring + 0.5 * flash;
-	float hue = fract(x / 620.0 - clock / 9.0);
-	float hatch = 0.7 + 0.3 * step(fract(x / 6.0), 0.5);
+	float y = p.y;
+	// Over the bar's top line (h) and down into the bar (d).
+	float h = over - y;
+	float d = y - over;
+	float bar = extent.y - over;
 	vec4 acc = vec4(0.0);
-	// The fire's glow on the air just over the bar.
-	acc = over(acc, fire_tone(x, 0.5), burn * exp(-max(y - band_tall, 0.0) / (reach * 0.5 + 1.0)) * 0.2 * step(band_tall, y));
-	// The ridges, front to back: three rooted in the bar, the rest standing over it. One range:
-	// each hides the lines behind it, and its light hangs down to the ridge in front of it.
-	float cover = -100.0;
-	for (int i = 0; i < 11; i++) {
-		float fi = float(i);
-		float j = fi - 3.0;
-		float inside = step(fi, 2.5);
-		float base = mix(band_tall + 3.0 + j * over_gap, band_tall * (0.05 + 0.3 * fi) * grow, inside);
-		float tall = mix(reach * (1.0 - j * 0.05), band_tall * 0.36 * grow, inside) * push;
-		float shown = mix(clamp(over_rows - j, 0.0, 1.0), 1.0, inside);
-		float gap = mix(over_gap, band_tall * 0.3 * grow, inside);
-		float k = mix(1.0 - 0.88 * j / max(1.0, over_rows - 1.0), 0.45 + 0.17 * fi, inside);
-		if (shown > 0.0) {
-			float yi = base + tall * crest(x, t, fi);
-			float slope = dFdx(yi) / max(0.0001, abs(dFdx(p.x)));
-			float d = abs(y - yi) / sqrt(1.0 + slope * slope);
-			float near = mix(1.0 - j / max(1.0, over_rows - 1.0), 0.6, inside);
-			vec3 tone = mix(mix(lavender.rgb, hsv(hue + fi * 0.1, 0.62, 1.0), wheel), fire_tone(x + fi * 60.0, k), burn);
-			tone = mix(tone, pulse_tone, pulse * 0.9);
-			float seen = step(cover + 3.0, y) * shown;
-			float hang = step(y, yi) * step(cover, y) * shown;
-			acc = over(acc, tone, hang * ((0.14 + 0.2 * burn) * inside + 0.66 * exp(-(yi - y) / (12.0 + gap * 1.2))) * hatch);
-			acc = over(acc, INK, (1.0 - smoothstep((4.0 + near) * thick, (5.6 + near) * thick, d)) * 0.8 * seen);
-			acc = over(acc, tone, exp(-d / (8.0 * thick)) * 0.3 * seen);
-			acc = over(acc, mix(tone, vec3(1.0), 0.25 * near + 0.4 * pulse), (1.0 - smoothstep((1.8 + near * 0.9) * thick, (3.0 + near * 1.1) * thick, d)) * seen);
-			cover = max(cover, yi);
+	float on = lit();
+	if (on > 0.002) {
+		float t = clock * mix(0.3, 0.8, climb());
+		vec4 rg = waves(x, 80.0 * unit);
+		float period = mix(5.5, 1.8, climb());
+		float sx = fract(clock / period) * (extent.x + 700.0) - 350.0;
+		float sheen = exp(-pow((x - sx) / (130.0 * unit), 2.0));
+		float shimmer = 0.8 + 0.2 * sin(x / 140.0 - t * 2.0) * sin(x / 53.0 + t * 1.1);
+		float glow = shimmer + 0.8 * sheen + rg.a;
+		vec3 col = tone(0.45 + 0.15 * sin(x / 400.0 + t * 0.5), x);
+		col = mix(col, rg.rgb, clamp(rg.a, 0.0, 1.0) * 0.8);
+		float reach = over * mix(0.14, 0.62, climb()) * (1.0 + 0.4 * surge);
+		if (h >= 0.0 && aurora > 0.0) acc = rays(acc, x, h, over * 0.9, aurora);
+		if (h >= 0.0) acc = lay(acc, mix(col, tone(0.12, x), clamp(h / (reach + 1.0), 0.0, 1.0)), on * pow(smoothstep(reach, 0.0, h), 1.6) * min(1.0, 0.72 + 0.28 * glow) * room_fade(h));
+		acc = fall(acc, x, d, bar, 1.2 * (0.85 + 0.3 * glow));
+		if (starlit > 0.0) {
+			float st = stars(vec2(x, y), 34.0 * unit, h > 0.0 ? 0.55 * smoothstep(reach * 1.4, 0.0, h) : 0.35);
+			acc = shine(acc, mix(tone(1.0, x + 300.0), vec3(1.0), 0.5), starlit * st * 0.9);
 		}
+		if (gold > 0.0 && h > -4.0) {
+			// Transcendent's motes, gold and every color, rising off the edge.
+			float cw = 30.0 * unit;
+			float c0 = floor(x / cw);
+			float r = hash(vec2(c0, 2.7));
+			float life = fract(clock * (0.18 + 0.2 * r) + r * 5.0);
+			float my = over - 4.0 * unit - life * over * 0.85;
+			float mx = (c0 + 0.5) * cw + sin(clock * 1.3 + r * 9.0) * 8.0 * unit;
+			float m = exp(-length(vec2(x - mx, y - my)) / (1.6 * unit)) * (1.0 - life) * smoothstep(0.0, 0.1, life);
+			vec3 mc = hash(vec2(c0, 5.5)) < 0.4 ? GOLD : hsv(fract(r + clock * 0.05), 0.6, 1.0);
+			acc = shine(acc, mc, gold * m * 1.2 * step(r, 0.7));
+		}
+		acc = shine(acc, mix(tone(1.0, x), vec3(1.0), 0.3), on * exp(-abs(h) / (1.6 * unit)) * glow * 0.7);
 	}
-	// It thins out toward the top of its room, and with the count's own strength.
-	float room = 1.0 - smoothstep(extent.y - 36.0, extent.y - 4.0, y);
-	COLOR = vec4(acc.rgb, acc.a * room * mix(0.72, 1.0, power));
+	COLOR = vec4(min(acc.rgb, vec3(1.0)), clamp(acc.a, 0.0, 1.0));
 }
 """
 
-## How long a ring's wave runs, in seconds, and how wide it is.
-const WAVE_SECONDS: float = 1.1
-const WAVE_WIDTH: float = 120.0
-## How far over the bar's top line the range has room to stand (the desk's pixels, the phone's
-## points), and each fire's [how tall its ridges stand over the bar, how fast, how sharp, how
-## many ridges, how far apart], in the desk's pixels (the phone's are `PHONE_SHARE` of them).
+## How long a ring's wave runs, in seconds; how many may run at once.
+const WAVE_SECONDS: float = 1.4
+const WAVES: int = 8
+## How far over the bar's top line the light has room to stand: the desk's pixels, the phone's points.
 const OVER_TALL: float = 300.0
 const OVER_TALL_PT: float = 96.0
-const PHONE_SHARE: float = 0.62
-const RANGES: Array = [[62.0, 1.0, 1.0, 5.0, 12.0], [84.0, 1.4, 1.3, 6.0, 14.0], [100.0, 1.2, 1.15, 7.0, 16.0], [120.0, 1.45, 1.25, 8.0, 17.5]]
-## Under the rail's reach: slow and soft, nothing over the bar.
-const CALM_RANGE: Array = [0.0, 0.7, 0.85, 0.0, 12.0]
 
 ## The dock this lies behind.
 var dock: Control
 ## The meter being followed: the page that is up.
 var meter: ResonanceMeter = null
 ## Where the delver's slab ends on the screen (kept for the callers), and the paper rule beside
-## that slab, which takes the light's color while there is any (the slab keeps its delver's).
+## that slab, which takes the light's color from the first step (the slab keeps its delver's).
 var slab_edge: Callable = Callable()
 var rule: Control = null:
 	set(value):
@@ -179,29 +198,31 @@ var rule: Control = null:
 		rule = value
 
 var _glow: ColorRect
+var _halo: TextureRect
 var _material: ShaderMaterial = null
-var _noise: NoiseTexture2D = null
-var _embers: CPUParticles2D = null
-var _ember_fit: Array = []
 var _clock: float = 0.0
-var _rise: float = 0.0
-var _wheel: float = 0.0
-var _burn: float = 0.0
-var _power: float = 0.0
-var _prism: float = 0.0
-var _heat: int = 0
-var _heat_shown: float = 0.0
+## The count as the light shows it, eased (up quickly, down slower), and the step its colors
+## stand at, eased from one to the next.
+var _level: float = 0.0
+var _shown_step: float = 0.0
 var _flash: float = 0.0
 var _surge: float = 0.0
+## The live waves: {at, from, tone, strength}. Each keeps its own clock.
 var _waves: Array = []
-var _core: Color = Color.WHITE
-var _body: Color = Color.WHITE
-var _tip: Color = Color.WHITE
 
 func _init(the_dock: Control) -> void:
 	name = "Aurora"
 	dock = the_dock
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	## The plate's halo first, behind the light's own rect.
+	_halo = TextureRect.new()
+	_halo.name = "Halo"
+	_halo.texture = DeepUi.glow_texture()
+	_halo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_halo.stretch_mode = TextureRect.STRETCH_SCALE
+	_halo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_halo.visible = false
+	add_child(_halo)
 	_glow = ColorRect.new()
 	_glow.name = "Glow"
 	_glow.color = Color.WHITE
@@ -214,33 +235,6 @@ func _init(the_dock: Control) -> void:
 		_material = ShaderMaterial.new()
 		_material.shader = shader
 		_glow.material = _material
-		## The noise every ridge is drawn from: made once, tiling.
-		var grain := FastNoiseLite.new()
-		grain.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-		grain.frequency = 0.012
-		grain.fractal_octaves = 2
-		grain.seed = 7
-		_noise = NoiseTexture2D.new()
-		_noise.width = 256
-		_noise.height = 256
-		_noise.seamless = true
-		_noise.noise = grain
-		_material.set_shader_parameter("noise_tex", _noise)
-		_embers = CPUParticles2D.new()
-		_embers.name = "Embers"
-		_embers.texture = DeepUi.glow_texture()
-		_embers.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-		_embers.direction = Vector2.UP
-		_embers.emitting = false
-		var curve := Curve.new()
-		curve.add_point(Vector2(0.0, 0.5))
-		curve.add_point(Vector2(0.25, 1.0))
-		curve.add_point(Vector2(1.0, 0.0))
-		_embers.scale_amount_curve = curve
-		var add := CanvasItemMaterial.new()
-		add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-		_embers.material = add
-		add_child(_embers)
 	set_process(false)
 
 func _ready() -> void:
@@ -256,32 +250,34 @@ func follow(the_meter: ResonanceMeter) -> void:
 	if meter != null and is_instance_valid(meter):
 		if meter.rang.is_connected(_rang):
 			meter.rang.disconnect(_rang)
-		if meter.heated.is_connected(_heated):
-			meter.heated.disconnect(_heated)
+		if meter.stepped.is_connected(_stepped):
+			meter.stepped.disconnect(_stepped)
 	meter = the_meter
 	_waves.clear()
 	if meter != null:
 		meter.rang.connect(_rang)
-		meter.heated.connect(_heated)
-		_heat = meter.heat()
-		_heat_shown = float(_heat)
+		meter.stepped.connect(_stepped)
+		_level = _goal_level()
+		_shown_step = float(meter.step())
 	_wake()
 
 func value() -> int:
 	return meter.value if meter != null and is_instance_valid(meter) else 0
 
+func live_waves() -> int:
+	return _waves.size()
+
 func ring(global_x: float, tone: Color, gain: int = 1) -> void:
-	## A gem rang at `global_x` on the screen: a peak of its color runs out along the range,
-	## bigger for a bigger gain; into a fire, it feeds it.
-	if DeepUi.headless() or ScreenFx.calm or not is_visible_in_tree():
+	## A gem rang at `global_x` on the screen: a wave of its color runs out both ways along the
+	## edge from there, stronger for a bigger gain. It joins the waves already running.
+	if ScreenFx.calm or not is_visible_in_tree():
 		return
 	var from: float = global_x - _glow.global_position.x
-	## (A gain's size on a log scale: +1 a small peak, +8 a tall one, a hundred no taller than the room.)
+	## (A gain's size on a log scale: +1 a small wave, +8 a strong one, a hundred no stronger than the room.)
+	_waves = _waves.filter(func(wave: Dictionary) -> bool: return _clock - float(wave.at) < WAVE_SECONDS)
 	_waves.append({"at": _clock, "from": from, "tone": tone, "strength": clampf(0.55 + 0.3 * log(1.0 + float(maxi(1, gain))), 0.7, 1.6)})
-	while _waves.size() > 3:
+	while _waves.size() > WAVES:
 		_waves.pop_front()
-	if _heat > 0:
-		_surge = minf(1.0, _surge + 0.45)
 	_wake()
 
 func _rang(gain: int) -> void:
@@ -291,11 +287,9 @@ func _rang(gain: int) -> void:
 		var at: float = meter.get_global_rect().get_center().x if meter != null and meter.is_visible_in_tree() else _glow.global_position.x
 		ring(at, meter.tone() if meter != null else DockLook.RES_LAV, gain)
 
-func _heated(heat: int) -> void:
-	## A fire started, or a hotter one: the bar flashes once and the whole range leaps.
-	var was: int = _heat
-	_heat = heat
-	if heat > was and not DeepUi.headless() and not ScreenFx.calm and is_visible_in_tree():
+func _stepped(step: int) -> void:
+	## A new step: the light flashes once and leaps, and its colors blend over to the step's.
+	if step > int(round(_shown_step)) and not DeepUi.headless() and not ScreenFx.calm and is_visible_in_tree():
 		_flash = 1.0
 		_surge = 1.0
 	_wake()
@@ -310,196 +304,124 @@ func _cover() -> void:
 	var screen: Vector2 = get_viewport_rect().size
 	var top: float = dock.get_global_rect().position.y
 	var mine: Vector2 = global_position
-	var over: float = _over_tall()
-	_glow.position = Vector2(-mine.x, top - over - mine.y)
-	_glow.size = Vector2(screen.x, maxf(4.0, screen.y - top + over))
+	var room: float = _over_tall()
+	_glow.position = Vector2(-mine.x, top - room - mine.y)
+	_glow.size = Vector2(screen.x, maxf(4.0, screen.y - top + room))
 	if _material != null:
 		_material.set_shader_parameter("extent", _glow.size)
-		_material.set_shader_parameter("band_tall", maxf(4.0, screen.y - top))
-		_material.set_shader_parameter("thick", 1.25 if DeepUi.phone else 1.0)
-	_ember_fit = []
+		_material.set_shader_parameter("over", room)
+		_material.set_shader_parameter("unit", DeepUi.pt(0.6) if DeepUi.phone else 1.0)
 
 func _wake() -> void:
 	if DeepUi.headless() or not is_inside_tree():
 		return
 	set_process(true)
 
-func _goals() -> Array:
-	## [rise, wheel, burn, power, prism] for the count as it stands.
-	var count: int = value()
-	if count <= 0:
-		## Sinking away, it keeps the colors it had.
-		return [0.0, _wheel, _burn, 0.0, _prism]
-	var damped: bool = meter != null and meter.damped
-	var reach: float = clampf(float(count) / float(ResonanceMeter.FULL_REACH), 0.0, 1.0)
-	var rise: float = 0.2 + 0.8 * reach
-	var wheel: float = clampf(float(count - ResonanceMeter.FULL_COLOR + 1), 0.0, 1.0)
-	var heat: int = 0 if damped else ResonanceMeter.heat_of(count)
-	if heat > 0:
-		rise = 1.22 + 0.03 * float(heat)
-	if damped:
-		wheel = 0.0
-	return [rise, wheel, 1.0 if heat > 0 else 0.0, 0.35 + 0.65 * reach, 1.0 if heat >= ResonanceMeter.FLAMES.size() else 0.0]
+func _goal_level() -> float:
+	## Where the light stands for the count: nothing under 25.
+	if meter == null or not is_instance_valid(meter):
+		return 0.0
+	return ResonanceMeter.level_of(meter.value)
 
 func _process(delta: float) -> void:
 	if not ScreenFx.calm:
 		_clock += delta
-	var goals: Array = _goals()
 	var moving: bool = false
-	var now: Array = [_rise, _wheel, _burn, _power, _prism]
-	for k in range(now.size()):
-		var goal: float = float(goals[k])
-		if not is_equal_approx(float(now[k]), goal):
-			## Up quickly, down a little slower: the range climbs with the count and sinks after it.
-			var pace: float = 5.0 if goal > float(now[k]) else 2.6
-			now[k] = lerpf(float(now[k]), goal, minf(1.0, delta * pace))
-			if absf(float(now[k]) - goal) < 0.003:
-				now[k] = goal
-			moving = true
-	_rise = now[0]
-	_wheel = now[1]
-	_burn = now[2]
-	_power = now[3]
-	_prism = now[4]
-	## The fire's shape eases from one heat to the next, and sinks away with the count.
-	var heat_goal: float = float(_heat) if value() > 0 else 0.0
-	if not is_equal_approx(_heat_shown, heat_goal):
-		_heat_shown = move_toward(_heat_shown, heat_goal, delta * 3.0)
+	var goal: float = _goal_level()
+	if not is_equal_approx(_level, goal):
+		_level = lerpf(_level, goal, minf(1.0, delta * (5.0 if goal > _level else 2.5)))
+		if absf(_level - goal) < 0.002:
+			_level = goal
+		moving = true
+	var step_goal: float = float(meter.step()) if meter != null and is_instance_valid(meter) else 0.0
+	if not is_equal_approx(_shown_step, step_goal):
+		## A step or two blends over in about a third of a second; a great leap does not crawl
+		## through every color on its way.
+		_shown_step = move_toward(_shown_step, step_goal, delta * maxf(3.5 if step_goal > _shown_step else 2.0, absf(step_goal - _shown_step) * 4.0))
 		moving = true
 	if _flash > 0.0:
 		_flash = maxf(0.0, _flash - delta * 1.6)
 		moving = true
 	if _surge > 0.0:
-		_surge = maxf(0.0, _surge - delta * 1.5)
+		_surge = maxf(0.0, _surge - delta * 1.4)
 		moving = true
-	var kept: Array = []
-	for wave in _waves:
-		if _clock - float(wave.at) < WAVE_SECONDS:
-			kept.append(wave)
-	_waves = kept
-	var lit: bool = _rise > 0.002 or _flash > 0.0 or not _waves.is_empty() or _heat_shown > 0.0
+	_waves = _waves.filter(func(wave: Dictionary) -> bool: return _clock - float(wave.at) < WAVE_SECONDS)
+	var lit: bool = _level > 0.002
 	_glow.visible = lit and _material != null
-	if not lit and value() <= 0:
-		_wheel = 0.0
-		_burn = 0.0
-		_prism = 0.0
 	if rule != null and is_instance_valid(rule):
-		rule.modulate = DockLook.PAPER.lerp(light_tone(0.0), clampf(_rise * 2.0, 0.0, 0.85)).lerp(Color.WHITE, 0.25) if lit else Color.WHITE
+		rule.modulate = DockLook.PAPER.lerp(light_tone(0.0), clampf(_level, 0.0, 0.85)).lerp(Color.WHITE, 0.25) if lit else Color.WHITE
 	if lit:
 		_paint()
-	_burn_embers()
-	## At rest with nothing lit there is nothing to turn.
-	if not lit and not moving:
+	_place_halo()
+	## Nothing lit and nothing easing: nothing to turn.
+	var count: int = value()
+	if not lit and not moving and count <= 0:
 		set_process(false)
 	elif ScreenFx.calm and not moving:
 		set_process(false)
 
-func _fire_tones() -> void:
-	## The fire's three colors, eased from one heat to the next.
-	var low: int = clampi(int(floor(_heat_shown)), 1, ResonanceMeter.FLAMES.size())
-	var high: int = clampi(low + 1, 1, ResonanceMeter.FLAMES.size())
-	var share: float = clampf(_heat_shown - float(low), 0.0, 1.0)
-	_core = (ResonanceMeter.FLAMES[low - 1][0] as Color).lerp(ResonanceMeter.FLAMES[high - 1][0], share)
-	_body = (ResonanceMeter.FLAMES[low - 1][1] as Color).lerp(ResonanceMeter.FLAMES[high - 1][1], share)
-	_tip = (ResonanceMeter.FLAMES[low - 1][2] as Color).lerp(ResonanceMeter.FLAMES[high - 1][2], share).darkened(0.12)
+func _damped() -> bool:
+	return meter != null and is_instance_valid(meter) and meter.damped
 
-func range_shape() -> Array:
-	## [how tall the ridges over the bar stand, how fast, how sharp, how many, how far apart]
-	## right now: nothing over the bar under the rail's reach, each fire's own past it.
-	var shape: Array = []
-	if _heat_shown < 1.0:
-		for k in range(5):
-			shape.append(lerpf(float(CALM_RANGE[k]), float(RANGES[0][k]), clampf(_heat_shown, 0.0, 1.0)))
-	else:
-		var low: int = clampi(int(floor(_heat_shown)), 1, RANGES.size())
-		var high: int = clampi(low + 1, 1, RANGES.size())
-		var share: float = clampf(_heat_shown - float(low), 0.0, 1.0)
-		for k in range(5):
-			shape.append(lerpf(float(RANGES[low - 1][k]), float(RANGES[high - 1][k]), share))
-	if DeepUi.phone:
-		shape[0] = float(shape[0]) * PHONE_SHARE * DeepUi.PT
-		shape[4] = float(shape[4]) * PHONE_SHARE * DeepUi.PT
-	return shape
-
-func _wave_packed(index: int) -> Vector4:
-	## A ring's wave as the shader reads it: [where it is along the bar, how strong, how wide, 0].
-	if index >= _waves.size():
-		return Vector4.ZERO
-	var wave: Dictionary = _waves[index]
-	var age: float = clampf((_clock - float(wave.at)) / WAVE_SECONDS, 0.0, 1.0)
-	## It runs out to the right, easing, and fades as it goes.
-	var eased: float = 1.0 - pow(1.0 - age, 2.2)
-	var reach: float = _glow.size.x - float(wave.from)
-	var width: float = (DeepUi.pt(WAVE_WIDTH * 0.5) if DeepUi.phone else WAVE_WIDTH) * (0.6 + 0.8 * age)
-	return Vector4(float(wave.from) + reach * eased, float(wave.strength) * (1.0 - age) * (1.0 - age), width, 0.0)
+func _tone_at(k: float, share: float) -> Color:
+	## The step's color the light stands at; a Null Shade's grey while it is damped.
+	if _damped():
+		return ResonanceMeter.GREY.lightened(0.15 + 0.4 * k)
+	return ResonanceMeter.step_mix(maxf(_shown_step, 1.0), k, _clock, share)
 
 func _paint() -> void:
 	if _material == null:
 		return
-	_fire_tones()
-	var shape: Array = range_shape()
-	_material.set_shader_parameter("grow", _rise)
-	_material.set_shader_parameter("wheel", _wheel)
-	_material.set_shader_parameter("burn", _burn)
-	_material.set_shader_parameter("power", _power)
-	_material.set_shader_parameter("prism", _prism)
+	var calm: bool = _damped()
+	var shown: float = 0.0 if calm else _shown_step
 	_material.set_shader_parameter("clock", _clock)
-	_material.set_shader_parameter("flash", _flash * _flash)
-	_material.set_shader_parameter("surge", _surge * _surge * (3.0 - 2.0 * _surge))
-	_material.set_shader_parameter("reach", float(shape[0]))
-	_material.set_shader_parameter("tempo", float(shape[1]))
-	_material.set_shader_parameter("grain", float(shape[2]))
-	_material.set_shader_parameter("over_rows", float(shape[3]))
-	_material.set_shader_parameter("over_gap", float(shape[4]))
-	_material.set_shader_parameter("fire_core", _core)
-	_material.set_shader_parameter("fire_body", _body)
-	_material.set_shader_parameter("fire_tip", _tip)
-	_material.set_shader_parameter("lavender", ResonanceMeter.GREY.lightened(0.35) if meter != null and meter.damped else DockLook.RES_LAV)
-	var names: Array = ["a", "b", "c"]
-	for k in range(3):
-		_material.set_shader_parameter("wave_" + str(names[k]), _wave_packed(k))
-		_material.set_shader_parameter("tone_" + str(names[k]), (_waves[k].tone as Color) if k < _waves.size() else Color.WHITE)
+	_material.set_shader_parameter("lvl", _level)
+	_material.set_shader_parameter("surge", _surge * _surge * (3.0 - 2.0 * _surge) + 0.5 * _flash * _flash)
+	_material.set_shader_parameter("prism", clampf(shown - float(ResonanceMeter.EVERY_COLOR - 1), 0.0, 1.0))
+	_material.set_shader_parameter("gold", clampf(shown - float(ResonanceMeter.TRANSCENDENT - 1), 0.0, 1.0))
+	_material.set_shader_parameter("starlit", clampf(shown - float(ResonanceMeter.STARLIT - 1), 0.0, 1.0))
+	_material.set_shader_parameter("aurora", clampf(shown - float(ResonanceMeter.AURORA - 1), 0.0, 1.0))
+	## The colors of the step itself (the shader lays every color and the gold over them).
+	var held: float = clampf(shown, 1.0, float(ResonanceMeter.EVERY_COLOR - 1))
+	_material.set_shader_parameter("bright", _tone_at(1.0, 0.5) if calm else ResonanceMeter.step_mix(held, 1.0))
+	_material.set_shader_parameter("own", _tone_at(0.5, 0.5) if calm else ResonanceMeter.step_mix(held, 0.5))
+	_material.set_shader_parameter("deep", _tone_at(0.0, 0.5) if calm else ResonanceMeter.step_mix(held, 0.0))
+	for k in range(WAVES):
+		var packed := Vector4.ZERO
+		var tone := Color.WHITE
+		if k < _waves.size():
+			var wave: Dictionary = _waves[k]
+			packed = Vector4(float(wave.from), _clock - float(wave.at), float(wave.strength), 1.0)
+			tone = wave.tone
+		_material.set_shader_parameter("wave_%d" % k, packed)
+		_material.set_shader_parameter("tone_%d" % k, tone)
+
+func _place_halo() -> void:
+	## The plate's halo, behind the cards and the dice: a faint lavender as the count climbs to
+	## 25, then the step's own color, wider and brighter each step, breathing.
+	var count: int = value()
+	if meter == null or not is_instance_valid(meter) or not meter.box.is_visible_in_tree() or count <= 0 or DeepUi.headless():
+		_halo.visible = false
+		return
+	var level01: float = clampf((_level - 1.0) / 8.0, 0.0, 1.0)
+	var under: bool = meter.step() <= 0
+	var beat: float = 0.5 + 0.5 * sin(_clock * lerpf(2.0, 5.0, level01))
+	var unit: float = DeepUi.pt(0.6) if DeepUi.phone else 1.0
+	var reach: float = (40.0 + 30.0 * clampf(float(count) / float(ResonanceMeter.FULL_REACH), 0.0, 1.0) if under else 80.0 + 130.0 * level01) * unit * (1.0 + 0.08 * beat + 0.3 * _surge)
+	var strength: float = 0.28 * clampf(float(count) / float(ResonanceMeter.FULL_REACH), 0.0, 1.0) if under else 0.4 + 0.3 * level01
+	var centre: Vector2 = meter.box.get_global_rect().get_center() - global_position
+	_halo.position = centre - Vector2(reach, reach)
+	_halo.size = Vector2(reach, reach) * 2.0
+	var tone: Color = DockLook.RES_LAV if under else _tone_at(0.75, 0.5)
+	if _damped():
+		tone = ResonanceMeter.GREY.lightened(0.3)
+	_halo.modulate = Color(tone, strength)
+	_halo.visible = true
 
 func light_tone(share: float = 0.5) -> Color:
 	## The light's color at a place along the bar right now (0 its left end, 1 its right): what
 	## something lit by it takes (the slab's rule, a spark).
 	var count: int = value()
-	if count <= 0:
+	if count <= 0 or (meter != null and is_instance_valid(meter) and meter.step() <= 0 and not _damped()):
 		return DockLook.PAPER
-	if meter != null and meter.damped:
-		return ResonanceMeter.GREY.lightened(0.35)
-	if _burn > 0.5:
-		return ResonanceMeter.flame_tone(maxi(1, _heat), 1, _clock, share)
-	if count <= ResonanceMeter.FULL_COLOR:
-		return DockLook.PAPER.lerp(DockLook.RES_LAV, clampf(float(count) / float(ResonanceMeter.FULL_COLOR), 0.0, 1.0))
-	return Color.from_hsv(fposmod(share * (_glow.size.x / 620.0) - _clock / 9.0, 1.0), 0.62, 1.0)
-
-func _burn_embers() -> void:
-	## From blue fire up, a scatter of embers climbs out of the ridges over the bar (the count's
-	## own glowing lights). Fitted again only when the fire, the room or the calm setting changes.
-	if _embers == null:
-		return
-	var heat: int = _heat if _burn > 0.5 and value() > 0 else 0
-	if heat < 2:
-		_embers.emitting = false
-		return
-	var across: float = _glow.size.x
-	var fit: Array = [heat, roundf(across), ScreenFx.calm]
-	if fit != _ember_fit:
-		_ember_fit = fit
-		var hotter: float = float(heat - 1)
-		var tall: float = float(range_shape()[0])
-		var tones: Array = ResonanceMeter.RAMPS[clampi(heat, 1, ResonanceMeter.RAMPS.size()) - 1]
-		_embers.position = Vector2(_glow.position.x + across * 0.5, _glow.position.y + _over_tall() - tall * 0.6)
-		_embers.emission_rect_extents = Vector2(across * 0.5, tall * 0.5)
-		_embers.color_initial_ramp = ResonanceMeter.wheel() if heat >= ResonanceMeter.RAMPS.size() else null
-		_embers.color_ramp = ResonanceMeter.ramp(tones, 1.0)
-		_embers.amount = maxi(4, int(across / 100.0 * (2.4 + 1.0 * hotter) * (0.35 if ScreenFx.calm else 1.0)))
-		_embers.lifetime = 1.0 + 0.15 * hotter
-		_embers.spread = 20.0
-		_embers.initial_velocity_min = 70.0 + 12.0 * hotter
-		_embers.initial_velocity_max = 150.0 + 28.0 * hotter
-		_embers.gravity = Vector2(0, -30)
-		_embers.scale_amount_min = 0.05
-		_embers.scale_amount_max = 0.12
-	_embers.emitting = true
+	return _tone_at(0.6, share)

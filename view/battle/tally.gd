@@ -289,7 +289,7 @@ func _soaked(absorbed: int, loss: int) -> void:
 	_total_label.add_theme_color_override("font_color", DeepUi.BAD.lightened(0.3) if loss > 0 else DeepUi.BLOCK)
 	DeepUi.spring(_total_box, -0.18, 6.0, 0.36)
 	_sparks(_centre(_total_box), DeepUi.BLOCK, 14, 130.0)
-	_rumble(0.2, 0.0, 0.04)
+	_buzz("tick")
 	if on_soaked.is_valid():
 		on_soaked.call(absorbed)
 
@@ -566,7 +566,7 @@ func _count_die(entry: Dictionary, adds: bool) -> void:
 			DeepUi.spring(die, 0.3, 10.0, 0.4)
 		from.y -= die.size.y * 0.4
 	_voice(tick, from, 0.5 + 0.04 * float(_step - start_step))
-	_rumble(0.16, 0.0, 0.03)
+	_buzz("tick")
 	var value: int = int(entry.get("value", 0))
 	var to: Vector2 = _centre(_base_box) if _numbered else _centre(_anchor())
 	_step += 1
@@ -653,7 +653,7 @@ func _laid(what: String, x: float, tint: Color, step: int) -> void:
 		DeepUi.spring(_flawless_box, 0.34, 9.0, 0.48)
 		_sparks(_centre(_flawless_box), tint, 18, 150.0)
 		_voice("tally_mult", _centre(_flawless_box), 0.85, step)
-		_rumble(0.3, 0.45, 0.08)
+		_buzz("tap")
 		return
 	_mult *= x
 	_mult_box.modulate = Color.WHITE
@@ -661,7 +661,7 @@ func _laid(what: String, x: float, tint: Color, step: int) -> void:
 	DeepUi.spring(_mult_box, 0.28, 8.0, 0.42)
 	_sparks(_centre(_mult_box), tint, 12, 120.0)
 	_voice("tally_mult", _centre(_mult_box), 0.75, step)
-	_rumble(0.22, 0.32, 0.06)
+	_buzz("tap")
 
 func _fuse(whole: bool) -> void:
 	## The sum and the multiplier become one figure: what will land, before anything is added
@@ -700,7 +700,7 @@ func _fuse(whole: bool) -> void:
 	_voice("tally_fuse", centre, 0.8, _step)
 	if blaze:
 		DeepAudio.play_at(centre, "tally_blaze", {"volume": 0.8 * volume, "gap": 0.0})
-	_rumble(0.45 if blaze else 0.35, 0.8 if blaze else 0.55, 0.16 if blaze else 0.09)
+	_buzz("thud" if blaze else "tap")
 	_step += 1
 	if on_fuse.is_valid():
 		on_fuse.call(_total, blaze)
@@ -912,6 +912,8 @@ func _voice(sound: String, at: Vector2, loudness: float, step: int = -1) -> void
 	else:
 		DeepAudio.play(sound, opts)
 
-func _rumble(weak: float, strong: float, seconds: float) -> void:
+func _buzz(kind: String) -> void:
+	## One of the four named haptics (DeepAudio.HAPTICS): a die counted ticks, a multiplier
+	## laid on taps, a blaze thuds.
 	if rumbles:
-		DeepAudio.rumble(weak, strong, seconds)
+		DeepAudio.haptic(kind)

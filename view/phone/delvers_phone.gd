@@ -329,7 +329,7 @@ static func _sockets(home: Control, character_key: String) -> void:
 	var way: Array = home.sockets_way()
 	var back := DeepUi.way_out(str(way[0]), func() -> void:
 		DelversPage._pick_order = {}
-		home.sockets_back(), true, "", str(way[2]))
+		home.sockets_back(), true, "", str(way[2]), false, false)
 	back.name = "LoadoutBack"
 	back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(back)
@@ -338,13 +338,13 @@ static func _sockets(home: Control, character_key: String) -> void:
 	var previous := DeepUi.quiet_button(head, "prev", "", func() -> void: home.step_character(-1), false, 12)
 	previous.name = "PrevDelver"
 	previous.disabled = owned.size() < 2
-	previous.custom_minimum_size = Vector2(DeepUi.pt(40), DeepUi.pt(36))
+	previous.custom_minimum_size = Vector2(DeepUi.pt(DeepUi.PHONE_ICON), DeepUi.pt(DeepUi.PHONE_ICON))
 	var named := DeepUi.facet_name(head, str(character.get("name", character_key)), 20, DeepUi.PAPER, DeepUi.family(Roster.field_tone(worn)).shadow)
 	named.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var next := DeepUi.quiet_button(head, "next", "", func() -> void: home.step_character(1), false, 12)
 	next.name = "NextDelver"
 	next.disabled = owned.size() < 2
-	next.custom_minimum_size = Vector2(DeepUi.pt(40), DeepUi.pt(36))
+	next.custom_minimum_size = Vector2(DeepUi.pt(DeepUi.PHONE_ICON), DeepUi.pt(DeepUi.PHONE_ICON))
 	DeepUi.spacer(head)
 	var going := DeepUi.small_label(head, "Going down", DeepUi.GO_HI, Color(0, 0, 0, 0), 11)
 	going.size_flags_vertical = Control.SIZE_SHRINK_CENTER

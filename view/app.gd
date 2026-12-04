@@ -71,6 +71,8 @@ func _ready() -> void:
 		window.size_changed.connect(func() -> void:
 			DeepUi.fit_safe_area(window)
 			get_tree().call_group(&"phone_safe_area", &"safe_area_changed"))
+		## The safe area drawn over everything, when asked for (DEEPCUT_SAFE_OVERLAY=1, review E1).
+		DeepUi.add_safe_overlay(window)
 		## (The docks' measures are made the phone's as the run's screen is made, `_ensure_descent`.)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	## Every stone's etch is worked out in the background before anyone opens the vault.
@@ -462,6 +464,14 @@ func _notification(what: int) -> void:
 	## killed there, so a save waiting on its timer is written the moment the game is paused.
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
 		_save_touched()
+	## Haptics stop when the game goes to the back or loses focus, and wait a breath after it
+	## comes back (the phone pass, H1: a buzz left running felt like a stuck low hum).
+	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		DeepAudio.haptics_pause()
+	elif what in [NOTIFICATION_APPLICATION_RESUMED, NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN]:
+		DeepAudio.haptics_resume()
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
+		DeepAudio.haptics_write_log()
 
 func _profile_changed() -> void:
 	saves.save_profile(profile)

@@ -31,8 +31,23 @@ func _init() -> void:
 	var app: Control = load("res://view/app.gd").new()
 	screen.add_child(app)
 	await process_frame
+	## The insets as the phone's own canvas has them (the suite's window is not the phone's shape).
+	DeepUi.desk_insets(canvas.y)
 	check(DeepUi.phone, "the phone form is on with DEEPCUT_FORM=phone")
 	check(DeepUi.safe_left > 0.0 and DeepUi.safe_bottom > 0.0, "a desk window in the phone form takes an iPhone's safe insets (%d, %d)" % [int(DeepUi.safe_left), int(DeepUi.safe_bottom)])
+	## E1 (December 3, 2026): three insets. The island's side keeps 59 points in its band only,
+	## 18 above and below it; the far side keeps 18; the foot 10 (E2).
+	var island_side: float = DeepUi.safe_left if DeepUi.island_left else DeepUi.safe_right
+	var far_side: float = DeepUi.safe_right if DeepUi.island_left else DeepUi.safe_left
+	check(is_equal_approx(island_side, DeepUi.pt(59)) and is_equal_approx(far_side, DeepUi.pt(18)), "the island's side keeps 59 points, the far side 18 (%d, %d)" % [int(island_side), int(far_side)])
+	check(is_equal_approx(DeepUi.safe_edge_left, DeepUi.pt(18)) and is_equal_approx(DeepUi.safe_edge_right, DeepUi.pt(18)), "above and below the island's band both sides keep 18 points")
+	check(is_equal_approx(DeepUi.island_bottom - DeepUi.island_top, DeepUi.PHONE_ISLAND_BAND) and absf((DeepUi.island_top + DeepUi.island_bottom) * 0.5 - canvas.y * 0.5) < 1.0, "the island's band is centred on the side")
+	var side_word: bool = DeepUi.island_left
+	check(is_equal_approx(DeepUi.inset_at(0.0, DeepUi.pt(40), side_word), DeepUi.pt(18)) and is_equal_approx(DeepUi.inset_at(canvas.y * 0.5 - 10.0, canvas.y * 0.5 + 10.0, side_word), DeepUi.pt(59))
+		and is_equal_approx(DeepUi.inset_at(canvas.y * 0.5 - 10.0, canvas.y * 0.5 + 10.0, not side_word), DeepUi.pt(18)), "the inset at a height: 18 at the top, 59 beside the island, 18 across from it")
+	check(is_equal_approx(DeepUi.safe_bottom, DeepUi.pt(10)), "the foot keeps 10 points (the home bar's swipe is deferred)")
+	check(bool(ProjectSettings.get_setting("display/window/ios/suppress_ui_gesture", false)), "the iOS build defers the home bar's swipe (display/window/ios/suppress_ui_gesture)")
+	await _kit_keys(app)
 	check(DeepUi.min_text() == int(DeepUi.PHONE_LEAST * DeepUi.PT), "the phone's text floor is %d points" % DeepUi.PHONE_LEAST)
 	## Drawn marks keep the floor too (review card X18): a word floated over the room (a vein's
 	## "The rock holds · 1 more", a socket's "6 ct") and a stone tile's carat badge ("4ct").
@@ -205,7 +220,7 @@ func _birthstones(app: Control) -> void:
 			var card: Node = home._overlay.find_child("SwapCard", true, false)
 			check(card is Control and card.find_children("Swap_*", "PanelContainer", true, false).size() == 3, "the swap lists %s's three stones" % who)
 			if card is Control:
-				var safe := Rect2(Vector2(DeepUi.safe_left, DeepUi.safe_top), canvas - Vector2(DeepUi.safe_left + DeepUi.safe_right, DeepUi.safe_top + DeepUi.safe_bottom))
+				var safe := _safe_for((card as Control).get_global_rect())
 				check(safe.grow(1.5).encloses((card as Control).get_global_rect()), "%s's swap stands inside the safe edges: %s" % [who, _rect((card as Control).get_global_rect())])
 				for choice in card.find_children("Swap_*", "PanelContainer", true, false):
 					check((choice as Control).size.y >= DeepUi.pt(44) - 0.5, "a stone in %s's swap is 44 points tall (%d)" % [who, int((choice as Control).size.y)])
@@ -496,6 +511,7 @@ func _run(app: Control) -> void:
 		_way_out_clear(descent, "the %s's card" % str(key))
 		_in_room(descent, "the %s's card" % str(key))
 		await _asks_fit(descent, room, str(key))
+	await _stall_fits(app, descent)
 	descent.show_state(app.session.run)
 	var seen: Dictionary = {}
 	for step in range(400):
@@ -632,6 +648,38 @@ func _run(app: Control) -> void:
 	await _fits(screen, "the end of a run")
 	descent._show_over_tab("haul")
 	await _fits(screen, "the end of a run, its haul")
+
+func _stall_fits(app: Control, descent: Control) -> void:
+	## The merchant (mobile pass M1-M3, December 3, 2026): its wares as a row of cards at the
+	## room's foot, its services a row of keys under the line, and a ware's sheet a panel down the
+	## right inside the safe edge, its foot over the dock, with Buy at a normal size.
+	var stall: Dictionary = app.session.run.duplicate(true)
+	stall.phase = "chamber"
+	stall.chamber = {"kind": "merchant", "settled": false}
+	DeepDescent._open_stall(stall, DeepDescent.streams_of(stall))
+	descent.show_state(stall)
+	await _fits(screen, "the merchant's wares")
+	_way_out_clear(descent, "the merchant's wares")
+	var row: Node = descent._page_holder.find_child("WareRow", true, false)
+	var stock: Array = DeepDescent.stall_stock(stall, app.session.local_id)
+	var cards: int = row.get_children().filter(func(c: Node) -> bool: return c is DeepUi.HeadedCard and not c.is_queued_for_deletion()).size() if row != null else -1
+	check(cards == stock.size(), "the merchant's wares are a row of cards, one a ware: %d cards for %d wares" % [cards, stock.size()])
+	for key in ["Sell", "Appraise", "Restock"]:
+		check(descent._cross_hint.get_node_or_null(key) != null, "the merchant's %s is a key under the line" % key)
+	## Short of every price: the sheet says what is missing under a Buy of a normal size.
+	DeepDescent.player(stall, app.session.local_id).ore = 0
+	descent._press_pick("item:%s" % str(stock[0].id))
+	await _fits(screen, "a ware's sheet")
+	var sheet: Rect2 = (descent._chip as Control).get_global_rect()
+	var safe_right: float = canvas.x - DeepUi.safe_right
+	check(descent._chip.visible and absf(sheet.end.x - safe_right) < 2.0 and sheet.size.x >= DeepUi.pt(290),
+		"a ware's sheet is a panel down the right, at the safe edge: %s" % str(sheet))
+	var dock_top: float = (descent._chip.get_parent() as Control).get_global_rect().end.y - descent._run_dock.height()
+	check(sheet.end.y <= dock_top + 1.0, "a ware's sheet stands over the dock: %s, dock at %d" % [str(sheet), int(dock_top)])
+	var buy: Node = descent._chip.find_child("Buy", true, false)
+	check(buy is Button and (buy as Button).size.y <= DeepUi.pt(44) and (buy as Button).size.x < sheet.size.x * 0.7, "short of its price, Buy is a key of a normal size")
+	descent._pin("")
+	await process_frame
 
 func _advance(app: Control) -> void:
 	## One step of a run toward its next fight, taking the first of whatever is offered.
@@ -882,6 +930,37 @@ func _fits(node: Node, what: String) -> void:
 	var fingers: Array = []
 	_fingers(node, fingers)
 	check(fingers.is_empty(), "%s has no button too small for a finger or under a safe edge: %s" % [what, "; ".join(fingers.slice(0, 4))])
+	var shared: Array = []
+	_reaches_apart(node, shared)
+	check(shared.is_empty(), "%s has no place two keys' hit boxes both answer: %s" % [what, "; ".join(shared.slice(0, 4))])
+
+func _reaches_apart(node: Node, found: Array) -> void:
+	## Review B1 (December 3, 2026): a key drawn small reaches to 44 points, and where two keys'
+	## reaches meet, a press there is the nearer key's alone (`DeepUi.ReachPad.claims`). Every pair
+	## of reaches on show is sampled where they overlap: no point answers to both.
+	var pads: Array = []
+	for pad in node.find_children("Reach", "", true, false):
+		if pad is DeepUi.ReachPad and (pad as Control).is_visible_in_tree() and (pad as Control).get_parent() is Control and _shown(pad.get_parent()):
+			pads.append(pad)
+	for i in range(pads.size()):
+		var a: DeepUi.ReachPad = pads[i]
+		var box_a: Rect2 = a.get_global_rect().merge((a.get_parent() as Control).get_global_rect())
+		for j in range(i + 1, pads.size()):
+			var b: DeepUi.ReachPad = pads[j]
+			var box_b: Rect2 = b.get_global_rect().merge((b.get_parent() as Control).get_global_rect())
+			var both: Rect2 = box_a.intersection(box_b)
+			if both.size.x <= 0.5 or both.size.y <= 0.5:
+				continue
+			for sx in range(5):
+				for sy in range(5):
+					var at: Vector2 = both.position + both.size * Vector2((float(sx) + 0.5) / 5.0, (float(sy) + 0.5) / 5.0)
+					## A key's own face is its own (one drawn over another is a sheet over the page,
+					## which takes the press first): only the reaches past the faces are shared out.
+					if (a.get_parent() as Control).get_global_rect().has_point(at) or (b.get_parent() as Control).get_global_rect().has_point(at):
+						continue
+					if a.claims(at) and b.claims(at):
+						found.append("%s and %s at %s" % [_name(a.get_parent()), _name(b.get_parent()), str(at.round())])
+						break
 
 func _way_out_clear(descent: Node, what: String) -> void:
 	## The way out of a page (a room's Leave it, a station's Back) is a key in a corner of the
@@ -994,7 +1073,7 @@ func _fingers(node: Node, found: Array, scrolled: bool = false) -> void:
 		if rect.size.x > 0.5 and rect.size.y > 0.5:
 			if minf(rect.size.x, rect.size.y) < DeepUi.pt(FINGER) - 0.5:
 				found.append("%s is %dx%d" % [_name(button), int(rect.size.x), int(rect.size.y)])
-			var safe := Rect2(Vector2(DeepUi.safe_left, DeepUi.safe_top), canvas - Vector2(DeepUi.safe_left + DeepUi.safe_right, DeepUi.safe_top + DeepUi.safe_bottom))
+			var safe := _safe_for(button.get_global_rect())
 			## A way-out key may give way into a side's inset where the cards beside it come near
 			## the edge (the owner allowed it, November 9, 2026), but most of it stays inside.
 			var spare: float = button.size.x * 0.5 if button.has_meta("way_out") else 0.0
@@ -1002,6 +1081,47 @@ func _fingers(node: Node, found: Array, scrolled: bool = false) -> void:
 				found.append("%s at %s is under a safe edge" % [_name(button), _rect(button.get_global_rect())])
 	for child in node.get_children():
 		_fingers(child, found, scrolled or node is ScrollContainer)
+
+func _kit_keys(app: Control) -> void:
+	## The kit's keys on the phone (review B1, B3, H3, December 3, 2026): three tiers drawn small
+	## and reaching to 44 points; one corner key size, the go key only a color; a press shows at once.
+	var holder := VBoxContainer.new()
+	app.add_child(holder)
+	var go: Button = DeepUi.go_button(holder, "next", "Onward")
+	var quiet: Button = DeepUi.quiet_button(holder, "cut", "Wheel")
+	var gear: Button = DeepUi.gear_button(holder, Callable())
+	var skip: Button = DeepUi.way_out("Skip", Callable())
+	var onward: Button = DeepUi.way_out("Onward", Callable(), false, "", "", true)
+	var long_key: Button = DeepUi.way_out("Put the chisel down", Callable())
+	for key in [skip, onward, long_key]:
+		holder.add_child(key)
+	await process_frame
+	await process_frame
+	check(is_equal_approx(go.size.y, DeepUi.pt(32)) and is_equal_approx(quiet.size.y, DeepUi.pt(28)) and is_equal_approx(gear.size.y, DeepUi.pt(28)),
+		"the tiers stand 32, 28 and 28 points tall (%d, %d, %d)" % [int(go.size.y), int(quiet.size.y), int(gear.size.y)])
+	for key in [go, quiet, gear, skip]:
+		var pad: Control = key.get_node_or_null("Reach")
+		var whole: Rect2 = key.get_global_rect().merge(pad.get_global_rect()) if pad != null else key.get_global_rect()
+		check(pad is DeepUi.ReachPad and whole.size.y >= DeepUi.pt(44) - 0.5 and whole.size.x >= DeepUi.pt(44) - 0.5, "%s reaches to 44 points (%s)" % [key.text if not key.text.is_empty() else key.name, str(whole.size)])
+	check(skip.size == onward.size and onward.size == long_key.size and is_equal_approx(skip.size.x, DeepUi.pt(DeepUi.WAY_OUT_PHONE.x)), "every corner key is one size: Skip %s, Onward %s, Put the chisel down %s" % [str(skip.size), str(onward.size), str(long_key.size)])
+	check(bool(onward.get_meta(&"go", false)) and not bool(skip.get_meta(&"go", false)), "the go key is the same key in the go color")
+	quiet.button_down.emit()
+	check(quiet.scale.is_equal_approx(Vector2.ONE * DeepUi.PRESS_SCALE) and quiet.self_modulate.r < 0.95, "a kit key dips and darkens the moment it is pressed (%s, %s)" % [str(quiet.scale), str(quiet.self_modulate)])
+	quiet.button_up.emit()
+	check(quiet.scale.is_equal_approx(Vector2.ONE) and quiet.self_modulate == Color.WHITE, "and springs back when let go")
+	go.button_down.emit()
+	check(go.scale.is_equal_approx(Vector2.ONE * DeepUi.PRESS_SCALE), "the go key too")
+	go.button_up.emit()
+	holder.queue_free()
+	await process_frame
+
+func _safe_for(rect: Rect2) -> Rect2:
+	## The screen inside its safe edges for something standing where `rect` stands (E1, December 3,
+	## 2026): the island's full inset only where it meets the island's band on the island's side,
+	## 18 points elsewhere at the sides.
+	var left: float = DeepUi.inset_at(rect.position.y, rect.end.y, true)
+	var right: float = DeepUi.inset_at(rect.position.y, rect.end.y, false)
+	return Rect2(Vector2(left, DeepUi.safe_top), canvas - Vector2(left + right, DeepUi.safe_top + DeepUi.safe_bottom))
 
 func _name(node: Node) -> String:
 	var parts: Array = []

@@ -123,21 +123,209 @@ static func from(control: Control, sound: String, opts: Dictionary = {}) -> void
 		return
 	play_at(control.global_position + control.size * 0.5, sound, opts)
 
+# --- haptics (the phone pass, H1 and H2, December 3, 2026) -----------------------------------
+
+## The four buzzes the game knows, as [weak, strong, seconds]: `tick` a tap or a die landing,
+## `tap` a gem firing (a multiplier laid on), `thud` a blow taken, `boom` a kill or a boss.
+## Every caller asks for one of these by name; a phone feels the stronger motor's figure.
+const HAPTICS: Dictionary = {
+	"tick": [0.3, 0.0, 0.025],
+	"tap": [0.35, 0.45, 0.05],
+	"thud": [0.6, 0.9, 0.16],
+	"boom": [1.0, 1.0, 0.32],
+}
+## At most one buzz in this many milliseconds: the count sends one a die and a gem, dozens a
+## second in a big hand, and each call on an iPhone starts a new haptic event. The strongest
+## asked for inside the gap is the one sent when it is over.
+const HAPTIC_GAP_MS: int = 60
+## Weaker than this a phone's motor only hums (the owner's iPhone once stayed on a low buzz):
+## a phone is not sent it at all.
+const HANDHELD_FLOOR: float = 0.25
+## Nothing for this long after the game comes back to the front.
+const HAPTIC_RESUME_QUIET_MS: int = 500
+## Buzzes are noted as they are asked for and written to the log (the iOS file log too) in one
+## go, this many at a time and whenever the game is paused, so a stuck buzz can be traced.
+const HAPTIC_LOG_BATCH: int = 48
+
+## The last buzz sent: when (ms), until when, how strong.
+static var _buzz_at: int = -100000
+static var _buzz_until: int = -100000
+static var _buzz_power: float = 0.0
+## The strongest buzz asked for inside the gap, [weak, strong, seconds], sent when it is over.
+static var _buzz_waiting: Array = []
+static var _buzz_paused: bool = false
+static var _buzz_quiet_until: int = -100000
+## Not yet written to the log: [ms, length ms, strength, what].
+static var _buzz_log: Array = []
+## The tests' hooks: a clock and a phone to fake (-1 asks the engine). While either is faked
+## nothing reaches a motor; what would have been sent is kept in `fake_sent` as [ms, length ms,
+## strength], a stop as length 0.
+static var fake_clock_ms: int = -1
+static var fake_handheld: int = -1
+static var fake_sent: Array = []
+
+static func tick() -> void:
+	## A tap, a die landing.
+	haptic("tick")
+
+static func tap() -> void:
+	## A gem firing, a multiplier laid on.
+	haptic("tap")
+
+static func thud() -> void:
+	## A blow taken.
+	haptic("thud")
+
+static func boom() -> void:
+	## A kill, a boss, the jackpot.
+	haptic("boom")
+
+static func button_tick() -> void:
+	## A kit button pressed: a tick under the finger, on a phone only (a pad at a desk is not
+	## shaken by a mouse's click). Nothing while Vibration is off.
+	if handheld():
+		tick()
+
+static func haptic(kind: String) -> void:
+	var shape: Array = HAPTICS.get(kind, [])
+	if shape.size() == 3:
+		rumble(float(shape[0]), float(shape[1]), float(shape[2]))
+
+static func handheld() -> bool:
+	## A phone or a tablet: the device's own motor buzzes.
+	if fake_handheld >= 0:
+		return fake_handheld == 1
+	return OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")
+
+static func _faking() -> bool:
+	return fake_handheld >= 0 or fake_clock_ms >= 0
+
+static func _now_ms() -> int:
+	return fake_clock_ms if fake_clock_ms >= 0 else Time.get_ticks_msec()
+
 static func rumble(weak: float, strong: float = 0.0, seconds: float = 0.05) -> void:
-	## A shake to go with a sound: `weak` is the small, quick motor (a tick, a die landing),
-	## `strong` the heavy one (a multiplier laid on, a blow). Every connected gamepad takes it,
-	## and a phone or tablet playing the web build buzzes for it; a desk with no pad does
-	## nothing. Short and light on purpose: it is felt under the sound, not over it.
-	if not _rumble or headless():
+	## A shake to go with a sound: `weak` is the small, quick motor, `strong` the heavy one.
+	## Every connected gamepad takes it, and a phone or tablet buzzes for it; a desk with no pad
+	## does nothing. Callers ask by name (`tick`, `tap`, `thud`, `boom`); this is the one way
+	## to a motor, and it keeps the motors honest: one buzz in `HAPTIC_GAP_MS`, the strongest
+	## asked for in it; nothing too weak for a phone; nothing while the game is in the back or
+	## just back from it.
+	if not _rumble or (headless() and not _faking()):
 		return
 	weak = clampf(weak, 0.0, 1.0)
 	strong = clampf(strong, 0.0, 1.0)
-	if weak <= 0.0 and strong <= 0.0:
+	var power: float = maxf(weak, strong)
+	if power <= 0.0:
+		return
+	var now: int = _now_ms()
+	if _buzz_paused or now < _buzz_quiet_until:
+		_note(now, seconds, power, "quiet")
+		return
+	if handheld() and power < HANDHELD_FLOOR:
+		_note(now, seconds, power, "floor")
+		return
+	_flush_buzz(now)
+	if now - _buzz_at >= HAPTIC_GAP_MS:
+		_send_buzz(now, weak, strong, seconds)
+		return
+	## Inside the gap: held back, the strongest only.
+	if _buzz_waiting.is_empty() or power > maxf(float(_buzz_waiting[0]), float(_buzz_waiting[1])):
+		_buzz_waiting = [weak, strong, seconds]
+	var node: DeepAudio = service()
+	if node != null:
+		node.set_process(true)
+
+static func haptics_due() -> void:
+	## Sends the buzz held back in the gap once the gap is over (the service calls it every
+	## frame while one waits; the tests call it themselves).
+	_flush_buzz(_now_ms())
+
+static func _flush_buzz(now: int) -> void:
+	if _buzz_waiting.is_empty() or now - _buzz_at < HAPTIC_GAP_MS:
+		return
+	var held: Array = _buzz_waiting
+	_buzz_waiting = []
+	var power: float = maxf(float(held[0]), float(held[1]))
+	## One weaker than the buzz still going would only cut it short (a new call replaces the
+	## last on Android): it is let go.
+	if now < _buzz_until and power <= _buzz_power:
+		_note(now, float(held[2]), power, "under")
+		return
+	_send_buzz(now, float(held[0]), float(held[1]), float(held[2]))
+
+static func _send_buzz(now: int, weak: float, strong: float, seconds: float) -> void:
+	var ms: int = maxi(10, int(seconds * 1000.0))
+	var power: float = maxf(weak, strong)
+	_buzz_at = now
+	_buzz_until = now + ms
+	_buzz_power = power
+	_note(now, seconds, power, "sent")
+	if _faking():
+		fake_sent.append([now, ms, power])
 		return
 	for pad in Input.get_connected_joypads():
 		Input.start_joy_vibration(pad, weak, strong, seconds)
-	if OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios"):
-		Input.vibrate_handheld(maxi(10, int(seconds * 1000.0)), maxf(weak, strong))
+	if handheld():
+		Input.vibrate_handheld(ms, power)
+
+static func haptics_pause() -> void:
+	## The game sent to the back or out of focus (a call, the home screen, another window):
+	## nothing waits, the motors are stopped, nothing more until `haptics_resume`, and what was
+	## noted is written to the log. Godot has no call that stops a phone's buzz: on Android a
+	## new vibration replaces the one running, so a 1 ms one at the least strength is the stop;
+	## on iOS each call is its own Core Haptics player that nothing from a script can stop (the
+	## system stops the engine when the game goes to the back). Gamepads stop for real.
+	var now: int = _now_ms()
+	_buzz_waiting = []
+	_buzz_paused = true
+	_buzz_until = mini(_buzz_until, now)
+	_note(now, 0.0, 0.0, "stop")
+	if _faking():
+		fake_sent.append([now, 0, 0.0])
+	elif not headless():
+		for pad in Input.get_connected_joypads():
+			Input.stop_joy_vibration(pad)
+		if handheld() and _rumble:
+			Input.vibrate_handheld(1, 0.01)
+	haptics_write_log()
+
+static func haptics_resume() -> void:
+	## Back at the front: a breath of quiet first, so nothing left over from before lands now.
+	if not _buzz_paused:
+		return
+	_buzz_paused = false
+	_buzz_quiet_until = _now_ms() + HAPTIC_RESUME_QUIET_MS
+
+static func haptics_reset() -> void:
+	## The tests start each check from nothing.
+	_buzz_at = -100000
+	_buzz_until = -100000
+	_buzz_power = 0.0
+	_buzz_waiting = []
+	_buzz_paused = false
+	_buzz_quiet_until = -100000
+	_buzz_log = []
+	fake_sent = []
+
+static func haptic_log() -> Array:
+	## What is noted and not yet written: [ms, length ms, strength, what].
+	return _buzz_log.duplicate(true)
+
+static func _note(now: int, seconds: float, power: float, what: String) -> void:
+	_buzz_log.append([now, int(seconds * 1000.0), snappedf(power, 0.01), what])
+	if _buzz_log.size() >= HAPTIC_LOG_BATCH:
+		haptics_write_log()
+
+static func haptics_write_log() -> void:
+	## One line to the log for everything noted since the last: "t ms strength what" each.
+	if _buzz_log.is_empty():
+		return
+	var parts: PackedStringArray = []
+	for entry in _buzz_log:
+		parts.append("%d %d %.2f %s" % [int(entry[0]), int(entry[1]), float(entry[2]), str(entry[3])])
+	_buzz_log = []
+	if not _faking():
+		print("haptics: ", " | ".join(parts))
 
 static func dry(sound: String) -> bool:
 	## Whether a sound is played out of the room (`DRY`).
@@ -177,7 +365,14 @@ func _ready() -> void:
 		voice.panning_strength = 1.4
 		_stage.add_child(voice)
 		_placed.append(voice)
+	## Awake only while a buzz is held back in the gap (`rumble`).
+	set_process(false)
 	_bake_in_the_background()
+
+func _process(_delta: float) -> void:
+	haptics_due()
+	if _buzz_waiting.is_empty():
+		set_process(false)
 
 func _exit_tree() -> void:
 	_closing = true

@@ -364,7 +364,7 @@ func _ready() -> void:
 		strip_style.content_margin_left = 0
 		## The phone's strip: 34 points from edge to edge, its words clear of the corners and
 		## the camera island (the field keeps its own inside the left one).
-		strip_style.content_margin_right = DeepUi.safe_right + DeepUi.pt(4)
+		strip_style.content_margin_right = DeepUi.safe_edge_right + DeepUi.pt(4)
 	strip_panel.add_theme_stylebox_override("panel", strip_style)
 	strip_panel.z_index = 5
 	column.add_child(strip_panel)
@@ -856,6 +856,11 @@ func show_state(state: Dictionary) -> void:
 					_stage.ride_lift(_end_ready)
 			else:
 				_stage.darken(_end_ready)
+			## The summary is drawn by `_end_ready`, when the closing shot ends or (no room to
+			## shoot it in) already, inside the call above: drawn again here it stood twice, one
+			## copy a little above the other (mobile pass O1, December 3, 2026: YOUR RUN, the tabs
+			## and the cards' tops doubled on the phone).
+			return
 		if not _end_shown:
 			return
 	_crossroads.visible = false
@@ -1161,7 +1166,10 @@ func _award_plate(rewards: Dictionary) -> PanelContainer:
 	## Under the room's title and its line of help, over the middle of the room.
 	plate.size = plate.get_combined_minimum_size()
 	var body_top: float = _body.global_position.y - global_position.y
-	plate.position = Vector2((size.x - plate.size.x) * 0.5, body_top + AWARD_Y - plate.size.y * 0.5).round()
+	## The phone's starts where it stays, over the line under the banner (mobile pass R3,
+	## December 3, 2026): from the middle of the room it stood on the middle card's title for a
+	## second as the cards came in, and then moved.
+	plate.position = Vector2((size.x - plate.size.x) * 0.5, body_top + (DeepUi.pt(AWARD_Y_PHONE) if DeepUi.phone else AWARD_Y) - plate.size.y * 0.5).round()
 	DeepUi.pop_in(plate, 0.0, 0.7, 0.34)
 	DeepAudio.play("toast", {"volume": 0.8})
 	return plate
@@ -1169,6 +1177,8 @@ func _award_plate(rewards: Dictionary) -> PanelContainer:
 ## Where the plate's middle stands, down from the top of the room: below the crossroads' name,
 ## its line and its lantern row, above the signs over the mouths.
 const AWARD_Y: float = 200.0
+## The phone's, in points: over the line under the banner, where the spoils' line stands.
+const AWARD_Y_PHONE: float = 49.0
 
 func _award_fly(found: Variant) -> void:
 	## Each part of the plate flies to its pill on the strip in a stream of little marks, and
@@ -1384,7 +1394,10 @@ func _pin_onward() -> void:
 	foot.offset_bottom = - under
 	_page_holder.add_child(foot)
 	piece.reparent(foot, false)
-	scroll.offset_bottom = - lift
+	## The run's end keeps a line over its way home for its news (`_place_toasts`): the scroll
+	## ends above both (mobile pass O1).
+	var news: float = DeepUi.pt(OVER_NEWS_PT) if piece.name == "OverFoot" else 0.0
+	scroll.offset_bottom = - lift - news
 
 func _fit_page_soon(fresh: bool) -> void:
 	## Once the new page has been laid out: a wrapped line knows how tall it is only then.
@@ -2428,8 +2441,20 @@ func toast_parts(parts: Array, color: Color, glyph: String = "", hold: float = 2
 			DeepUi.label(row, str(part), 15, color)
 	## A long one wraps inside the screen rather than running past its edges.
 	DeepUi.cap_row(row, DeepUi.toast_width())
+	_place_toasts()
+	DeepUi.pop_in(box, 0.0, 0.8)
+	var tween := box.create_tween()
+	tween.tween_property(box, "modulate:a", 0.0, 0.6).set_delay(hold)
+	tween.tween_callback(box.queue_free)
+
+func _place_toasts() -> void:
+	## Where the toasts stand: over the room, clear of whatever lies along its foot. Asked as one
+	## is said, and again when a page is drawn under ones already up (the run's end).
+	if _toasts == null or _toasts.get_child_count() == 0:
+		return
 	## Over the room, never over the bar along the bottom (the fight's or the run's).
 	var bottom: float = 28.0
+	var shift: float = 0.0
 	if _battle.visible and _battle._dock != null:
 		bottom = maxf(bottom, _battle.size.y - _battle._dock.position.y + 14.0)
 	elif _run_dock.visible:
@@ -2448,12 +2473,29 @@ func toast_parts(parts: Array, color: Color, glyph: String = "", hold: float = 2
 			var held_top: float = (held as Control).get_global_rect().position.y - get_global_rect().position.y
 			if held_top > size.y * 0.25:
 				bottom = maxf(bottom, size.y - held_top + 12.0)
+	## The run's end: its news (the bestiary's new creatures, a first conquest) stands in a line of
+	## its own just over the way home, which has a row of its own at the foot (mobile pass O1,
+	## December 3, 2026: "New in the bestiary" ran under Back to the workshop, both on the Crown
+	## Jewel's card). On the desk that is the right column, over the haul.
+	var home: Control = _over_home()
+	if home != null:
+		var at: Rect2 = home.get_global_rect()
+		var mine: Rect2 = get_global_rect()
+		bottom = mine.end.y - at.position.y + (DeepUi.pt(4) if DeepUi.phone else 10.0)
+		shift = roundf(at.get_center().x - mine.get_center().x)
+	_toasts.offset_left = shift
+	_toasts.offset_right = shift
 	_toasts.offset_bottom = - bottom
 	_toasts.offset_top = _toasts.offset_bottom - _toasts.get_combined_minimum_size().y
-	DeepUi.pop_in(box, 0.0, 0.8)
-	var tween := box.create_tween()
-	tween.tween_property(box, "modulate:a", 0.0, 0.6).set_delay(hold)
-	tween.tween_callback(box.queue_free)
+
+func _over_home() -> Control:
+	## The way home on the run's end, once it is laid out, or null.
+	if str(run.get("phase", "")) != "over" or not _end_shown or not _hold.is_empty():
+		return null
+	var go: Button = _main_button
+	if go == null or not is_instance_valid(go) or not go.is_visible_in_tree() or go.size.x < 1.0 or str(go.name) != "OpenHaul":
+		return null
+	return go
 
 # --- the mine ----------------------------------------------------------------------------------
 ##
@@ -2700,6 +2742,24 @@ func _show_vein() -> void:
 		_place_way_out()
 	else:
 		_unready_key("Pick it up again", "Back to the rock while the party is still swinging at it.", "pick")
+	if DeepUi.phone:
+		## The phone (the phone pass, W3): the next swing's cost alone; the count so far and what
+		## the rock's sparkles mean on a hold of it.
+		DeepUi.stat(row, "heart", ("Next swing free" if cost <= 0 else "Next swing: %d HP" % cost), DeepUi.BAD if cost > 0 else DeepUi.GOOD, 12)
+		var lines: PackedStringArray = ["%s so far. Every few swings the next one costs another point of health." % DeepUi.plural(swings, "swing")]
+		if motherlode:
+			lines.append("Rich: real luck, all but loose, for anyone's pick.")
+		lines.append("Bright: some luck, %s." % _swings_band("bright"))
+		lines.append("Glint: a stone, %s." % _swings_band("glint"))
+		lines.append("Dull: pyrite or dust.")
+		if hazard:
+			lines.append("Bad air: %d HP on top of every swing." % DeepDescent.VUG_HP)
+		legend.name = "VeinLegend"
+		legend.mouse_filter = Control.MOUSE_FILTER_STOP
+		legend.tooltip_text = "\n".join(lines)
+		Tips.hold(legend, Callable())
+		_fill_chip()
+		return
 	DeepUi.stat(row, "pick", "%s so far" % DeepUi.plural(swings, "swing"), DeepUi.ACCENT, 12, "Every few swings the next one costs another point of health.")
 	DeepUi.stat(row, "heart", ("next swing free" if cost <= 0 else "next swing: %d HP" % cost), DeepUi.BAD if cost > 0 else DeepUi.GOOD, 12)
 	if motherlode:
@@ -2833,6 +2893,9 @@ func _pin(id: String) -> void:
 	var counter: Node3D = _stage.business() if _stage != null else null
 	if counter != null and counter.has_method("set_raised"):
 		counter.call("set_raised", parts[1] if parts.size() > 1 and parts[0] == "item" else "")
+	_stall_lit()
+	if DeepUi.phone:
+		_fit_head()
 	if parts.size() > 1 and parts[0] == "item":
 		_offer_trade(parts[1])
 
@@ -3076,7 +3139,7 @@ func _show_stall() -> void:
 	## The purse stands on a strip at the end of the name's field (the board's), in the gold.
 	_set_cross_mark("purse", DeepUi.CHAMBER_colorS.get("merchant", DeepUi.GOOD), ("%d to spend" if DeepUi.phone else "%d pyrite to spend") % int(unit.get("ore", 0)), "ore", DeepUi.ACCENT_HI)
 	_cross_title.text = "A merchant"
-	_cross_sub.text = "Tap a stone to buy it. Tap the die to trade one of yours for it." if DeepUi.phone else "Drag a stone onto your rail or your bag to buy it. Click the die to trade one of yours for it."
+	_cross_sub.text = "Tap a ware to read it and buy it." if DeepUi.phone else "Drag a stone onto your rail or your bag to buy it. Click the die to trade one of yours for it."
 	if bool(unit.get("downed", false)):
 		_cross_sub.text = "You are down, and the merchant will not deal with you until you are back on your feet at the next landing."
 	DeepUi.clear(_cross_hint)
@@ -3092,6 +3155,21 @@ func _show_stall() -> void:
 	if counter != null and counter.has_method("say_shut"):
 		counter.say_shut("lens", lens_shut)
 		counter.say_shut("scales", scales_shut)
+	## The phone's services are one row of keys under the line (mobile pass M3, December 3, 2026):
+	## Sell · Appraise 25 · Restock 15, the counter's signposts gone (stall.gd). A key with
+	## nothing behind it is dimmed and says why when pressed, as the signpost did.
+	if DeepUi.phone and not bool(unit.get("downed", false)) and not bool(unit.get("ready", false)):
+		var sell := DeepUi.quiet_button(_cross_hint, "scales", "Sell", _press_pick.bind("scales"))
+		sell.name = "Sell"
+		sell.custom_minimum_size.y = DeepUi.pt(32)
+		sell.modulate.a = 0.5 if not scales_shut.is_empty() else 1.0
+		var read := DeepUi.price_button(_cross_hint, "Appraise", cost, _press_pick.bind("lens"), int(unit.get("ore", 0)) >= cost)
+		read.name = "Appraise"
+		read.icon = GemIcons.texture("loupe", GemIcons.baked_size(18.0))
+		## Short of the fee it still opens, to say so (the lens's own list shuts its keys).
+		read.disabled = false
+		read.custom_minimum_size.y = DeepUi.pt(32)
+		read.modulate.a = 0.5 if not lens_shut.is_empty() else 1.0
 	## A Restock (review card S1): new goods for pyrite, dearer each time (15, 25, 45, 75, ...).
 	## The kit's priced button under the line (the board's "Restock · 15"): the price on it, coral
 	## and shut when the purse is short.
@@ -3103,10 +3181,14 @@ func _show_stall() -> void:
 		again.name = "Restock"
 		again.icon = GemIcons.texture("reroll", GemIcons.baked_size(18.0))
 		again.disabled = int(unit.get("ore", 0)) < restock
+		if DeepUi.phone:
+			again.custom_minimum_size.y = DeepUi.pt(32)
 		var used: int = int(run.get("chamber", {}).get("restocks", {}).get(local_id, 0))
 		var said: String = "New goods on the counter, still chosen for what you carry; what you bought stays bought. Now and then one is a lucky find."
 		said += " %d pyrite now, dearer each time after (next %d, then %d)." % [restock, DeepDescent.restock_price_at(used + 1), DeepDescent.restock_price_at(used + 2)]
 		Tips.attach(again, func() -> Control: return Plates.words("Restock", said, "reroll", DeepUi.ORE))
+	if DeepUi.phone:
+		_stall_row(stock, unit)
 	## Done here is the stall's way out, in the room's corner (November 9, 2026).
 	if not bool(unit.get("ready", false)) and not bool(unit.get("downed", false)):
 		_main(_way_out("Done here", func() -> void:
@@ -3116,6 +3198,91 @@ func _show_stall() -> void:
 		## Done early, and someone is still at the counter: back to it, to buy or sell more.
 		_unready_key("Keep shopping", "Back to the stall while the party is still at it.", "scales")
 	_fill_chip()
+
+## A phone ware card's width, in points (four fit beside Done here inside the safe edges), and
+## the width of a ware's sheet down the right side, the bag's (mobile pass M1, M2).
+const WARE_CARD: float = 128.0
+const WARE_SHEET: float = 296.0
+
+func _stall_row(stock: Array, unit: Dictionary) -> void:
+	## The phone's wares as a row of cards across the room's lower half (mobile pass M1, December
+	## 3, 2026: the stones on the counter were 20 point targets whose tags overlapped, and the
+	## die's was cut by the dock). Each card is its gem, its name, its grade and its price (coral
+	## past the purse); a tap raises its sheet down the right (`_stall_chip`) and lights its stone
+	## on the counter, which stays behind them. The counter's own tags are not drawn on the phone.
+	var ore: int = int(unit.get("ore", 0))
+	var wares: Array = stock.filter(func(i: Dictionary) -> bool: return str(i.get("sold", "")).is_empty())
+	if wares.is_empty():
+		return
+	var content: VBoxContainer = _bottom_page()
+	var row := DeepUi.hbox(content, int(DeepUi.pt(6)))
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.name = "WareRow"
+	for index in range(wares.size()):
+		var item: Dictionary = wares[index]
+		var id: String = "item:%s" % str(item.get("id", ""))
+		var die: bool = str(item.get("kind", "stone")) == "die"
+		var stone: Dictionary = item.get("stone", {})
+		var tone: Variant = DiceIcons.die_palette(item.get("die", {})).get("body", DeepUi.ACCENT) if die else DeepUi.color(DeepStone.color(stone))
+		var title: String = DeepDice.describe(item.get("die", {})) if die else str(DeepStone.skill_of(stone).get("name", DeepStone.name(stone)))
+		var card := DeepUi.headed_card(row, tone, "", title, _press_pick.bind(id), DeepUi.pt(WARE_CARD))
+		card.name = "Ware%d" % index
+		card.set_meta("pick", id)
+		card.kicker_label.visible = false
+		## Its name at 16 points, stepped down to the floor before it is trimmed.
+		card.name_most = 16
+		card.name_least = 11
+		DeepUi.set_text_size(card.name_label, 16)
+		card.name_label.custom_minimum_size.y = 0.0
+		var inside: Variant = card.get("_inside")
+		if inside is MarginContainer:
+			for side in ["margin_top", "margin_bottom"]:
+				(inside as MarginContainer).add_theme_constant_override(side, int(DeepUi.pt(5)))
+			for side in ["margin_left", "margin_right"]:
+				(inside as MarginContainer).add_theme_constant_override(side, int(DeepUi.pt(8)))
+		var show := DeepUi.hbox(card.body, int(DeepUi.pt(6)))
+		show.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var picture: Control = Thumbs.DieThumb.new(item.get("die", {}), DeepUi.pt(30)) if die else Thumbs.GemThumb.new(stone, DeepUi.pt(30))
+		picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		picture.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		show.add_child(picture)
+		var facts := DeepUi.vbox(show, 0)
+		facts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		facts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		if die:
+			DeepUi.label(facts, "Trade one", 11, DeepUi.MUTED)
+		elif bool(stone.get("appraised", false)):
+			var grade: Dictionary = DeepStone.grade(stone)
+			DeepUi.label(facts, "%s · %d ct" % [str(grade.get("name", "")), int(stone.get("carat", 1))], 11, DeepUi.tier_color(str(grade.get("tier", ""))))
+		else:
+			DeepUi.label(facts, "Raw · %d ct" % int(stone.get("carat", 1)), 11, DeepUi.MUTED)
+		var price := DeepUi.hbox(facts, int(DeepUi.pt(3)))
+		price.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var afford: bool = ore >= int(item.get("price", 0))
+		DeepUi.icon(price, "coin", DeepUi.glyph_px(14), DeepUi.ORE if afford else Color(DeepUi.ORE, 0.55)).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var figure := DeepUi.label(price, str(int(item.get("price", 0))), 16, DeepUi.GOLD_HI if afford else DeepUi.DANGER)
+		figure.add_theme_font_override("font", DeepUi.display_font())
+		if _pinned == id:
+			card.set_state("chosen")
+		_enter(card, 0.05 + 0.06 * index)
+	_stall_lit()
+
+func _stall_lit() -> void:
+	## The phone's ware cards and the counter as the pinned ware leaves them: its card lit, its
+	## stone turning lit on the counter (mobile pass M1), the rest at rest.
+	if not DeepUi.phone or _page_holder == null:
+		return
+	var row: Node = _page_holder.find_child("WareRow", true, false)
+	if row != null:
+		for child in row.get_children():
+			if child is DeepUi.HeadedCard:
+				var on: bool = str((child as Control).get_meta("pick", "")) == _pinned
+				if ((child as DeepUi.HeadedCard).state == "chosen") != on:
+					(child as DeepUi.HeadedCard).set_state("chosen" if on else "rest")
+	var counter: Node3D = _stage.business() if _stage != null else null
+	if counter != null and counter.has_method("set_hover") and DeepDescent.at_stall(run):
+		for item in DeepDescent.stall_stock(run, local_id):
+			counter.set_hover(str(item.get("id", "")), _pinned == "item:%s" % str(item.get("id", "")))
 
 func _buy_socket(unit: Dictionary, item: Dictionary) -> int:
 	## The first empty socket a stone on the counter would be set in once bought, or -1.
@@ -3139,6 +3306,31 @@ func _buy(item_id: String) -> void:
 static func _short_words(price: int, ore: int) -> String:
 	## What a stall says to a purse that cannot meet its price.
 	return "You need %d pyrite; you have %d." % [price, ore]
+
+static func _missing_words(price: int, ore: int) -> String:
+	## What is missing, in one line under a Buy the purse cannot meet (mobile pass B4).
+	return "%d pyrite short: you have %d." % [price - ore, ore]
+
+func _buy_key(parent: Node, price: int, afford: bool, callback: Callable) -> Button:
+	## Buy at a normal size with its price on it (mobile pass M2 and B4): the green key when the
+	## purse meets it, a quiet one with the price coral when it does not.
+	## Short, it is not greyed out (its price would grey with it): a press says what is missing.
+	var key: Button
+	if afford:
+		key = DeepUi.primary(parent, "ore", "Buy", callback, 17)
+		DeepUi.priced(key, str(price))
+	else:
+		key = DeepUi.price_button(parent, "Buy", price, func() -> void:
+			DeepAudio.play("ui_back", {"volume": 0.6})
+			toast(_missing_words(price, int(me().get("ore", 0))), DeepUi.BAD, "ore", 3.6), false)
+		key.disabled = false
+		key.set_meta("short", true)
+	key.name = "Buy"
+	key.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	key.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if DeepUi.phone:
+		key.custom_minimum_size.y = DeepUi.pt(36)
+	return key
 
 func _stall_shut(which: String) -> String:
 	## Why the stall's lens or scales has nothing for this player, or "": what greys it and what
@@ -3221,6 +3413,9 @@ func _die_chip(box: VBoxContainer, item: Dictionary, pinned: bool, ore: int) -> 
 	## Poster: headed in the die's own color, as the counter's card is (board merchant.png's d8).
 	_chip_plate(tone)
 	_ware_head(box, tone, "A die · trade one of yours", DeepDice.describe(die), pinned)
+	if pinned and DeepUi.phone:
+		## The phone's ware sheet down the right, as wide as the bag (mobile pass M2).
+		box.custom_minimum_size.x = DeepUi.pt(WARE_SHEET) - 2.0 * DeepUi.pt(10)
 	var head := DeepUi.hbox(box, 8)
 	head.add_child(Thumbs.DieThumb.new(die, 44))
 	var words := DeepUi.vbox(head, 1)
@@ -3362,6 +3557,12 @@ func _stall_chip(box: VBoxContainer, id: String, parts: PackedStringArray) -> bo
 			## beside the goods, over the next ware's card and Restock).
 			var raised: bool = pinned and not DeepUi.phone
 			var card_w: float = 250.0 if raised else 300.0
+			## The phone's sheet is a panel down the right side as wide as the bag's (mobile pass
+			## M2): its words run the panel's width less its margins (`_place_chip`).
+			var sheet: bool = pinned and DeepUi.phone
+			if sheet:
+				card_w = DeepUi.pt(WARE_SHEET) - 2.0 * DeepUi.pt(10)
+				box.custom_minimum_size.x = card_w
 			var band: Dictionary = _ware_head(box, gem_tone, "%s · %s" % [_color_words(stone), str(grade.name)], str(DeepStone.skill_of(stone).get("name", DeepStone.name(stone))), pinned)
 			## Its grade tier and the counter's pills beside it, then the grade as three ladders
 			## (card X1, db `shop1`). A lucky find is not named: it shows by what it is (card L1).
@@ -3370,7 +3571,7 @@ func _stall_chip(box: VBoxContainer, id: String, parts: PackedStringArray) -> bo
 			if not raised:
 				for key in CounterMarks.pills(stone, cap):
 					CounterMarks.pill_label(tier_row, str(key), 11)
-				box.add_child(CounterMarks.Ladders.new(stone, cap, 12, DeepUi.pt(190) if DeepUi.phone else 300.0))
+				box.add_child(CounterMarks.Ladders.new(stone, cap, 12, card_w if sheet else (DeepUi.pt(190) if DeepUi.phone else 300.0)))
 			DeepUi.wrap(box, DeepStone.text(stone), 13, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_LEFT, card_w)
 			if raised:
 				box.add_child(CounterMarks.Ladders.new(stone, cap, 12, card_w, true))
@@ -3390,37 +3591,31 @@ func _stall_chip(box: VBoxContainer, id: String, parts: PackedStringArray) -> bo
 					var inside := HFlowContainer.new()
 					inside.add_theme_constant_override("h_separation", 6)
 					inside.add_theme_constant_override("v_separation", 4)
-					inside.custom_minimum_size.x = 300
+					inside.custom_minimum_size.x = card_w if sheet else 300.0
 					box.add_child(inside)
 					for key in inclusions:
 						StoneCard._inclusion_chip(inside, str(key))
 			if pinned:
-				var can: bool = ore >= int(item.price) and DeepDescent.at_stall(run) and not bool(unit.get("downed", false))
-				## The price large in gold (coral when short) and the green Buy beside it: the one
-				## main action of the raised card (board merchant_ware_raised). Short of it, the
-				## desk's card says so where the price stands.
-				var foot := DeepUi.hbox(box, 12)
-				if raised and ore < int(item.price):
-					var short := DeepUi.wrap(foot, _short_words(int(item.price), ore), 13, DeepUi.DANGER, HORIZONTAL_ALIGNMENT_LEFT, card_w * 0.5)
-					short.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-				else:
-					_price_figure(foot, int(item.price), ore >= int(item.price))
-				var button: Button = DeepUi.primary(foot, "ore", "Buy", _buy.bind(str(item.id)), 20) if raised \
-					else DeepUi.go_button(foot, "ore", "Buy for the bag" if DeepUi.phone else "Buy", _buy.bind(str(item.id)))
-				button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				button.disabled = not can
+				var afford: bool = ore >= int(item.price)
+				var can: bool = afford and DeepDescent.at_stall(run) and not bool(unit.get("downed", false))
+				## Buy with its price on it, a key of a normal size (mobile pass M2 and B4, December
+				## 3, 2026: a giant grey BUY FOR THE BAG stood here when the purse was short). Short
+				## of it, the price on the key is coral and one line under it says what is missing.
+				var foot := DeepUi.hbox(box, int(DeepUi.pt(6)) if DeepUi.phone else 10)
+				var button: Button = _buy_key(foot, int(item.price), afford, _buy.bind(str(item.id)))
+				button.disabled = afford and not can
 				## On the phone a stone is not dragged to a socket to be set as it is bought: the
-				## card sets it in the first empty socket that takes it.
+				## card sets it in the first empty socket that takes it, a key beside Buy.
 				var socket: int = _buy_socket(unit, item) if DeepUi.phone else -1
 				if socket >= 0:
-					var set_it := DeepUi.icon_button(box, "gem", "Set it on the rail · socket %d" % (socket + 1), func() -> void:
+					var set_it := DeepUi.quiet_button(foot, "gem", "Set in socket %d" % (socket + 1), func() -> void:
 						_buy(str(item.id))
-						command.emit({"kind": "socket", "stone_id": str(item.stone.get("id", "")), "index": socket}), 13, DeepUi.ACCENT)
+						command.emit({"kind": "socket", "stone_id": str(item.stone.get("id", "")), "index": socket}))
+					set_it.custom_minimum_size.y = DeepUi.pt(36)
+					set_it.tooltip_text = "Buy it and set it on the rail"
 					set_it.disabled = not can
-				if DeepUi.phone:
-					button.custom_minimum_size.y = DeepUi.pt(36)
-				if ore < int(item.price) and not raised:
-					DeepUi.label(box, _short_words(int(item.price), ore), 12, DeepUi.BAD)
+				if not afford:
+					DeepUi.label(box, _missing_words(int(item.price), ore), 12, DeepUi.BAD)
 			elif ore < int(item.price):
 				## Short of it, said before the try as well as on it (November 20, 2026).
 				DeepUi.stat(box, "ore", "%d pyrite  ·  you have %d" % [int(item.price), ore], DeepUi.BAD, 12)
@@ -3749,6 +3944,9 @@ func _fit_head() -> void:
 	if _cross_head == null or not is_instance_valid(_cross_head):
 		return
 	var column: float = _run_dock.column_width() if DeepUi.phone and _run_dock.visible else 0.0
+	## A stall ware's sheet down the right is a column as the bag is (mobile pass M2).
+	if _ware_sheet_open():
+		column = maxf(column, _chip.size.x + DeepUi.safe_right + DeepUi.pt(4))
 	## And the chart, open down the left: the name and its line stand right of it (review card
 	## X18: "Tap a tunnel to take it" was cut off under it).
 	var chart: float = maxf(0.0, _map_margin.offset_right - DeepUi.safe_left) if DeepUi.phone and _chart_open and _map_margin.visible else 0.0
@@ -3852,6 +4050,7 @@ func _show_landing() -> void:
 		lift.set_offered(offered)
 		if lift.has_method("set_shut"):
 			lift.set_shut(shut)
+		_price_the_cage(lift)
 		for key in ["rest", "appraise", "wish", "up", "trade"]:
 			if not lift.parts.has(key):
 				continue
@@ -3937,6 +4136,9 @@ func _show_landing() -> void:
 	elif not crossroads and must_take_respite:
 		_cross_sub.text = ("First, the camp. Each of you takes one action: rest, appraise a stone or use the well. Then the party chooses together: the lift up, or a way down." + (" A trade at the booth is free." if trading else "") if party
 			else "First, one action: rest, appraise a stone or use the well. Then ride the lift up, or choose a way down.")
+		if DeepUi.phone:
+			## The phone's one line (the phone pass, W1); the lift's price is on the cage's tag.
+			_cross_sub.text = "Each of you: rest, appraise or use the well. Then go up or down together." if party else "Rest, appraise or use the well. Then go up or down."
 	elif not crossroads and taken.is_empty() and DeepDescent.respite_waived(run, unit):
 		## Nothing a respite could do (review card M2): whole, with nothing to read. The well no
 		## longer holds the cage shut for someone whole with nothing to read (the owner approved it,
@@ -3947,6 +4149,9 @@ func _show_landing() -> void:
 	elif owed and DeepDescent.respite_waived(run, unit) and not DeepDescent.has_mod(run, "NO_BENCH"):
 		_cross_sub.text = ("Nothing here needs you: you are whole, with nothing to read, so the lift is open. Ride it up, or choose a way down." if not party
 			else "Nothing here needs you: you are whole, with nothing to read. Ride the lift up together, or choose a way down: the party goes where most of it points.") + _well_still_open()
+		if DeepUi.phone and not party:
+			## The phone's one line (W1), as the camp's own.
+			_cross_sub.text = "Nothing here needs you. Go up or down" + (", or use the well." if not _well_still_open().is_empty() else ".")
 	elif owed:
 		_cross_sub.text = "You cannot rest today. Appraise a stone or use the well if you like, then ride the lift up or choose a way down."
 	elif party:
@@ -5926,6 +6131,36 @@ func _fill_chip() -> void:
 	_chip.reset_size()
 	_place_chip()
 
+func _ware_sheet_open() -> bool:
+	## A stall ware's sheet is up down the phone's right side (mobile pass M2).
+	return DeepUi.phone and _chip != null and _chip.visible and _pinned.begins_with("item:") and _chip_pick == _pinned
+
+## Whether the phone's ware sheet has stood over the page's cards since it was last let go.
+var _sheet_covers: bool = false
+
+func _cover_under_sheet() -> void:
+	## The ware's sheet is drawn under the room's pages (it is the room's plate), so the ware
+	## cards and the corner key it stands over step out of sight and out of reach while it is up,
+	## and come back when it goes (mobile pass M2). Asked each frame while there is a sheet.
+	var sheet: Rect2 = _chip.get_global_rect().grow(DeepUi.pt(2)) if _ware_sheet_open() else Rect2()
+	_sheet_covers = sheet.size != Vector2.ZERO
+	var things: Array = []
+	var row: Node = _page_holder.find_child("WareRow", true, false) if _page_holder != null else null
+	if row != null:
+		things.append_array(row.get_children())
+	if _way_out_key != null and is_instance_valid(_way_out_key):
+		things.append(_way_out_key)
+	for thing in things:
+		if not thing is Control or not is_instance_valid(thing):
+			continue
+		var node: Control = thing
+		var under: bool = _sheet_covers and node.size.x > 0.0 and node.get_global_rect().intersects(sheet)
+		if bool(node.get_meta("under_sheet", false)) == under:
+			continue
+		node.set_meta("under_sheet", under)
+		node.modulate.a = 0.0 if under else 1.0
+		node.mouse_filter = Control.MOUSE_FILTER_IGNORE if under else Control.MOUSE_FILTER_STOP
+
 func _chip_plate(tone: Variant) -> void:
 	## The plate over the room (what waits down a way, a ware's reading, a station's choices):
 	## the kit's ink plate, its hard shadow in the tone of what it is about.
@@ -5951,6 +6186,18 @@ func _place_chip() -> void:
 	## spot beside the goods that stood over the next ware's card (verify-b, November 30, 2026).
 	var over: String = "%s|%d|%s|%d|%d" % [_chip_pick, _chip_index, str(_chip.size), int(bag_w), _stage.tag_rects().size()]
 	if over == _chip_over and _chip.position != Vector2.ZERO:
+		return
+	if _ware_sheet_open():
+		## The phone's ware sheet is a panel down the right side, as the bag is (mobile pass M2,
+		## December 3, 2026: hung over its stone it ran into the dock and covered the banner's
+		## line): under the strip, its right edge at the safe edge, its foot above the dock.
+		_chip_over = over
+		var room: Vector2 = (_chip.get_parent() as Control).size
+		var foot: float = room.y - (_run_dock.height() if _run_dock.visible else DeepUi.safe_bottom) - DeepUi.pt(6)
+		var top: float = clampf(foot - _chip.size.y, DeepUi.pt(42), maxf(DeepUi.pt(42), foot))
+		_chip.position = Vector2(room.x - DeepUi.safe_right - _chip.size.x, top).round()
+		_fit_head()
+		_cover_under_sheet()
 		return
 	var mouth: Rect2 = _stage.pick_rect(_chip_pick) if not _chip_pick.is_empty() else _stage.mouth_rect(_chip_index)
 	if mouth.size == Vector2.ZERO:
@@ -6715,8 +6962,9 @@ func _party_asks() -> Array:
 	for other in DeepDescent.living(run):
 		pooled += int(other.get("ore", 0))
 	var crossroads: bool = DeepDescent.at_crossroads(run)
-	if cage and not crossroads:
-		## The fare, in sight before anyone gets to the cage.
+	if cage and not crossroads and not DeepUi.phone:
+		## The fare, in sight before anyone gets to the cage. The phone has it on the cage's tag
+		## instead (`_price_the_cage`; the phone pass, W1).
 		out.append({"kind": "fare", "afford": pooled >= fare, "words": "The lift from here: %d pyrite · %s %d" % [fare, "the party has" if party else "you have", pooled]})
 	if cage and crossroads and party and str(unit.get("choice", "")) != "lift" and not DeepDescent.lift_asked_by(run).is_empty():
 		var riders: Array = DeepDescent.living(run).filter(func(p: Dictionary) -> bool: return str(p.get("choice", "")) == "lift").map(func(p: Dictionary) -> String: return str(p.id))
@@ -6727,6 +6975,23 @@ func _party_asks() -> Array:
 			if DeepDescent.can_trade_with(run, local_id, str(asker)):
 				out.append({"kind": "trade", "id": str(asker), "paired": paired == str(asker)})
 	return out
+
+func _price_the_cage(lift: Node3D) -> void:
+	## The phone's landing (the phone pass, W1): the fare on the cage's own tag, after "Ride the
+	## lift up", red while the purse cannot meet it, in place of a line under the room's name.
+	## The desk keeps its line (`_party_asks`).
+	var spot: Node3D = lift.call("name_spot", "up") if lift != null and lift.has_method("name_spot") else null
+	if spot == null:
+		return
+	var fare: int = DeepDescent.lift_cost(run)
+	if not DeepUi.phone or fare <= 0:
+		spot.set_meta("price", "")
+		return
+	var pooled: int = 0
+	for other in DeepDescent.living(run):
+		pooled += int(other.get("ore", 0))
+	spot.set_meta("price", str(fare))
+	spot.set_meta("price_tone", DeepUi.ACCENT_HI if pooled >= fare else DeepUi.DANGER)
 
 func _conquest_up() -> bool:
 	return _conquest_sheet != null and is_instance_valid(_conquest_sheet) and not _conquest_sheet.is_queued_for_deletion()
@@ -6958,6 +7223,13 @@ func _process(delta: float) -> void:
 		_cross_said = _cross_sub.text
 	## Its ink plate follows its words (a string compared, as the line above; `_fit_line`).
 	_fit_line()
+	## The phone's ware sheet keeps what stands under it out of sight and out of reach.
+	if DeepUi.phone and _sheet_covers:
+		_cover_under_sheet()
+	## The run's end's news stands over its way home, which is laid out a frame or two after the
+	## news was said (mobile pass O1).
+	if _end_shown and _toasts != null and _toasts.get_child_count() > 0:
+		_place_toasts()
 	## The room's tags keep out from under its head (MineStage.tags_clear).
 	if _stage != null and _cross_head != null:
 		var clear: Array = []
@@ -7097,6 +7369,10 @@ func _sync_strip() -> void:
 		var hp: Vector2i = health.call(p)
 		return "%s|%s|%s|%d|%d|%s|%s|%d" % [str(p.get("id", "")), str(p.get("name", "")), str(p.get("character", "")), hp.x, hp.y,
 			str(bool(p.get("downed", false))), str(bool(p.get("connected", true))), int(fighting.get(str(p.get("id", "")), {}).get("streak", 0))])
+	## The phone's fight keeps its title row to Turn and Enrage (F5, tags lane): the room's name
+	## is said here, under the place, while the fight is on.
+	if DeepUi.phone and phase == "chamber" and DeepDescent.in_battle(run):
+		note = BattleScreen.room_title(str(run.get("mine", "")), depth, str(run.get("chamber", {}).get("kind", "fight")), DeepDescent.run_is_boss(run, depth))
 	var key: String = "%s#%d#%s#%d#%d#%s#%s#%s#%s#%d#%d#%s#%s#%s#%s" % [str(mine.get("name", "")), depth, note, every, into, str(guarded), local_id,
 		",".join(party), str(unit.is_empty()), _purse(unit), unit.get("haul", []).size(), str(_strip_hold), str(_chart_open), JSON.stringify(daily_best), str(not fighting.is_empty())]
 	if not unit.is_empty():
@@ -7162,19 +7438,18 @@ func _strip_plate(parent: Node, fill: Color = DeepUi.SLATE, pad_x: float = 16.0,
 	return box
 
 func _run_place(short: bool) -> String:
-	## Where the run stands (review page S5): "Mine II of III · Depth 5 of 22" ("II of III ·
-	## Depth 5/22" short); in the Rift "The Rift · Depth 9".
+	## Where the run stands, beside the route marks (`_route_marks`): "Depth 5 of 22" ("Depth
+	## 5/22" short); in the Rift "Depth 9". The marks say which mine of the run it is (I · II ·
+	## III, ∞), so the words no longer do (the phone pass, W4: "I of III" said it twice).
 	var slot: int = DeepDescent.run_slot(run)
 	var slots: int = DeepDescent.run_mines()
 	var depth: int = int(run.get("depth", 0))
 	var bottom: int = int(DeepDescent.mine_of(run).get("depth", 0))
 	if slot > slots or DeepContent.is_endless(str(run.get("mine", ""))):
-		return ("Rift · Depth %d" if short else "The Rift · Depth %d") % depth
-	var place: String = Inspector.ConquestSheet.slot_numeral(slot)
-	var of: String = Inspector.ConquestSheet.slot_numeral(slots)
+		return "Depth %d" % depth
 	if short:
-		return "%s of %s · Depth %d/%d" % [place, of, depth, bottom]
-	return "Mine %s of %s · Depth %d of %d" % [place, of, depth, bottom]
+		return "Depth %d/%d" % [depth, bottom]
+	return "Depth %d of %d" % [depth, bottom]
 
 func _route_marks(parent: Node) -> HBoxContainer:
 	## The run's places as small leaning tiles: the mines done in gold, the one underfoot in its
@@ -7242,7 +7517,7 @@ func _lay_strip(tight: int, unit: Dictionary, mine: Dictionary, depth: int, note
 	block.name = "MineField"
 	var block_style: DeepUi.PosterBox = block.get_theme_stylebox("panel")
 	block_style.dots = true
-	block_style.content_margin_left = (DeepUi.safe_left + DeepUi.pt(4)) if phone else (18.0 if tight < 2 else 14.0)
+	block_style.content_margin_left = (DeepUi.safe_edge_left + DeepUi.pt(4)) if phone else (18.0 if tight < 2 else 14.0)
 	block_style.content_margin_right = DeepUi.pt(8) if phone else (24.0 if tight < 2 else 16.0)
 	var place := DeepUi.hbox(block, int(DeepUi.pt(5)) if phone else (10 if tight == 0 else 8))
 	place.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -7640,9 +7915,11 @@ const SPOILS_WORK_WORDS: Dictionary = {"temper": ["Temper the low face", "rise"]
 func _show_spoils() -> void:
 	## The spoils board (QF-Spoils): the banner for the moment with what the fight paid in its
 	## ink box, three headed cards each in the color of what it is with the reward large, and
-	## the way out small in the corner. A press chooses a card (TAKEN, the others drained, its
-	## foot "Put it back"); the corner's Skip becomes the green Onward, which takes it. Nothing
-	## is sent until then, so a choice can be changed.
+	## the way out small in the corner. A press chooses a card (its outline and TAKEN stamp, the
+	## others drained) and its foot becomes the commit, "Take it ✓" with a small ↺ that puts it
+	## back; the corner keeps Skip (mobile pass R1/R2, December 3, 2026: Skip turned into a
+	## wider Onward far from the card, and the row moved). Nothing is sent until Take it, so a
+	## choice can be changed.
 	var offer: Dictionary = DeepDescent.spoils_of(run, local_id)
 	var elite: bool = bool(offer.get("elite", false))
 	var paid: int = int(offer.get("paid", 0))
@@ -7690,59 +7967,43 @@ func _spoils_choose(index: int) -> void:
 	_spoils_pick = -1 if _spoils_pick == index else index
 	DeepAudio.play("ui_confirm" if _spoils_pick >= 0 else "ui_back", {"volume": 0.7})
 	_spoils_states()
-	_hush_line()
-	var offer: Dictionary = DeepDescent.spoils_of(run, local_id)
-	_spoils_way(int(offer.get("paid", 0)))
 
 func _spoils_states() -> void:
-	## Each card as the choice leaves it: at rest with "Take it"; the one chosen TAKEN with "Put
-	## it back"; the others drained with "Take this instead".
+	## Each card as the choice leaves it, its foot strip standing all the while (mobile pass R1):
+	## at rest empty; the one chosen TAKEN, its foot "Take it ✓" (Enter presses it) and a ↺ that
+	## puts it back; the others drained, a press choosing them instead.
 	var row: Node = _page_holder.find_child("SpoilsRow", true, false)
 	if row == null:
 		return
+	_main_button = null
 	for child in row.get_children():
 		if not child is DeepUi.HeadedCard:
 			continue
 		var card: DeepUi.HeadedCard = child
 		var index: int = int(card.get_meta("spoils_index", -1))
-		## The phone's cards keep to their head and body (the room is short): only the one
-		## chosen says what a second press does.
-		var phone: bool = DeepUi.phone
+		card.set_foot("", "")
 		if _spoils_pick < 0:
 			card.set_state("rest")
-			card.set_foot("" if phone else "Take it", "check")
+			card.set_foot_actions(Callable())
 		elif index == _spoils_pick:
 			card.set_state("taken")
-			card.set_foot("Put it back", "reroll")
+			var take: Button = card.set_foot_actions(_spoils_take, _spoils_choose.bind(index), "Take it")
+			take.tooltip_text = "Take this card and go on."
+			_main(take)
 		else:
 			card.set_state("passed")
-			card.set_foot("" if phone else "Take this instead", "check")
+			card.set_foot_actions(Callable())
 
 func _spoils_way(paid: int) -> void:
-	## The corner: Skip while nothing is chosen, the green Onward once a card is (Enter presses
-	## it). Both stand in the way-out key's corner, small and to one side (the board's).
-	if _spoils_pick < 0:
-		var skip := _way_out("Skip", func() -> void:
-			DeepAudio.play("ui_back", {"volume": 0.6})
-			command.emit({"kind": "spoils", "pick": -1}), false,
-			("Take none of the cards. The %d pyrite the fight paid is yours either way." % paid) if paid > 0 else "Take none of the cards.")
-		_main_button = null
-		return
-	_drop_way_out()
-	var go := DeepUi.go_button(_page_holder, "next", "Onward", _spoils_take)
-	go.name = "WayOut"
-	go.set_meta("way_out", "Onward")
-	go.tooltip_text = "Take the chosen card and go on."
-	_way_out_key = go
-	_main(go)
-	go.minimum_size_changed.connect(_place_way_out, CONNECT_DEFERRED)
-	_place_way_out()
-	if is_inside_tree() and not get_tree().process_frame.is_connected(_place_way_out):
-		get_tree().process_frame.connect(_place_way_out, CONNECT_ONE_SHOT)
-	DeepUi.pop_in(go, 0.0, 0.85, 0.24)
+	## The corner: Skip, the whole time (mobile pass R2: a card is taken from its own foot, so
+	## nothing in the corner changes when one is chosen).
+	_way_out("Skip", func() -> void:
+		DeepAudio.play("ui_back", {"volume": 0.6})
+		command.emit({"kind": "spoils", "pick": -1}), false,
+		("Take none of the cards. The %d pyrite the fight paid is yours either way." % paid) if paid > 0 else "Take none of the cards.")
 
 func _spoils_take() -> void:
-	## Onward: the chosen card is taken.
+	## The chosen card's Take it: that card is taken.
 	if _spoils_pick < 0:
 		return
 	var pick: int = _spoils_pick
@@ -7810,12 +8071,9 @@ func _place_spoils_page() -> void:
 		return
 	var phone: bool = DeepUi.phone
 	var head_foot: float = _cross_head.get_global_rect().end.y - holder.get_global_rect().position.y
+	## Every card's foot strip stands from the first frame (`keep_foot_room`), so a choice never
+	## makes the row taller (mobile pass R1).
 	var tall: float = content.get_combined_minimum_size().y
-	## The phone's cards have no foot until one is chosen, which then says "Put it back": the
-	## row is placed as tall as it will be then, so a tap never moves it from under the finger
-	## (verify-b, November 30, 2026: it jumped 45 px up the screen on the first tap).
-	if phone and _spoils_pick < 0:
-		tall += _spoils_foot_room(content)
 	## The phone's row may come down to the dock's edge (the desk keeps PAGE_FOOT): the phone
 	## room is short, and the key's corner steps aside for the row as it does on the desk.
 	var floor_at: float = holder.size.y - (DeepUi.pt(2) if phone else _page_foot())
@@ -7823,14 +8081,10 @@ func _place_spoils_page() -> void:
 	## (`RunDock.left_rise`): the cards keep above them, the first of three stands over them.
 	if _run_dock.visible and not phone:
 		floor_at -= _run_dock.left_rise()
-	## Room over the cards for a chosen one's lift and its TAKEN stamp, which stands over the
-	## card's top by the kit's TAKEN_LIFT and half its own height (verify-b, November 30, 2026: at
-	## the smallest window the stamp covered the line under the banner). The phone has no such
-	## room: there the line steps out while a card is chosen (`_hush_room_words`), and the stamp
-	## stands where it was.
-	var stamp_room: float = DeepUi.TAKEN_LIFT + 26.0
-	var least: float = DeepUi.pt(13) if phone else maxf(SPOILS_GAP.x, stamp_room)
-	var most: float = DeepUi.pt(14) if phone else maxf(SPOILS_GAP.y, stamp_room)
+	## A chosen card no longer lifts and its TAKEN stamp stands inside it (mobile pass R1), so the
+	## row keeps no room over it for them.
+	var least: float = DeepUi.pt(13) if phone else SPOILS_GAP.x
+	var most: float = DeepUi.pt(14) if phone else SPOILS_GAP.y
 	var gap: float = clampf((floor_at - head_foot - tall) * 0.5, least, most)
 	var top: float = minf(head_foot + gap, floor_at - tall)
 	top = roundf(maxf(0.0, top))
@@ -7838,36 +8092,15 @@ func _place_spoils_page() -> void:
 		content.offset_top = top
 		content.offset_bottom = top
 
-func _spoils_foot_room(content: Control) -> float:
-	## How much a phone card grows when it is chosen and its foot ("Put it back") comes up.
-	var row: Node = content.find_child("SpoilsRow", true, false)
-	if row == null:
-		return 0.0
-	for child in row.get_children():
-		if child is DeepUi.HeadedCard:
-			var foot: Variant = (child as Control).get("_foot")
-			if foot is Control and not (foot as Control).visible:
-				return maxf((foot as Control).get_combined_minimum_size().y, DeepUi.pt(22))
-			return 0.0
-	return 0.0
-
 func _hush_line() -> void:
-	## The room's line and its ink plate step out under an open ask, and on the phone's spoils
-	## while a card is chosen (`_spoils_line_hushed`). Asked again after every state, so a page
-	## drawn over the spoils never keeps the line hushed.
-	var hushed: bool = (_ask != null and _ask.is_open()) or _spoils_line_hushed()
+	## The room's line and its ink plate step out under an open ask. Asked again after every
+	## state, so a page drawn over it never keeps the line hushed. (The phone's spoils kept the
+	## line while a card was chosen from mobile pass R1 on: the stamp is inside the card now.)
+	var hushed: bool = _ask != null and _ask.is_open()
 	if _cross_sub != null:
 		_cross_sub.modulate.a = 0.0 if hushed else 1.0
 	if _cross_sub_plate != null:
 		_cross_sub_plate.self_modulate.a = 0.0 if hushed else 1.0
-
-func _spoils_line_hushed() -> bool:
-	## On the phone, a chosen card's TAKEN stamp stands where the line under the banner was: the
-	## line's instruction is done ("Take one card as well, or skip") and the pay stays on the banner.
-	if not DeepUi.phone or _spoils_pick < 0 or _page_holder == null:
-		return false
-	var page: Node = _page_holder.get_node_or_null("SpoilsPage")
-	return page != null and not page.is_queued_for_deletion()
 
 func _seat_award_on_pay() -> void:
 	## The fight's pay, held up large over the room while the cards come in (`_award_plate`),
@@ -7885,6 +8118,12 @@ func _seat_award_on_pay() -> void:
 	## The cards placed first, so the plate knows where they stand.
 	_place_spoils_page()
 	var local: Transform2D = get_global_transform().affine_inverse()
+	if DeepUi.phone:
+		## The phone's has no room between the line and the cards: it stays over the line, where
+		## it started (`AWARD_Y_PHONE`, mobile pass R3), set level with it without a slide.
+		var line: Rect2 = _cross_sub_plate.get_global_rect()
+		_award.position.y = roundf((local * line.get_center()).y - _award.size.y * 0.5)
+		return
 	## Right under the banner's line, between it and the cards.
 	var to: Vector2 = Vector2(_award.position.x, (local * _cross_sub_plate.get_global_rect().end).y + 8.0)
 	## Clear of the line over it and of the cards under it, where there is room for both (the
@@ -7929,7 +8168,9 @@ func _spoils_card(row: HBoxContainer, card: Dictionary, index: int, offer: Dicti
 	box.name = "Spoils%d" % index
 	box.set_meta("spoils_index", index)
 	box.set_stamp("Taken")
-	box.set_foot("" if phone else "Take it", "check")
+	## An empty foot strip at rest, which a choice fills with Take it (mobile pass R1).
+	box.set_foot("", "")
+	box.keep_foot_room()
 	_numbered_card(box, choose)
 	## The phone's head is its name alone: the head's color says what kind of thing it is.
 	box.kicker_label.visible = not phone
@@ -8040,8 +8281,10 @@ func _spoils_stone(box: Control, show: HBoxContainer, body: VBoxContainer, stone
 	if not phone:
 		DeepUi.effect_text(body, str(described.get("words", "")), 15, DeepUi.MUTED, false, words_width)
 	DeepUi.effect_text(body, DeepStone.text(stone), 12 if phone else 16, DeepUi.PAPER, true, words_width)
-	if elite:
-		DeepUi.label(body, "A color on your rail · a grade better", 11 if phone else 13, DeepUi.MUTED)
+	## The phone's card keeps to the room under the banner's line, which it keeps clear of (mobile
+	## pass R1): it leaves the elite's note off (the banner says whose spoils they are).
+	if elite and not phone:
+		DeepUi.label(body, "A color on your rail · a grade better", 13, DeepUi.MUTED)
 	var tone: Color = DeepUi.color(DeepStone.color(stone))
 	Tips.attach(box, func() -> Control:
 		var plate: Control = Plates.gem(stone, {}, [], {}, [], {})
@@ -12340,6 +12583,19 @@ func _page_over(content: VBoxContainer) -> void:
 	var pane := DeepUi.vbox(content, int(DeepUi.pt(6)) if phone else 0)
 	pane.name = "OverPane"
 	pane.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	## The phone's way home has a row of its own at the foot, under a line kept for the run's
+	## news ("New in the bestiary: ...", `_place_toasts`), the cards ending above both (mobile
+	## pass O1, December 3, 2026: it stood on the Crown Jewel's card with the news under it).
+	_over_foot = null
+	if phone:
+		var news := Control.new()
+		news.name = "OverNews"
+		news.custom_minimum_size.y = DeepUi.pt(OVER_NEWS_PT)
+		news.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		content.add_child(news)
+		_over_foot = DeepUi.hbox(content, int(DeepUi.pt(6)))
+		_over_foot.name = "OverFoot"
+		_over_foot.alignment = BoxContainer.ALIGNMENT_CENTER
 	match _over_tab:
 		"party":
 			_page_over_party(pane, animate)
@@ -12347,6 +12603,11 @@ func _page_over(content: VBoxContainer) -> void:
 			_page_over_way(pane, animate)
 		_:
 			_page_over_run(pane, animate)
+
+## The phone's run end: its way home in a row of its own (`_go_home`), and the height kept over it
+## for a line of news.
+var _over_foot: HBoxContainer = null
+const OVER_NEWS_PT: float = 26.0
 
 func _over_root() -> VBoxContainer:
 	## The desk's run end takes the whole screen (the strip stands down for it, `_sync_strip`):
@@ -12808,7 +13069,9 @@ func _page_over_run(pane: VBoxContainer, animate: bool) -> void:
 	var tiles: Container = null
 	if phone:
 		var grid := GridContainer.new()
-		grid.columns = 3
+		## Six across, as on the desk: two rows of three left the Crown Jewel's card cut at the
+		## foot over the way home (mobile pass O1, December 3, 2026).
+		grid.columns = 6
 		grid.add_theme_constant_override("h_separation", int(DeepUi.pt(5)))
 		grid.add_theme_constant_override("v_separation", int(DeepUi.pt(5)))
 		pane.add_child(grid)
@@ -13272,7 +13535,9 @@ func _go_home(parent: Node) -> void:
 	if count > 0 and not daily:
 		words = ("Open the haul · %d" % count) if DeepUi.phone else ("Open the haul · %s" % DeepUi.plural(count, "stone"))
 		glyph = "bag"
-	var go := _main(DeepUi.go_button(parent, glyph, words, func() -> void: home_requested.emit(), not DeepUi.phone))
+	## The phone's stands in its own row at the page's foot (`_page_over`, mobile pass O1).
+	var holder: Node = _over_foot if DeepUi.phone and _over_foot != null and is_instance_valid(_over_foot) else parent
+	var go := _main(DeepUi.go_button(holder, glyph, words, func() -> void: home_requested.emit(), not DeepUi.phone))
 	go.name = "OpenHaul"
 	go.size_flags_vertical = Control.SIZE_SHRINK_END
 	go.tooltip_text = "Home to the workshop%s (Enter)" % (", the haul laid out on the table" if count > 0 and not daily else "")

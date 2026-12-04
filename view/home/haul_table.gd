@@ -865,7 +865,8 @@ func _pane_fates(stone: Dictionary) -> void:
 			button = DeepUi.icon_button(grid, str(look[0]), words, set_fate.bind(str(stone.id), fate), 12 if phone else 14, tone)
 		button.name = "Fate_" + fate
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.custom_minimum_size = Vector2(0, DeepUi.pt(44) if phone else 48.0)
+		button.custom_minimum_size = Vector2(0, DeepUi.pt(DeepUi.PHONE_SECONDARY_TALL) if phone else 48.0)
+		DeepUi.finger_reach(button)
 		var price: int = _price(stone, fate)
 		if price > 0:
 			DeepUi.priced(button, "+%d" % price)
@@ -912,7 +913,7 @@ func _fill_bar() -> void:
 				go = DeepUi.primary(_bar, "hammer" if not plan.crack.is_empty() else "scales", words, crack_all, 14 if phone else 18)
 				if int(plan.fee) > 0:
 					DeepUi.priced(go, str(int(plan.fee)))
-				go.custom_minimum_size = Vector2(DeepUi.pt(120), DeepUi.pt(44)) if phone else Vector2(250, 48)
+				go.custom_minimum_size = Vector2(DeepUi.pt(120), DeepUi.pt(DeepUi.PHONE_PRIMARY_TALL)) if phone else Vector2(250, 48)
 			go.name = "CrackAll"
 			if not phone:
 				go.tooltip_text = "Reads every stone at once, the fees paid together (Space)"
@@ -950,7 +951,7 @@ func _fill_bar() -> void:
 				settling = DeepUi.primary(_bar, "check", "Settle" if phone else "Settle the haul", settle, 14 if phone else 18)
 				if gold_in > 0:
 					DeepUi.priced(settling, "+%d" % gold_in)
-				settling.custom_minimum_size = Vector2(DeepUi.pt(110), DeepUi.pt(44)) if phone else Vector2(250, 48)
+				settling.custom_minimum_size = Vector2(DeepUi.pt(110), DeepUi.pt(DeepUi.PHONE_PRIMARY_TALL)) if phone else Vector2(250, 48)
 			settling.name = "Settle"
 			if not phone:
 				settling.tooltip_text = "Every stone goes as its card says (Enter)"
@@ -1684,12 +1685,13 @@ func _report_foot(kept: Array, best: Dictionary) -> void:
 			if on and star.is_inside_tree():
 				DeepUi.burst(star, star.size * 0.5, DeepUi.ACCENT_HI, 24, 160.0, 0.6, 5.0))
 		star.name = "StarBest"
-		star.custom_minimum_size = Vector2(DeepUi.pt(80), DeepUi.pt(44)) if phone else Vector2(0, 50)
+		star.custom_minimum_size = Vector2(DeepUi.pt(80), DeepUi.pt(DeepUi.PHONE_SECONDARY_TALL)) if phone else Vector2(0, 50)
+		DeepUi.finger_reach(star)
 		if not phone:
 			star.tooltip_text = "Starred stones lead your showcase, which the party sees"
 	var go := DeepUi.primary(row, "anvil" if holding else "chest", ("Into the workshop" if holding else "Back to the vault"), finish, 13 if phone else 19)
 	go.name = "IntoWorkshop"
-	go.custom_minimum_size = Vector2(DeepUi.pt(150), DeepUi.pt(44)) if phone else Vector2(300, 54)
+	go.custom_minimum_size = Vector2(DeepUi.pt(150), DeepUi.pt(DeepUi.PHONE_PRIMARY_TALL)) if phone else Vector2(300, 54)
 	if not _instant:
 		DeepUi.breathe(go, 0.85, 1.8)
 

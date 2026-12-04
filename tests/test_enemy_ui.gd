@@ -37,6 +37,7 @@ func _run() -> void:
 	await _screen()
 	await _events()
 	await _forecast_marks()
+	await _phone()
 	viewport.free()
 	Engine.time_scale = 1.0
 	print("Enemy UI: %d assertions, %d failures" % [checks, failures.size()])
@@ -266,6 +267,91 @@ func _ledger() -> void:
 	var choir: Dictionary = DeepCreatures.make("THE_DROWNED_CHOIR", "choir", 1, 1)
 	check(Look.groups(choir).size() == 1 and int(Look.groups(choir)[0].count) == 3 and Look.dice_words(choir) == "d6 ×3 · 18 faces", "dice written alike are listed once, with how many: %s" % Look.dice_words(choir))
 	panel.free()
+
+# --- the phone (the phone pass, December 3, 2026; build/mobile_pass F1-F3, L1-L4) ---------------
+
+func _phone() -> void:
+	## The phone's ledger and tags, built with the phone form switched on for this part alone.
+	DeepUi.phone = true
+	var panel: Control = Ledger.new()
+	viewport.add_child(panel)
+	## Every creature in one list: a row a move, every die at once, no pages and no die tabs; in
+	## two columns where one would stand taller than the room over a phone's dock.
+	var room: float = DeepUi.pt(230)
+	for key in DeepContent.section("creatures"):
+		var foe: Dictionary = DeepCreatures.make(str(key), "phone_" + str(key), 20, 4)
+		DeepCreatures.prepare(foe)
+		panel.max_height = room
+		panel.show_foe(foe, {}, "target", "")
+		await process_frame
+		await process_frame
+		var face_rows: int = 0
+		for group in Look.groups(foe):
+			face_rows += group.moves.size()
+		var expected: int = face_rows + Look.matches(foe).size() + Look.extras(foe).size()
+		var rows: Array = panel.find_children("*", "PanelContainer", true, false).filter(func(n: Node) -> bool: return n.has_meta("phone_row"))
+		check(rows.size() == expected and not panel.paged, "%s's phone ledger lists every move of every die at once (%d rows, got %d)" % [str(key), expected, rows.size()])
+		check(panel.find_children("*", "Button", true, false).all(func(b: Button) -> bool: return b.name == "Fold"), "%s's phone ledger has no page or die keys, only its fold tab" % str(key))
+		check(rows.all(func(r: Control) -> bool: return r.size.y <= DeepUi.pt(20)), "%s's moves stand one line each (about 18 points)" % str(key))
+		var headers: int = panel.find_children("*", "Label", true, false).filter(func(n: Node) -> bool: return n.has_meta("die_header")).size()
+		check(headers == (Look.groups(foe).size() if Look.groups(foe).size() > 1 else 0), "%s's dice are thin headers in the list (%d)" % [str(key), headers])
+		check(panel.size.y <= room + DeepUi.pt(4), "%s's phone ledger stands inside the room (%.0f of %.0f)" % [str(key), panel.size.y, room])
+		check(panel.size.x <= DeepUi.pt(Ledger.PHONE_WIDE) + 1.0 and (panel.two_columns or panel.size.x <= DeepUi.pt(Ledger.PHONE_NAMED) + 1.0), "%s's phone ledger is one column, or two at %d points (%s)" % [str(key), int(Ledger.PHONE_WIDE), str(panel.size / DeepUi.PT)])
+	## The slimmer head: no "Your target" line; the name and the health on one line; the die a chip.
+	var f: Dictionary = fight(["PIT_MOLE"])
+	var mole: Dictionary = f.state.enemies[0]
+	panel.max_height = room
+	panel.show_foe(mole, f.state, "target", "")
+	await process_frame
+	await process_frame
+	check(not panel._who.is_visible_in_tree() and str(panel._ph_hp.text) == "%d / %d" % [int(mole.hp), int(mole.max_hp)] and str(panel._die_chip_label.text) == Ledger.die_chip_words(mole) and str(panel._die_chip_label.text).begins_with("d"), "the phone's ledger head is its name, health and die chip on one line: %s, %s" % [str(panel._ph_hp.text), str(panel._die_chip_label.text)])
+	check(is_equal_approx(panel._head.size.y, DeepUi.pt(28)), "the head is 28 points tall (%.0f)" % panel._head.size.y)
+	## A move says its number after its name, or a short tag for what is not a number.
+	var undertow: Dictionary = DeepCreatures.make("THE_UNDERTOW", "phone_undertow", 20, 4)
+	var drag: Dictionary = Look.move_of(undertow, "Drag Under")
+	check(not drag.is_empty() and Ledger.tag_parts(undertow, drag).words.has("Stun"), "Drag Under's tag says Stun: %s" % str(Ledger.tag_parts(undertow, drag)))
+	var pound: Dictionary = Look.move_of(mole, str(Look.distinct(mole)[0].move))
+	check(not str(Ledger.tag_parts(mole, pound).number).is_empty(), "a blow's row says its number: %s" % str(Ledger.tag_parts(mole, pound)))
+	## The fold tab (L4): the ledger folds to a 28 point spine, its name and bar, and opens again.
+	panel.set_folded(true)
+	await process_frame
+	await process_frame
+	check(panel.folded and not panel._body.visible and panel._spine.visible and not panel._ph_hp.visible and panel.size.y <= DeepUi.pt(29), "folded, the ledger is a 28 point spine with its name and bar (%.0f)" % panel.size.y)
+	panel.set_folded(false)
+	await process_frame
+	check(not panel.folded and panel._body.visible and panel.size.y > DeepUi.pt(40), "opened, the list is back")
+	panel.free()
+	## The slim tag (F2): name, health, bar and a block pill, no move chips; the target is a lit
+	## edge, and while the ledger reads it, its bar alone (F3).
+	var tag: Control = Tag.new()
+	viewport.add_child(tag)
+	mole.block = 5
+	tag.update(mole, f.state, false, 0)
+	await process_frame
+	await process_frame
+	check(tag.pill_count() == 0 and tag._block.visible and tag._block.get_parent() == tag._head, "the phone's tag has no move chips; its block is a pill on its line")
+	check(tag.size.y <= DeepUi.pt(30), "the phone's tag is about 24 points tall (%.0f)" % (tag.size.y / DeepUi.PT))
+	tag.update(mole, f.state, true, 0)
+	check(not tag._flag.visible and tag._plate.ring.a > 0.5, "the phone's target wears a lit edge, not the coral head")
+	tag.set_bar_only(true)
+	await process_frame
+	check(tag.is_bar_only() and not tag._head.visible and tag.size.y <= DeepUi.pt(12), "while the ledger reads the target its tag is its bar alone (%.0f)" % (tag.size.y / DeepUi.PT))
+	check(tag._has_point(Vector2(tag.size.x * 0.5, -DeepUi.pt(6))), "the bar still takes a finger's least")
+	tag.free()
+	## A Warden's is the boss bar (F1): no pointer, no tag over its head.
+	var boss: Control = Tag.new()
+	viewport.add_child(boss)
+	var hall: Dictionary = fight(["THE_HOLLOW_CROWN"])
+	var crown: Dictionary = hall.state.enemies[0]
+	crown.warden = true
+	boss.set_boss_width(DeepUi.pt(700))
+	boss.update(crown, hall.state, true, 0)
+	await process_frame
+	check(boss.boss_bar and not boss._plate.pointer_on and boss.size.x >= DeepUi.pt(700) - 1.0, "a Warden on the phone is a boss bar as wide as it is given, worn by no creature")
+	boss.set_bar_only(true)
+	check(not boss.is_bar_only(), "the boss bar never shrinks to its bar")
+	boss.free()
+	DeepUi.phone = false
 
 # --- the tags ------------------------------------------------------------------------------------
 

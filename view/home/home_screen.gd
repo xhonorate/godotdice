@@ -273,13 +273,13 @@ func _ready_phone() -> void:
 	style.bg_color = DeepUi.INK
 	style.border_color = DeepUi.PAPER
 	style.border_width_right = int(DeepUi.pt(2.5))
-	style.content_margin_left = DeepUi.safe_left + DeepUi.pt(4)
+	style.content_margin_left = rail_inset() + DeepUi.pt(4)
 	style.content_margin_right = DeepUi.pt(4)
 	style.content_margin_top = DeepUi.pt(5)
 	style.content_margin_bottom = DeepUi.safe_bottom + DeepUi.pt(4)
 	_head_style = style
 	rail.add_theme_stylebox_override("panel", style)
-	rail.custom_minimum_size.x = DeepUi.safe_left + DeepUi.pt(72)
+	rail.custom_minimum_size.x = rail_inset() + DeepUi.pt(72)
 	rail.mouse_filter = Control.MOUSE_FILTER_STOP
 	row.add_child(rail)
 	_rail_box = DeepUi.vbox(rail, int(DeepUi.pt(2)))
@@ -298,6 +298,12 @@ func _ready_phone() -> void:
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay.z_index = 30
 	add_child(_overlay)
+
+static func rail_inset() -> float:
+	## The rail's clear at the left edge (review E3, December 3, 2026): the edge's 18 points, as
+	## the strip and the dock keep; the island's full inset only when the island is on the left,
+	## where the rail's places run down past it (`DeepUi.inset_at`).
+	return DeepUi.inset_at(0.0, INF, true)
 
 func _watch_swipes() -> void:
 	## On the phone, a sideways flick over a page turns its tabs (view/ui/swipe.gd): Expedition
@@ -551,7 +557,7 @@ func areas(tone: Variant = null, opts: Dictionary = {}) -> Dictionary:
 	var field: Rect2
 	if DeepUi.phone:
 		## Beside the rail, full height; the work area to the right safe edge.
-		var rail_w: float = DeepUi.safe_left + DeepUi.pt(72)
+		var rail_w: float = rail_inset() + DeepUi.pt(72)
 		var panel_w: float = DeepUi.pt(float(opts.get("panel_pt", 280.0)))
 		var gap: float = DeepUi.pt(8) if panel_w > 0.0 else 0.0
 		## With offsets too: anchors alone keep the 0x0 rect it was made with, and a panel with no
@@ -642,7 +648,7 @@ func home_area(tone: Variant = null) -> Control:
 	_home_field = true
 	if DeepUi.phone:
 		## The phone keeps its page in `content`, standing on the field right of the rail.
-		var rail_w: float = DeepUi.safe_left + DeepUi.pt(72)
+		var rail_w: float = rail_inset() + DeepUi.pt(72)
 		_lay_field(Rect2(rail_w, 0, size.x - rail_w, size.y), Rect2(Vector2.ZERO, Vector2(size.x - rail_w, size.y)), tone_color(tone))
 		return _body
 	if is_instance_valid(_content_holder):

@@ -649,14 +649,14 @@ static func _actions(home: Control, parent: VBoxContainer, daily: bool) -> void:
 		if not home.is_host:
 			var ready := DeepUi.primary(row, "check", "Unready" if bool(me.get("ready", false)) else "I'm ready", func() -> void: home.member_changed.emit({"ready": not bool(me.get("ready", false))}), 15, DeepUi.GOOD)
 			ready.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			ready.custom_minimum_size.y = DeepUi.pt(44)
+			ready.custom_minimum_size.y = DeepUi.pt(DeepUi.PHONE_PRIMARY_TALL)
 			ready.disabled = home.status != "joined"
 			return
 		var words: String = "Dig today's seam" if state == "fresh" else ("Dig it again" if state == "played" else "Dig today's seam (unpaid)")
 		var go := DeepUi.primary(row, "calendar", words, func() -> void: home.depart_requested.emit(0), 16)
 		go.name = "Descend"
 		go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		go.custom_minimum_size.y = DeepUi.pt(48)
+		go.custom_minimum_size.y = DeepUi.pt(DeepUi.PHONE_PRIMARY_TALL)
 		DeepUi.voice(go, "depart")
 		go.disabled = not home.can_start or bool(lobby.get("started", false))
 		return
@@ -675,14 +675,14 @@ static func _actions(home: Control, parent: VBoxContainer, daily: bool) -> void:
 		DeepUi.stat(parent, "hourglass", "Waiting for everyone to be ready.", DeepUi.MUTED, 11)
 	parent.move_child(row, parent.get_child_count() - 1)
 	var cover := DescendPage._insurance_toggle(home, row, insured)
-	cover.custom_minimum_size.y = DeepUi.pt(48)
+	cover.custom_minimum_size.y = DeepUi.pt(DeepUi.PHONE_PRIMARY_TALL)
 	if not home.is_host:
 		var ready := DeepUi.primary(row, "check", "Unready" if bool(me.get("ready", false)) else "Ready as %s" % who,
 			func() -> void: home.member_changed.emit({"ready": not bool(me.get("ready", false))}), 15, DeepUi.GOOD)
 		if cost > 0 and not bool(me.get("ready", false)):
 			DeepUi.priced(ready, str(cost))
 		ready.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		ready.custom_minimum_size.y = DeepUi.pt(48)
+		ready.custom_minimum_size.y = DeepUi.pt(DeepUi.PHONE_PRIMARY_TALL)
 		ready.disabled = home.status != "joined"
 		if purse < cost:
 			_warn(parent, "coin", "You can't pay the %d gold fare. The host needs to pick a mine you can afford." % cost)
@@ -694,7 +694,7 @@ static func _actions(home: Control, parent: VBoxContainer, daily: bool) -> void:
 	go.name = "Descend"
 	DeepUi.voice(go, "depart")
 	go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	go.custom_minimum_size.y = DeepUi.pt(48)
+	go.custom_minimum_size.y = DeepUi.pt(DeepUi.PHONE_PRIMARY_TALL)
 	## A long name and a Hazard tier are cut short rather than pushing the page wider.
 	go.clip_text = true
 	go.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS

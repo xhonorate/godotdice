@@ -76,7 +76,7 @@ static func _head(home: Control, content: VBoxContainer, title: String, back: bo
 		## The way back to the counter is the key a way back is everywhere (DeepUi.way_out,
 		## November 9, 2026), the Market's own mark on it.
 		## The same step back as Escape: a reveal still playing lands first, then the counter.
-		var way := DeepUi.way_out("Market", func() -> void: home._step_back(), true, "Back to the counter (Esc)", "geode")
+		var way := DeepUi.way_out("Market", func() -> void: home._step_back(), true, "Back to the counter (Esc)", "geode", false, false)
 		way.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		head.add_child(way)
 	## The page's name as a leaning name over its title strip, the Poster way.
@@ -499,8 +499,10 @@ static func go_price(b: Button, price: int, afford: bool) -> void:
 		return
 	var tone: Color = DeepUi.INK if afford else DeepUi.CORAL_SHADOW
 	DeepUi.gap(words, DeepUi.gap_px(6))
-	DeepUi.icon(words, "coin", DeepUi.glyph_px(28, 0), tone).mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sum := DeepUi.label(words, str(price), 30, tone)
+	## On the phone at the Primary tier's words (review B1), not the desk's 30.
+	var asked: int = DeepUi.PHONE_PRIMARY_TEXT if DeepUi.phone else 30
+	DeepUi.icon(words, "coin", DeepUi.glyph_px(asked - 2, 0), tone).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sum := DeepUi.label(words, str(price), asked, tone)
 	sum.name = "Price"
 	sum.add_theme_font_override("font", DeepUi.bold_font())
 	if not DeepUi.headless():
@@ -1191,7 +1193,7 @@ static func _rework_page(home: Control, content: VBoxContainer, kind: String) ->
 		top.name = "ReworkTop"
 		top.position = Vector2(0, 22)
 		top.size = Vector2(380, 48)
-		var way := DeepUi.way_out("Market", func() -> void: home._step_back(), true, "Back to the counter (Esc)", "geode")
+		var way := DeepUi.way_out("Market", func() -> void: home._step_back(), true, "Back to the counter (Esc)", "geode", false, false)
 		way.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		top.add_child(way)
 		var side_column := DeepUi.vbox(areas.panel, 12)
@@ -1850,7 +1852,7 @@ static func _contract_desk(home: Control) -> void:
 	top.name = "ContractTop"
 	top.position = Vector2(0, 22)
 	top.size = Vector2(380, 48)
-	var way := DeepUi.way_out("Market", func() -> void: home._step_back(), true, "Back to the counter (Esc)", "geode")
+	var way := DeepUi.way_out("Market", func() -> void: home._step_back(), true, "Back to the counter (Esc)", "geode", false, false)
 	way.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(way)
 	var signed_count := DeepUi.stat(top, "contract", "%s signed" % DeepUi.plural(int(home.profile.get("records", {}).get("contracts", 0)), "contract"), DeepUi.MUTED, 13)

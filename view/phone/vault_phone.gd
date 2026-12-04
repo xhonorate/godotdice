@@ -257,8 +257,10 @@ static func _card(home: Control, holder: Control) -> void:
 	var face := DeepUi.poster_box(DeepUi.INK, Color(0, 0, 0, 0), 0.0, 5.0, 0.0)
 	for state in ["normal", "hover", "pressed", "hover_pressed"]:
 		star.add_theme_stylebox_override(state, face)
-	star.custom_minimum_size = Vector2(DeepUi.pt(44), DeepUi.pt(44))
-	star.add_theme_constant_override("icon_max_width", int(DeepUi.pt(22)))
+	## The Icon tier (review B1): 28 points drawn, reaching to 44.
+	star.custom_minimum_size = Vector2(DeepUi.pt(DeepUi.PHONE_ICON), DeepUi.pt(DeepUi.PHONE_ICON))
+	star.add_theme_constant_override("icon_max_width", int(DeepUi.pt(18)))
+	DeepUi.finger_reach(star)
 	home.enter(card, 0.05)
 
 static func _numbers(home: Control, parent: Node, stone: Dictionary) -> void:

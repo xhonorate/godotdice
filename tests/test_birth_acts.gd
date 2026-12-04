@@ -56,9 +56,7 @@ func _run() -> void:
 	_files()
 	await _layout("desk")
 	DeepUi.phone = true
-	DeepUi.safe_left = DeepUi.PHONE_SAFE_SIDE
-	DeepUi.safe_right = DeepUi.PHONE_SAFE_SIDE
-	DeepUi.safe_bottom = DeepUi.PHONE_SAFE_FOOT
+	DeepUi.desk_insets()
 	load("res://view/battle/battle_screen.gd").use_phone_sizes()
 	viewport.size = DeepUi.PHONE_CANVAS
 	dock_height.clear()
@@ -213,6 +211,11 @@ func _fits(act: Control, said: String) -> void:
 		var rect: Rect2 = (control as Control).get_global_rect()
 		if rect.size.x <= 0.0 or rect.size.y <= 0.0 or (control as Control).modulate.a <= 0.01:
 			continue
+		if DeepUi.phone:
+			## The island's full inset only beside its band (review E1, December 3, 2026).
+			var left: float = DeepUi.inset_at(rect.position.y, rect.end.y, true)
+			var right: float = DeepUi.inset_at(rect.position.y, rect.end.y, false)
+			screen = Rect2(left, 0.0, float(viewport.size.x) - left - right, float(viewport.size.y) - DeepUi.safe_bottom)
 		check(screen.grow(1.0).encloses(rect), "%s: %s keeps inside the screen (%s)" % [said, str(control.name), str(rect)])
 		if control is Label and not (control as Label).text.is_empty():
 			check((control as Label).get_theme_font_size("font_size") >= DeepUi.min_text(), "%s: \"%s\" is at the text floor (%d of %d)" % [said, (control as Label).text, (control as Label).get_theme_font_size("font_size"), DeepUi.min_text()])

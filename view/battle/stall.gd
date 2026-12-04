@@ -244,18 +244,20 @@ func _build_scales(rng: RandomNumberGenerator) -> void:
 		dish.position = Vector3(0, -0.43, 0)
 		pan.add_child(dish)
 		_pans.append(pan)
+	_glows["scales"] = _glow_light(scales, DeepUi.ORE)
+	## The phone's services are keys in one row under the room's line (mobile pass M3, December
+	## 3, 2026): the scales and the lens hang no signpost there.
+	if DeepUi.phone:
+		return
 	## The station's tag (MineStage.FacetTag, the owner's board X-Merchant): the scales on gold.
-	_scales_label = _label("Sell", DeepUi.ACCENT, 20 if DeepUi.phone else 24)
-	_scales_label.set_meta("mark", "scales")
 	## Poster (board merchant.png): "SCALES / Sell / any stone, read or raw", pointing down at them.
-	## The phone keeps its one-line tag (its line under the room's name says what they are for).
-	if not DeepUi.phone:
-		_scales_label.set_meta("kicker", "Scales")
-		_scales_label.set_meta("sub", SCALES_SUB)
+	_scales_label = _label("Sell", DeepUi.ACCENT, 24)
+	_scales_label.set_meta("mark", "scales")
+	_scales_label.set_meta("kicker", "Scales")
+	_scales_label.set_meta("sub", SCALES_SUB)
 	_scales_label.set_meta("point", "down")
 	_scales_label.position = Vector3(0, 1.02, 0.1)
 	scales.add_child(_scales_label)
-	_glows["scales"] = _glow_light(scales, DeepUi.ORE)
 
 func _build_lens() -> void:
 	lens = Node3D.new()
@@ -302,17 +304,19 @@ func _build_lens() -> void:
 	clear.emission_energy_multiplier = 0.25
 	glass.material_override = clear
 	head.add_child(glass)
+	_glows["lens"] = _glow_light(lens, DeepUi.INFO)
+	## No signpost on the phone: Appraise is a key under the room's line (mobile pass M3).
+	if DeepUi.phone:
+		return
 	## The lens's tag: the loupe on blue, and its fee after the name (`set_lens_price`).
-	_lens_label = _label("Appraise", DeepUi.INFO, 20 if DeepUi.phone else 24)
-	_lens_label.set_meta("mark", "loupe")
 	## "LENS / Appraise ◎ 25 / a raw stone", pointing down at it.
-	if not DeepUi.phone:
-		_lens_label.set_meta("kicker", "Lens")
-		_lens_label.set_meta("sub", LENS_SUB)
+	_lens_label = _label("Appraise", DeepUi.INFO, 24)
+	_lens_label.set_meta("mark", "loupe")
+	_lens_label.set_meta("kicker", "Lens")
+	_lens_label.set_meta("sub", LENS_SUB)
 	_lens_label.set_meta("point", "down")
 	_lens_label.position = Vector3(0, 1.02, 0.1)
 	lens.add_child(_lens_label)
-	_glows["lens"] = _glow_light(lens, DeepUi.INFO)
 
 func hide_words() -> void:
 	## The stall packs up (it sinks with the room's business): its words go at once. They are
@@ -460,11 +464,16 @@ func show_stock(stock: Array) -> void:
 		## One tag under the goods (the owner's board X-Merchant): their name, and their price as
 		## a large figure under it. It stands where the price and the name stood, one under the
 		## other, before (TAG_DROP).
-		var tag := _tag(item)
-		tag.set_meta("price", "%d" % int(item.get("price", 0)))
-		tag.set_meta("price_tone", _price_tone(int(item.get("price", 0))))
-		tag.position = Vector3(0, -(TAG_DROP_PHONE if DeepUi.phone else TAG_DROP), 0.62)
-		holder.add_child(tag)
+		## The phone hangs no tags on the counter (mobile pass M1, December 3, 2026): its wares are
+		## a row of cards across the room's foot (DescentScreen._stall_row), and the tags here
+		## overlapped and were cut by the dock.
+		var tagged: bool = not DeepUi.phone
+		var tag: Node3D = _tag(item) if tagged else null
+		if tagged:
+			tag.set_meta("price", "%d" % int(item.get("price", 0)))
+			tag.set_meta("price_tone", _price_tone(int(item.get("price", 0))))
+			tag.position = Vector3(0, -TAG_DROP, 0.62)
+			holder.add_child(tag)
 		var price: Node3D = tag
 		var stone_now: Dictionary = item.get("stone", {}) if str(item.get("kind", "stone")) != "die" else {}
 		var keys: Array = CounterMarks.pills(stone_now, _cap)
@@ -473,9 +482,9 @@ func show_stock(stock: Array) -> void:
 		if glow != null:
 			shine.light_color = glow
 			glints = _shimmer(holder, glow)
-		var marks: Array = _pills(keys, holder)
+		var marks: Array = _pills(keys, holder) if tagged else []
 		var row: Node3D = null
-		if not stone_now.is_empty() and bool(stone_now.get("appraised", false)) and not DeepStone.is_birthstone(stone_now):
+		if tagged and not stone_now.is_empty() and bool(stone_now.get("appraised", false)) and not DeepStone.is_birthstone(stone_now):
 			row = _grade_row(stone_now, tag.position)
 			## Poster: the grade row stands inside the ware's card, at its body's right.
 			row.set_meta("in_tag", tag)

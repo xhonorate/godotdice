@@ -286,9 +286,7 @@ func _desk() -> void:
 
 func _phone() -> void:
 	DeepUi.phone = true
-	DeepUi.safe_left = DeepUi.PHONE_SAFE_SIDE
-	DeepUi.safe_right = DeepUi.PHONE_SAFE_SIDE
-	DeepUi.safe_bottom = DeepUi.PHONE_SAFE_FOOT
+	DeepUi.desk_insets()
 	var screen_class = load("res://view/battle/battle_screen.gd")
 	screen_class.use_phone_sizes()
 	viewport.size = DeepUi.PHONE_CANVAS

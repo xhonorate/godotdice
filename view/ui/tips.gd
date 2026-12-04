@@ -122,9 +122,13 @@ static func _adopt(control: Control) -> void:
 static func _adopted_build(control: Control) -> Callable:
 	## A plate saying the control's own `tooltip_text`, read again each time it comes up.
 	var said: String = control.tooltip_text
+	## Marked so the hold's ring knows whether a hold on it says anything (`_hold_says`).
+	control.set_meta("tip_adopted", true)
+	control.set_meta("tip_said", said)
 	return func() -> Control:
 		if not control.tooltip_text.is_empty():
 			said = control.tooltip_text
+			control.set_meta("tip_said", said)
 			control.tooltip_text = ""
 		if said.is_empty():
 			return null
@@ -178,6 +182,7 @@ static func _long_press(control: Control) -> void:
 	## weak reference: a lambda that captured it outright printed "Lambda capture was freed"
 	## every time (November 20, 2026), and a release export does not check for freed objects.
 	var held_ref: WeakRef = weakref(control)
+	_ring_for(control, token, id)
 	control.get_tree().create_timer(LONG_PRESS).timeout.connect(func() -> void:
 		var pressed: Control = held_ref.get_ref() as Control
 		if token != _press_token or _press_id != id or pressed == null or not pressed.is_visible_in_tree():
@@ -201,6 +206,81 @@ static func _long_press(control: Control) -> void:
 				hide_now()
 				return
 		_show(pressed))
+
+## The hold's ring (the phone pass, H4, December 3, 2026): from this long into a finger's press
+## a small ring fills around it, full when the card opens, so a hold can be found.
+const RING_FROM: float = 0.15
+
+static func _ring_for(control: Control, token: int, id: int) -> void:
+	## A ring around the finger, on the plates' layer, for a press that a hold would answer.
+	if DeepUi.headless() or not _hold_says(control):
+		return
+	var at: Vector2 = control.get_global_transform_with_canvas() * Vector2(control.get_meta("tip_press_at", control.size * 0.5))
+	var ring := HoldRing.new()
+	ring.alive = func() -> bool: return token == _press_token and _press_id == id
+	ring.radius = DeepUi.pt(30.0) if DeepUi.phone else 34.0
+	ring.width = DeepUi.pt(3.5) if DeepUi.phone else 5.0
+	ring.centre = at
+	_layer_for(control).add_child(ring)
+
+static func _hold_says(control: Control) -> bool:
+	## Whether a hold on it opens anything: an action of its own, a plate of its own, or a
+	## tooltip taken over that says something (one with nothing to say gets no ring).
+	if (control.get_meta("tip_hold", Callable()) as Callable).is_valid():
+		return true
+	if not bool(control.get_meta("tip_adopted", false)):
+		return true
+	return not control.tooltip_text.is_empty() or not str(control.get_meta("tip_said", "")).is_empty()
+
+class HoldRing extends Control:
+	## Drawn from RING_FROM to LONG_PRESS on the real clock: an ink ring with a gold arc filling it
+	## from the top, clockwise. It goes the moment the press does (lifted, slid off, taken by
+	## something else); at full it swells and fades as the card comes up.
+	var alive: Callable = Callable()
+	var radius: float = 34.0
+	var width: float = 5.0
+	var centre: Vector2 = Vector2.ZERO
+	var _born: int = 0
+	var _popped: float = -1.0
+
+	func _ready() -> void:
+		_born = Time.get_ticks_msec()
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var side: float = (radius + width) * 2.0 + 8.0
+		size = Vector2(side, side)
+		position = centre - size * 0.5
+		pivot_offset = size * 0.5
+		modulate.a = 0.0
+
+	func _process(delta: float) -> void:
+		var held: float = float(Time.get_ticks_msec() - _born) / 1000.0
+		if _popped >= 0.0:
+			_popped += delta
+			scale = Vector2.ONE * (1.0 + _popped * 1.6)
+			modulate.a = maxf(0.0, 1.0 - _popped / 0.14)
+			if _popped >= 0.14:
+				queue_free()
+			return
+		var on: bool = alive.is_valid() and bool(alive.call())
+		if not on:
+			## Let go at (or a frame from) full: the card is coming up, the ring pops.
+			if held >= LONG_PRESS - 0.05:
+				_popped = 0.0
+				queue_redraw()
+			else:
+				queue_free()
+			return
+		modulate.a = clampf((held - RING_FROM) / 0.06, 0.0, 1.0)
+		queue_redraw()
+
+	func _draw() -> void:
+		var held: float = float(Time.get_ticks_msec() - _born) / 1000.0
+		var fill: float = 1.0 if _popped >= 0.0 else clampf((held - RING_FROM) / (LONG_PRESS - RING_FROM), 0.0, 1.0)
+		var mid: Vector2 = size * 0.5
+		draw_arc(mid, radius, 0.0, TAU, 48, Color(DeepUi.INK, 0.6), width + 3.0, true)
+		draw_arc(mid, radius, 0.0, TAU, 48, Color(DeepUi.PAPER, 0.22), width, true)
+		if fill > 0.0:
+			draw_arc(mid, radius, -PI * 0.5, -PI * 0.5 + TAU * fill, maxi(4, int(48.0 * fill)), DeepUi.ACCENT_HI, width, true)
 
 static func refresh(control: Control) -> void:
 	## A control whose plate is up has something new to say: it is built again in place.

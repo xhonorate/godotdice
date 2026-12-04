@@ -165,20 +165,54 @@ static var phone: bool = false
 const PT: float = 2.0
 const PHONE_CANVAS := Vector2i(1704, 786)
 const PHONE_LEAST: int = 11
-## The parts of the screen the phone keeps (its corners and camera island at each side, the home
+## The parts of the screen the phone keeps (its corners and camera island at the sides, the home
 ## bar at the foot), in canvas pixels. The app sets them from the display (`fit_safe_area`).
+## Three insets since December 3, 2026 (review E1): the island only reaches into a band about
+## 126 points tall in the middle of one side, so only that band keeps the full inset; above and
+## below it, and the whole of the other side, keep 18 points for the rounded corners.
+## `safe_left` and `safe_right` are the clear for something that may stand at any height: the
+## island's side its full inset, the far side the edge's. `safe_edge_left` and `safe_edge_right`
+## are the clear outside the band (the strip, the dock, the workshop's rail); `inset_at` answers
+## for a thing at a given height.
 static var safe_left: float = 0.0
 static var safe_right: float = 0.0
 static var safe_top: float = 0.0
 static var safe_bottom: float = 0.0
-## The phone form forced on a desktop window (for testing) keeps an iPhone's: 59 points at each
-## side, 21 at the foot.
+static var safe_edge_left: float = 0.0
+static var safe_edge_right: float = 0.0
+## Which side the camera island is on, and the band of the canvas (y, canvas pixels) it reaches
+## into. iOS reports the same inset at both sides held sideways, so the side cannot be read from
+## the display: the game holds one landscape (no sensor), the island is taken to be on the right (Godot holds an
+## iPhone in UIInterfaceOrientationLandscapeLeft: the home side left, the island right),
+## and the project setting `deep_cut/phone/island_side` ("left" or "right") or the environment's
+## DEEPCUT_ISLAND says otherwise. A display that reports one side deeper than the other (Android)
+## is believed.
+static var island_left: bool = false
+static var island_top: float = 0.0
+static var island_bottom: float = 0.0
+## The phone form forced on a desktop window (for testing) keeps an iPhone's: 59 points beside
+## the island, 18 elsewhere at the sides, 10 at the foot (E2: the home bar's swipe is deferred,
+## `display/window/ios/suppress_ui_gesture`, so the foot needs no more than a finger's room).
 const PHONE_SAFE_SIDE: float = 118.0
-const PHONE_SAFE_FOOT: float = 42.0
+const PHONE_SAFE_EDGE: float = 36.0
+const PHONE_SAFE_FOOT: float = 20.0
+## The island's band, centred on the side's height: the island is about 126 points tall held
+## sideways, and a few points either side of it are kept as well.
+const PHONE_ISLAND_BAND: float = 280.0
 ## Anything a finger presses is at least this tall and wide, in canvas pixels (44 points).
 const TOUCH: float = 88.0
 ## The least a button stands either way on the phone, in points (a tab's and the strip's).
 const FINGER_LEAST: float = 28.0
+## The phone's three button tiers (review B1, December 3, 2026), in points: smaller to look at,
+## the same to hit (each reaches to 44 points, `finger_reach`, where its neighbours allow).
+## Primary: the one main action a screen (`go_button`, a menu's rows, a corner key), 32 tall with
+## 14 point capitals (asked as 15: `phone_points`). Secondary (`quiet_button`): 28 tall, 13 point
+## words. Icon (`gear_button`, an icon-only key): 28 square.
+const PHONE_PRIMARY_TALL: float = 32.0
+const PHONE_PRIMARY_TEXT: int = 15
+const PHONE_SECONDARY_TALL: float = 28.0
+const PHONE_SECONDARY_TEXT: int = 13
+const PHONE_ICON: float = 28.0
 
 static func pt(points: float) -> float:
 	## Points to canvas pixels, on the phone.
@@ -224,14 +258,18 @@ static func fit_safe_area(window: Window) -> void:
 		safe_right = 0.0
 		safe_top = 0.0
 		safe_bottom = 0.0
-		return
-	if not (OS.has_feature("ios") or OS.has_feature("android")):
-		safe_left = PHONE_SAFE_SIDE
-		safe_right = PHONE_SAFE_SIDE
-		safe_top = 0.0
-		safe_bottom = PHONE_SAFE_FOOT
+		safe_edge_left = 0.0
+		safe_edge_right = 0.0
+		island_top = 0.0
+		island_bottom = 0.0
 		return
 	var canvas: Vector2 = window.get_visible_rect().size
+	if not (OS.has_feature("ios") or OS.has_feature("android")):
+		desk_insets(canvas.y if canvas.y > 0.0 else float(PHONE_CANVAS.y))
+		return
+	if canvas.y > 0.0:
+		island_top = roundf((canvas.y - PHONE_ISLAND_BAND) * 0.5)
+		island_bottom = island_top + PHONE_ISLAND_BAND
 	var screen: Vector2 = Vector2(window.size)
 	if canvas.x <= 0.0 or screen.x <= 0.0:
 		return
@@ -240,20 +278,141 @@ static func fit_safe_area(window: Window) -> void:
 	var whole: Vector2 = Vector2(DisplayServer.screen_get_size())
 	if safe.size.x <= 0 or whole.x <= 0.0:
 		return
-	safe_left = float(safe.position.x) / scale
+	var left: float = float(safe.position.x) / scale
+	var right: float = maxf(0.0, whole.x - float(safe.end.x)) / scale
 	safe_top = float(safe.position.y) / scale
-	safe_right = maxf(0.0, whole.x - float(safe.end.x)) / scale
 	safe_bottom = maxf(0.0, whole.y - float(safe.end.y)) / scale
-	## A phone held on either side is kept clear on both: the island moves to the other edge
-	## when it is turned round, and a page that shuffled sideways each time would be worse.
-	var side: float = maxf(safe_left, safe_right)
-	safe_left = side
-	safe_right = side
+	## The home bar's swipe is deferred (`suppress_ui_gesture`, on by default): a first swipe up
+	## only wakes the bar, so the foot keeps a finger's room, not the whole bar's (E2).
+	if safe_bottom > 0.0 and bool(ProjectSettings.get_setting("display/window/ios/suppress_ui_gesture", true)):
+		safe_bottom = minf(safe_bottom, PHONE_SAFE_FOOT)
+	## One side deeper than the other is believed; the same at both (iOS) is the assumed side.
+	if absf(left - right) > 2.0:
+		island_left = left > right
+	else:
+		island_left = assumed_island_left()
+	var deep: float = maxf(maxf(left, right), PHONE_SAFE_EDGE)
+	var shallow: float = minf(left, right) if absf(left - right) > 2.0 else 0.0
+	_set_sides(deep, maxf(PHONE_SAFE_EDGE, shallow), maxf(PHONE_SAFE_EDGE, shallow))
+
+static func desk_insets(canvas_height: float = 786.0) -> void:
+	## An iPhone's insets on a desk window in the phone form (and in the suites): 59 points beside
+	## the island in its band, 18 elsewhere at the sides, 10 at the foot.
+	island_left = assumed_island_left()
+	island_top = roundf((canvas_height - PHONE_ISLAND_BAND) * 0.5)
+	island_bottom = island_top + PHONE_ISLAND_BAND
+	_set_sides(PHONE_SAFE_SIDE, PHONE_SAFE_EDGE, PHONE_SAFE_EDGE)
+	safe_top = 0.0
+	safe_bottom = PHONE_SAFE_FOOT
+
+static func _set_sides(band: float, edge: float, far: float) -> void:
+	## The island's side keeps `band` beside it and `edge` above and below; the far side `far`.
+	safe_edge_left = edge if island_left else far
+	safe_edge_right = far if island_left else edge
+	safe_left = band if island_left else far
+	safe_right = far if island_left else band
+
+static func assumed_island_left() -> bool:
+	## Which side the island is taken to be on where the display cannot say (E1): the environment's
+	## DEEPCUT_ISLAND, else the project setting `deep_cut/phone/island_side`, else the right.
+	var asked: String = OS.get_environment("DEEPCUT_ISLAND").strip_edges().to_lower()
+	if asked.is_empty():
+		asked = str(ProjectSettings.get_setting("deep_cut/phone/island_side", "right")).strip_edges().to_lower()
+	return asked != "right"
+
+static func inset_at(top: float, bottom: float, left: bool) -> float:
+	## The clear at one side of the phone for something spanning canvas y `top` to `bottom`: the
+	## island's full inset where it meets the island's band on the island's side, the edge's
+	## elsewhere. 0 off the phone.
+	if not phone:
+		return 0.0
+	var edge: float = safe_edge_left if left else safe_edge_right
+	var full: float = safe_left if left else safe_right
+	if left != island_left or bottom <= island_top or top >= island_bottom:
+		return edge
+	return full
+
+static func island_rect(canvas: Vector2) -> Rect2:
+	## The part of the canvas the island's band keeps clear (its full inset, its height).
+	if not phone:
+		return Rect2()
+	var deep: float = safe_left if island_left else safe_right
+	return Rect2(0.0 if island_left else canvas.x - deep, island_top, deep, island_bottom - island_top)
+
+static func safe_overlay_wanted() -> bool:
+	## The safe-area overlay (E1's device check): DEEPCUT_SAFE_OVERLAY=1, or the project setting
+	## `deep_cut/phone/safe_overlay` on in the build. Off by default.
+	var asked: String = OS.get_environment("DEEPCUT_SAFE_OVERLAY").strip_edges()
+	if not asked.is_empty():
+		return asked != "0"
+	return bool(ProjectSettings.get_setting("deep_cut/phone/safe_overlay", false))
+
+static func add_safe_overlay(window: Window) -> void:
+	## Over everything, when asked for: the display's own safe rect, the screen's orientation and
+	## the side the island is taken to be on, with the three insets the game keeps, so the owner
+	## can see on the iPhone whether the island is where the game thinks it is.
+	if window == null or not safe_overlay_wanted() or window.has_node("SafeOverlay"):
+		return
+	var layer := CanvasLayer.new()
+	layer.name = "SafeOverlay"
+	layer.layer = 128
+	var view := SafeOverlay.new()
+	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(view)
+	window.add_child.call_deferred(layer)
+
+class SafeOverlay extends Control:
+	## Draws the reported safe rect (cyan), the game's insets (green: the edges; yellow: the
+	## island's band at its full inset), and a line of what the display says.
+	var _wait: float = 0.0
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _process(delta: float) -> void:
+		_wait -= delta
+		if _wait <= 0.0:
+			_wait = 0.5
+			queue_redraw()
+	func _draw() -> void:
+		var canvas: Vector2 = get_viewport_rect().size
+		var window: Window = get_window()
+		var screen: Vector2 = Vector2(window.size) if window != null else canvas
+		var scale: float = screen.x / canvas.x if canvas.x > 0.0 else 1.0
+		var safe: Rect2i = DisplayServer.get_display_safe_area()
+		var whole: Vector2i = DisplayServer.screen_get_size()
+		var safe_canvas := Rect2(Vector2(safe.position) / scale, Vector2(safe.size) / scale)
+		draw_rect(safe_canvas, Color(0.2, 0.9, 1.0, 0.9), false, 3.0)
+		var edge_l: float = DeepUi.safe_edge_left
+		var edge_r: float = canvas.x - DeepUi.safe_edge_right
+		draw_line(Vector2(edge_l, 0), Vector2(edge_l, canvas.y), Color(0.3, 1.0, 0.4, 0.9), 3.0)
+		draw_line(Vector2(edge_r, 0), Vector2(edge_r, canvas.y), Color(0.3, 1.0, 0.4, 0.9), 3.0)
+		draw_line(Vector2(0, canvas.y - DeepUi.safe_bottom), Vector2(canvas.x, canvas.y - DeepUi.safe_bottom), Color(0.3, 1.0, 0.4, 0.9), 3.0)
+		var band: Rect2 = DeepUi.island_rect(canvas)
+		draw_rect(band, Color(1.0, 0.85, 0.2, 0.28))
+		draw_rect(band, Color(1.0, 0.85, 0.2, 0.95), false, 3.0)
+		var names: Dictionary = {DisplayServer.SCREEN_LANDSCAPE: "landscape", DisplayServer.SCREEN_PORTRAIT: "portrait",
+			DisplayServer.SCREEN_REVERSE_LANDSCAPE: "reverse landscape", DisplayServer.SCREEN_REVERSE_PORTRAIT: "reverse portrait",
+			DisplayServer.SCREEN_SENSOR_LANDSCAPE: "sensor landscape", DisplayServer.SCREEN_SENSOR_PORTRAIT: "sensor portrait", DisplayServer.SCREEN_SENSOR: "sensor"}
+		var orient: int = DisplayServer.screen_get_orientation()
+		var lines: Array = [
+			"screen %dx%d px  window %dx%d  canvas %dx%d  scale %.2f" % [whole.x, whole.y, int(screen.x), int(screen.y), int(canvas.x), int(canvas.y), scale],
+			"display safe rect: x %d y %d w %d h %d (px)  -> left %d right %d top %d foot %d" % [safe.position.x, safe.position.y, safe.size.x, safe.size.y,
+				safe.position.x, whole.x - safe.end.x, safe.position.y, whole.y - safe.end.y],
+			"orientation: %s (%d)  island taken on the %s" % [str(names.get(orient, "?")), orient, "LEFT" if DeepUi.island_left else "RIGHT"],
+			"game insets (pt): left %.0f right %.0f  edges %.0f / %.0f  foot %.0f  band y %.0f-%.0f" % [DeepUi.safe_left / DeepUi.PT, DeepUi.safe_right / DeepUi.PT,
+				DeepUi.safe_edge_left / DeepUi.PT, DeepUi.safe_edge_right / DeepUi.PT, DeepUi.safe_bottom / DeepUi.PT, DeepUi.island_top / DeepUi.PT, DeepUi.island_bottom / DeepUi.PT]]
+		var font: Font = ThemeDB.fallback_font
+		var px: int = 22
+		var at := Vector2(canvas.x * 0.5 - 520.0, canvas.y * 0.5 - 60.0)
+		draw_rect(Rect2(at - Vector2(10, 28), Vector2(1040, 28.0 * lines.size() + 16.0)), Color(0, 0, 0, 0.72))
+		for line in lines:
+			draw_string(font, at, str(line), HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color.WHITE)
+			at.y += 28.0
 
 static func phone_bar(line: Color = LEDGER_LINE, top: bool = true, pad: float = 6.0) -> StyleBoxFlat:
 	## A bar from edge to edge of a phone (the dock along the foot, the strip along the top):
-	## opaque, one 2 point line on its inner edge, its content clear of the corners, the camera
-	## island and the home bar. `pad` is the room inside it, in points.
+	## opaque, one 2 point line on its inner edge, its content clear of the corners and the home
+	## bar. A bar never reaches the island's band, so its sides keep the edge's inset, not the
+	## island's (E1). `pad` is the room inside it, in points.
 	var box := StyleBoxFlat.new()
 	box.bg_color = LEDGER_FILL
 	box.border_color = line
@@ -261,8 +420,8 @@ static func phone_bar(line: Color = LEDGER_LINE, top: bool = true, pad: float = 
 		box.border_width_top = int(pt(2))
 	else:
 		box.border_width_bottom = int(pt(2))
-	box.content_margin_left = safe_left + pt(pad)
-	box.content_margin_right = safe_right + pt(pad)
+	box.content_margin_left = safe_edge_left + pt(pad)
+	box.content_margin_right = safe_edge_right + pt(pad)
 	box.content_margin_top = pt(pad)
 	box.content_margin_bottom = (safe_bottom if top else 0.0) + pt(pad)
 	return box
@@ -1097,17 +1256,83 @@ static func corner_mark(control: Control, color_key: String, edge: float = 16.0)
 static func reach(control: Control, grow: Vector2) -> Control:
 	## Lets a small control take clicks a little past its edges (`grow` on each side) without
 	## changing how it looks or where it sits: an invisible box over it that passes every
-	## click, hover and tooltip on to it. Keep `grow.x` to half the gap to its neighbours.
-	var pad := Control.new()
+	## click, hover and tooltip on to it. Where another key's reach meets it, a press goes to
+	## the nearer face (`ReachPad`), so two reaches never both answer one place.
+	var old: Node = control.get_node_or_null("Reach")
+	if old is ReachPad:
+		(old as ReachPad).set_grow(grow)
+		return old as Control
+	var pad := ReachPad.new()
 	pad.name = "Reach"
-	pad.mouse_filter = Control.MOUSE_FILTER_PASS
 	pad.set_anchors_preset(Control.PRESET_FULL_RECT)
-	pad.offset_left = -grow.x
-	pad.offset_top = -grow.y
-	pad.offset_right = grow.x
-	pad.offset_bottom = grow.y
+	pad.set_grow(grow)
 	control.add_child(pad)
+	control.add_to_group(&"finger_keys")
 	return pad
+
+static func finger_reach(control: Control, least: float = 44.0) -> Control:
+	## A phone key's hit box taken to `least` points either way however small it is drawn (review
+	## B1): a reach that grows with the key's own size, shared with its neighbours by distance.
+	## Nothing off the phone.
+	if not phone:
+		return null
+	var pad: ReachPad = reach(control, Vector2.ZERO) as ReachPad
+	pad.least = pt(least)
+	if not control.resized.is_connected(pad.fit):
+		control.resized.connect(pad.fit)
+	pad.fit()
+	return pad
+
+class ReachPad extends Control:
+	## A key's reach past its face (`DeepUi.reach`). It answers a press only where its key's face is
+	## the nearest of every key with a reach (the group `finger_keys`), so neighbours' reaches
+	## split the gap between them instead of overlapping. `least`, when set, keeps the whole box at
+	## least that big either way as the key changes size.
+	var grow: Vector2 = Vector2.ZERO
+	var least: float = 0.0
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_PASS
+	func set_grow(value: Vector2) -> void:
+		grow = value
+		offset_left = -grow.x
+		offset_top = -grow.y
+		offset_right = grow.x
+		offset_bottom = grow.y
+	func fit() -> void:
+		var key: Control = get_parent() as Control
+		if key == null or least <= 0.0:
+			return
+		var face: Vector2 = key.size if key.size != Vector2.ZERO else key.get_combined_minimum_size()
+		set_grow(Vector2(maxf(0.0, (least - face.x) * 0.5), maxf(0.0, (least - face.y) * 0.5)))
+	func _has_point(point: Vector2) -> bool:
+		if not Rect2(Vector2.ZERO, size).has_point(point):
+			return false
+		return claims(get_global_transform() * point)
+	func claims(at: Vector2) -> bool:
+		## Whether a press at `at` (global) is this key's: on its face, or nearer its face than any
+		## other key's that has a reach (ties to the older key).
+		var key: Control = get_parent() as Control
+		if key == null:
+			return false
+		var face: Rect2 = key.get_global_rect()
+		if face.has_point(at):
+			return true
+		if not get_global_rect().has_point(at):
+			return false
+		var mine: float = DeepUi.rect_distance(face, at)
+		for other in key.get_tree().get_nodes_in_group(&"finger_keys"):
+			if other == key or not (other is Control) or not (other as Control).is_visible_in_tree() or (other as Control).get_viewport() != key.get_viewport():
+				continue
+			var theirs: float = DeepUi.rect_distance((other as Control).get_global_rect(), at)
+			if theirs < mine or (theirs == mine and other.get_instance_id() < key.get_instance_id()):
+				return false
+		return true
+
+static func rect_distance(rect: Rect2, at: Vector2) -> float:
+	## How far a point stands from a rectangle (0 inside it).
+	var dx: float = maxf(maxf(rect.position.x - at.x, 0.0), at.x - rect.end.x)
+	var dy: float = maxf(maxf(rect.position.y - at.y, 0.0), at.y - rect.end.y)
+	return Vector2(dx, dy).length()
 
 static func label(parent: Node, text: String, size: int = 15, color: Color = PAPER, align: int = HORIZONTAL_ALIGNMENT_LEFT) -> Label:
 	var l := Label.new()
@@ -1446,8 +1671,10 @@ static func gear_button(parent: Node, callback: Callable) -> Button:
 	b.set_meta("sound", "ui_open")
 	b.tooltip_text = "Menu (Esc)"
 	b.add_theme_stylebox_override("normal", button_style(Color(0, 0, 0, 0), Color(LINE, 0.7), 8))
-	b.custom_minimum_size = Vector2(pt(36), pt(28)) if phone else Vector2(42, 38)
+	## On the phone the Icon tier (review B1): 28 points drawn, reaching to 44.
+	b.custom_minimum_size = Vector2(pt(PHONE_ICON), pt(PHONE_ICON)) if phone else Vector2(42, 38)
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	finger_reach(b)
 	return b
 
 static func primary(parent: Node, glyph: String, text: String, callback: Callable = Callable(), size: int = 17, tone: Color = GO) -> Button:
@@ -1456,8 +1683,14 @@ static func primary(parent: Node, glyph: String, text: String, callback: Callabl
 	## tone's shade; under the pointer its face lifts LIFT off the shadow and the words go with it,
 	## pressed it sinks onto it. A tone passed in still wins. For the mockups' big leaning capitals
 	## use `go_button`.
+	## On the phone the Primary tier (review B1): 32 points tall, 14 point words at most.
+	if phone:
+		size = mini(size, PHONE_PRIMARY_TEXT)
 	var b := icon_button(parent, glyph, text, callback, size, INK)
 	b.set_meta("sound", "ui_confirm")
+	if phone:
+		b.custom_minimum_size.y = pt(PHONE_PRIMARY_TALL)
+		finger_reach(b)
 	if size > SMALL_TITLE:
 		b.add_theme_font_override("font", display_font())
 	var shade: Color = family(tone).shadow
@@ -1641,7 +1874,12 @@ static func disable_choice(box: Control) -> void:
 		if child is CanvasItem:
 			(child as CanvasItem).modulate.a = 0.55
 
-static func way_out(text: String, callback: Callable, back: bool = false, tip: String = "", glyph: String = "") -> Button:
+## Every corner key's one size (review B3, December 3, 2026): the phone's in points (the Primary
+## tier's height, B1), the desk's in canvas pixels.
+const WAY_OUT_PHONE := Vector2(150, 32)
+const WAY_OUT_SIZE := Vector2(240, 50)
+
+static func way_out(text: String, callback: Callable, back: bool = false, tip: String = "", glyph: String = "", go: bool = false, sized: bool = true) -> Button:
 	## The way out of a page (the owner's pick, November 9, 2026, docs/UI_REDO.md): a key with
 	## its words on it, for a corner of the room rather than the end of a row of choices. On,
 	## it is an arch (the tunnel) and an arrow that steps on under the pointer; back, an arrow
@@ -1649,6 +1887,8 @@ static func way_out(text: String, callback: Callable, back: bool = false, tip: S
 	## pager's bare chevrons, so it never reads as another page turn. `tip` is said on hover:
 	## the whole of a way back whose key only says "Back". `glyph` stands in for the lantern or
 	## the arch where the way leads somewhere else (the workshop's pages back to their tab).
+	## `go` is the key for going on once a choice is made (the spoils' Onward): the same key in
+	## the go color, nothing else changed (B3).
 	var b := Button.new()
 	b.name = "WayOut"
 	b.set_meta("way_out", text)
@@ -1658,14 +1898,22 @@ static func way_out(text: String, callback: Callable, back: bool = false, tip: S
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	## Lit at rest: the slate key every button is cut as, its outline a step brighter than a
 	## card's, and brighter again under the pointer.
-	ledger_button(b, SLATE_HI, LINE_HI, 0)
-	b.add_theme_stylebox_override("hover", slab(SLATE_HI.lightened(0.14), WAY_OUT_LIT, 0, 3))
+	var ink: Color = INK if go else PAPER
+	var mark_tone: Color = INK if go else ORE
+	var arrow_tone: Color = INK if go else MUTED
+	if go:
+		b.set_meta(&"go", true)
+		ledger_button(b, GO, GO_HI, 0, INK)
+		b.add_theme_stylebox_override("hover", slab(GO.lightened(0.1), GO_HI, 0, 3))
+	else:
+		ledger_button(b, SLATE_HI, LINE_HI, 0)
+		b.add_theme_stylebox_override("hover", slab(SLATE_HI.lightened(0.14), WAY_OUT_LIT, 0, 3))
 	b.add_theme_stylebox_override("focus", focus_ring(8))
 	var row := HBoxContainer.new()
 	row.name = "Words"
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", int(pt(5)) if phone else 9)
+	row.add_theme_constant_override("separation", int(pt(4)) if phone else 9)
 	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	b.add_child(row)
 	## The arrow stands in a slot of its own, so it can step on and back without the row
@@ -1675,15 +1923,15 @@ static func way_out(text: String, callback: Callable, back: bool = false, tip: S
 	slot.custom_minimum_size = Vector2(edge, edge)
 	slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var arrow := _way_mark("prev" if back else "next", edge, MUTED)
+	var arrow := _way_mark("prev" if back else "next", edge, arrow_tone)
 	slot.add_child(arrow)
-	var mark := _way_mark(glyph if not glyph.is_empty() else ("lantern" if back else "arch"), pt(17) if phone else 24.0, ORE)
+	var mark := _way_mark(glyph if not glyph.is_empty() else ("lantern" if back else "arch"), pt(17) if phone else 24.0, mark_tone)
 	if back:
 		row.add_child(slot)
 		row.add_child(mark)
 	else:
 		row.add_child(mark)
-	var words := label(row, text, 13 if phone else 17, PAPER)
+	var words := label(row, text, 13 if phone else 17, ink)
 	words.add_theme_font_override("font", bold_font())
 	if not back:
 		row.add_child(slot)
@@ -1701,15 +1949,39 @@ static func way_out(text: String, callback: Callable, back: bool = false, tip: S
 		cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(cap)
 		label(cap, "Esc", 12, MUTED.lightened(0.15))
-	## As wide as what is on it; as tall as the desk's buttons, and on the phone a finger's
-	## least and more, its reach taking it to the 44 points a finger aims for.
-	var fit := func() -> void:
-		var pad: float = pt(9) if phone else 16.0
-		b.custom_minimum_size = Vector2(row.get_combined_minimum_size().x + pad * 2.0, pt(34) if phone else 50.0)
-	row.minimum_size_changed.connect(fit)
-	fit.call()
+	## One size for every corner key (review B3, December 3, 2026): WAY_OUT_SIZE (the phone's in
+	## points), whatever it says, so a corner never changes width when its key does (Skip to
+	## Onward). Words too long for it step down to the floor, then end in an ellipsis (the whole
+	## of them on the hold and the tooltip). On the phone it is drawn at the Primary tier's
+	## height and reaches to 44 points (B1).
+	var key_size: Vector2 = Vector2(pt(WAY_OUT_PHONE.x), pt(WAY_OUT_PHONE.y)) if phone else WAY_OUT_SIZE
+	if tip.is_empty():
+		b.tooltip_text = text
+	var asked_size: int = 13 if phone else 17
+	var least_size: int = PHONE_LEAST if phone else MIN_TEXT
+	var pad: float = pt(8) if phone else 16.0
+	var others: float = 0.0
+	var parts: int = 0
+	for part in row.get_children():
+		if part != words:
+			others += (part as Control).get_combined_minimum_size().x
+			parts += 1
+	others += float(row.get_theme_constant("separation")) * float(parts) + pad * 2.0
+	var room: float = key_size.x - others
+	var face: Font = bold_font()
+	while asked_size > least_size and face.get_string_size(words.text, HORIZONTAL_ALIGNMENT_LEFT, -1, readable(asked_size)).x > room:
+		asked_size -= 1
+	set_text_size(words, asked_size)
+	if face.get_string_size(words.text, HORIZONTAL_ALIGNMENT_LEFT, -1, readable(asked_size)).x > room:
+		words.clip_text = true
+		words.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		words.custom_minimum_size.x = maxf(0.0, room)
+	if not sized:
+		## A way back at the top of a workshop page is not a corner key: as wide as it says.
+		key_size.x = minf(key_size.x, ceilf(others + face.get_string_size(words.text, HORIZONTAL_ALIGNMENT_LEFT, -1, readable(asked_size)).x))
+	b.custom_minimum_size = key_size
 	if phone:
-		reach(b, Vector2(0.0, pt(5)))
+		finger_reach(b)
 	b.pressed.connect(func() -> void: DeepAudio.play(str(b.get_meta("sound", "ui_back" if back else "ui_tap"))))
 	if callback.is_valid():
 		b.pressed.connect(callback)
@@ -1717,8 +1989,8 @@ static func way_out(text: String, callback: Callable, back: bool = false, tip: S
 	## Under the pointer the marks light and the arrow keeps stepping the way it would take you.
 	var nudge: Array = [null]
 	b.mouse_entered.connect(func() -> void:
-		arrow.modulate = PAPER
-		mark.modulate = ORE.lightened(0.3)
+		arrow.modulate = INK if go else PAPER
+		mark.modulate = INK if go else ORE.lightened(0.3)
 		if headless():
 			return
 		var tween := arrow.create_tween().set_loops()
@@ -1726,8 +1998,8 @@ static func way_out(text: String, callback: Callable, back: bool = false, tip: S
 		tween.tween_property(arrow, "position:x", 0.0, 0.3).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		nudge[0] = tween)
 	b.mouse_exited.connect(func() -> void:
-		arrow.modulate = MUTED
-		mark.modulate = ORE
+		arrow.modulate = arrow_tone
+		mark.modulate = mark_tone
 		if nudge[0] != null and (nudge[0] as Tween).is_valid():
 			(nudge[0] as Tween).kill()
 		nudge[0] = null
@@ -1922,25 +2194,60 @@ static func chip(parent: Node, text: String, color: Color, size: int = 12, rainb
 
 # --- motion ----------------------------------------------------------------------------------
 
+## A kit button under a finger or a pressed mouse (review H3, December 3, 2026): this small, and
+## this much darker, until it is let go.
+const PRESS_SCALE: float = 0.96
+const PRESS_SHADE := Color(0.84, 0.84, 0.86, 1.0)
+
+static func _juice_to(control: Control, to: float, seconds: float, spring_back: bool = false) -> void:
+	## One scale tween a control at a time: a hover's swell still running fought the press's dip
+	## and won, so a finger's press (which hovers as it lands) showed nothing until the lift.
+	var running: Variant = control.get_meta(&"juice_tween") if control.has_meta(&"juice_tween") else null
+	if running is Tween and (running as Tween).is_valid():
+		(running as Tween).kill()
+	if headless():
+		control.scale = Vector2.ONE * to
+		return
+	var tween := control.create_tween()
+	var step := tween.tween_property(control, "scale", Vector2.ONE * to, seconds)
+	if spring_back:
+		step.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	control.set_meta(&"juice_tween", tween)
+
 static func juice(control: Control, grow: float = 1.035) -> void:
-	## The pointer is answered: a control swells a touch on hover and dips on press.
+	## The pointer is answered: a control swells a touch on hover (the desk's; a finger does not
+	## hover) and, a button, dips and darkens the moment it is pressed, springing back when let go.
 	control.resized.connect(func() -> void: control.pivot_offset = control.size * 0.5)
 	control.mouse_entered.connect(func() -> void:
 		if (control is BaseButton and (control as BaseButton).disabled) or bool(control.get_meta("disabled", false)):
 			return
 		DeepAudio.play("ui_hover", {"volume": 0.5, "gap": 0.07})
-		var tween := control.create_tween()
-		tween.tween_property(control, "scale", Vector2.ONE * grow, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT))
+		if not phone and not control.has_meta(&"juice_down"):
+			_juice_to(control, grow, 0.12, true))
 	control.mouse_exited.connect(func() -> void:
-		var tween := control.create_tween()
-		tween.tween_property(control, "scale", Vector2.ONE, 0.16).set_ease(Tween.EASE_OUT))
+		if control.has_meta(&"juice_down"):
+			return
+		_juice_to(control, 1.0, 0.16))
 	if control is BaseButton:
-		(control as BaseButton).button_down.connect(func() -> void:
-			var tween := control.create_tween()
-			tween.tween_property(control, "scale", Vector2.ONE * 0.96, 0.06))
-		(control as BaseButton).button_up.connect(func() -> void:
-			var tween := control.create_tween()
-			tween.tween_property(control, "scale", Vector2.ONE * grow, 0.1))
+		press_feel(control as BaseButton, grow)
+
+static func press_feel(b: BaseButton, grow: float = 1.0) -> void:
+	## H3: the press shows under the finger, not at the lift: PRESS_SCALE and PRESS_SHADE while
+	## held, then a spring back (to the hover's swell on the desk while the pointer is still on it).
+	b.button_down.connect(func() -> void:
+		b.pivot_offset = b.size * 0.5
+		if not b.has_meta(&"juice_down"):
+			b.set_meta(&"juice_down", b.self_modulate)
+		b.self_modulate = (b.get_meta(&"juice_down") as Color) * PRESS_SHADE
+		## H2 (feel lane): a tick under the finger on a phone, when Vibration is on.
+		DeepAudio.button_tick()
+		_juice_to(b, PRESS_SCALE, 0.05))
+	b.button_up.connect(func() -> void:
+		if b.has_meta(&"juice_down"):
+			b.self_modulate = b.get_meta(&"juice_down")
+			b.remove_meta(&"juice_down")
+		var back: float = grow if not phone and b.is_hovered() and not b.disabled else 1.0
+		_juice_to(b, back, 0.18, true))
 
 static func pop_in(control: Control, delay: float = 0.0, from_scale: float = 0.94, seconds: float = 0.32) -> void:
 	## Eases a freshly built control into view. Scale and alpha only, so containers keep
@@ -2965,17 +3272,22 @@ static func _poster_button(parent: Node, glyph: String, text: String, callback: 
 	b.pressed.connect(func() -> void: DeepAudio.play(str(b.get_meta("sound", "ui_tap"))))
 	if callback.is_valid():
 		b.pressed.connect(callback)
+	## H3: the press shows under the finger (its face's sink alone was too slight to see).
+	press_feel(b)
 	parent.add_child(b)
 	return b
 
 static func go_button(parent: Node, glyph: String, text: String, callback: Callable = Callable(), large: bool = false) -> Button:
 	## THE green main action, one a screen (the mockups' `.§-go`, `ZZ-gobtn`): display capitals,
 	## leaning, ink on green with a lighter left share and a hard green shadow. Its face lifts on
-	## hover and sinks onto its shadow on press. Desk 72 tall (large 96); phone 44 pt (large 52).
-	var size: int = 44 if large else 34
-	var height: float = (pt(52) if large else pt(44)) if phone else (96.0 if large else 72.0)
-	var styles := _face_styles(GO, GO.lerp(GO_HI, 0.55), GO_SHADOW, DEPTH, 12.0, gap_px(28), 0.0, LIFT)
+	## hover and sinks onto its shadow on press. Desk 72 tall (large 96); on the phone the Primary
+	## tier (review B1, December 3, 2026): 32 points tall with 14 point capitals, large or not,
+	## its reach taking the hit box to 44 points.
+	var size: int = PHONE_PRIMARY_TEXT if phone else (44 if large else 34)
+	var height: float = pt(PHONE_PRIMARY_TALL) if phone else (96.0 if large else 72.0)
+	var styles := _face_styles(GO, GO.lerp(GO_HI, 0.55), GO_SHADOW, DEPTH * 0.5 if phone else DEPTH, 8.0 if phone else 12.0, pt(12) if phone else gap_px(28), 0.0, LIFT)
 	var b := _poster_button(parent, glyph, text.to_upper(), callback, size, display_font(), INK, INK, height, styles, true)
+	finger_reach(b)
 	b.name = "Go"
 	b.set_meta("sound", "ui_confirm")
 	## Read by a row that puts an ink plate under the main action on a color field (the shell's
@@ -2985,11 +3297,18 @@ static func go_button(parent: Node, glyph: String, text: String, callback: Calla
 
 static func quiet_button(parent: Node, glyph: String, text: String, callback: Callable = Callable(), on_field: bool = false, size: int = 16) -> Button:
 	## The secondary button (the mockups' `.§-chip`): a slate slab, ink on a color field (`on_field`),
-	## bold words, lighter under the pointer. Desk 48 tall; phone 44 pt.
+	## bold words, lighter under the pointer. Desk 48 tall; on the phone the Secondary tier (review
+	## B1): 28 points tall with 13 point words (an icon alone 28 square), reaching to 44.
+	if phone:
+		size = PHONE_SECONDARY_TEXT
 	var b := icon_button(parent, glyph, text, callback, size, PAPER) if not glyph.is_empty() else button(parent, text, callback, size)
 	b.add_theme_font_override("font", bold_font())
 	var fill: Color = INK if on_field else SLATE
-	var styles := _face_styles(fill, Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0.0, 6.0, gap_px(16), 0.0, 0.0)
+	## A mark alone on the phone is the Icon tier: its slab hugs the mark, 28 points square.
+	var icon_only: bool = phone and text.is_empty() and not glyph.is_empty()
+	var styles := _face_styles(fill, Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0.0, 4.0 if icon_only else 6.0, pt(3) if icon_only else gap_px(16), 0.0, 0.0)
+	if icon_only:
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	(styles["hover"] as PosterBox).fill = SLATE_HI if on_field else LINE
 	(styles["pressed"] as PosterBox).fill = SLATE_HI if on_field else LINE
 	(styles["disabled"] as PosterBox).fill = Color(fill, 0.7)
@@ -2998,7 +3317,8 @@ static func quiet_button(parent: Node, glyph: String, text: String, callback: Ca
 	b.add_theme_color_override("font_hover_color", Color.WHITE)
 	b.add_theme_color_override("font_pressed_color", PAPER)
 	b.add_theme_color_override("font_disabled_color", Color(PAPER, 0.5))
-	b.custom_minimum_size = Vector2(pt(44), pt(44)) if phone else Vector2(48, 48)
+	b.custom_minimum_size = Vector2(pt(PHONE_SECONDARY_TALL), pt(PHONE_SECONDARY_TALL)) if phone else Vector2(48, 48)
+	finger_reach(b)
 	return b
 
 static func quiet_look(b: Button, lean_px: float = 6.0) -> Button:
@@ -3022,7 +3342,7 @@ static func drop_key(row: Node, words: String, tip: String) -> Button:
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.tooltip_text = tip
 	b.clip_text = true
-	b.custom_minimum_size = Vector2(0, 40) if not phone else Vector2(0, pt(36))
+	b.custom_minimum_size = Vector2(0, 40) if not phone else Vector2(0, pt(PHONE_SECONDARY_TALL))
 	for state in ["normal", "hover", "pressed", "disabled", "hover_pressed"]:
 		var style: StyleBox = b.get_theme_stylebox(state)
 		if style != null:
@@ -3113,8 +3433,10 @@ static func menu_button(parent: Node, glyph: String, text: String, callback: Cal
 	var fill: Color = INK.lerp(DANGER, 0.2) if danger else SLATE_HI
 	var styles := _face_styles(fill, Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0.0, 10.0, gap_px(30), 0.0, LIFT)
 	(styles["hover"] as PosterBox).fill = INK.lerp(DANGER, 0.3) if danger else LINE
-	var b := _poster_button(parent, glyph, text, callback, 30, display_font(), DANGER if danger else PAPER, DANGER if danger else GOLD_HI,
-		pt(44) if phone else 66.0, styles, false)
+	## On the phone a Primary-tier row (review B1, B2): 32 points tall, 14 point words, reaching to 44.
+	var b := _poster_button(parent, glyph, text, callback, PHONE_PRIMARY_TEXT if phone else 30, display_font(), DANGER if danger else PAPER, DANGER if danger else GOLD_HI,
+		pt(PHONE_PRIMARY_TALL) if phone else 66.0, styles, false)
+	finger_reach(b)
 	b.name = "MenuRow"
 	if danger:
 		b.set_meta("sound", "ui_back")
@@ -3256,6 +3578,15 @@ class HeadedCard extends Container:
 	var _foot_mark: TextureRect = null
 	var _foot_text: String = ""
 	var _foot_glyph: String = "check"
+	## The foot strip stands at rest too, empty (`keep_foot_room`), so filling it moves nothing.
+	var _keep_foot: bool = false
+	## The sizes the name steps between to fit its head (`_fit_name`): a small card asks less.
+	var name_most: int = 34
+	var name_least: int = 22
+	## The foot as the card's commit (`set_foot_actions`): a key across it and a small put-back.
+	var _foot_take: Button = null
+	var _foot_back: Button = null
+	var _foot_rule: ColorRect = null
 	var _stamp: PanelContainer
 	var _stamp_word: Label
 	var _lift: float = 0.0
@@ -3316,8 +3647,8 @@ class HeadedCard extends Container:
 		_stamp.visible = false
 		_stamp.add_theme_stylebox_override("panel", DeepUi.poster_box(DeepUi.PAPER, DeepUi.INK, 4.0, 8.0, 0.0))
 		var stamp_row := DeepUi.hbox(_stamp, DeepUi.gap_px(8))
-		DeepUi.icon(stamp_row, "check", DeepUi.glyph_px(22, 0), DeepUi.INK).mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_stamp_word = DeepUi.label(stamp_row, "TAKEN", 26, DeepUi.INK)
+		DeepUi.icon(stamp_row, "check", DeepUi.glyph_px(17 if DeepUi.phone else 20, 0), DeepUi.INK).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_stamp_word = DeepUi.label(stamp_row, "TAKEN", 17 if DeepUi.phone else 22, DeepUi.INK)
 		_stamp_word.add_theme_font_override("font", DeepUi.display_font())
 		if not DeepUi.headless():
 			_stamp_word.material = DeepUi.lean_material()
@@ -3372,6 +3703,78 @@ class HeadedCard extends Container:
 		_foot_glyph = glyph
 		_restyle()
 
+	func keep_foot_room(on: bool = true) -> void:
+		## The foot strip stands even while it says nothing, as tall as its keys will be: a foot
+		## that fills later (a chosen spoils card's "Take it") moves nothing on the card or its row
+		## (mobile pass R1, December 3, 2026).
+		_keep_foot = on
+		_restyle()
+
+	func foot_height() -> float:
+		## How tall the foot's keys stand: a finger's on the phone, the desk's small key.
+		return DeepUi.pt(32) if DeepUi.phone else 40.0
+
+	func set_foot_actions(take: Callable, back: Callable = Callable(), words: String = "Take it") -> Button:
+		## The foot as the card's commit (mobile pass R2): a key across it ("Take it ✓") and a small
+		## ↺ at its end that puts the choice back. Empty callables take them away again. Returns
+		## the take key (the page's Enter presses it), or null.
+		if _foot_take == null:
+			_foot_take = _foot_key(words, "check")
+			_foot_take.name = "FootTake"
+			_foot_take.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			_foot_take.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			_foot_take.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			_foot_take.pressed.connect(func() -> void:
+				var call: Callable = _foot_take.get_meta("act", Callable())
+				if call.is_valid():
+					call.call())
+			## A thin rule between the two, so the ↺ does not read as part of Take it ✓.
+			var rule := ColorRect.new()
+			rule.name = "FootRule"
+			rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			rule.custom_minimum_size = Vector2(2.0, foot_height() * 0.6)
+			rule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			rule.color = Color(DeepUi.INK, 0.35)
+			foot_row.add_child(rule)
+			_foot_rule = rule
+			_foot_back = _foot_key("", "reroll")
+			_foot_back.name = "FootBack"
+			_foot_back.tooltip_text = "Put it back"
+			_foot_back.custom_minimum_size.x = foot_height()
+			_foot_back.pressed.connect(func() -> void:
+				var call: Callable = _foot_back.get_meta("act", Callable())
+				if call.is_valid():
+					call.call())
+		_foot_take.text = words
+		_foot_take.set_meta("act", take)
+		_foot_back.set_meta("act", back)
+		_foot_take.visible = take.is_valid()
+		_foot_back.visible = back.is_valid()
+		_foot_rule.visible = take.is_valid() and back.is_valid()
+		_restyle()
+		return _foot_take if take.is_valid() else null
+
+	func _foot_key(words: String, glyph: String) -> Button:
+		## A key on the foot strip: no plate of its own (the strip is its face), the foot's words.
+		var key := Button.new()
+		key.text = words
+		key.focus_mode = Control.FOCUS_NONE
+		key.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		key.custom_minimum_size.y = foot_height()
+		key.add_theme_font_override("font", _foot_word.get_theme_font("font"))
+		key.add_theme_font_size_override("font_size", _foot_word.get_theme_font_size("font_size"))
+		var bare := StyleBoxEmpty.new()
+		for look in ["normal", "hover", "pressed", "focus", "disabled", "hover_pressed"]:
+			key.add_theme_stylebox_override(look, bare)
+		var edge: float = DeepUi.glyph_px(15, 5)
+		key.icon = GemIcons.texture(glyph, GemIcons.baked_size(edge * 1.5))
+		key.add_theme_constant_override("icon_max_width", int(edge))
+		key.add_theme_constant_override("h_separation", DeepUi.gap_px(8))
+		key.pressed.connect(func() -> void: DeepAudio.play("ui_confirm"))
+		key.visible = false
+		foot_row.add_child(key)
+		return key
+
 	func set_stamp(text: String) -> void:
 		_stamp_word.text = text.to_upper()
 
@@ -3392,14 +3795,14 @@ class HeadedCard extends Container:
 			return
 		name_label.set_meta(&"fitted_for", key)
 		var face: Font = DeepUi.display_font()
-		var asked: int = 34
-		while asked > 22 and face.get_string_size(name_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, DeepUi.readable(asked)).x > room:
-			asked -= 2
+		var asked: int = name_most
+		while asked > name_least and face.get_string_size(name_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, DeepUi.readable(asked)).x > room:
+			asked -= 2 if asked - 2 >= name_least else 1
 		if int(name_label.get_meta(&"text_asked", 34)) != asked:
 			DeepUi.set_text_size(name_label, asked)
 
 	func set_state(next: String, why: String = "") -> void:
-		## "rest"; "chosen" (lit, lifted); "taken" (a paper frame, lifted, the TAKEN stamp, its foot
+		## "rest"; "chosen" (lit, lifted); "taken" (a paper frame, the TAKEN stamp inside, its foot
 		## gold); "passed" (another was taken: drained, still pressable); "cannot" (drained and deaf;
 		## `why` is said on its foot: "Too dear", "Locked", "Not yours").
 		state = next
@@ -3445,19 +3848,31 @@ class HeadedCard extends Container:
 				if not _why.is_empty():
 					words = _why
 					glyph = "lock"
+		var keys: bool = _foot_take != null and (_foot_take.visible or _foot_back.visible)
 		var style := DeepUi.poster_box(fill, Color(0, 0, 0, 0), 0.0, 0.0, 0.0)
 		style.content_margin_left = DeepUi.gap_px(18)
-		style.content_margin_right = DeepUi.gap_px(16)
-		style.content_margin_top = DeepUi.gap_px(9)
-		style.content_margin_bottom = DeepUi.gap_px(9)
+		style.content_margin_right = DeepUi.gap_px(16) if not keys else DeepUi.gap_px(6)
+		## A foot kept at rest is as tall as its keys whatever it says, and has no margin over or
+		## under them (the keys are the strip's height).
+		var held: bool = _keep_foot or keys
+		style.content_margin_top = 0.0 if held else DeepUi.gap_px(9)
+		style.content_margin_bottom = 0.0 if held else DeepUi.gap_px(9)
 		_foot.add_theme_stylebox_override("panel", style)
-		_foot.visible = not words.is_empty()
-		_foot_word.text = words
+		foot_row.custom_minimum_size.y = foot_height() if held else 0.0
+		_foot.visible = held or not words.is_empty()
+		_foot_word.text = "" if keys else words
+		_foot_word.visible = not keys
 		_foot_word.add_theme_color_override("font_color", ink)
+		if keys:
+			for key in [_foot_take, _foot_back]:
+				for look in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
+					(key as Button).add_theme_color_override(look, ink)
+				for look in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color", "icon_hover_pressed_color"]:
+					(key as Button).add_theme_color_override(look, mark_tone)
 		if _foot_mark != null:
 			_foot_mark.queue_free()
 			_foot_mark = null
-		if not glyph.is_empty():
+		if not glyph.is_empty() and not keys and not words.is_empty():
 			_foot_mark = DeepUi.icon(foot_row, glyph, DeepUi.glyph_px(15, 5), mark_tone)
 			_foot_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var drained: bool = state == "cannot" or state == "passed"
@@ -3466,9 +3881,9 @@ class HeadedCard extends Container:
 		queue_redraw()
 
 	func _target_lift() -> float:
-		if state == "taken":
-			return DeepUi.TAKEN_LIFT
-		if state == "cannot":
+		## Taken, the card stays where it stood (mobile pass R1): its paper outline and the TAKEN
+		## stamp inside it mark it, so nothing in the row moves under the finger.
+		if state == "taken" or state == "cannot":
 			return 0.0
 		if _down:
 			return -2.0
@@ -3498,8 +3913,12 @@ class HeadedCard extends Container:
 		if what == NOTIFICATION_SORT_CHILDREN:
 			fit_child_in_rect(_face, Rect2(Vector2(0, -_lift), size))
 			if _stamp.visible:
+				## Inside the card at its right, across the foot of its head band and the top of its
+				## body's margin (mobile pass R1: it stood out over the card's top, where the line
+				## under the banner was; on the pool it covered the reward, over the foot the words).
 				var s: Vector2 = _stamp.get_combined_minimum_size()
-				fit_child_in_rect(_stamp, Rect2(Vector2(size.x - s.x + DeepUi.gap_px(12), -_lift - s.y * 0.55), s))
+				var head_foot: float = _head.size.y if _head != null else 0.0
+				fit_child_in_rect(_stamp, Rect2(Vector2(size.x - s.x - DeepUi.gap_px(8), -_lift + head_foot - s.y * 0.5), s))
 
 	func _get_minimum_size() -> Vector2:
 		return _face.get_combined_minimum_size() if _face != null else Vector2.ZERO

@@ -251,6 +251,11 @@ func _frame(tone: Color, fanfare: Dictionary) -> void:
 	var centre := CenterContainer.new()
 	centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	centre.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	## On the phone centred between the side insets, which differ since only the island's side
+	## keeps the full one (review E1, December 3, 2026).
+	if DeepUi.phone:
+		centre.offset_left = DeepUi.safe_left
+		centre.offset_right = -DeepUi.safe_right
 	root.add_child(centre)
 	var column := DeepUi.vbox(centre, int(DeepUi.pt(4)) if DeepUi.phone else 14)
 	if not fanfare.is_empty():
@@ -460,7 +465,9 @@ func _phone_frame(root: Control, row: HBoxContainer, tone: Color) -> void:
 	var edge: float = DeepUi.safe_bottom + DeepUi.pt(4)
 	_phone_sheet()
 	_panel.custom_minimum_size = Vector2(area.x - DeepUi.safe_left - DeepUi.safe_right, area.y - 2.0 * edge)
-	var inner: float = area.y - 2.0 * edge - 2.0 * DeepUi.pt(8)
+	## Inside the sheet's own margins (`_phone_sheet`: 10 points over, 8 under): counted as 8 and
+	## 8, the sheet stood 4 pixels taller than the screen gave it, into its safe foot.
+	var inner: float = area.y - 2.0 * edge - DeepUi.pt(18)
 	row.add_theme_constant_override("separation", int(DeepUi.pt(12)))
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_stage.custom_minimum_size = Vector2(DeepUi.pt(250), inner)
@@ -477,13 +484,53 @@ func _phone_frame(root: Control, row: HBoxContainer, tone: Color) -> void:
 	_close.tooltip_text = "Close"
 	_tabs = DeepUi.hbox(right, int(DeepUi.pt(3)))
 	_tabs.visible = false
+	## The words scroll in their column, and say so (mobile pass O2, December 3, 2026: a stone's
+	## Flawless line stood cut at the sheet's foot with nothing to say more lay under it): while
+	## there is more below, the column's foot fades out over a mark pointing down.
+	var well := Control.new()
+	well.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	well.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	well.clip_contents = true
+	right.add_child(well)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scroll.set_meta("may_scroll", true)
-	right.add_child(scroll)
+	well.add_child(scroll)
 	_book = DeepUi.vbox(scroll, 0)
 	_book.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var fade := TextureRect.new()
+	fade.name = "MoreBelow"
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(DeepUi.INK, 0.0))
+	ramp.set_color(1, Color(DeepUi.INK, 0.96))
+	var shade := GradientTexture2D.new()
+	shade.gradient = ramp
+	shade.fill_from = Vector2(0.5, 0.0)
+	shade.fill_to = Vector2(0.5, 1.0)
+	shade.width = 4
+	shade.height = 64
+	fade.texture = shade
+	fade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	fade.stretch_mode = TextureRect.STRETCH_SCALE
+	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fade.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	fade.offset_top = - DeepUi.pt(26)
+	fade.visible = false
+	well.add_child(fade)
+	## The pager's "next" chevron turned to point down.
+	var mark := DeepUi.icon(fade, "next", DeepUi.pt(12), DeepUi.MUTED)
+	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mark.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_KEEP_SIZE)
+	mark.position.y -= DeepUi.pt(2)
+	mark.pivot_offset = Vector2.ONE * DeepUi.pt(6)
+	mark.rotation = PI * 0.5
+	var bar: VScrollBar = scroll.get_v_scroll_bar()
+	var below := func(_value: float = 0.0) -> void:
+		if is_instance_valid(fade) and is_instance_valid(bar):
+			fade.visible = bar.max_value - bar.page > bar.value + 2.0
+	bar.changed.connect(below)
+	bar.value_changed.connect(below)
 
 func _dismiss() -> void:
 	if not is_instance_valid(self) or is_queued_for_deletion() or _closing:

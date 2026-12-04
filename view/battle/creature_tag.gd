@@ -72,7 +72,7 @@ const SHADOW_PX: float = 5.0
 ## number's, a move chip's words, the head's words; what a Warden's name stands on.
 const NAME_SIZE: int = 26
 const NAME_CROWD: int = 21
-const NAME_PHONE: int = 15
+const NAME_PHONE: int = 13
 const HP_SIZE: int = 15
 const CHIP_SIZE: int = 16
 const FLAG_SIZE: int = 13
@@ -172,6 +172,15 @@ var _plate: Plate
 var _front_kind: String = "attack"
 ## How tall the panel was last laid out (its lean is a share of it).
 var _tall: float = 0.0
+## The phone's tags (the phone pass, December 3, 2026; build/mobile_pass F1-F3): a Warden's or a
+## boss's is a boss bar under the fight's title row, the whole width between the safe edges, worn
+## by no creature (`boss_bar`, its width `boss_width`, placed by the screen); the target's shrinks
+## to its bar with a lit edge while the ledger reads it (`_bar_only`). No move chips on the phone:
+## the ledger lists the moves.
+var boss_bar: bool = false
+var boss_width: float = 0.0
+var _bar_only: bool = false
+var _head: HBoxContainer
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -181,7 +190,7 @@ func _init() -> void:
 	panel = PanelContainer.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(panel)
-	_box = DeepUi.vbox(panel, int(_bar_px(ROW_GAP)))
+	_box = DeepUi.vbox(panel, int(DeepUi.pt(1.5)) if DeepUi.phone else int(_bar_px(ROW_GAP)))
 	_box.mouse_filter = Control.MOUSE_FILTER_PASS
 	## The target's head: its words start past the die, as the name does (the plate draws the
 	## coral band under them, the whole width of the tag).
@@ -199,6 +208,7 @@ func _init() -> void:
 	_flag_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var head := DeepUi.hbox(_box, int(_bar_px(10)))
 	head.mouse_filter = Control.MOUSE_FILTER_PASS
+	_head = head
 	## The panel is made as wide as the name needs (`_relayout`): it is never cut short. The name
 	## is the display face as written, leaning.
 	_name = DeepUi.label(head, "", _name_size(), DeepUi.PAPER)
@@ -237,10 +247,12 @@ func _init() -> void:
 	_hp = DeepUi.label(_hp_box, "", 11 if DeepUi.phone else HP_SIZE, DeepUi.PAPER)
 	_hp.add_theme_font_override("font", DeepUi.bold_font())
 	_bar = HealthBar.new()
-	_bar.custom_minimum_size.y = _bar_px(10.0)
+	_bar.custom_minimum_size.y = DeepUi.pt(4.0) if DeepUi.phone else _bar_px(10.0)
 	_box.add_child(_bar)
 	_pills = DeepUi.hbox(_box, int(_bar_px(6)))
 	_pills.mouse_filter = Control.MOUSE_FILTER_PASS
+	## The phone's tag has no move chips (F2): the ledger lists the moves.
+	_pills.visible = not DeepUi.phone
 	## The statuses hang under the tag from its left edge, their turns over them.
 	_chips = EffectChips.Row.new(DeepUi.pt(10) if DeepUi.phone else 13.0, true)
 	_chips.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -262,6 +274,12 @@ func _init() -> void:
 	_block_label.add_theme_font_override("font", DeepUi.bold_font())
 	_block.visible = false
 	Tips.attach(_block, func() -> Control: return Plates.words("Block", "Soaks %s damage before its health." % _block_label.text, "", DeepUi.BLOCK), {"tone": DeepUi.BLOCK})
+	if DeepUi.phone:
+		## The phone's block is a pill on the name's line, after the health (F2), not a chip over
+		## the corner standing the tag taller.
+		remove_child(_block)
+		_block.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		head.add_child(_block)
 	## What it landed on, over the die.
 	_result = PanelContainer.new()
 	_result.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -313,7 +331,7 @@ func _style() -> void:
 	## lighter ink and a pale ring; the keyboard's focus the paper ring; while it acts a breathing
 	## shadow of the colour of a blow.
 	var focused: bool = has_focus() if is_inside_tree() else false
-	var key: String = "%s|%s|%s|%s|%s|%s|%s" % [_targeted, _acting, _hover, _inset, _lean_px(), focused, _flag_h()]
+	var key: String = "%s|%s|%s|%s|%s|%s|%s|%s|%s" % [_targeted, _acting, _hover, _inset, _lean_px(), focused, _flag_h(), _bar_only, boss_bar]
 	if key == _style_key:
 		return
 	_style_key = key
@@ -321,6 +339,11 @@ func _style() -> void:
 	_plate.flag_h = _flag_h()
 	_plate.ring = DeepUi.PAPER if focused else (Color(HOVER_LINE, 0.7) if _hover else Color(0, 0, 0, 0))
 	_plate.ring_px = _bar_px(3.0 if focused else 2.0)
+	_plate.pointer_on = not boss_bar
+	if DeepUi.phone and _targeted and not boss_bar:
+		## The phone's target wears no coral head: a lit coral edge marks it (F2, F3).
+		_plate.ring = DeepUi.CORAL_HI
+		_plate.ring_px = DeepUi.pt(1.5)
 	## The one acting: a breathing gold shadow, apart from every tag's coral one.
 	_plate.glow = Color(DeepUi.GOLD_HI, 0.55) if _acting else Color(0, 0, 0, 0)
 	_plate.queue_redraw()
@@ -329,7 +352,7 @@ func _style() -> void:
 	style.content_margin_right = _content_right()
 	## The target's head stands at the plate's very top; the rest keep a margin over the name.
 	style.content_margin_top = 0.0 if _flag.visible else _pad_y()
-	style.content_margin_bottom = _bar_px(PAD_FOOT)
+	style.content_margin_bottom = _pad_foot()
 	if _breath != null and _breath.is_valid():
 		_breath.kill()
 	_breath = null
@@ -339,8 +362,16 @@ func _style() -> void:
 		_breath.tween_property(_plate, "glow:a", 0.85, 0.6).set_trans(Tween.TRANS_SINE)
 	panel.add_theme_stylebox_override("panel", style)
 
-static func _pad_y() -> float:
+func _pad_y() -> float:
+	## The phone's slim tag (F2): a hair over the name; its bar alone a hair over the bar.
+	if DeepUi.phone:
+		return DeepUi.pt(2.0 if _bar_only else 3.0)
 	return _bar_px(PAD_Y)
+
+func _pad_foot() -> float:
+	if DeepUi.phone:
+		return DeepUi.pt(2.0 if _bar_only else 3.0)
+	return _bar_px(PAD_FOOT)
 
 static func _bar_px(desk: float) -> float:
 	## A desk size in canvas pixels; on the phone, half as many points.
@@ -355,7 +386,7 @@ func _flag_h() -> float:
 func _name_size() -> int:
 	## The name's size as asked: the phone's own, smaller in a crowd of three or more.
 	if DeepUi.phone:
-		return NAME_PHONE
+		return NAME_PHONE + (1 if boss_bar else 0)
 	return NAME_CROWD if _crowd else NAME_SIZE
 
 func _lean_px() -> float:
@@ -422,6 +453,13 @@ func update(foe: Dictionary, battle: Dictionary, targeted: bool, preview: int, a
 	_foe = foe
 	_party = maxi(1, battle.get("players", []).size())
 	_warden = bool(foe.get("warden", false))
+	## The phone's Warden or boss: a boss bar under the title row (F1).
+	var boss: bool = DeepUi.phone and _warden
+	if boss != boss_bar:
+		boss_bar = boss
+		_bar.custom_minimum_size.y = DeepUi.pt(6.0 if boss else 4.0)
+		DeepUi.set_text_size(_name, _name_size())
+		_style()
 	## Three or more creatures standing: a smaller name, and the chips say their numbers alone.
 	var standing: int = battle.get("enemies", []).filter(func(e: Variant) -> bool: return e is Dictionary and int(e.get("hp", 0)) > 0).size()
 	var crowd: bool = standing >= 3 and not _warden
@@ -431,7 +469,8 @@ func update(foe: Dictionary, battle: Dictionary, targeted: bool, preview: int, a
 		_pills_key = ""
 	if targeted != _targeted:
 		_targeted = targeted
-		_flag.visible = targeted
+		## The phone's target wears a lit edge, not the coral head (F2).
+		_flag.visible = targeted and not DeepUi.phone
 		_style()
 		if targeted:
 			DeepUi.pulse(self, 1.05, 0.3)
@@ -531,7 +570,8 @@ func _sync_chips(foe: Dictionary, battle: Dictionary) -> void:
 		## A named trait (Molten, Jagged, ...) is on the tag as well as the ledger: it is what
 		## the Rift rolled it, or what it took as it rose, and the body wears it.
 		var named: bool = key.begins_with("trait_") and DeepContent.REMEMBERED_TRAITS.has(key.trim_prefix("trait_"))
-		if key == "block" or (str(chip.get("span", "")) == "trait" and not named):
+		## The phone's boss bar says its traits too (F1): it has no ledger line of its own.
+		if key == "block" or (str(chip.get("span", "")) == "trait" and not named and not boss_bar):
 			continue
 		shown.append(chip)
 	for name in pinned:
@@ -579,6 +619,9 @@ func _sync_pills(foe: Dictionary) -> void:
 	_pills_key = key
 	DeepUi.clear(_pills)
 	_pill_of.clear()
+	if DeepUi.phone:
+		## No move chips on the phone's tag (F2): the ledger lists the moves.
+		return
 	## The chips say the moves' names while the row stays narrow enough to read at a glance (a
 	## Warden's may run wider); a crowd of three or more, and the phone, read numbers alone.
 	var named: bool = false
@@ -1201,15 +1244,26 @@ func _relayout() -> void:
 	var head_gap: float = _bar_px(10.0)
 	if _phase.visible:
 		named += head_gap + DeepUi.bold_font().get_string_size(_phase.text, HORIZONTAL_ALIGNMENT_LEFT, -1, _phase.get_theme_font_size(&"font_size")).x + 2.0
+	## The name and its phase, apart from what stands at the line's right (the boss bar's chips
+	## ride between them).
+	var name_part: float = named
 	if _pips.visible:
 		named += head_gap + _pips.custom_minimum_size.x
 	if _aim.visible:
 		named += head_gap + _aim.get_combined_minimum_size().x
 	named += head_gap * 2.0 + _hp.get_combined_minimum_size().x
+	if DeepUi.phone and _block.visible:
+		named += head_gap + _block.get_combined_minimum_size().x
 	if _flag.visible:
 		named = maxf(named, _flag.get_combined_minimum_size().x)
 	var sides: float = _content_left() + _content_right()
 	var wide: float = maxf(WARDEN_WIDTH if _warden else MIN_WIDTH, sides + maxf(_pills.get_combined_minimum_size().x, named) + 2.0)
+	if boss_bar and boss_width > 0.0:
+		## The boss bar: the width the screen gives it, between the safe edges.
+		wide = maxf(boss_width, sides + named + 2.0)
+	elif _bar_only:
+		## The target's tag while the ledger reads it: its bar alone (F3).
+		wide = MIN_WIDTH
 	_name.custom_minimum_size.x = 0.0
 	_bar.custom_minimum_size.x = maxf(40.0, wide - sides)
 	panel.custom_minimum_size.x = wide
@@ -1232,15 +1286,61 @@ func _relayout() -> void:
 	for entry in _holders:
 		if not is_equal_approx(float(entry.get("px", 1.0)), px) and is_instance_valid(entry.view):
 			_fit_view(entry, bool(entry.get("big", false)))
-	_block.reset_size()
-	## Over the plate's top right corner, a little out past it (the mockup's).
-	_block.position = Vector2(size.x - _block.size.x + _bar_px(4.0), -_block.size.y * 0.5 - _bar_px(2.0))
-	_chips.position = Vector2(_bar_px(8.0), tall + _bar_px(6.0))
-	_chips.custom_minimum_size.x = maxf(60.0, size.x)
-	_chips.reset_size()
+	if not DeepUi.phone:
+		_block.reset_size()
+		## Over the plate's top right corner, a little out past it (the mockup's).
+		_block.position = Vector2(size.x - _block.size.x + _bar_px(4.0), -_block.size.y * 0.5 - _bar_px(2.0))
+	if boss_bar:
+		## The boss bar's statuses and traits ride its line between the name and the health
+		## (F1), one row of them, what does not fit a "+N": the bar keeps no room under it.
+		var right_part: float = named - name_part
+		var across: float = maxf(DeepUi.pt(40), size.x - sides - name_part - right_part - head_gap)
+		_chips.max_rows = 1
+		_chips.room = across
+		_chips.custom_minimum_size.x = across
+		_chips.reset_size()
+		var line_h: float = _name.get_combined_minimum_size().y
+		_chips.position = Vector2(_content_left() + name_part + head_gap, _pad_y() + maxf(0.0, (line_h - _chips.size.y) * 0.5))
+	else:
+		_chips.position = Vector2(_bar_px(8.0), tall + _bar_px(6.0))
+		_chips.custom_minimum_size.x = maxf(60.0, size.x)
+		_chips.reset_size()
 	if _result.visible:
 		_place_result()
 	_laying = false
+
+func set_boss_width(wide: float) -> void:
+	## The boss bar's width, as the screen measures the room between the safe edges.
+	if absf(wide - boss_width) < 1.0:
+		return
+	boss_width = wide
+	_relayout()
+
+func set_bar_only(on: bool) -> void:
+	## The phone's target while the ledger reads it (F3): the tag shrinks to its bar with a lit
+	## edge; the ledger keeps the words. The boss bar never shrinks.
+	on = on and DeepUi.phone and not boss_bar
+	if on == _bar_only:
+		return
+	_bar_only = on
+	_head.visible = not on
+	_style()
+	_relayout()
+
+func is_bar_only() -> bool:
+	return _bar_only
+
+func _has_point(point: Vector2) -> bool:
+	## A finger's least either way on the phone (F2): the slim tag, and the bar it shrinks to,
+	## are shorter than that, so the press reaches a little over and under it.
+	var rect := Rect2(Vector2.ZERO, size)
+	if DeepUi.phone:
+		var least: float = DeepUi.pt(DeepUi.FINGER_LEAST)
+		if rect.size.y < least:
+			rect = rect.grow_individual(0.0, (least - rect.size.y) * 0.5, 0.0, (least - rect.size.y) * 0.5)
+		if rect.size.x < least:
+			rect = rect.grow_individual((least - rect.size.x) * 0.5, 0.0, (least - rect.size.x) * 0.5, 0.0)
+	return rect.has_point(point)
 
 func chips_height() -> float:
 	return _chips.get_combined_minimum_size().y if _chips.get_child_count() > 0 else 0.0
@@ -1251,7 +1351,7 @@ const CHIP_ROOM: float = 30.0
 
 func standing_height() -> float:
 	## The tag and the room for a row of chips under it (and its pointer down to the creature).
-	return size.y + chip_room()
+	return size.y + (0.0 if boss_bar else chip_room())
 
 static func chip_room() -> float:
 	return DeepUi.pt(16.0) if DeepUi.phone else CHIP_ROOM
@@ -1325,6 +1425,8 @@ class Plate extends Control:
 	var ring_px: float = 2.0
 	var pointer_x: float = -1.0
 	var pointer_up: bool = false
+	## No pointer for the phone's boss bar: it is worn by no creature (F1).
+	var pointer_on: bool = true
 	## Kept for what still sets them (the old block of the front die's colour; a bar along the top).
 	var block: float = 0.0
 	var block_tone: Color = DeepUi.BAD
@@ -1362,7 +1464,7 @@ class Plate extends Control:
 			draw_colored_polygon(shape, Color.WHITE)
 			return
 		var depth: float = DeepUi.pt(SHADOW_PX * 0.5) if DeepUi.phone else SHADOW_PX
-		var tip := pointer()
+		var tip := pointer() if pointer_on else PackedVector2Array()
 		## The hard shadow under the plate and its pointer: coral, or the blow's breathing colour.
 		var cast: Color = glow if glow.a > 0.0 else shadow_tone
 		var offset := Vector2(depth, depth) * (1.4 if glow.a > 0.0 else 1.0)
@@ -1373,10 +1475,12 @@ class Plate extends Control:
 		var tip_shadow := PackedVector2Array()
 		for point in tip:
 			tip_shadow.append(point + offset)
-		draw_colored_polygon(tip_shadow, cast)
+		if not tip.is_empty():
+			draw_colored_polygon(tip_shadow, cast)
 		draw_colored_polygon(shape, fill)
 		## The pointer in the plate's ink, or the head's coral when it points up out of the head.
-		draw_colored_polygon(tip, flag_tone if pointer_up and flag_h > 0.0 else fill)
+		if not tip.is_empty():
+			draw_colored_polygon(tip, flag_tone if pointer_up and flag_h > 0.0 else fill)
 		if flag_h > 0.5:
 			## The target's head: the plate's top `flag_h`, its left edge leaning with the plate's.
 			var cut: float = lean * flag_h / size.y

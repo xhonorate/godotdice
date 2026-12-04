@@ -7,15 +7,14 @@ extends "res://view/battle/birth_act.gd"
 ## with every rung, so the rung reached reads off the tray. Nothing is hung over a die. (Rampart's
 ## slabs stand under even dice; Rally's studs stand under a set.)
 ##
-## Each rung has its moment as it lands. Rank closes a wall of shields over his health ring.
-## File throws three spears in file from the set's dice into the target. Phalanx flashes the
+## File, Phalanx and Legion each have their moment as they land (Rank's Block lands plainly: the
+## owner had its wall of shields taken out, December 4, 2026). File throws three spears in file from the set's dice into the target. Phalanx flashes the
 ## formation: the studs under the dice blaze gold one after another and a gold sigil stands on
 ## the creature it stuns. Legion runs a flare of gold along the line and its studs, and then
 ## every die of the set throws at once, a volley a blow.
 ##
 ## Both layouts draw the same pieces, the phone's at half the size.
 
-const CRIMSON := Color("9a2323")
 const RED_HI := Color("d8524a")
 const STEEL := Color("d2c9cb")
 const GILT := Color("e3b65a")
@@ -23,8 +22,6 @@ const DARK := Color("1d0b0b")
 ## The rungs, lowest first, and the color the line under the set takes at each.
 const RUNGS: Array = ["Rank", "File", "Phalanx", "Legion"]
 const RUNG_TONES: Array = [Color("d2c9cb"), Color("e0645a"), Color("e3b65a"), Color("ffd98a")]
-const WALL_SECONDS: float = 0.95
-const WALL_CLOSE: float = 0.18
 const SPEAR_FLIGHT: float = 0.2
 const FILE_GAP: float = 0.07
 const VOLLEY_GAP: float = 0.04
@@ -39,8 +36,6 @@ const GILT_HI := Color("fff0bf")
 ## The dice of the set reached, left to right, and the rung (index of RUNGS, -1 for none).
 var _set: Array = []
 var _rung: int = -1
-var _wall_at: int = -1
-var _wall_count: int = 0
 var _blaze_at: int = -1
 var _flare_at: int = -1
 ## Spears in the air: {from, to, at, tone}.
@@ -80,44 +75,7 @@ func _draw() -> void:
 	var now: int = Time.get_ticks_msec()
 	if settled and _set.size() >= 2:
 		_draw_rank(now)
-	_draw_wall(now)
 	_draw_spears(now)
-
-static func _heater(middle: Vector2, wide: float, tall: float) -> PackedVector2Array:
-	## A heater shield's outline: a flat top, straight sides, curving in to a point at the foot.
-	var out := PackedVector2Array()
-	var top: float = middle.y - tall * 0.5
-	var left: float = middle.x - wide * 0.5
-	var right: float = middle.x + wide * 0.5
-	var waist: float = top + tall * 0.42
-	var point := Vector2(middle.x, top + tall)
-	out.append(Vector2(left, top))
-	out.append(Vector2(right, top))
-	for step in range(1, 9):
-		var k: float = float(step) / 8.0
-		var bend := Vector2(right, waist + (point.y - waist) * 0.55)
-		out.append(Vector2(right, waist).lerp(bend, k).lerp(bend.lerp(point, k), k))
-	for step in range(1, 8):
-		var k: float = float(step) / 8.0
-		var bend := Vector2(left, waist + (point.y - waist) * 0.55)
-		out.append(point.lerp(bend, k).lerp(bend.lerp(Vector2(left, waist), k), k))
-	out.append(Vector2(left, waist))
-	return out
-
-func _shield(middle: Vector2, edge: float, rim: Color, field: Color, alpha: float = 1.0) -> void:
-	## One shield, drawn here rather than from the kit's mark (red-filled, that one reads as a
-	## heart at a die's size): a dark edge, a steel face, and a band of the Knight's red (or gold)
-	## down its middle.
-	if edge <= 3.0 or alpha <= 0.0:
-		return
-	var outline: PackedVector2Array = _heater(middle, edge * 0.82, edge)
-	draw_colored_polygon(outline, Color(rim, alpha))
-	var band: PackedVector2Array = _heater(middle + Vector2(0.0, edge * 0.02), edge * 0.3, edge * 0.86)
-	draw_colored_polygon(band, Color(field, alpha))
-	draw_line(Vector2(middle.x - edge * 0.41, middle.y - edge * 0.22), Vector2(middle.x + edge * 0.41, middle.y - edge * 0.22), Color(field, alpha), maxf(1.0, edge * 0.12))
-	var closed: PackedVector2Array = outline.duplicate()
-	closed.append(outline[0])
-	draw_polyline(closed, Color(DARK, 0.9 * alpha), maxf(1.0, u(2.0, 1.0)), true)
 
 func _stud(middle: Vector2, half: float, fill: Color, glow: float = 0.0) -> void:
 	## One stud on the line: a small faceted rhombus in the rung's color, lit from the top left,
@@ -214,37 +172,6 @@ func _draw_rank(now: int) -> void:
 		var fill: Color = tone.lerp(GILT_HI if _flare_at >= 0 else GILT, lit_up)
 		_stud(Vector2(float(spots[index]), y), half * (1.0 + 0.25 * lit_up), fill, lit_up)
 
-func _draw_wall(now: int) -> void:
-	## Rank's wall: shields sliding in from both sides to close over his health ring, held a
-	## beat, then gone.
-	if _wall_at < 0:
-		return
-	var since: float = float(now - _wall_at) / 1000.0
-	if since >= WALL_SECONDS:
-		_wall_at = -1
-		return
-	var ring: Rect2 = ring_rect()
-	if ring.size.x <= 0.0:
-		return
-	var edge: float = u(52.0, 26.0)
-	var gap: float = edge * 0.74
-	var count: int = clampi(_wall_count, 2, 5)
-	var foot: float = minf(ring.position.y, dock_rect().position.y) - u(4.0, 2.0)
-	var closed: float = clampf(since / WALL_CLOSE, 0.0, 1.0)
-	closed = 1.0 - (1.0 - closed) * (1.0 - closed)
-	var alpha: float = clampf((WALL_SECONDS - since) / 0.3, 0.0, 1.0)
-	## Never out past the ring's own left edge (nor the phone's camera island).
-	var left: float = maxf(ring.position.x - u(8.0, 4.0), DeepUi.safe_left if DeepUi.phone else 4.0) + edge * 0.5
-	var middle_x: float = maxf(ring.get_center().x, left + gap * float(count - 1) * 0.5)
-	for index in range(count):
-		var share: float = float(index) - float(count - 1) * 0.5
-		var home := Vector2(middle_x + share * gap, foot - edge * 0.5)
-		var away: float = (1.0 if share >= 0.0 else -1.0) * u(90.0, 45.0) * (1.0 - closed)
-		_shield(home + Vector2(away, 0.0), edge, STEEL, CRIMSON, alpha * clampf(closed * 2.0, 0.0, 1.0))
-	if closed >= 1.0 and since < WALL_CLOSE + 0.12:
-		var flash: float = 1.0 - (since - WALL_CLOSE) / 0.12
-		draw_rect(Rect2(Vector2(middle_x - gap * float(count) * 0.5, foot - edge), Vector2(gap * float(count), edge)), Color(1.0, 0.95, 0.9, 0.25 * flash))
-
 func _draw_spears(now: int) -> void:
 	## A spear on its way: a steel head on a dark shaft, a red streak behind it.
 	for spear in _spears:
@@ -291,14 +218,6 @@ func _die_spot(index: int) -> Vector2:
 func _tier(entry: Dictionary, effects: Array, origin: Vector3, tone: Color) -> bool:
 	var now: int = Time.get_ticks_msec()
 	match str(entry.get("name", "")):
-		"Rank":
-			## A wall of shields closes over him as the Block lands.
-			_wall_at = now
-			_wall_count = maxi(2, _set.size())
-			busy(WALL_SECONDS + 0.2)
-			sound("hammer_strike", {"volume": 0.3, "pitch": 1.25, "delay": WALL_CLOSE, "gap": 0.0})
-			land(effects, origin, tone)
-			return true
 		"File":
 			return _file(effects, origin, tone)
 		"Phalanx":

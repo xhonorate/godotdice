@@ -103,6 +103,22 @@ var _block: PanelContainer
 var _block_label: Label
 var _body: MarginContainer
 var _list: VBoxContainer
+## The phone's head (L3): the die as a small chip, the name, the bar while folded, the health,
+## the block and the fold tab, on one line.
+var _ph_row: HBoxContainer
+var _die_chip: PanelContainer
+var _die_chip_label: Label
+var _ph_name: Label
+var _ph_hp: Label
+var _spine_bar: Tag.HealthBar
+var _spine: PanelContainer
+var _fold_key: Button
+## Folded to its spine (L4): the head alone, 28 points tall, the bar beside the name. The screen
+## opens it again on a fight's first turn and when the target changes.
+var folded: bool = false
+## Which side of the room it stands on (the screen says): the fold tab points that way.
+var on_right: bool = true
+signal fold_changed(on: bool)
 
 static func width() -> float:
 	## The ledger's width: the phone's is 224 points (docs/PHONE_UI.md).
@@ -112,8 +128,9 @@ static func _px(desk: float) -> float:
 	return DeepUi.pt(desk * 0.5) if DeepUi.phone else desk
 
 static func head_h() -> float:
-	## The head's height: the desk's 104, the phone's 46 points.
-	return DeepUi.pt(46) if DeepUi.phone else HEAD_H
+	## The head's height: the desk's 104, the phone's 28 points (L3: one line, the name and the
+	## health, the die a small chip; the fold tab a finger's least).
+	return DeepUi.pt(28) if DeepUi.phone else HEAD_H
 
 ## The head while the rows are read one line a move (dense, or a die at a time): shorter, the
 ## name and the die smaller, so a Warden's rows keep the room.
@@ -192,28 +209,32 @@ func _init() -> void:
 	_head.add_child(_die_box)
 	_dice_words = DeepUi.label(_die_box, "", 10 if DeepUi.phone else 13, DeepUi.INK, HORIZONTAL_ALIGNMENT_CENTER)
 	_dice_words.add_theme_font_override("font", DeepUi.bold_font())
+	if DeepUi.phone:
+		_build_phone_head(who_row)
 	_head.resized.connect(_lay_head)
 	## The body: the health, then the rows.
 	_body = MarginContainer.new()
 	_body.mouse_filter = Control.MOUSE_FILTER_PASS
 	_body.add_theme_constant_override("margin_left", int(_px(BODY_LEFT)))
 	_body.add_theme_constant_override("margin_right", int(_px(BODY_RIGHT)))
-	_body.add_theme_constant_override("margin_top", int(_px(BODY_Y)))
-	_body.add_theme_constant_override("margin_bottom", int(_px(BODY_Y)))
+	_body.add_theme_constant_override("margin_top", int(DeepUi.pt(3)) if DeepUi.phone else int(_px(BODY_Y)))
+	_body.add_theme_constant_override("margin_bottom", int(DeepUi.pt(4)) if DeepUi.phone else int(_px(BODY_Y)))
 	box.add_child(_body)
-	var inner := DeepUi.vbox(_body, int(_px(HEAD_GAP)))
+	var inner := DeepUi.vbox(_body, int(DeepUi.pt(3)) if DeepUi.phone else int(_px(HEAD_GAP)))
 	inner.name = "Inner"
 	inner.mouse_filter = Control.MOUSE_FILTER_PASS
 	var health := DeepUi.hbox(inner, int(_px(12)))
 	health.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bar = Tag.HealthBar.new()
 	_bar.thick = true
-	_bar.custom_minimum_size.y = _px(12)
+	_bar.custom_minimum_size.y = DeepUi.pt(4) if DeepUi.phone else _px(12)
 	_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	health.add_child(_bar)
 	_hp = DeepUi.label(health, "", 11 if DeepUi.phone else 16, DeepUi.PAPER)
 	_hp.add_theme_font_override("font", DeepUi.bold_font())
 	_hp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	## The phone's health number is on the head's line (L3).
+	_hp.visible = not DeepUi.phone
 	## The desk's rows sit flush, a hairline over each; the phone's keep its gap (LIST_GAP).
 	_list = DeepUi.vbox(inner, int(LIST_GAP) if DeepUi.phone else 0)
 	_list.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -237,14 +258,132 @@ func _init() -> void:
 	_block_label.add_theme_font_override("font", DeepUi.bold_font())
 	_block.visible = false
 	Tips.attach(_block, func() -> Control: return Plates.words("Block", "Soaks %s damage before its health." % _block_label.text, "", DeepUi.BLOCK), {"tone": DeepUi.BLOCK})
+	if DeepUi.phone and _ph_row != null:
+		## The phone's block is a pill on the head's line, before the fold tab (L3).
+		_over.remove_child(_block)
+		_block.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_ph_row.add_child(_block)
+		_ph_row.move_child(_block, _fold_key.get_index())
 	resized.connect(_place_block)
 	_over.resized.connect(_place_block)
 	_style()
 	visible = false
 
+func _build_phone_head(who_row: Control) -> void:
+	## The phone's head (L3): no "Your target" line (the field's colour says whose it is), the
+	## die as a small chip, the name and the health on one line, and the fold tab (L4).
+	who_row.visible = false
+	_name_box.visible = false
+	_die_box.visible = false
+	_ph_row = DeepUi.hbox(_head, int(DeepUi.pt(4)))
+	_ph_row.name = "PhoneHead"
+	_ph_row.mouse_filter = Control.MOUSE_FILTER_PASS
+	_die_chip = PanelContainer.new()
+	_die_chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_die_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_die_chip.add_theme_stylebox_override("panel", DeepUi.chip_style(DeepUi.INK, 5.0, 0.0))
+	_ph_row.add_child(_die_chip)
+	_die_chip_label = DeepUi.label(_die_chip, "", 11, DeepUi.PAPER)
+	_die_chip_label.add_theme_font_override("font", DeepUi.bold_font())
+	_ph_name = DeepUi.label(_ph_row, "", 15, DeepUi.INK)
+	_ph_name.name = "Name"
+	_ph_name.add_theme_font_override("font", DeepUi.display_font())
+	_ph_name.uppercase = true
+	_ph_name.clip_text = true
+	_ph_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_ph_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ph_name.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_ph_name.custom_minimum_size.x = DeepUi.pt(40)
+	## The spine's bar stands on an ink plate: its coral fill would vanish into the coral head.
+	_spine = PanelContainer.new()
+	_spine.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_spine.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_spine.add_theme_stylebox_override("panel", DeepUi.chip_style(DeepUi.INK, 3.0, DeepUi.pt(2)))
+	_spine.visible = false
+	_ph_row.add_child(_spine)
+	_spine_bar = Tag.HealthBar.new()
+	_spine_bar.custom_minimum_size = Vector2(DeepUi.pt(56), DeepUi.pt(5))
+	_spine_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_spine.add_child(_spine_bar)
+	_ph_hp = DeepUi.label(_ph_row, "", 11, DeepUi.INK)
+	_ph_hp.name = "Health"
+	_ph_hp.add_theme_font_override("font", DeepUi.bold_font())
+	_ph_hp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	## The tab that folds it (L4): a finger's least, the edge of the head.
+	_fold_key = Button.new()
+	_fold_key.name = "Fold"
+	_fold_key.focus_mode = Control.FOCUS_NONE
+	_fold_key.text = "›"
+	DeepUi.set_text_size(_fold_key, 15)
+	DeepUi.ledger_button(_fold_key, DeepUi.INK, Color(0, 0, 0, 0), 2)
+	_fold_key.custom_minimum_size = Vector2(DeepUi.pt(DeepUi.FINGER_LEAST), DeepUi.pt(DeepUi.FINGER_LEAST))
+	_fold_key.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_fold_key.tooltip_text = ""
+	_fold_key.pressed.connect(func() -> void: set_folded(not folded))
+	_ph_row.add_child(_fold_key)
+
+func set_folded(on: bool, quiet: bool = false) -> void:
+	## Folds the phone's ledger to its spine (the head alone, its bar beside the name), or opens
+	## it again. `quiet`: the screen opening it on its own (a new fight, a new target).
+	if not DeepUi.phone or on == folded:
+		return
+	folded = on
+	_body.visible = not on
+	if _spine_bar != null:
+		## The spine (L4): the name and the bar; the die chip, the health and the block wait
+		## for it to open.
+		_spine.visible = on
+		_die_chip.visible = not on
+		_ph_hp.visible = not on
+		_block.visible = not on and int(foe.get("block", 0)) > 0
+	_sync_fold_key()
+	custom_minimum_size.x = DeepUi.pt(200) if on else maxf(_phone_width, width())
+	_fit_phone_name()
+	reset_size()
+	queue_redraw()
+	if not quiet:
+		fold_changed.emit(on)
+
+func _fit_phone_name() -> void:
+	## The phone head's name steps down from 15 points to the floor until the line holds it
+	## whole beside the die chip, the health, the block and the tab; past that it is cut short.
+	if _ph_row == null:
+		return
+	var gap: float = DeepUi.pt(4)
+	var taken: float = _fold_key.custom_minimum_size.x + gap
+	for part in [_die_chip, _spine, _block, _ph_hp]:
+		if (part as Control).visible:
+			taken += (part as Control).get_combined_minimum_size().x + gap
+	var room: float = custom_minimum_size.x - _px(BODY_LEFT) + DeepUi.pt(2) - DeepUi.pt(4) - taken - _px(LEAN_PX)
+	var face: Font = DeepUi.display_font()
+	var asked: int = 15
+	while asked > 12 and face.get_string_size(_ph_name.text.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, DeepUi.readable(asked)).x > room:
+		asked -= 1
+	DeepUi.set_text_size(_ph_name, asked)
+	## Still too long at 12 points (THE HEARTROT beside "170 / 170" and its block): one column
+	## widens for it, up to PHONE_NAMED, rather than cutting the name; past that it is cut.
+	var need: float = face.get_string_size(_ph_name.text.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, DeepUi.readable(asked)).x + 4.0
+	if need > room and not folded and not two_columns:
+		_phone_width = maxf(custom_minimum_size.x, minf(custom_minimum_size.x + need - room, DeepUi.pt(PHONE_NAMED)))
+		custom_minimum_size.x = _phone_width
+
+func set_side(right: bool) -> void:
+	## The screen placed it on this side: the fold tab points out toward that edge.
+	if right == on_right:
+		return
+	on_right = right
+	_sync_fold_key()
+
+func _sync_fold_key() -> void:
+	if _fold_key == null:
+		return
+	## Open, the tab points the way it folds (toward the screen's edge); folded, back out.
+	var out: bool = on_right != folded
+	_fold_key.text = "›" if out else "‹"
+
 func _place_block() -> void:
 	## Over the panel's top right corner, half out over its edge, in the overlay's own frame.
-	if _block == null or _over == null:
+	if _block == null or _over == null or (DeepUi.phone and _ph_row != null):
 		return
 	_block.reset_size()
 	_block.position = Vector2(size.x - _block.size.x - 10.0, -_block.size.y * 0.5 - 2.0) - _over.position
@@ -257,6 +396,11 @@ func _lay_head() -> void:
 	var w: float = _head.size.x
 	var left: float = _px(BODY_LEFT)
 	var right: float = _px(BODY_RIGHT)
+	if _ph_row != null:
+		## The phone's head is one line (L3), the fold tab at its right end.
+		_ph_row.position = Vector2(left - DeepUi.pt(2), 0.0)
+		_ph_row.size = Vector2(maxf(40.0, w - left + DeepUi.pt(2) - DeepUi.pt(4)), _head_tall())
+		return
 	var who_row: Control = _head.get_node("Who")
 	who_row.reset_size()
 	who_row.position = Vector2(left, _px(10 if _compact else 14))
@@ -337,6 +481,11 @@ func show_foe(unit: Dictionary, _battle: Dictionary, whose: String, lit_move: St
 	_name.add_theme_color_override("font_shadow_color", FOE if on_slate else DeepUi.CORAL_TEXT)
 	_dice_words.text = Look.dice_words(foe)
 	_dice_words.add_theme_color_override("font_color", DeepUi.MUTED if on_slate else DeepUi.INK)
+	if _ph_row != null:
+		_ph_name.text = str(foe.get("name", ""))
+		_ph_name.add_theme_color_override("font_color", DeepUi.PAPER if on_slate else DeepUi.INK)
+		_ph_hp.add_theme_color_override("font_color", DeepUi.PAPER if on_slate else DeepUi.INK)
+		_die_chip_label.text = die_chip_words(foe)
 	_sync_die()
 	_lay_head()
 	var max_hp: int = maxi(1, int(foe.get("max_hp", 1)))
@@ -344,7 +493,10 @@ func show_foe(unit: Dictionary, _battle: Dictionary, whose: String, lit_move: St
 	var block: int = int(foe.get("block", 0))
 	_bar.show_health(float(hp) / float(max_hp), "", clampf(float(block) / float(max_hp), 0.0, 0.4))
 	_hp.text = "%s / %s" % [DeepUi.number(hp), DeepUi.number(max_hp)]
-	_block.visible = block > 0
+	if _ph_row != null:
+		_ph_hp.text = _hp.text
+		_spine_bar.show_health(float(hp) / float(max_hp), "", clampf(float(block) / float(max_hp), 0.0, 0.4))
+	_block.visible = block > 0 and not folded
 	_block_label.text = DeepUi.number(block)
 	_place_block()
 	var key: String = "%s|%s|%s|%s|%d" % [enemy_id, str(Look.groups(foe)), str(Look.moves(foe).map(func(m: Dictionary) -> String: return str(m.get("name", "")) + Look.text(foe, m))),
@@ -354,6 +506,7 @@ func show_foe(unit: Dictionary, _battle: Dictionary, whose: String, lit_move: St
 		_build()
 	set_lit(lit_move)
 	set_shown(_landed_move())
+	_fit_phone_name()
 	_style()
 	reset_size()
 
@@ -370,7 +523,7 @@ func _sync_die() -> void:
 	## The die at the head's right, a still picture of the face it shows now (its rest face
 	## before its first throw). Rebuilt only when the die changes.
 	var dice: Array = Look.face_dice(foe)
-	if dice.is_empty() or DeepUi.headless():
+	if dice.is_empty() or DeepUi.headless() or _ph_row != null:
 		if _die_view != null and is_instance_valid(_die_view):
 			_die_view.queue_free()
 		_die_view = null
@@ -529,182 +682,341 @@ func _build() -> void:
 		for name in _rows:
 			Look.set_lit(_rows[name], str(name) == lit)
 
-# --- the phone's pages ---------------------------------------------------------------------------
+# --- the phone's list ----------------------------------------------------------------------------
 
-## The phone reads a move on two lines (H1: its name, then its words wrapped under it), so a
-## Warden's die can stand the ledger taller than the room over the dock (the Drill's treads, five
-## moves, stood it over the dice tray). The phone's pages, then (November 16, 2026): every die on
-## one when it all fits; else a die at a time (its tabs); and a die whose rows still stand too
-## tall is read in parts, the key at the strip's end ("1/2 ›") turning to its next. Every page is
-## held to the room: the ledger never stands over the dock. Each part is {die (-1: every die),
-## items, at (its place among its die's parts), of (how many parts its die has)}, an item as
-## `_phone_items` gives it.
+## The phone's ledger (the phone pass, December 3, 2026; build/mobile_pass L1, L2): one row a
+## move, about 18 points: its mark, its name, its number ("Pound 6") or a short tag for what is
+## not a number ("Drag Under · Stun"), its faces as small faces at the right; its whole words on
+## a finger held on it, as a keyword's are. Every die at once, a thin header over each, in one
+## list; the matches and the called moves after them; the traits as chips under the list. No
+## pages and no die tabs: a creature whose list stands taller than the room is read in two
+## columns, the ledger widened to `PHONE_WIDE` points.
 var _parts: Array = []
-## The gap between the list's rows (its separation).
-const LIST_GAP: float = 5.0
+## The gap between the list's rows (its separation), canvas pixels.
+const LIST_GAP: float = 2.0
+## The phone's ledger, one column and two.
+const PHONE_ONE: float = 224.0
+const PHONE_WIDE: float = 312.0
+## The most one column widens to for a long name (past it the name is cut short).
+const PHONE_NAMED: float = 256.0
+## The gap between the two columns, points.
+const COLUMN_GAP: float = 10.0
+var _phone_width: float = 0.0
+## Whether the phone's list is in two columns now (tests, pictures).
+var two_columns: bool = false
+
+## A move's short tag for an effect that is not a plain number: the word the rules use for it.
+const TAG_WORDS: Dictionary = {"stun": "Stun", "poison": "Poison", "poison_tick": "Poison", "burn": "Burn", "curse": "Curse", "dulled": "Dulled",
+	"festering": "Festering", "scorched": "Scorched", "marked": "Mark", "strength": "Strength", "steal_gold": "Steals gold", "gold": "Gold",
+	"summon": "Summons", "retain": "Keeps block", "burrow": "Burrows", "reflect": "Reflects", "spikes": "Spikes", "die_steal": "Breaks a die",
+	"etch": "Etches a face", "grow_die": "Grows a die", "grow_faces": "Grows faces", "max_hp": "Max health", "swell": "Swells", "flee": "Flees",
+	"grip_die": "Grips a die", "die_lock": "Locks a die", "grind_die": "Grinds a die", "downgrade_die": "Shrinks a die", "break_die": "Breaks a die",
+	"absorb_color": "Drinks a colour", "remove_block": "Breaks block", "break_gem": "Breaks a gem", "empower_next": "Empowers", "hold_gem": "Holds a gem",
+	"fog": "Clouded", "bury_socket": "Buries a socket", "dice_dread": "Dread", "charge": "Charges", "purge": "Purges", "cleanse": "Cleanses",
+	"blank_face": "Blanks a face", "blank_next": "Blanks", "exhibit": "Exhibits", "end_action": "Ends its action", "morph": "Changes",
+	"swap_gems": "Swaps gems", "cling": "Clings", "roll_again": "Throws again", "mirror": "Mirrors", "regeneration": "Regenerates"}
+## What a trait a move pins on the creature for a turn does, as a short tag (its name is often
+## the move's own: the Drill's Roller pins Roller).
+const PIN_WORDS: Dictionary = {"roll_for_you": "Throws your dice", "gift_rerolls": "Extra reroll", "reroll_all": "Rerolls all",
+	"backlash": "Gems cost health", "resonance_damp": "Less Resonance", "taunt": "Pulls your gems"}
+## The effects whose amount the row says as its number: the mark says what the number is.
+const PLAIN: Array = ["damage", "block", "heal"]
+
+static func die_chip_words(unit: Dictionary) -> String:
+	## The head's die chip (L3): "d8", "d6 ×2", "3 dice".
+	var dice: Array = Look.face_dice(unit).map(func(e: Dictionary) -> Dictionary: return e.die)
+	if dice.is_empty():
+		return ""
+	var shapes: Dictionary = {}
+	for die in dice:
+		shapes[str(die.get("shape", "D6"))] = true
+	var shape: String = str(dice[0].get("shape", "D6")).to_lower()
+	if dice.size() == 1:
+		return shape
+	if shapes.size() == 1:
+		return "%s ×%d" % [shape, dice.size()]
+	return "%d dice" % dice.size()
+
+static func tag_parts(unit: Dictionary, move: Dictionary) -> Dictionary:
+	## What a phone row says after the move's name (L1): {number: "6" or "3×3" (its first plain
+	## blow, block or healing), words: ["Stun", "Poison 3"]} for the rest, at most two of them.
+	var out: Dictionary = {"number": "", "words": []}
+	if move.is_empty():
+		return out
+	var shown: Array = DeepCreatures.display_moves(unit, [move])
+	var effects: Array = shown[0].get("effects", []) if not shown.is_empty() else []
+	var name: String = str(move.get("name", "")).to_lower()
+	for effect in effects:
+		if not effect is Dictionary:
+			continue
+		var kind: String = str(effect.get("kind", ""))
+		var amount: int = DeepRules.amount(effect.get("amount", 0), {"unit": unit}) if effect.has("amount") and kind in Look.NUMBERED else 0
+		if kind == "pin_trait":
+			var pinned: Array = Tag.PINNED.get(str(effect.get("trait", "")), [])
+			var word: String = str(PIN_WORDS.get(str(effect.get("trait", "")), str(pinned[1]) if pinned.size() > 1 else str(effect.get("trait", "")).capitalize()))
+			if word.to_lower() != name and not out.words.has(word):
+				out.words.append(word)
+		elif kind in PLAIN and amount > 0 and str(out.number).is_empty() and (kind != "damage" or str(effect.get("target", "heroes")) != "self"):
+			var said: String = DeepUi.number(amount)
+			var repeat: Variant = effect.get("repeat", 1)
+			if repeat is int and int(repeat) > 1:
+				said = "%s×%d" % [said, int(repeat)]
+			out.number = said
+		elif TAG_WORDS.has(kind):
+			## A share reads as one (a reflection, an empowered blow, a thief's cut), as the tag's pill does.
+			var share: bool = kind in ["reflect", "empower_next"] or (kind == "steal_gold" and bool(effect.get("pct", false)))
+			var word: String = str(TAG_WORDS[kind]) + (" %s%s" % [DeepUi.number(amount), "%" if share else ""] if amount > 0 else "")
+			if word.to_lower() != name and not out.words.has(word):
+				out.words.append(word)
+		if out.words.size() >= 2:
+			break
+	return out
 
 func _build_phone(groups: Array, room: float) -> void:
-	_parts = _phone_parts(groups, room)
-	paged = _parts.size() > 1
+	## Every die at once in one list (L1, L2); in two columns where one would stand taller than
+	## the room.
+	_parts = []
+	paged = false
 	dense = true
-	page = clampi(page, 0, _parts.size() - 1)
+	page = 0
 	DeepUi.clear(_list)
 	_rows.clear()
-	var part: Dictionary = _parts[page]
-	if paged:
-		_phone_strip(groups, part)
-	var ruled: bool = false
-	for item in part.items:
-		match str(item.kind):
-			"die":
-				var sub := DeepUi.label(_list, _group_words(item.group).to_upper(), 10, DeepUi.MUTED)
-				sub.add_theme_font_override("font", DeepUi.bold_font())
-			"move":
-				_rows[str(item.name)] = Look.line_row(_list, foe, item.move, int(item.pips), int(item.faces), str(item.note))
-			"trait":
-				if not ruled:
-					ruled = true
-					var rule := DeepUi.rule(_list, Look.PILL_LINE)
-					rule.custom_minimum_size.y = 2
-				Look.trait_line(_list, foe, item.chip)
+	var items: Array = _phone_items(groups)
+	## A Warden's or a boss's traits ride its boss bar on the phone (F1): not said twice.
+	var traits: Array = [] if bool(foe.get("warden", false)) else Look.traits(foe)
+	var head: float = _phone_head_h()
+	var one_inner: float = DeepUi.pt(PHONE_ONE) - _px(BODY_LEFT) - _px(BODY_RIGHT)
+	var wide_inner: float = DeepUi.pt(PHONE_WIDE) - _px(BODY_LEFT) - _px(BODY_RIGHT)
+	two_columns = head + _items_h(items) + _traits_h(traits, one_inner) > room and items.size() > 1
+	_phone_width = DeepUi.pt(PHONE_WIDE if two_columns else PHONE_ONE)
+	if not folded:
+		custom_minimum_size.x = _phone_width
+	if two_columns:
+		var split: int = _split_at(items)
+		var columns := DeepUi.hbox(_list, int(DeepUi.pt(COLUMN_GAP)))
+		columns.name = "Columns"
+		columns.mouse_filter = Control.MOUSE_FILTER_PASS
+		var across: float = (wide_inner - DeepUi.pt(COLUMN_GAP)) * 0.5
+		for half in [items.slice(0, split), items.slice(split)]:
+			var column := DeepUi.vbox(columns, int(LIST_GAP))
+			column.mouse_filter = Control.MOUSE_FILTER_PASS
+			column.custom_minimum_size.x = across
+			column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			column.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+			_phone_list(column, half, across)
+	else:
+		_phone_list(_list, items, one_inner)
+	if not traits.is_empty():
+		_trait_chips(_list, traits)
 	if not lit.is_empty():
 		for name in _rows:
 			Look.set_lit(_rows[name], str(name) == lit)
 
-func _phone_parts(groups: Array, room: float) -> Array:
-	## The pages the phone's ledger is read in, each held to `room`.
-	var head: float = _phone_head_h()
-	var whole: Array = _phone_items(groups, -1)
-	if head + _items_h(whole) <= room:
-		return [{"die": -1, "items": whole, "at": 0, "of": 1}]
-	var left: float = room - head - _phone_strip_h() - LIST_GAP
-	var parts: Array = []
-	for die in range(maxi(1, groups.size())):
-		var packed: Array = _pack(_phone_items(groups, die if groups.size() > 1 else -1), left)
-		for at in range(packed.size()):
-			parts.append({"die": die if groups.size() > 1 else -1, "items": packed[at], "at": at, "of": packed.size()})
-	return parts
+func _phone_list(parent: Control, items: Array, across: float) -> void:
+	for item in items:
+		if str(item.kind) == "die":
+			_die_header(parent, item.group)
+		else:
+			_rows[str(item.name)] = _phone_row(parent, item.move, int(item.pips), str(item.note), across)
 
-func _phone_items(groups: Array, die: int) -> Array:
-	## What a page of the phone's ledger lists, in order, each with how tall it stands: one die's
-	## moves (`die`), or every die's under its name (-1, more than one die); then the moves no
-	## face carries (the matches, the called moves) and the traits, as every page lists them.
+func _split_at(items: Array) -> int:
+	## Where the list breaks into its second column: as even as the heights allow, at a die's
+	## header where one is nearly as even (a die's moves under their own header).
+	var total: float = _items_h(items)
+	var best: int = 1
+	var best_tall: float = INF
+	for at in range(1, items.size()):
+		var tall: float = maxf(_items_h(items.slice(0, at)), _items_h(items.slice(at)))
+		if tall < best_tall - 0.5:
+			best_tall = tall
+			best = at
+	var slack: float = _phone_line_h()
+	for at in range(1, items.size()):
+		if str(items[at].kind) == "die" and maxf(_items_h(items.slice(0, at)), _items_h(items.slice(at))) <= best_tall + slack:
+			return at
+	## Never a header left at the foot of the first column.
+	if best > 0 and str(items[best - 1].kind) == "die":
+		best -= 1
+	return clampi(best, 1, maxi(1, items.size() - 1)) if total > 0.0 else 1
+
+func _phone_items(groups: Array) -> Array:
+	## What the phone's list holds, in order, each with how tall it stands: a die's header (more
+	## than one die) and its moves, every die; then the moves no face carries (the matches, the
+	## called moves).
 	var items: Array = []
+	var line: float = _phone_line_h()
 	for at in range(groups.size()):
-		if die >= 0 and at != die:
-			continue
 		var group: Dictionary = groups[at]
-		if die < 0 and groups.size() > 1:
-			items.append({"kind": "die", "group": group, "h": _label_h(DeepUi.bold_font(), DeepUi.readable(10))})
+		if groups.size() > 1:
+			items.append({"kind": "die", "group": group, "h": _header_h()})
 		for entry in group.moves:
 			var move: Dictionary = Look.move_of(foe, str(entry.move))
 			if move.is_empty():
 				move = {"name": str(entry.move), "mark": str(entry.mark), "kind": str(entry.kind)}
-			items.append({"kind": "move", "name": str(entry.move), "move": move, "pips": int(entry.count), "faces": int(group.faces), "note": "", "h": _phone_row_h(move, "")})
+			items.append({"kind": "move", "name": str(entry.move), "move": move, "pips": int(entry.count), "note": "", "h": line})
 	for move in Look.matches(foe):
-		items.append({"kind": "move", "name": str(move.get("name", "")), "move": move, "pips": 0, "faces": 0, "note": Look.match_note(move), "h": _phone_row_h(move, Look.match_note(move))})
+		items.append({"kind": "move", "name": str(move.get("name", "")), "move": move, "pips": 0, "note": Look.match_note(move), "h": line})
 	for extra in Look.extras(foe):
 		var move: Dictionary = extra.move
-		items.append({"kind": "move", "name": str(move.get("name", "")), "move": move, "pips": 0, "faces": 0, "note": str(extra.note), "h": _phone_row_h(move, str(extra.note))})
-	for chip in Look.traits(foe):
-		items.append({"kind": "trait", "chip": chip, "h": _phone_trait_h(chip)})
+		items.append({"kind": "move", "name": str(move.get("name", "")), "move": move, "pips": 0, "note": str(extra.note), "h": line})
 	return items
 
 func _items_h(items: Array) -> float:
-	## How tall these items stand in the list: each, the gaps between them, and the rule over
-	## the traits.
+	## How tall these items stand in a column: each and the gaps between them.
 	if items.is_empty():
 		return 0.0
 	var tall: float = LIST_GAP * float(items.size() - 1)
-	var ruled: bool = false
 	for item in items:
 		tall += float(item.h)
-		if str(item.kind) == "trait" and not ruled:
-			ruled = true
-			tall += 2.0 + LIST_GAP
 	return tall
 
-func _pack(items: Array, left: float) -> Array:
-	## The items in as few parts as hold them, each standing no taller than `left`, as even as
-	## the parts allow (three and two, not four and one).
-	var greedy: Array = []
-	var current: Array = []
-	for item in items:
-		if not current.is_empty() and _items_h(current + [item]) > left:
-			greedy.append(current)
-			current = []
-		current.append(item)
-	if not current.is_empty() or greedy.is_empty():
-		greedy.append(current)
-	if greedy.size() < 2:
-		return greedy
-	var each: int = ceili(float(items.size()) / float(greedy.size()))
-	var even: Array = []
-	for start in range(0, items.size(), each):
-		var slice: Array = items.slice(start, mini(items.size(), start + each))
-		if _items_h(slice) > left:
-			return greedy
-		even.append(slice)
-	return even if even.size() == greedy.size() else greedy
+func _phone_line_h() -> float:
+	## A move's row (`_phone_row`): its line (the name at 12 points, the mark, the faces) and the
+	## row's margins (`Look.poster_style`, 3 and 3).
+	return maxf(DeepUi.pt(12), _label_h(DeepUi.bold_font(), DeepUi.readable(12))) + 6.0
+
+func _header_h() -> float:
+	return _label_h(DeepUi.bold_font(), DeepUi.readable(11)) + DeepUi.pt(2)
 
 func _phone_head_h() -> float:
-	## How tall the ledger's head stands, from the nodes themselves (none of them wraps): the
-	## panel's margins, whose it is, the name and its dice, the bar, and the gap under each.
-	## The Poster ledger: the head's field, the body's margins, the health row and the gap under it.
-	var tall: float = head_h() + _px(BODY_Y) * 2.0
-	tall += maxf(_bar.get_combined_minimum_size().y, _hp.get_combined_minimum_size().y) + _px(HEAD_GAP)
-	return tall
+	## The head, the body's margins, the bar and the gap under it.
+	return head_h() + DeepUi.pt(3) + DeepUi.pt(4) + _bar.get_combined_minimum_size().y + DeepUi.pt(3)
 
-func _phone_strip_h() -> float:
-	## The strip of tabs and the parts key: a button's text and its margins, and never under a
-	## finger's least (`_tab`).
-	return maxf(_label_h(DeepUi.text_face(DeepUi.readable(11)), DeepUi.readable(11)) + 4.0 + 4.0, DeepUi.pt(DeepUi.FINGER_LEAST))
-
-func _phone_row_h(move: Dictionary, note: String) -> float:
-	## A move's row (`Look.line_row`): its name line (the mark, the name, the pips or a note),
-	## then its words wrapped at the row's width, two lines at the most, and the row's margins.
-	var line: float = maxf(DeepUi.pt(12), _label_h(DeepUi.bold_font(), DeepUi.readable(12)))
-	if not note.is_empty():
-		line = maxf(line, _label_h(DeepUi.text_face(DeepUi.readable(11)), DeepUi.readable(11)))
-	var inner: float = width() - _px(BODY_LEFT) - _px(BODY_RIGHT) - 4.0
-	return 6.0 + line + _phone_words_h(Look.text(foe, move).trim_suffix("."), inner)
-
-func _phone_trait_h(chip: Dictionary) -> float:
-	## A trait (`Look.trait_line`): its mark and name on a line, the gap, its meaning under them.
-	var said: String = str(chip.get("text", ""))
-	if said.is_empty():
-		said = Look.meaning(str(chip.get("title", "")), foe)
-	var line: float = maxf(DeepUi.pt(12), _label_h(DeepUi.bold_font(), DeepUi.readable(12)))
-	return line + LIST_GAP + _phone_words_h(said, width() - _px(BODY_LEFT) - _px(BODY_RIGHT))
-
-func _phone_words_h(said: String, across: float) -> float:
-	## Words set as `Look._two_lines` sets them: the phone's words, wrapped at `across`, two
-	## lines at the most (an empty label still stands a line tall).
+func _traits_h(traits: Array, across: float) -> float:
+	## The traits' chips (`_trait_chips`) wrapped at `across`: their rows and the gap over them.
+	if traits.is_empty():
+		return 0.0
 	var size: int = DeepUi.readable(11)
-	var face: Font = DeepUi.text_face(size)
-	var lines: int = mini(2, _lines([[DeepUi.phone_words(said), face]], size, across)) if not said.is_empty() else 1
-	var spacing: float = float(get_theme_constant(&"line_spacing", &"Label"))
-	return float(lines) * _label_h(face, size) + float(lines - 1) * spacing
+	var chip_h: float = _label_h(DeepUi.bold_font(), size) + 4.0
+	var gap: float = DeepUi.pt(3)
+	var rows: int = 1
+	var run: float = 0.0
+	for chip in traits:
+		var wide: float = DeepUi.bold_font().get_string_size(str(chip.get("title", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + DeepUi.glyph_px(11) + DeepUi.pt(3) + float(DeepUi.gap_px(5.0) + DeepUi.gap_px(7.0))
+		if run > 0.0 and run + gap + wide > across:
+			rows += 1
+			run = 0.0
+		run += (gap if run > 0.0 else 0.0) + wide
+	return LIST_GAP + DeepUi.pt(3) + float(rows) * chip_h + float(rows - 1) * gap
 
-func _phone_strip(groups: Array, part: Dictionary) -> void:
-	## The phone's strip: a tab a die (more than one), the one being read lit; then, for a die
-	## read in parts, the key that turns to its next part ("1/2 ›", round to the first).
-	var strip := DeepUi.hbox(_list, 4)
-	strip.mouse_filter = Control.MOUSE_FILTER_PASS
-	strip.name = "Pages"
-	var die: int = int(part.die)
-	if groups.size() > 1:
-		for at in range(groups.size()):
-			var first: int = _parts.find_custom(func(p: Dictionary) -> bool: return int(p.die) == at)
-			_tab(strip, _group_words(groups[at]), at == die, first)
-	if int(part.of) > 1:
-		var pad := Control.new()
-		pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		strip.add_child(pad)
-		var next: int = page + 1 if int(part.at) + 1 < int(part.of) else page - int(part.at)
-		var key := _tab(strip, "%d/%d ›" % [int(part.at) + 1, int(part.of)], false, next)
-		key.name = "Parts"
+func _die_header(parent: Control, group: Dictionary) -> void:
+	## A die's thin header in the one list (L2): its name and shape in small capitals over a
+	## hairline.
+	var sub := DeepUi.label(parent, _group_words(group).to_upper(), 11, DeepUi.MUTED)
+	sub.name = "DieHeader"
+	sub.set_meta("die_header", true)
+	sub.add_theme_font_override("font", DeepUi.bold_font())
+	sub.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	sub.custom_minimum_size.y = _header_h()
+
+func _phone_row(parent: Control, move: Dictionary, pips: int, note: String, across: float) -> PanelContainer:
+	## One move on one line (L1): its mark in its kind's ink, its name, its number or short tag,
+	## its faces at the right (or when it comes, for a move no face carries). A finger held on it
+	## brings up its whole words over the finger, as a keyword's.
+	var kind: String = Look.kind_of(move)
+	var box := PanelContainer.new()
+	box.name = "Move"
+	box.set_meta("phone_row", true)
+	box.mouse_filter = Control.MOUSE_FILTER_PASS
+	box.add_theme_stylebox_override("panel", Look.poster_style(kind, false, true))
+	box.set_meta("move", str(move.get("name", "")))
+	box.set_meta("kind", kind)
+	box.set_meta("dense", true)
+	box.set_meta("idle", Color(0, 0, 0, 0))
+	box.set_meta("poster", true)
+	box.draw.connect(func() -> void: Look.poster_paint(box))
+	parent.add_child(box)
+	var line := DeepUi.hbox(box, int(DeepUi.pt(3)))
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tint: Color = DeepUi.DANGER if kind == "attack" else Look.ink(kind)
+	var marked := Look.mark(line, str(move.get("mark", "")), DeepUi.pt(11), tint)
+	marked.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var named := DeepUi.label(line, str(move.get("name", "")), 12, DeepUi.PAPER if kind != "dud" else Look.INK.dud)
+	named.name = "Name"
+	named.add_theme_font_override("font", DeepUi.bold_font())
+	named.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var said: Dictionary = tag_parts(foe, move)
+	## A move no face carries says when it comes instead of its tag.
+	if not note.is_empty():
+		said.words = []
+	if not str(said.number).is_empty():
+		var number := DeepUi.label(line, str(said.number), 12, tint)
+		number.name = "Number"
+		number.add_theme_font_override("font", DeepUi.bold_font())
+		number.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	## What is not a number, as its short tag; cut short with an ellipsis if the row runs out.
+	var tag := DeepUi.label(line, "· " + " · ".join(said.words) if not said.words.is_empty() else "", 11, DeepUi.MUTED)
+	tag.name = "Tag"
+	tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tag.clip_text = true
+	tag.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	tag.custom_minimum_size.x = DeepUi.pt(4)
+	if pips > 0:
+		var faces := Look.small_faces(pips, str(move.get("mark", "")), kind, DeepUi.pt(8), false)
+		faces.name = "Faces"
+		## One line of them, however many: the row stays one line tall.
+		faces.per_line = maxi(6, pips)
+		faces.custom_minimum_size = Vector2(float(pips) * faces.edge + float(pips - 1) * faces.gap + 3.0, faces.edge + 3.0)
+		faces.size = faces.custom_minimum_size
+		faces.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		faces.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		line.add_child(faces)
+	elif not note.is_empty():
+		var aside := DeepUi.label(line, note, 11, DeepUi.DIM)
+		aside.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	## The name keeps its whole width where the row has it; past that (a narrow column) it is cut
+	## short with an ellipsis, so the row never runs past its column.
+	var gap: float = DeepUi.pt(3)
+	var fixed: float = DeepUi.pt(11) + gap
+	for part in line.get_children():
+		if part != named and part != marked and part != tag and part is Control:
+			fixed += (part as Control).get_combined_minimum_size().x + gap
+	fixed += DeepUi.pt(4) + gap
+	var name_w: float = DeepUi.bold_font().get_string_size(named.text, HORIZONTAL_ALIGNMENT_LEFT, -1, named.get_theme_font_size(&"font_size")).x + 2.0
+	if name_w > across - fixed - 2.0:
+		named.clip_text = true
+		named.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		named.custom_minimum_size.x = maxf(DeepUi.pt(24), across - fixed - 2.0)
+	var words: String = Look.text(foe, move)
+	var title: String = str(move.get("name", ""))
+	var share: String = ("  (%d of its faces)" % pips) if pips > 0 else ("  (%s)" % note if not note.is_empty() else "")
+	Tips.hold(box, func() -> void:
+		var at: Vector2 = box.get_global_rect().position + (box.get_meta("tip_press_at", box.size * 0.5) as Vector2)
+		Tips.show_word(box, at, "%s: %s%s" % [title, words if not words.is_empty() else "does nothing", share]))
+	return box
+
+func _trait_chips(parent: Control, traits: Array) -> void:
+	## What it always is, as chips under the list (L1): a trait's mark and name; a finger held
+	## on one brings up what it means.
+	var flow := HFlowContainer.new()
+	flow.name = "Traits"
+	flow.mouse_filter = Control.MOUSE_FILTER_PASS
+	flow.add_theme_constant_override("h_separation", int(DeepUi.pt(3)))
+	flow.add_theme_constant_override("v_separation", int(DeepUi.pt(3)))
+	parent.add_child(flow)
+	for chip in traits:
+		var pill := PanelContainer.new()
+		pill.name = "Trait"
+		pill.mouse_filter = Control.MOUSE_FILTER_PASS
+		pill.add_theme_stylebox_override("panel", DeepUi.chip_style(Color("2c2350"), 5.0, 2.0))
+		flow.add_child(pill)
+		var row := DeepUi.hbox(pill, int(DeepUi.pt(3)))
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var glyph := DeepUi.icon(row, str(chip.get("glyph", "spark")), DeepUi.glyph_px(11), Look.TRAIT_INK)
+		glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		glyph.tooltip_text = ""
+		glyph.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var named := DeepUi.label(row, str(chip.get("title", "")), 11, Look.TRAIT_NAME)
+		named.add_theme_font_override("font", DeepUi.bold_font())
+		named.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var said: String = str(chip.get("text", ""))
+		if said.is_empty():
+			said = Look.meaning(str(chip.get("title", "")), foe)
+		var title: String = str(chip.get("title", ""))
+		Tips.hold(pill, func() -> void:
+			var at: Vector2 = pill.get_global_rect().position + (pill.get_meta("tip_press_at", pill.size * 0.5) as Vector2)
+			Tips.show_word(pill, at, "%s: %s" % [title, said]))
 
 func _tab(strip: HBoxContainer, words: String, lit_now: bool, to: int) -> Button:
 	## One of the strip's buttons: lit for the page being read, else plain; a press turns to

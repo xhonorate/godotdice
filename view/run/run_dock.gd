@@ -1393,6 +1393,10 @@ func _die_slot(parent: Node, unit: Dictionary, index: int) -> void:
 	var thumb := Thumbs.DieThumb.new(die, BattleScreen.DIE_EDGE)
 	thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(thumb)
+	## The phone's fight draws its dice larger in their cells (the phone pass D1): these are
+	## drawn as large, so a die stands the same as a fight begins and ends.
+	if DeepUi.phone:
+		thumb.zoom = BattleScreen.PHONE_DIE_FILL / BattleScreen.DiceView.FILL
 	_spots["die:" + id] = card
 	card.set_meta("pick", ["die", id])
 	## Only what a die is made of, or the pattern cut into it, is written under it: its
