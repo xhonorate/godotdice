@@ -771,7 +771,7 @@ static func shaped_mine(state: Dictionary, def: Dictionary) -> Dictionary:
 	var mine: Dictionary = def.duplicate(true)
 	var tuning: Dictionary = slot_tuning(slot)
 	var endless: bool = bool(def.get("endless", false))
-	for field in ["hp_mult", "damage_mult", "warden_hp", "warden_damage", "boss_hp", "boss_damage", "carat", "luck", "first_conquest_gold", "geode_gold"]:
+	for field in ["hp_mult", "damage_mult", "warden_hp", "warden_damage", "boss_hp", "boss_damage", "carat", "luck", "first_conquest_gold", "geode_gold", "chip_pct"]:
 		if tuning.has(field):
 			mine[field] = tuning[field].duplicate(true) if tuning[field] is Dictionary or tuning[field] is Array else tuning[field]
 	if not endless:
@@ -1637,11 +1637,18 @@ static func _start_fight(state: Dictionary, streams: Dictionary, elite: bool, wa
 	if not warden.is_empty() and warden == str(mine.get("boss", "")):
 		scale.hp = float(scale.hp) * float(mine.get("boss_hp", 1.0))
 		scale.damage = float(scale.damage) * float(mine.get("boss_damage", 1.0))
+	## The Rift's bosses (a remembered final boss every eighth floor; not the smaller Wardens
+	## between them) take its place's boss factors the same way (difficulty pass R6, December
+	## 2026): its first one stands about where the third mine's boss did.
+	if remembered and not stands_between(mine, int(state.depth)):
+		scale.hp = float(scale.hp) * float(mine.get("boss_hp", 1.0))
+		scale.damage = float(scale.damage) * float(mine.get("boss_damage", 1.0))
 	## Pressure Cooker: creatures toughen faster with every floor down.
 	if has_mod(state, "PRESSURE_COOKER"):
 		scale.depth_hp = float(DeepContent.hazard_param("PRESSURE_COOKER", "hp_per_depth", 0.07))
 		scale.damage_every = int(DeepContent.hazard_param("PRESSURE_COOKER", "damage_every", 3))
 	var context: Dictionary = {"depth": int(state.depth), "threat": threat, "scale": scale, "elite": elite, "warden": not warden.is_empty(), "remembered": remembered, "court": court,
+		"chip_pct": chip_pct(mine, int(state.depth)),
 		## A boss the Rift remembers has three bars, whatever it had upstairs; and whoever
 		## the party has watched get back up shows its bars from the start.
 		"bars": int(DeepContent.constant("rift_bars", 3)) if remembered else 0, "seen_rise": state.get("seen_rise", [])}
@@ -1787,7 +1794,20 @@ static func creature_scale(mine: Dictionary, depth: int, hallway: bool = false) 
 		var spans: float = float(maxi(0, depth - 1)) / float(warden_every(mine))
 		hp *= pow(float(growth.get("hp", 1.0)), spans)
 		damage *= pow(float(growth.get("damage", 1.0)), spans)
+		## The growth itself grows (difficulty pass R7, December 2026): every span a tenth
+		## steeper than the one before, so no rail outruns the Rift for ever.
+		hp *= pow(float(growth.get("hp_accel", 1.0)), spans * spans / 2.0)
+		damage *= pow(float(growth.get("damage_accel", 1.0)), spans * spans / 2.0)
 	return {"hp": hp, "damage": damage}
+
+static func chip_pct(mine: Dictionary, depth: int) -> int:
+	## The share of every creature blow that gets past a delver's Block here (difficulty pass,
+	## December 2026): a place's own `chip_pct` (none upstairs), and in an endless mine
+	## `growth.chip` more for every Warden's worth of floors, counted smoothly, up to all of it.
+	var chip: float = float(mine.get("chip_pct", 0))
+	if bool(mine.get("endless", false)):
+		chip += float(mine.get("growth", {}).get("chip", 0)) * float(maxi(0, depth - 1)) / float(warden_every(mine))
+	return clampi(int(chip), 0, 100)
 
 static func in_battle(state: Dictionary) -> bool:
 	return str(state.get("phase", "")) == "chamber" and state.get("chamber", {}).get("battle", null) is Dictionary and not bool(state.chamber.get("settled", false))

@@ -77,7 +77,7 @@
       "PEERLESS": 85
     },
     "depth_hp_scale": 0.05,
-    "depth_damage_every": 4,
+    "depth_damage_every": 3,
     "hallway_hp": 0.8,
     "hallway_damage": 1.5,
     "stone_drop_pct": {
@@ -103,7 +103,8 @@
         "depth": 16,
         "warden_depths": [8, 12],
         "hp_mult": 1.05,
-        "damage_mult": 1.08,
+        "damage_mult": 1.4,
+        "warden_damage": 0.93,
         "carat": { "soft": 5, "cap": 7 },
         "luck": -1,
         "first_conquest_gold": 150,
@@ -113,10 +114,10 @@
         "depth": 22,
         "warden_depths": [8, 16],
         "hp_mult": 3.6,
-        "damage_mult": 1.6,
-        "warden_damage": 0.6,
+        "damage_mult": 2.3,
+        "warden_damage": 0.45,
         "boss_hp": 0.45,
-        "boss_damage": 0.85,
+        "boss_damage": 0.8,
         "carat": { "soft": 7, "cap": 11 },
         "luck": 1,
         "first_conquest_gold": 400,
@@ -126,10 +127,10 @@
         "depth": 22,
         "warden_depths": [8, 16],
         "hp_mult": 6.5,
-        "damage_mult": 2.4,
-        "warden_damage": 0.6,
+        "damage_mult": 3.6,
+        "warden_damage": 0.45,
         "boss_hp": 0.5,
-        "boss_damage": 0.85,
+        "boss_damage": 0.75,
         "carat": { "soft": 10, "cap": 15 },
         "luck": 3,
         "first_conquest_gold": 900,
@@ -137,8 +138,10 @@
       },
       {
         "hp_mult": 10.0,
-        "damage_mult": 3.2,
-        "warden_damage": 0.7,
+        "damage_mult": 4.6,
+        "warden_damage": 0.35,
+        "boss_hp": 0.15,
+        "boss_damage": 0.55,
         "carat": { "soft": 13, "cap": 17 },
         "luck": 5
       }
@@ -13585,8 +13588,11 @@
       "warden_every": 8,
       "carat_per_warden": 1,
       "growth": {
-        "hp": 2.0,
-        "damage": 1.15
+        "hp": 2.2,
+        "damage": 1.4,
+        "hp_accel": 1.1,
+        "damage_accel": 1.1,
+        "chip": 5
       },
       "next": "",
       "lapidary": "",

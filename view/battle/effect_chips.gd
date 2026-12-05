@@ -411,6 +411,11 @@ static func for_battle(battle: Dictionary) -> Array:
 		out.append(entry("enrage", "flame", "Enraged +%d" % extra, false, "Enraged", "The fight has dragged on: every creature hit deals %d more damage, and more each turn." % extra))
 	elif turn >= enrage_turn - 3:
 		out.append(entry("enrage_soon", "flame", "Enrage in %d" % (enrage_turn - turn), false, "Enrage coming", "In %s the creatures enrage and hit harder every turn." % DeepUi.plural(enrage_turn - turn, "turn"), Color("ffb05a")))
+	## The deep Rift: a share of every creature blow gets past Block (`DeepDescent.chip_pct`).
+	var chip: int = int(battle.get("chip_pct", 0))
+	if chip > 0:
+		out.append(entry("chip", "shield", "%d%% past Block" % chip, false, "Past Block",
+			"Down here %d%% of every creature blow gets past your Block, and more the deeper you go. Block takes the rest." % chip, Color("ff8a6a")))
 	return out
 
 static func _statuses(statuses: Dictionary, on_enemy: bool, weight: int = 100, unit: Dictionary = {}) -> Array:

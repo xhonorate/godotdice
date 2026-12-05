@@ -54,10 +54,12 @@ All five screens approved, desktop and phone. The rules, as marked:
 
 | Place | Floors | Wardens | Creature health / damage | Wardens' damage | Final boss health / damage | Carats (soft / cap) |
 | --- | --- | --- | --- | --- | --- | --- |
-| I (the Quarry) | 16 | 8, 12 | ×1.05 / ×1.08 | ×1 | ×1 / ×1 | 5 / 7 |
-| II | 22 | 8, 16 | ×3.6 / ×1.6 | ×0.6 | ×0.45 / ×0.85 | 7 / 11 |
-| III | 22 | 8, 16 | ×6.5 / ×2.4 | ×0.6 | ×0.5 / ×0.85 | 10 / 15 |
-| The Rift | endless | every 8 | ×10 / ×3.2, growing | ×0.7 | — | 13 / 17 |
+| I (the Quarry) | 16 | 8, 12 | ×1.05 / ×1.4 | ×0.93 | ×1 / ×1 | 5 / 7 |
+| II | 22 | 8, 16 | ×3.6 / ×2.3 | ×0.45 | ×0.45 / ×0.8 | 7 / 11 |
+| III | 22 | 8, 16 | ×6.5 / ×3.6 | ×0.45 | ×0.5 / ×0.75 | 10 / 15 |
+| The Rift | endless | every 8 | ×10 / ×4.6, growing | ×0.35 | its bosses ×0.15 / ×0.55 | 13 / 17 |
+
+The damage column was raised and the Wardens' and bosses' factors lowered to match in the difficulty pass of December 4-5, 2026 (below): ordinary fights hit harder, Wardens and bosses about as before (the Quarry's ×1.3, was ×1.08).
 
 Each boss was made for one depth of the old chain, which is why the final bosses need their own scale now that any of them can stand second or third.
 
@@ -95,6 +97,22 @@ Every Flawless line is as it was. How it works:
 - **Zenith's recipe** moved with them: `altar.trigger` is `at_least`, eight gems (Apex, Bash, Facet, Gilding, Hex, Refract, Temper, Thrive). Zenith's own activation is unchanged. Every Transcendent's trigger recipe has five or more gems, and `tests/test_altar.gd` checks it.
 
 Left as they were: the pair family, Terrace, Prospect, Enrich, Prism and Birthright (Prism and Birthright come back in a later round).
+
+## The difficulty pass (December 4-5, 2026)
+
+The owner's brief, after playtests where ordinary fights never cost health and then one blow went through block: a fresh start with 3-carat stones mostly loses in the Quarry; 5-10 carats mostly beat the Quarry and fall near the end of mine II; mine III is hard without high-level stones or a strong build; the Rift's first Warden is about as hard as mine III's boss, or a little harder; the Rift then ramps like Balatro's endless antes until every build loses. About 7,500 bot runs (whole runs, the Quarry to death in the Rift, seven starting kits from 3 to 24 carats) were read into seven calls on the review page https://claude.ai/artifact/C932ghi7C8oXDzgSr2iTPa (marks in its db collection `rebal1`). Sources, packs and tools: `build/balance/rebal/` (`page/`, `tools/`, `knobs.patch`); `docs/BALANCE.md` has the findings.
+
+| Call | Mark | Built |
+| --- | --- | --- |
+| R1 Delvers Sturdy (no blow over 45% of health) | rejected | nothing |
+| R2 Ordinary fights hit harder, Wardens and bosses as before | approved A | `run_slots` damage 1.4 / 2.3 / 3.6 / 4.6, Warden and boss factors lowered to match (table above) |
+| R3 A share of every blow gets past Block in mines II and III | approved C (none) | nothing upstairs |
+| R4 Flat damage a point every 3 floors | approved A | `depth_damage_every` 4 → 3 |
+| R5 The Quarry's Wardens and the Drill ×1.3 | approved B | `run_slots[0].warden_damage` 0.93 on `damage_mult` 1.4 |
+| R6 The Rift's first boss near mine III's | approved A | the Rift's bosses (every eighth floor, not the smaller Wardens between) take its place's `boss_hp` 0.15 and `boss_damage` 0.55 (`DeepDescent._start_fight`) |
+| R7 The Rift climbs faster every boss | approved A | `growth`: health ×2.2 and damage ×1.4 every eight floors, each span 10% steeper than the last (`hp_accel`, `damage_accel` 1.1, `DeepDescent.creature_scale`); 5% more of every creature blow gets past Block every eight floors (`growth.chip`, `DeepDescent.chip_pct`, the fight's `chip_pct`, `DeepBattle._damage`), shown as a "N% past Block" pill in the fight's title row |
+
+R7's share past Block starts from R3's (none), so it is 0% on the Rift's first floor, 5% on floor 9, 50% on floor 81 and all of it from floor 161; it is a run's end for any build that only ever blocks. The Sturdy loosening that R7 carried went with R1. Mirrored in `tools/data-browser/js/sim/forge.js` (`creatureScale`, `chipPct`) and `fight.js` (`damage`).
 
 ## Later: rethink how delvers are unlocked
 

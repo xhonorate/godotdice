@@ -1197,7 +1197,7 @@ func fight_step() -> void:
 			tolled(b, me, int(DeepBattle.stats_of(me).get("taken", 0)) - owed)
 		return
 	var before: Dictionary = {"taken": int(tally.get("taken", 0)), "blocked": int(tally.get("blocked", 0)), "damage": int(tally.get("damage", 0)),
-		"block": int(tally.get("block", 0)), "healed": int(tally.get("healed", 0)), "hp": int(me.hp), "festers": festers(me)}
+		"block": int(tally.get("block", 0)), "healed": int(tally.get("healed", 0)), "hp": int(me.hp), "festers": festers(me), "up": int(me.get("block", 0))}
 	var culprit: String = blame(b, me)
 	var t1: int = Time.get_ticks_usec()
 	var wrapped: Dictionary = DeepDescent.step(state)
@@ -1210,6 +1210,8 @@ func fight_step() -> void:
 	var stopped: int = int(tally.get("blocked", 0)) - int(before.blocked)
 	var kind: String = str(event.get("kind", ""))
 	var who: String = str(event.get("unit", ""))
+	if not fight.is_empty():
+		fight.low = mini(int(fight.get("low", fight.hp0)), maxi(0, int(me.hp)))
 	## How the rail rang: gem fires lit / unlit / riding, Resonance gained, and the Resonance
 	## the Birthstone read each turn.
 	if not fight.is_empty() and who == PID:
@@ -1245,6 +1247,16 @@ func fight_step() -> void:
 		foe.taken += took
 		foe.blocked += stopped
 		fight.coming += took + stopped
+		## How hard one blow lands (health it took, and what it would have been with no block),
+		## what got through block that was up and stopped none of it (a piercing blow), and the
+		## health the blow that ended the bot found it on.
+		if kind == "enemy_move":
+			fight.big = maxi(int(fight.get("big", 0)), took)
+			fight.bigraw = maxi(int(fight.get("bigraw", 0)), took + stopped)
+			if took > 0 and stopped == 0 and int(before.up) > 0:
+				fight.pierce = int(fight.get("pierce", 0)) + took
+		if took > 0 and int(me.hp) <= 0:
+			fight.kill_from = int(before.hp)
 		if laid > 0:
 			fight.venom[who] = int(fight.venom.get(who, 0)) + laid
 		if took > 0 and int(me.hp) <= 0:
@@ -1542,7 +1554,8 @@ func close_fight(b: Dictionary, outcome: String) -> void:
 		"hp0": int(fight.hp0), "hp1": maxi(0, int(me.hp)), "max": int(fight.max), "taken": int(tally.get("taken", 0)) - int(fight.taken0),
 		"blocked": int(tally.get("blocked", 0)) - int(fight.blocked0), "dealt": int(tally.get("damage", 0)) - int(fight.damage0),
 		"over": int(tally.get("overkill", 0)) - int(fight.over0), "rr": int(tally.get("rerolls", 0)) - int(fight.rerolls0),
-		"dot": int(fight.dot), "ticks": int(fight.ticks), "self": int(fight.self_hurt), "back": int(fight.answered), "birth": int(fight.birth), "ring": fight.ring, "by": by, "rail": fight.rail}
+		"dot": int(fight.dot), "ticks": int(fight.ticks), "self": int(fight.self_hurt), "back": int(fight.answered), "birth": int(fight.birth), "ring": fight.ring, "by": by, "rail": fight.rail,
+		"big": int(fight.get("big", 0)), "bigraw": int(fight.get("bigraw", 0)), "pierce": int(fight.get("pierce", 0)), "low": int(fight.get("low", fight.hp0)), "kf": int(fight.get("kill_from", -1))}
 	if bool(job.get("trace", false)):
 		entry.log = fight.log
 	if outcome != "victory":

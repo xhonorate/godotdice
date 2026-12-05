@@ -77,7 +77,7 @@ The final boss's hall is the one hall with a cage in it. After its hoard the par
 
 ## Harder, mine by mine
 
-Each mine multiplies its creatures' health and damage (`hp_mult`, `damage_mult`) on top of the old per-depth scaling, and fights and elites take up more of every stretch (`chambers`): from 48 fights and 12 elites in the Quarry to 62 and 22 in the Geode, 65 and 25 in the Rift. The Rift keeps compounding (`growth`): health doubles and damage rises 15% for every eight floors.
+Each mine multiplies its creatures' health and damage (`hp_mult`, `damage_mult`) on top of the old per-depth scaling, and fights and elites take up more of every stretch (`chambers`): from 48 fights and 12 elites in the Quarry to 62 and 22 in the Geode, 65 and 25 in the Rift. The Rift keeps compounding (`growth`): since the difficulty pass of December 2026 (docs/RUN_SHAPE.md), health ×2.2 and damage ×1.4 for every eight floors, each span 10% steeper than the last, and 5% more of every creature blow gets past Block every eight floors.
 
 The numbers are a first guess at "a party that just beat one mine dies at the first or second Warden of the next until it gears up". They need a balance pass with the bot over real loadouts.
 

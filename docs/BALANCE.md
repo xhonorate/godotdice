@@ -160,6 +160,22 @@ Almost all of the loss is the lit socket's +1: muting unlit gems while keeping i
 
 Still open: the Quarry stays harder (its three-gem rails lose about 40% of their Resonance, deeper rails 15 to 20%); gems that read Resonance (Pinfire, the Seams, Crescendo, Hydrophane, Prelude) were not looked at; Ardor's Second Wind heals by Resonance and was left as it is.
 
+## The difficulty pass (December 4-5, 2026)
+
+Played as whole runs: the Quarry, two mines chosen at random at the forks, then the Rift until death (`--through 4 --fork random --rift-wardens 40`), every Birthstone, ten seeds, at seven starting kits (`--carat --cut --clarity --sockets`: 3 ct with 3 sockets up to 24 ct Perfect Flawless with 6). Stones found on the way replace the kit, so every kit converges as a run goes on. About 7,500 runs, today's pack against changed copies, paired by seed. What was decided and built is in docs/RUN_SHAPE.md, "The difficulty pass"; the review page is https://claude.ai/artifact/C932ghi7C8oXDzgSr2iTPa.
+
+What the runs said about the game before the pass:
+
+- The climb was flat across kits: from 3 ct to 14 ct, beating mine III only went from 3% to 17%.
+- Ordinary fights hardly cost health: with a decent kit 60-90% of them took none, the creatures dead before they acted or every blow on Block. Raising creature damage alone did not change that; the bot blocked more. A share of every blow getting past Block did (played, then marked "none" upstairs; it stays in the Rift's climb).
+- The danger came in spikes: the stronger the kit, the more deaths were one blow from above half health (17% at 3 ct, 61% at 24 ct), nearly all from the Assayer's Tax, the Prismarch's Gathered Light, the Regent's Reflection and the Foreman's Wrathful Blast. A cap on any one blow (45% of a delver's health) took that to under 13%; the owner rejected it.
+- A delver's most health stays about 75 all run while creature damage multiplies by place.
+- The Rift's first boss had five to six times the health of mine III's and was beaten by 12% of 24 ct runs; its damage, not its health, was what stopped them.
+
+The scratch tools are kept in `build/balance/rebal/tools/`: `ladder2.sh` (a kit ladder of whole runs), `runs.py` (a run read by place: where runs end, fights, gates, the Rift), `cmp.py` (runs side by side), `pressure.py` (a creature action's raw damage against the bot's health and Block), `extract.py` (the page's data), `mkpack.py` (a changed pack from `key=value` pairs), `god.mjs` (fixed rails through `job.kit`). The rules that were tried and not built are in `build/balance/rebal/knobs.patch` (`delver_sturdy`, a slot's `chip_pct`, the Rift loosening Sturdy, `conquest_max_hp_pct`).
+
+Every fight in a run now also keeps `big` (the most health one creature move took), `bigraw` (that blow before Block), `pierce` (health lost to blows that Block was up for and stopped none of), `low` (the lowest health in the fight) and `kf` (the health the killing blow found, -1 if none).
+
 ## Checks
 
 `tests/test_delve.gd` holds the bot to finishing a run, to one job always playing the same run, to one vault for a delver's three stones, to every point of health lost being put down to something, and to a played-out hand leaving its fight untouched. `tools/run_checks.py` runs it with the other suites.

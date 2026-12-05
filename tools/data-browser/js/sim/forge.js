@@ -448,8 +448,18 @@ export function creatureScale(mine, depth, hallway = false) {
 		const spans = Math.max(0, depth - 1) / Math.max(1, Number(mine.warden_every ?? 8));
 		hp *= Math.pow(Number(mine.growth?.hp ?? 1), spans);
 		damage *= Math.pow(Number(mine.growth?.damage ?? 1), spans);
+		// The growth itself grows (sim/descent.gd creature_scale, difficulty pass R7).
+		hp *= Math.pow(Number(mine.growth?.hp_accel ?? 1), (spans * spans) / 2);
+		damage *= Math.pow(Number(mine.growth?.damage_accel ?? 1), (spans * spans) / 2);
 	}
 	return { hp, damage };
+}
+
+// The share of a creature's blow that gets past Block at a depth (sim/descent.gd chip_pct).
+export function chipPct(mine, depth) {
+	let chip = Number(mine?.chip_pct ?? 0);
+	if (mine?.endless) chip += Number(mine.growth?.chip ?? 0) * Math.max(0, depth - 1) / Math.max(1, Number(mine.warden_every ?? 8));
+	return Math.max(0, Math.min(100, Math.trunc(chip)));
 }
 
 // The factor a creature's health is bred with (sim/creatures.gd make): its block, heals and

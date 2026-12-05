@@ -274,7 +274,9 @@ static func begin(players: Array, creature_keys: Array, context: Dictionary, rng
 		"party": players.size(), "elite": bool(context.get("elite", false)), "warden": bool(context.get("warden", false)),
 		"players": players.duplicate(true), "enemies": [], "queue": [], "seq": 0,
 		## The weight on the creatures' blows here, which their Poison and Burn carry too.
-		"creature_damage_pct": maxi(1, int(round(float(context.get("scale", {}).get("damage", 1.0)) * 100.0)))}
+		"creature_damage_pct": maxi(1, int(round(float(context.get("scale", {}).get("damage", 1.0)) * 100.0))),
+		## The share of a creature's blow that gets past Block here (the deep Rift's, `DeepDescent.chip_pct`).
+		"chip_pct": clampi(int(context.get("chip_pct", 0)), 0, 100)}
 	## Early Enrage: a Hazard tier's creatures enrage sooner and harder.
 	if context.has("enrage_turn"):
 		state.enrage_turn = int(context.enrage_turn)
@@ -5531,7 +5533,14 @@ static func _damage(state: Dictionary, source: Dictionary, target: Dictionary, a
 			raw = raw * (100 - clampi(guard, 0, 100)) / 100
 			out.guarded = true
 			out.raw = raw
-	var absorbed: int = 0 if piercing else mini(int(target.block), raw)
+	## Deep in the Rift a share of a creature's own blow gets past Block (`chip_pct`): Block
+	## takes only the rest. Not a blow sent back, nor health lost outright.
+	var blockable: int = raw
+	var chip: int = int(state.get("chip_pct", 0))
+	if chip > 0 and not is_enemy_target and str(source.get("side", "")) == "enemy" and not reactive and not pure:
+		blockable = raw - DeepRules.sat_muldiv(raw, clampi(chip, 0, 100), 100)
+		out.chipped = raw - blockable
+	var absorbed: int = 0 if piercing else mini(int(target.block), blockable)
 	target.block = int(target.block) - absorbed
 	if absorbed > 0 and int(target.block) <= 0:
 		_block_broken(state, target)

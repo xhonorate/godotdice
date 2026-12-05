@@ -2164,7 +2164,11 @@ function damage(state, source, target, amount, rng, reactions = {}, reactive = f
 			out.raw = raw;
 		}
 	}
-	const absorbed = piercing ? 0 : Math.min(I(target.block), raw);
+	// Deep in the Rift a share of a creature's own blow gets past Block (chip_pct, sim/battle.gd _damage).
+	let blockable = raw;
+	const chip = Math.max(0, Math.min(100, I(state.chip_pct)));
+	if (chip > 0 && target.side !== 'enemy' && source.side === 'enemy' && !reactive && !pure) blockable = raw - satMulDiv(raw, chip, 100);
+	const absorbed = piercing ? 0 : Math.min(I(target.block), blockable);
 	target.block = (I(target.block)) - absorbed;
 	if (absorbed > 0 && I(target.block) <= 0) blockBroken(state, target);
 	// A Flawless Gilded Armor: every blow its owner's Block stops this turn pays.
