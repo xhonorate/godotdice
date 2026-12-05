@@ -876,13 +876,14 @@ func _worn_stone(app: Control, descent: Control) -> void:
 	check(_said(descent._page_holder, "HeadStart") == "Renown opens with %d Trophies." % given, "the shaft head says what Renown opens with: '%s'" % _said(descent._page_holder, "HeadStart"))
 	var head_line: Control = descent._page_holder.find_child("HeadStart", true, false)
 	check(head_line != null and Rect2(Vector2.ZERO, Vector2(CANVAS)).encloses(head_line.get_global_rect()) and head_line.get_global_rect().end.y <= dock._dock.get_global_rect().position.y, "and the line stands on the page, over the dock")
+	## Each Trophy adds 2 to every Lance (December 2, 2026).
 	knight.run_counts[DeepBattle.TROPHIES] = 14
-	check(plates.birth_count(knight) == "Trophies 14 · Lance deals Resonance + 14", "a Renown's count line: '%s'" % plates.birth_count(knight))
+	check(plates.birth_count(knight) == "Trophies 14 · Lance deals Resonance + 28", "a Renown's count line: '%s'" % plates.birth_count(knight))
 	tip = dock._birth_plate(knight, DeepStone.birthstone_for(knight))
-	check(_said(tip, "BirthCount") == "Trophies 14 · Lance deals Resonance + 14" and _said(tip, "BirthOpened") == "Opened with %d Trophies from the mines above" % given, "Renown's tip says its Trophies and what it opened with")
+	check(_said(tip, "BirthCount") == "Trophies 14 · Lance deals Resonance + 28" and _said(tip, "BirthOpened") == "Opened with %d Trophies from the mines above" % given, "Renown's tip says its Trophies and what it opened with")
 	tip.free()
 	sheet = _birth_sheet(knight)
-	check(_said(sheet, "BirthCount") == "Trophies 14 · Lance deals Resonance + 14" and _said(sheet, "BirthOpened") == "Opened with %d Trophies from the mines above" % given, "and so does its sheet")
+	check(_said(sheet, "BirthCount") == "Trophies 14 · Lance deals Resonance + 28" and _said(sheet, "BirthOpened") == "Opened with %d Trophies from the mines above" % given, "and so does its sheet")
 	sheet.free()
 	## The count is on the tip and the sheet only: the dock wears no counter.
 	check(_label_count(dock._dock, "Troph") == 0, "the dock itself shows no Trophy count")

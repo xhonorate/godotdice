@@ -177,7 +177,7 @@ func reworked_gems() -> void:
 		var lost: Array = event.get("effects", []).filter(func(e: Dictionary) -> bool: return bool(e.get("lost_hp", false)))
 		check(lost.size() == 1 and int(lost[0].hp_loss) == expected and int(lost[0].absorbed) == 0 and int(g.foe.block) == 50 and int(g.foe.hp) == 1000 - expected,
 			"a Flawless Hex at %s loses %d (3 × x%.2f for each of %d afflictions) through its block: %s" % [str(spec[1]), expected, magnitude, count, str(lost)])
-		check(count >= 3 and DeepStone.flawless_text(g.player.rail[0], {}) == "Then it loses 3 health for each different debuff on it.", "counting Poison, Curse and what it drew (%d), as its Flawless line says" % count)
+		check(count >= 3 and DeepStone.flawless_text(g.player.rail[0], {}) == "Target loses 3 health for each unique debuff on it.", "counting Poison, Curse and what it drew (%d), as its Flawless line says" % count)
 		check(int(g.foe.statuses.get("marked", 0)) == _drawn(event).count("marked"), "and it spends none of the Marks it drew")
 	## Afflictions are counted once each, every kind of them.
 	var all: Dictionary = {"statuses": {"poison": 3, "burn": 1, "stun": 2, "curse": 1, "marked": 1, "dulled": 1, "clouded": 1, "festering": 1, "scorched": 1}, "dread_turns": 2, "stolen_dice": 1}
@@ -201,7 +201,7 @@ func triggers() -> void:
 	check(cast(f, "DOUBLE_DOWN", [1, 2, 3, 4, 5]).kind == "gem_fizzle", "Double Down needs two ones")
 	check(cast(f, "DOUBLE_DOWN", [1, 1, 3, 4, 5]).kind == "gem_fire", "Double Down accepts two ones")
 	check(DeepContent.skill("SPALL").rarity == "COMMON" and DeepContent.skill("ANCHOR").rarity == "COMMON", "rarities updated")
-	check(DeepContent.section("skills").size() - DeepContent.transcendents().size() == 104, "all 104 skills that can be found are present")
+	check(DeepContent.section("skills").size() - DeepContent.transcendents().size() == 105, "all 105 skills that can be found are present")
 	check(DeepContent.transcendents().size() == 11, "and the eleven that are only made at an altar")
 	for key in ["CROSSCUT", "DETONATE", "SHELTER", "MORTAR", "SIPHON", "STAKE", "APEX", "ENRICH", "APPRAISE", "GILDED_ARMOR", "TAILINGS"]:
 		check(DeepForge.skill_pool(DeepContent.mine("RIFT")).has(key), key + " is in the deepest pool")

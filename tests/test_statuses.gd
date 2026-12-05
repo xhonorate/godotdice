@@ -447,9 +447,11 @@ func gem_integrations() -> void:
 		check(int(f.foe.statuses.ward) == 0 and int(f.foe.statuses.get("clouded" if key == "MIST" else "marked", 0)) == 0, "opening Ward blocks %s" % key)
 	## Five carats and Flawless make Bastion's 10 Retain worth 30 (no cap), and Mend's
 	## Regeneration three times what its Flawless line reads.
-	for spec in [["AEGIS", "ward", [1, 2]], ["PRISM", "charged", [5, 8, 10, 13]]]:
+	## Prism (December 1, 2026): 1 Resonance a different number shown, and Flawless Charged
+	## equal to the Resonance it just added, so five different numbers make 5 of each.
+	for spec in [["AEGIS", "ward", [1, 2]], ["PRISM", "charged", [5]]]:
 		var f: Dictionary = setup("CAVE_TICK", 2)
-		var values: Array = [1, 2, 3, 4, 5] if spec[0] == "AEGIS" else [5, 5, 5, 2, 2]
+		var values: Array = [1, 2, 3, 4, 5]
 		f.player.hp = 900
 		cast(f, str(spec[0]), false, values)
 		check(int(f.player.statuses.get(str(spec[1]), 0)) == 0, "%s grants its new buff only when Flawless" % spec[0])
@@ -457,7 +459,7 @@ func gem_integrations() -> void:
 		f.player.resonance = 0
 		f.player.previous_fired = false
 		f.player.statuses.poison = 1
-		cast(f, str(spec[0]), true, values)
+		var fired: Dictionary = cast(f, str(spec[0]), true, values)
 		check(int(f.player.statuses.get(str(spec[1]), 0)) in spec[2], "Flawless %s applies the scaled %s amount" % [spec[0], spec[1]])
 		var party_buff: bool = spec[0] in ["AEGIS", "BASTION"]
 		check(int(f.state.players[1].statuses.get(str(spec[1]), 0)) == (int(f.player.statuses.get(str(spec[1]), 0)) if party_buff else 0), "%s uses the intended self/party target" % spec[0])
@@ -466,7 +468,8 @@ func gem_integrations() -> void:
 			"ANCHOR": check(int(f.player.block) == 30, "Anchor keeps base held-dice Block and replaces its old bonus with Spikes")
 			"MEND": check(int(f.player.block) == 0 and int(f.player.hp) > 900, "Mend keeps direct healing and replaces its old Block rider")
 			"PRISM":
-				check(int(f.player.resonance) in [8, 13], "Prism keeps its scaled base Resonance without the old immediate bonus")
+				var added: Array = fired.get("effects", []).filter(func(e: Dictionary) -> bool: return str(e.get("kind", "")) == "resonance")
+				check(added.size() == 1 and int(added[0].amount) == 5 and int(f.player.resonance) >= 5, "Prism adds 1 Resonance for each of the five different numbers: %s" % str(added))
 				var charge: int = int(f.player.statuses.charged)
 				var begin: Dictionary = DeepBattle._begin_turn(f.state, f.rng.dice, f.rng.creatures)
 				check(int(f.player.initial_resonance) == charge and int(begin.charged[0].amount) == charge, "Flawless Prism feeds the next turn's battery animation")

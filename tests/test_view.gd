@@ -55,15 +55,23 @@ func check(condition: bool, message: String) -> void:
 		failures.append(message)
 
 func _test_faces() -> void:
-	## Every delver has a face for every mood, so no panel ever falls back to a stone halfway
-	## through a fight, and each is read from its mipmaps (drawn as small as a word).
+	## A delver has a face for every mood or for none, so no panel ever falls back to a stone
+	## halfway through a fight, and each face is read from its mipmaps (drawn as small as a word).
+	## The faces were switched off on November 7, 2026 (view/home/delvers_DISABLED/) until new
+	## delver pictures come: every plate wears its Birthstone meanwhile.
+	var drawn: Array = []
 	for key in DeepContent.section("characters"):
+		var faces: int = 0
 		for mood in Roster.MOODS:
 			var picture: Texture2D = Roster.face(str(key), str(mood))
-			check(picture != null, "%s has a %s face" % [key, mood])
-			if picture != null:
-				check(picture.get_width() == picture.get_height() and picture.get_width() >= 256, "%s's %s face is square and large enough" % [key, mood])
-				check(picture.get_image().has_mipmaps(), "%s's %s face is imported with mipmaps" % [key, mood])
+			if picture == null:
+				continue
+			faces += 1
+			check(picture.get_width() == picture.get_height() and picture.get_width() >= 256, "%s's %s face is square and large enough" % [key, mood])
+			check(picture.get_image().has_mipmaps(), "%s's %s face is imported with mipmaps" % [key, mood])
+		check(faces == 0 or faces == Roster.MOODS.size(), "%s has a face for every mood or for none (%d of %d)" % [key, faces, Roster.MOODS.size()])
+		if faces > 0:
+			drawn.append(str(key))
 	check(Roster.face("NOBODY") == null, "a delver with no faces drawn has none")
 	## What a delver's health says, as the plate wears it.
 	check(Roster.resting_mood({"hp": 60, "max_hp": 60}) == "idle", "whole is idle")
@@ -72,13 +80,22 @@ func _test_faces() -> void:
 	check(Roster.resting_mood({"hp": 0, "max_hp": 60}) == "downed", "none left is down")
 	check(Roster.resting_mood({"hp": 40, "max_hp": 60, "downed": true}) == "downed", "down is down whatever the bar says")
 	## A plate keeps itself when its delver or mood changes: only the face is swapped.
-	var plate = Roster.Portrait.new("ARDOR", Vector2(40, 40))
-	var idle: Texture2D = plate._texture
-	plate.mood = "wince"
-	check(plate._texture == Roster.face("ARDOR", "wince") and plate._texture != idle, "a new mood swaps the face")
-	plate.key = "PUCK"
-	check(plate._texture == Roster.face("PUCK", "wince"), "a new delver keeps the mood")
-	plate.free()
+	if drawn.size() >= 2:
+		var plate = Roster.Portrait.new(drawn[0], Vector2(40, 40))
+		var idle: Texture2D = plate._texture
+		plate.mood = "wince"
+		check(plate._texture == Roster.face(drawn[0], "wince") and plate._texture != idle, "a new mood swaps the face")
+		plate.key = drawn[1]
+		check(plate._texture == Roster.face(drawn[1], "wince"), "a new delver keeps the mood")
+		plate.free()
+	## A delver with no faces wears their Birthstone, whatever the mood.
+	for key in DeepContent.section("characters"):
+		if str(key) in drawn:
+			continue
+		var stand_in = Roster.Portrait.new(str(key), Vector2(40, 40))
+		stand_in.mood = "wince"
+		check(stand_in._texture == null and stand_in._thumb != null, "%s, with no faces drawn, wears their Birthstone on the plate" % key)
+		stand_in.free()
 
 func _test_gems() -> void:
 	for key in ["STRIKE", "GUARD", "MEND", "HEX", "TITHE", "GLIMMER"]:
