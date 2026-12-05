@@ -486,7 +486,7 @@ stones only.
 
 #### Rue · Bloodroot (2,500 gold)
 
-*Drop cut, emblem `bloodroot`, hue 2f4f3d / b3261e.* Every 1 is the price and the growth. Sets spend what the 1s bought.
+*Drop cut, emblem `sprouting_heart`, hue 2f4f3d / b3261e.* Every 1 is the price and the growth. Sets spend what the 1s bought.
 
 - **Tap**: Every 1 you roll (not a wild or a phantom): lose 1 health and gain 1 poison per 1 rolled this fight. Gain 1 max health for the run per new 1. Wild faces and phantom dice are not 1s you rolled (the trigger's `rolled`), and a replay counts no die twice (`fight_counted`, `fresh_ones`).
 - **Take Root**: Three of a kind: gain Resonance max health for this fight, then deal damage equal to the health you are missing.
@@ -521,7 +521,7 @@ stones only.
 
 #### Florin · Blackjack (2,500 gold)
 
-*Card cut, emblem `ace_card`, hue 4a3418 / e0a030.* Bring the hand's total to 21 without going over.
+*Card cut, emblem `dealt_pair`, hue 4a3418 / e0a030.* Bring the hand's total to 21 without going over.
 
 - **Stand**: A total of 17 to 20: deal 7× Resonance for every point over 16 (1× until November 17, 2026, 5× until November 18).
 - **Twenty-One**: Exactly 21: deal 7× Resonance 21 times, and gain 21 pyrite (until November 18, 2026 it was three blows, of 7× Resonance until November 17 and 35× after; the owner wanted 21 in it, and 7× twenty-one times played level with 21× three times).

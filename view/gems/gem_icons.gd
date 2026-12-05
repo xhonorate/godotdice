@@ -951,6 +951,23 @@ static func _half_disc(centre: Vector2, radius: float, left: bool) -> PackedVect
 		out.append(point)
 	return out
 
+static func _playing_card(centre: Vector2, half_width: float, half_height: float, turn: float, grow: float = 0.0) -> PackedVector2Array:
+	## A playing card stood at `centre` and turned, `grow` wider all round for the gap behind it.
+	var out := PackedVector2Array()
+	for point in _rounded(-half_width - grow, -half_height - grow, half_width + grow, half_height + grow, 0.07 + grow):
+		out.append(centre + point.rotated(turn))
+	return out
+
+static func _spade_cut(centre: Vector2, size: float, turn: float) -> Array:
+	## A spade `size` across about `centre`, cut out of a card turned by `turn`.
+	var blade := PackedVector2Array()
+	for point in _heart(Vector2.ZERO, size * 0.5):
+		blade.append(centre + Vector2(point.x, -point.y - size * 0.06).rotated(turn))
+	var foot := PackedVector2Array()
+	for point in [Vector2(0.0, size * 0.10), Vector2(size * 0.22, size * 0.58), Vector2(-size * 0.22, size * 0.58)]:
+		foot.append(centre + point.rotated(turn))
+	return [ {"op": "sub", "poly": blade}, {"op": "sub", "poly": foot}]
+
 static func _emblem_shapes(glyph: String) -> Array:
 	match glyph:
 		"sword":
@@ -1835,15 +1852,15 @@ static func _emblem_shapes(glyph: String) -> Array:
 				{"op": "add", "poly": _poly([[0.39, 0.29], [0.61, 0.29], [0.61, 0.62], [0.5, 0.81], [0.39, 0.62]])},
 				{"op": "sub", "poly": _bar(Vector2(0.34, 0.535), Vector2(0.66, 0.465), 0.05)},
 				{"op": "add", "poly": _drop(Vector2(0.5, 0.835), Vector2(0.5, 0.93), 0.06)}]
-		"bloodroot":
-			# Bloodroot: a drop of blood standing as a bulb on one long taproot, rootlets coming
-			# off it at different heights on either side. Three roots splayed evenly under the
-			# drop were arms, and the whole mark was a squid; a root has one line and no symmetry.
-			var roots: Array = [ {"op": "add", "poly": _drop(Vector2(0.5, 0.02), Vector2(0.5, 0.29), 0.22)},
-				{"op": "add", "poly": _poly([[0.41, 0.44], [0.59, 0.44], [0.545, 0.72], [0.56, 0.99], [0.45, 0.72]])}]
-			for rootlet in [[0.44, 0.58, 0.13, 0.72, 0.11], [0.55, 0.66, 0.88, 0.78, 0.11], [0.47, 0.80, 0.22, 0.94, 0.09], [0.55, 0.88, 0.80, 0.97, 0.08]]:
-				roots.append({"op": "add", "poly": _spike(Vector2(rootlet[0], rootlet[1]), Vector2(rootlet[2], rootlet[3]), float(rootlet[4]))})
-			return _fitted(roots)
+		"sprouting_heart":
+			# Bloodroot: a heart with a sprout growing out of it, the blood paid is what grows.
+			# Picked by the owner on December 5, 2026 over the drop on a taproot it replaced,
+			# which read as a little figure at a thumbnail's size.
+			var heart: Array = [ {"op": "add", "poly": _heart(Vector2(0.5, 0.68), 0.30)}]
+			heart += _stroke(_curve(Vector2(0.5, 0.50), Vector2(0.48, 0.34), Vector2(0.52, 0.20)), 0.07)
+			heart.append({"op": "add", "poly": _ellipse(Vector2(0.34, 0.20), 0.16, 0.075, 0.45)})
+			heart.append({"op": "add", "poly": _ellipse(Vector2(0.68, 0.14), 0.17, 0.08, -0.45)})
+			return _fitted(heart)
 		"two_masks":
 			# Highs and Lows: the two masks of the theatre, the laughing one laid over the
 			# weeping one, with a gap cut round it so the two stay two.
@@ -1886,17 +1903,19 @@ static func _emblem_shapes(glyph: String) -> Array:
 			machine += _stroke([[0.80, 0.60], [0.91, 0.60], [0.91, 0.30]], 0.065)
 			machine.append({"op": "add", "circle": [0.91, 0.22, 0.085]})
 			return _fitted(machine)
-		"ace_card":
-			# Blackjack: one playing card dealt askew, and it is the ace: a single spade cut
-			# through the middle of it and its mark in two corners.
-			var spade := PackedVector2Array()
-			for point in _heart(Vector2(0.5, 0.455), 0.185):
-				spade.append(Vector2(point.x, 0.91 - point.y))
-			return _fitted(_turned([ {"op": "add", "poly": _rounded(0.18, 0.03, 0.82, 0.97, 0.08)},
-				{"op": "sub", "poly": spade},
-				{"op": "sub", "poly": _poly([[0.5, 0.50], [0.575, 0.70], [0.425, 0.70]])},
-				{"op": "sub", "poly": _diamond(Vector2(0.285, 0.15), 0.04, 0.055)},
-				{"op": "sub", "poly": _diamond(Vector2(0.715, 0.85), 0.04, 0.055)}], 0.17))
+		"dealt_pair":
+			# Blackjack: a natural, two cards fanned from one corner of a hand, the ace of spades
+			# in front of the card that makes it 21. Picked by the owner on December 5, 2026 over
+			# the single ace it replaced, whose etch was faint on the pale card cut.
+			var pivot := Vector2(0.5, 0.96)
+			var back_turn := -0.40
+			var front_turn := 0.12
+			var back: Vector2 = pivot + Vector2(0.0, -0.42).rotated(back_turn)
+			var front: Vector2 = pivot + Vector2(0.0, -0.42).rotated(front_turn)
+			var hand: Array = [ {"op": "add", "poly": _playing_card(back, 0.24, 0.34, back_turn)},
+				{"op": "sub", "poly": _playing_card(front, 0.24, 0.34, front_turn, 0.04)},
+				{"op": "add", "poly": _playing_card(front, 0.24, 0.34, front_turn)}]
+			return _fitted(hand + _spade_cut(front + Vector2(0.0, -0.02), 0.27, front_turn))
 	if TRACED.has(glyph):
 		return _traced(glyph)
 	return _ui_shapes(glyph)
