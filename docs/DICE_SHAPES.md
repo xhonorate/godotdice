@@ -29,10 +29,10 @@ dice are unchanged, so the unusual sizes require deliberate tier changes.
 
 Since the Poster dice (November 27, 2026; `docs/DICE.md` §7):
 
-- A plain or creature d6 is drawn on a rounded solid (`DiceGeometry.rounded`): radius 0.17, 8 bands an edge,
-  about 1750 triangles, made once.
-- Every other shape keeps its sharp solid. A flat die's faces are colored per pixel from these solids' planes for
-  every shape of 20 surfaces or fewer.
+- A d6 is drawn on a rounded solid (`DiceGeometry.rounded`): radius 0.17, 8 bands an edge, about 1750 triangles,
+  made once. Since December 7, 2026 the d4, d8, d10, d12, d16 and d20 are rounded too (`Style.ROUND_SHARE`); the
+  coin, the d3 and the d24 and up keep their sharp solids. A flat die's faces are colored per pixel from these
+  solids' planes for every shape of 20 surfaces or fewer.
 - Each shape is framed by its own rest silhouette (`DiceView.rest_extent`), so a d2 and a d100 fill their cells
   alike.
 

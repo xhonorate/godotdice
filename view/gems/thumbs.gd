@@ -44,7 +44,7 @@ static var _disk: String = ""
 ## How many kept photographs make the folder start again (it is not tidied stone by stone).
 const DISK_MOST := 1500
 ## Bumped whenever how a stone or die is drawn changes without its script changing.
-const LOOK_STAMP := "1"
+const LOOK_STAMP := "2"
 
 var _queue: Array = []
 var _gem_stations: Array = []
@@ -123,7 +123,7 @@ static func _disk_folder() -> String:
 	## The folder for this build and this look: the game's version, and (where the scripts are on
 	## disk as text, a desk build) what the scripts that draw stones and dice say.
 	var stamp: String = LOOK_STAMP + "|" + str(ProjectSettings.get_setting("application/config/version", "")) + "|" + Engine.get_version_info().string
-	for script in ["res://view/gems/gem_view.gd", "res://view/gems/gem_mesh.gd", "res://view/gems/gem_rock.gd", "res://view/gems/gem_icons.gd", "res://view/gems/motes.gd", "res://view/dice/dice_view.gd", "res://view/dice/dice_icons.gd"]:
+	for script in ["res://view/gems/gem_view.gd", "res://view/gems/gem_mesh.gd", "res://view/gems/gem_rock.gd", "res://view/gems/gem_icons.gd", "res://view/gems/motes.gd", "res://view/dice/dice_view.gd", "res://view/dice/dice_style.gd", "res://view/dice/dice_icons.gd"]:
 		if FileAccess.file_exists(script):
 			stamp += "|" + FileAccess.get_md5(script)
 	return "user://thumbs".path_join(stamp.md5_text().left(12))

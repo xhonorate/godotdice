@@ -23,11 +23,6 @@ const TURN_PER_PIXEL := 0.011
 ## Past this many faces a numeral cut into one of them is too small to read at tray size, so
 ## the number it landed on is also written over the settled solid.
 const READOUT_SIDES := 20
-## A d20's numerals are cut a little larger than its faces' size alone would give them (the
-## owner, November 10, 2026: they were hard to read on a phone), still clear of the face's
-## edges; the phone, where the dice are smallest, gets the most.
-const D20_NUMERAL := 1.14
-const D20_NUMERAL_PHONE := 1.22
 
 ## A creature's action die carries one move a face instead of a number: each face is colored
 ## by what kind of move it is and engraved with the move's mark (face_marks.gd), ivory on
@@ -80,16 +75,25 @@ var fill: float = FILL
 ## squash and corners never run off the picture. The view's own rect, input and overlays stay the
 ## cell. A still picture (a thumbnail's photograph) has no room.
 const ROOM: float = 1.5
-## The rounded d6 (a flat die only): its corners' radius and the bands they are drawn in.
-const ROUND_RADIUS: float = 0.17
-const ROUND_BANDS: int = 8
-## A face's numeral (and an action die's mark) fades as its face turns away from the reader, over
-## FADE_BAND either side of FADE_AT of facing: only what faces the reader is written, the way the
-## mockup's dice show one number. A d8's neighbours at rest face 0.39 and stay blank.
-const FADE_AT: float = 0.5
-const FADE_BAND: float = 0.03
-## A d8's numeral is cut larger, the triangle having room for it (the mockup's d8).
-const D8_NUMERAL := 1.2
+## The rounded solids (dice_style.gd): the d6's corners' radius and the bands every rounded edge is
+## drawn in.
+const ROUND_RADIUS: float = Style.ROUND_RADIUS
+const ROUND_BANDS: int = Style.ROUND_BANDS
+## Every face carries its numeral (and an action die's face its mark), as strong as its face looks
+## at the reader (the owner's 3A, December 7, 2026): full on the rolled face (facing FADE_FULL), and
+## fading smoothly as the face turns away, to nothing at FADE_AT, where it would be a squashed sliver
+## along the outline. FADE_CURVE under 1 keeps the fade gentle: a d20's neighbours at rest stand at
+## about 80%, a d12's at 55%, a d8's at 45%, and the rolled number still leads. Nothing pops in or out
+## as the die turns.
+const FADE_AT: float = 0.25
+const FADE_FULL: float = 0.98
+const FADE_CURVE: float = 0.6
+
+static func numeral_strength(facing: float) -> float:
+	## How strongly a face's numeral is written, from how squarely the face looks at the reader (the
+	## z of its normal in view): 0 to 1.
+	return pow(clampf((facing - FADE_AT) / (FADE_FULL - FADE_AT), 0.0, 1.0), FADE_CURVE)
+
 var spin_seconds: float = SPIN_SECONDS
 var suspense: bool = false
 var suspense_scale: float = 1.0
@@ -282,7 +286,8 @@ func _apply_room() -> void:
 	if _camera != null and is_instance_valid(_camera):
 		var shape: String = _shape()
 		var turn: Vector3 = tilt_for(shape)
-		_camera.size = rest_extent(shape, turn) / maxf(0.2, fill) * _room
+		var extent: float = rest_extent(shape, turn)
+		_camera.size = extent / maxf(0.2, fill * Style.rest_fill(shape, extent)) * _room
 	_size_edges()
 
 func _size_edges() -> void:
@@ -634,9 +639,9 @@ func set_highlight(on: bool) -> void:
 		_glow.queue_redraw()
 
 func _fade_faces() -> void:
-	## Each numeral and mark fades as its face turns away from the reader (FADE_AT, FADE_BAND), so
-	## only what faces the reader is written: at rest the rolled face alone, in a throw whatever
-	## faces out. Worked out again only when the solid has turned.
+	## Each numeral and mark is as strong as its face looks at the reader (`numeral_strength`): the
+	## rolled face full, its neighbours fainter, a face turned side-on blank. Worked out again only
+	## when the solid has turned.
 	if not is_instance_valid(_pivot):
 		return
 	var turn: Quaternion = _pivot.quaternion
@@ -647,7 +652,7 @@ func _fade_faces() -> void:
 		var label: Label3D = _labels[index]
 		if not is_instance_valid(label):
 			continue
-		var fade: float = smoothstep(FADE_AT - FADE_BAND, FADE_AT + FADE_BAND, (turn * Vector3(_frames[index].normal)).z)
+		var fade: float = numeral_strength((turn * Vector3(_frames[index].normal)).z)
 		label.modulate.a = fade
 		label.outline_modulate.a = fade * float(label.get_meta("ring_alpha", 1.0))
 		label.visible = fade > 0.001
@@ -655,7 +660,7 @@ func _fade_faces() -> void:
 		if not is_instance_valid(sprite):
 			continue
 		var facing: float = (turn * (sprite as Sprite3D).transform.basis.z.normalized()).z
-		var fade: float = smoothstep(FADE_AT - FADE_BAND, FADE_AT + FADE_BAND, facing)
+		var fade: float = numeral_strength(facing)
 		(sprite as Sprite3D).modulate.a = fade * float(sprite.get_meta("alpha", 1.0))
 		sprite.visible = fade > 0.001
 
@@ -735,9 +740,9 @@ func _rebuild() -> void:
 	if headless():
 		return
 	## Drawn flat (dice_style.gd): a face per pixel from the solid's planes, the crease between
-	## kinds, the rounded d6. Nothing mirrors a studio and no lamp glints on it.
+	## kinds, the rounded solids. Nothing mirrors a studio and no lamp glints on it.
 	_touch()
-	var flat_mesh: ArrayMesh = Geometry.rounded(shape, ROUND_RADIUS, ROUND_BANDS) if shape == "D6" else Geometry.mesh(shape, colors)
+	var flat_mesh: ArrayMesh = Style.solid_mesh(shape, colors)
 	if worn.is_empty() or _marked:
 		_body.material_override = Style.faces_material(shape, colors, Style.groups_of(faces, built.faces.size(), _frames.size(), _marked), built.surface_frames)
 	else:
@@ -782,7 +787,7 @@ func _rebuild() -> void:
 		label.set_meta("ring_alpha", label.outline_modulate.a)
 		label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		_fit_label(label, frame)
-		label.transform = Transform3D(Basis(frame.right, frame.up, frame.normal), frame.centre + frame.normal * 0.006)
+		label.transform = Transform3D(Basis(frame.right, frame.up, frame.normal), Style.face_middle(frame))
 		_pivot.add_child(label)
 		_labels.append(label)
 
@@ -798,10 +803,10 @@ func _engrave(faces: Array) -> void:
 		var frame: Dictionary = _frames[index]
 		var reach: float = float(frame.inradius)
 		var across: float = reach * (1.55 if int(frame.get("sides", 4)) == 3 else 1.7)
-		var centre: Vector3 = frame.centre
-		var shadow_at: Vector3 = centre + Vector3(frame.normal) * 0.006 - Vector3(frame.up) * reach * 0.05 + Vector3(frame.right) * reach * 0.04
+		var middle: Vector3 = Style.face_middle(frame)
+		var shadow_at: Vector3 = middle - Vector3(frame.up) * reach * 0.05 + Vector3(frame.right) * reach * 0.04
 		_marks.append(_mark_sprite(texture, MARK_SHADOW, across, frame, shadow_at))
-		_marks.append(_mark_sprite(texture, mark_ink(face), across, frame, centre + Vector3(frame.normal) * 0.008))
+		_marks.append(_mark_sprite(texture, mark_ink(face), across, frame, middle + Vector3(frame.normal) * 0.002))
 
 func _mark_sprite(texture: Texture2D, tint: Color, across: float, frame: Dictionary, at: Vector3) -> Sprite3D:
 	var sprite := Sprite3D.new()
@@ -821,12 +826,8 @@ func _mark_sprite(texture: Texture2D, tint: Color, across: float, frame: Diction
 	return sprite
 
 func _fit_label(label: Label3D, frame: Dictionary) -> void:
-	## Sized to its face for however many characters it shows.
-	var digits := maxi(1, label.text.length())
-	var span := 0.58 * float(digits) + 0.42
-	var shape: String = _shape()
-	var grow: float = (D20_NUMERAL_PHONE if DeepUi.phone else D20_NUMERAL) if shape == "D20" else (D8_NUMERAL if shape == "D8" else 1.0)
-	label.pixel_size = float(frame.inradius) * 1.5 / (96.0 * span) * grow
+	## Sized to its face, one height for every numeral on the die (dice_style.gd `numeral_size`).
+	label.pixel_size = Style.numeral_size(frame, label.text, _shape(), _frames.size(), DeepUi.phone)
 
 func _relabel(index: int, text: String) -> void:
 	## One face's text changed after the solid was built (a mirror copying a new number).

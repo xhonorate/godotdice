@@ -81,6 +81,7 @@ func _poster() -> void:
 	check(inside and touching == 6, "the rounded d6 lies inside the cube and still touches every face's plane (%d)" % touching)
 	check(rounded.surface_get_array_len(0) < 12000, "and stays a light mesh (%d vertices)" % rounded.surface_get_array_len(0))
 	check(Geometry.rounded("D6", DiceView.ROUND_RADIUS, DiceView.ROUND_BANDS) == rounded, "it is made once and shared")
+	_other_shapes()
 	## The kinds the crease runs between.
 	var magpie: Dictionary = DeepCreatures.make("MAGPIE", "looks_magpie", 1, 1).dice[0]
 	var kinds: PackedFloat32Array = Style.groups_of(magpie.faces, 6, 6, true)
@@ -105,6 +106,63 @@ func _poster() -> void:
 	action.configure(magpie, {}, false, false, Color.WHITE)
 	check(bool(action.get("_flat")), "a creature's action die is drawn flat")
 	action.free()
+
+func _other_shapes() -> void:
+	## The other dice in the Poster style (the owner's picks, December 7, 2026: A, 2A, 3A, 4B, 5A on
+	## the review page 3VWHQYqUjp239WDuuHzw6B): every solid whose faces touch one sphere is rounded,
+	## every face is written and fades by its angle, every numeral on a die is one height.
+	for shape in ["D4", "D8", "D10", "D12", "D16", "D20"]:
+		var radius: float = Style.round_radius(shape)
+		var mesh: ArrayMesh = Style.solid_mesh(shape, PackedColorArray([Color.WHITE]))
+		check(radius > 0.0 and mesh == Geometry.rounded(shape, radius, DiceView.ROUND_BANDS), "a %s is drawn rounded (%.3f) and its solid is shared" % [shape, radius])
+		var points: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var frames: Array = Geometry.solid(shape).surface_frames
+		var inside: bool = true
+		var touching: int = 0
+		for frame in frames:
+			var normal: Vector3 = frame.normal
+			var offset: float = Vector3(frame.centre).dot(normal)
+			var reach: float = -INF
+			for point in points:
+				reach = maxf(reach, point.dot(normal))
+			inside = inside and reach <= offset + 0.001
+			touching += 1 if absf(reach - offset) < 0.001 else 0
+		check(inside and touching == frames.size(), "the rounded %s lies inside its planes and touches all %d (%d)" % [shape, frames.size(), touching])
+		check(points.size() < 20000, "and stays a light mesh (%s: %d vertices)" % [shape, points.size()])
+		## Framed closer to stand as large as its sharp solid, and still clear of its picture's edge
+		## mid-throw: its farthest corner, squashed 1.16 wide, plus the hop.
+		var turn: Vector3 = DiceView.tilt_for(shape)
+		var extent: float = DiceView.rest_extent(shape, turn)
+		var closer: float = Style.rest_fill(shape, extent)
+		var corner: float = 0.0
+		for point in Geometry.solid(shape).vertices:
+			corner = maxf(corner, point.length())
+		var reach_all: float = corner * (1.0 - radius / Style._reach(shape)) + radius
+		var half: float = extent / (DiceView.FILL * closer) * DiceView.ROOM * 0.5
+		check(closer >= 1.0 and half > reach_all * 1.16 + 0.34, "a thrown %s stays on its picture (%.2f of room for %.2f of reach)" % [shape, half, reach_all * 1.16 + 0.34])
+	for shape in ["D2", "D3", "D24", "D100"]:
+		check(is_zero_approx(Style.round_radius(shape)) and is_equal_approx(Style.rest_fill(shape, 2.0), 1.0), "a %s stays sharp and framed as before" % shape)
+	check(absf(Style.round_radius("D8") - DiceView.ROUND_RADIUS) < 0.001 and is_equal_approx(Style.rest_fill("D6", 1.36), 1.0), "the d8 rounds as far as the d6, and the d6 keeps its framing")
+	check(Style.round_radius("D20") / Style._reach("D20") < Style.round_radius("D12") / Style._reach("D12") and Style.round_radius("D12") / Style._reach("D12") < Style.round_radius("D4") / Style._reach("D4"), "the d10 to d20 round less, leaving their faces room for larger numerals")
+	## One height a die: a 9 as tall as a 19 on a d20, larger than its face alone gave it.
+	var d20: Dictionary = Geometry.solid("D20").frames[0]
+	check(is_equal_approx(Style.numeral_size(d20, "9", "D20", 20), Style.numeral_size(d20, "19", "D20", 20)), "a d20's 9 is cut as tall as its 19")
+	var d6: Dictionary = Geometry.solid("D6").frames[0]
+	check(Style.numeral_size(d6, "6", "D6", 6) > Style.numeral_size(d6, "12", "D6", 6), "a d6's numerals are sized one digit wide, a face worked past 9 smaller to fit")
+	check(Style.numeral_size(d20, "17", "D20", 20, true) > Style.numeral_size(d20, "17", "D20", 20) and Style.numeral_size(d20, "17", "D20", 20) > float(d20.inradius) * 1.5 / (96.0 * 1.58), "a d20's numerals are cut larger than its face alone gives them, the phone's a touch more")
+	## Every face written, fading by its angle.
+	check(is_equal_approx(DiceView.numeral_strength(cos(-DiceView.FLAT_TILT.x)), 1.0) and is_equal_approx(DiceView.numeral_strength(cos(-DiceView.FLAT_TILT_ROUND.x)), 1.0), "the rolled face is written in full at rest")
+	check(is_zero_approx(DiceView.numeral_strength(0.2)), "the d6's lip at rest (facing 0.2) is blank, as approved")
+	var neighbour: float = DiceView.numeral_strength(0.78)
+	check(neighbour > 0.75 and neighbour < 0.9, "a d20's neighbour at rest is written at about 80%% (%.2f)" % neighbour)
+	var smooth: bool = true
+	for step in range(1, 101):
+		smooth = smooth and DiceView.numeral_strength(step / 100.0) >= DiceView.numeral_strength((step - 1) / 100.0) and DiceView.numeral_strength(step / 100.0) - DiceView.numeral_strength((step - 1) / 100.0) < 0.15
+	check(smooth, "a numeral fades smoothly as its face turns, with nothing popping")
+	## The d10's numeral in the middle of its face seen square on.
+	var kite: Dictionary = Geometry.solid("D10").frames[0]
+	var middle: Vector3 = Style.face_middle(kite)
+	check(middle.normalized().is_equal_approx(Vector3(kite.normal)) and middle.distance_to(Vector3(kite.centre)) > 0.05, "a d10's numeral sits where its kite faces the middle, not at its corners' average")
 
 func _die(material: String) -> Control:
 	var view := DiceView.new()

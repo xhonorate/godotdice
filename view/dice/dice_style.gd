@@ -582,6 +582,71 @@ const MAX_FACES: int = 20
 const Geometry = preload("res://view/dice/dice_geometry.gd")
 const DiceIcons = preload("res://view/dice/dice_icons.gd")
 
+## The rounded solids (the owner's picks, December 7, 2026, over five rounds on the review page
+## 3VWHQYqUjp239WDuuHzw6B, its db `shapes1`..`shapes5`): every solid whose faces all touch one sphere
+## is rounded like the Poster d6, each face plane left where it is, so numerals and rolls land as
+## before. The d6 keeps its 0.17. ROUND_SHARE is how far the others go, as a share of the solid's
+## middle-to-face distance: the d4 and d8 as far as the d6 (0.17 of its 0.577); the d10, d12 and d16
+## about half as far and the d20 less again, so their faces keep room for larger numerals. The coin,
+## the d3 and the d24 and up stay sharp.
+const ROUND_RADIUS: float = 0.17
+const ROUND_BANDS: int = 8
+const ROUND_SHARE := {"D4": 0.2944, "D8": 0.2944, "D10": 0.15, "D12": 0.15, "D16": 0.15, "D20": 0.12}
+
+static func round_radius(shape: String) -> float:
+	## How far `shape` is rounded, in its own units; 0 for a solid kept sharp.
+	if shape == "D6":
+		return ROUND_RADIUS
+	if not ROUND_SHARE.has(shape):
+		return 0.0
+	return _reach(shape) * float(ROUND_SHARE[shape])
+
+static func _reach(shape: String) -> float:
+	## From the solid's middle to its faces' planes (every face of a rounded solid is that far).
+	var frame: Dictionary = Geometry.solid(shape).surface_frames[0]
+	return Vector3(frame.centre).dot(Vector3(frame.normal))
+
+static func solid_mesh(shape: String, colors: PackedColorArray) -> ArrayMesh:
+	## The solid a die is drawn on: rounded where it can be, otherwise sharp, wearing `colors`.
+	var radius: float = round_radius(shape)
+	return Geometry.rounded(shape, radius, ROUND_BANDS) if radius > 0.0 else Geometry.mesh(shape, colors)
+
+static func rest_fill(shape: String, sharp_extent: float) -> float:
+	## How much closer than its sharp outline (`sharp_extent`, DiceView.rest_extent) a die is framed:
+	## rounding pulls a solid's corners in, so a rounded die is framed to stand as large as its sharp
+	## solid did, and the nearly round d10 and up 3% larger. The d6 keeps the framing it was approved in.
+	if shape == "D6" or not ROUND_SHARE.has(shape):
+		return 1.0
+	var radius: float = round_radius(shape)
+	var reach: float = _reach(shape)
+	var rounded_extent: float = sharp_extent * (reach - radius) / reach + 2.0 * radius
+	return sharp_extent / rounded_extent * (1.03 if int(DeepDice.SHAPES.get(shape, 0)) >= 10 else 1.0)
+
+## Numerals (the owner's picks, December 7, 2026): every face is written (DiceView fades each by its
+## face's angle), cut larger than its face alone would give it (NUMERAL_SCALE; the phone's d20, where
+## dice are smallest, a touch more), and every numeral on a die is one height: a die whose faces run
+## to two digits cuts its single digits as tall as its double ones, so a 9 never towers over a 19.
+## At these sizes a d12's and a d20's rolled numeral clear the text floor on the desk and the phone.
+const NUMERAL_SCALE := {"D4": 1.2, "D8": 1.32, "D10": 1.3, "D12": 1.3, "D16": 1.4, "D20": 1.82}
+const NUMERAL_SCALE_PHONE := {"D20": 1.95}
+
+static func numeral_size(frame: Dictionary, text: String, shape: String, faces: int, phone: bool = false) -> float:
+	## A face's numeral's pixel size (a Label3D at font size 96): fitted to the face for as many
+	## characters as the die's numbers run to (its face count's), or this one's if it is longer.
+	var digits: int = maxi(maxi(1, text.length()), str(maxi(1, faces)).length())
+	var span: float = 0.58 * float(digits) + 0.42
+	var scale: float = float(NUMERAL_SCALE.get(shape, 1.0))
+	if phone:
+		scale = float(NUMERAL_SCALE_PHONE.get(shape, scale))
+	return float(frame.inradius) * 1.5 / (96.0 * span) * scale
+
+static func face_middle(frame: Dictionary) -> Vector3:
+	## Where a face's numeral or mark sits: where the face touches the sphere inside the solid, the
+	## middle of the face seen square on (a d10's kite averages its corners high on the face), a hair
+	## proud of it.
+	var normal: Vector3 = frame.normal
+	return normal * (Vector3(frame.centre).dot(normal) + 0.006)
+
 static func prop(die: Dictionary, edge_share: float = 0.0016) -> Node3D:
 	## A die as a prop in a room (the merchant's counter, the anvil, the carver's bench): the same
 	## flat solid as a DiceView draws, with its numerals on every face (a prop is looked at, not
@@ -602,7 +667,7 @@ static func prop(die: Dictionary, edge_share: float = 0.0016) -> Node3D:
 		colors.append(tone)
 	for _i in range(frames.size(), built.faces.size()):
 		colors.append(Color(palette.edge).lightened(0.12))
-	var mesh: ArrayMesh = Geometry.rounded(shape, 0.17, 8) if shape == "D6" else Geometry.mesh(shape, colors)
+	var mesh: ArrayMesh = solid_mesh(shape, colors)
 	var body := MeshInstance3D.new()
 	body.mesh = mesh
 	var material: String = str(die.get("material", ""))
@@ -633,8 +698,8 @@ static func prop(die: Dictionary, edge_share: float = 0.0016) -> Node3D:
 		label.double_sided = false
 		label.shaded = false
 		label.alpha_cut = Label3D.ALPHA_CUT_DISCARD
-		label.pixel_size = float(frame.inradius) * 1.5 / (96.0 * (0.58 * float(maxi(1, label.text.length())) + 0.42)) * (1.2 if shape == "D8" else 1.0)
-		label.transform = Transform3D(Basis(frame.right, frame.up, frame.normal), frame.centre + frame.normal * 0.006)
+		label.pixel_size = numeral_size(frame, label.text, shape, frames.size())
+		label.transform = Transform3D(Basis(frame.right, frame.up, frame.normal), face_middle(frame))
 		node.add_child(label)
 	return node
 

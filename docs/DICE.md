@@ -212,8 +212,8 @@ which flares and pulses. Both are drawn in 2D on a layer the die makes for the e
 after, and they run on the fight's clock, so hurrying a turn hurries them. Only the reader's
 own dice on screen play them: a teammate's reroll draws nothing over the reader's dock.
 
-A d20's numerals are cut a little larger than its faces alone would give them: ×1.14 on the
-desktop and ×1.22 on the phone (`DiceView.D20_NUMERAL`), still clear of the face edges.
+Numerals are cut larger than their faces alone would give them, one height for every numeral on a
+die (`Style.NUMERAL_SCALE`, below).
 
 ### The Poster dice (November 27, 2026)
 
@@ -237,18 +237,38 @@ its look above.
 - **The crease.** Where faces of two kinds meet, each side darkens into its own shade over about 0.05 of a plane
   unit. A kind is a creature face's move kind or a plain face's etching (`Style.groups_of`). Two faces of one kind
   meet with no crease.
-- **The rounded d6**: `DiceGeometry.rounded("D6", 0.17, 8)`. The face planes do not move, so numerals and rolls
-  are unchanged. The other solids stay sharp.
-- **Numerals**: Barlow Bold, ink `0a0d18` on a light face. A d8's are ×1.2.
-  - Each numeral, and each mark on an action die, fades as its face turns away (facing 0.5 ± 0.03), so at rest
-    only the rolled face is written.
+- **Rounded solids** (`Style.solid_mesh`, `DiceGeometry.rounded`, 8 bands an edge). The face planes do not move,
+  so numerals and rolls are unchanged. The d6 is rounded at 0.17. Since December 7, 2026 every solid whose faces
+  touch one sphere is rounded too (`Style.ROUND_SHARE`, a share of the solid's middle-to-face distance): the d4
+  and d8 as far as the d6 (0.294), the d10, d12 and d16 0.15, the d20 0.12, so their faces keep room for larger
+  numerals. The coin, the d3 and the d24 and up stay sharp. Material and creature dice ride along.
+- **Numerals**: Barlow Bold, ink `0a0d18` on a light face.
+  - Every face is written. Each numeral, and each mark on an action die, is as strong as its face looks at the
+    reader (`DiceView.numeral_strength`): full on the rolled face (facing 0.98), fading smoothly to nothing at
+    facing 0.25, where it would be a squashed sliver along the outline, on a gentle curve (power 0.6). At rest a
+    d20's neighbours stand at about 80%, a d12's 55%, a d8's 45%; the d4's other faces point away and the d6's
+    lip is past the edge, so those two look as approved. Nothing pops in or out as a die turns.
+  - Cut larger than the face alone gives (`Style.NUMERAL_SCALE`): ×1.2 d4, ×1.32 d8, ×1.3 d10 and d12, ×1.4 d16,
+    ×1.82 d20 (×1.95 on the phone).
+  - One height a die (`Style.numeral_size`): a numeral is fitted for as many digits as the die's face count
+    has, so a d20's 9 is cut as tall as its 19; a face worked past the die's own digits (a Tally d6 at 12) runs
+    smaller to fit.
+  - It sits where its face touches the sphere inside the solid (`Style.face_middle`): the middle of the face seen
+    square on. Only the d10's and d16's kites differ from their corners' average.
+  - At these sizes the d12's and d20's rolled numerals clear the text floor on the desk and the phone (the d20 on
+    the phone by a hair), so the white readout over the die is left to the d24 and up.
   - Marks are drawn after their shadows (`render_priority`).
+  - The owner's picks over five rounds on the review page 3VWHQYqUjp239WDuuHzw6B (db `shapes1`..`shapes5`): A
+    (rounded, today's colors), 2A (every face written), 3A (the gentle fade), 4B (larger numerals, flatter d10 to
+    d20), 5A (one height a die). Renders and the in-memory mock patch: `build/dice_shapes_dec7/`.
 - **The rest**: a flat die is seen nearly square on, tipped about the horizontal only (`FLAT_TILT`, -0.2 for a d6,
   so a lip of the face below shows; `FLAT_TILT_ROUND`, -0.12 for the rest). A die of a material keeps `TILT` /
   `OCTA_TILT`: square on, the close lamp's highlight lands on a polished face's numeral. Use
   `DiceView.tilt_for(shape, material)`.
 - **Framing**: the camera is sized from each shape's rest silhouette (`rest_extent`) so a die at rest fills `fill`
   (0.68) of its cell. The old 2.55 camera filled about 0.52. A holder may set `fill` before the die is built.
+  - Rounding pulls a solid's corners in, so a rounded die other than the d6 is framed closer by
+    `Style.rest_fill` to stand as large as its sharp solid did; the nearly round d10 and up 3% larger.
   - A view that can be thrown or turned (`live` or `interactive`) is drawn ROOM (1.5) times its cell, centred, the
     camera widened to match: the die is the same size and its hop never runs off its picture.
   - A still picture (a thumbnail's photograph) has no room.
@@ -264,8 +284,10 @@ Cost (desk, five dice and a creature die rolling every 0.8 s, RTX 5080): 0.029 t
 CPU a die viewport, against the shipped 0.032 to 0.036 and 0.093 to 0.101. The unshaded faces and the lost studio
 reflection pay for the room's larger view and the extra shadow pass.
 
-`tests/test_dice_looks.gd` checks the rests, the framing and the throw's room, the palette, the rounded d6, the
-kinds the crease runs between, the per-pixel faces (and the fallback), the edge's width, and which dice are flat.
+`tests/test_dice_looks.gd` checks the rests, the framing and the throw's room, the palette, the rounded solids
+(inside their planes, touching every one, light, and each thrown die clear of its picture), the numerals' one
+height, scale and place, the fade by angle, the kinds the crease runs between, the per-pixel faces (and the
+fallback), the edge's width, and which dice are flat.
 
 ## 8. Which die gets used
 
