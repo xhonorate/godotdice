@@ -952,6 +952,8 @@ static func _mine_chip(home: Control, grid: GridContainer, key: String) -> void:
 static func outcome_word(run: Dictionary) -> String:
 	if bool(run.get("daily", false)):
 		return "Daily dig"
+	if HomeParts.gave_up(run):
+		return "Abandoned"
 	return {"fallen": "Fallen", "conquered": "Conquered", "extracted": "Extracted"}.get(str(run.get("outcome", "")), str(run.get("outcome", "")).capitalize())
 
 static func outcome_tone(run: Dictionary) -> Color:
@@ -1000,7 +1002,7 @@ static func run_row(home: Control, parent: Node, run: Dictionary, compact: bool)
 	b.text = outcome_word(run)
 	b.focus_mode = Control.FOCUS_ALL
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	b.tooltip_text = "Open this run: how it ended, its tally and its seed."
+	b.tooltip_text = "Open this run: how it ended, its tally, and its seed."
 	DeepUi.set_text_size(b, 13)
 	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color", "font_disabled_color"]:
 		b.add_theme_color_override(key, Color(0, 0, 0, 0))
@@ -1091,7 +1093,7 @@ static func opens_run(home: Control, row: Control, run: Dictionary) -> void:
 	## A row that is not a button, made a way into that run (a click, a tap).
 	row.mouse_filter = Control.MOUSE_FILTER_STOP
 	row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	row.tooltip_text = "Open this run: how it ended, its tally and its seed."
+	row.tooltip_text = "Open this run: how it ended, its tally, and its seed."
 	row.gui_input.connect(func(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed and not Tips.held(row):
 			if DeepUi.phone and load("res://view/ui/swipe.gd").flicked():

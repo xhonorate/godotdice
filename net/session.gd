@@ -813,6 +813,11 @@ func _save_point() -> String:
 		if not DeepDescent.in_battle(run) or str(fight.get("phase", "")) != "planning":
 			return ""
 		key += "|turn %d" % int(fight.get("turn", 0))
+	else:
+		## A room with no fight in it (a merchant, a bench, a vein, an oddity) is saved again
+		## after everything done there: quitting at a merchant used to take back what was
+		## bought and every restock looked at, pyrite and all (December 5, 2026).
+		key += "|step %d" % revision
 	return key
 
 func _hold_for_absent(results: Dictionary) -> void:

@@ -793,8 +793,9 @@ static func _validate_mine(def: Variant, p: Dictionary) -> Array:
 	for field in ["start_pyrite", "fare_gold", "insurance_gold", "first_conquest_gold", "geode_gold"]:
 		if int(def.get(field, 0)) < 0:
 			errors.append("%s cannot be negative" % field)
-	## The dice offered at a deeper start: chances, in percent, of at least one, two and three
-	## sizes off, which can only fall, and the chance of each extra variation.
+	## The dice a Bag of Dice holds (the Quarry's since December 7, 2026): chances, in percent, of
+	## at least one, two and three sizes off, which can only fall, and the chance of each extra
+	## variation.
 	var offer: Variant = def.get("start_dice_offer", {})
 	if not offer is Dictionary:
 		errors.append("start_dice_offer must be an object")

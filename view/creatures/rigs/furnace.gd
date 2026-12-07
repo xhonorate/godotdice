@@ -317,7 +317,7 @@ const RIGS: Dictionary = {
 				["fx", 0.28, "puff", {"from": "Crucible03", "color": "#e8e0d8", "amount": 10, "size": 0.8, "rise": 1.0}],
 				["fx", 0.3, "sparks", {"from": "Crucible03", "color": "#ffb050", "amount": 12, "speed": 2.0}]],
 			## Draws its head into its shell and hunkers: the lava crusts over, the rim rocks bristle.
-			"Slag Armour": [["turn", "neck", X, 0.0, 10.0, "hold"], ["move", "neck", Vector3.ZERO, Vector3(0, -0.05, -0.3), "hold"],
+			"Slag Armor": [["turn", "neck", X, 0.0, 10.0, "hold"], ["move", "neck", Vector3.ZERO, Vector3(0, -0.05, -0.3), "hold"],
 				["each", "flames", 0.0, Vector3(0, -0.5, 0), "hold"], ["each", "vein", 0.0, 0.4, "hold"],
 				["move", "rim", Vector3.ZERO, Vector3(0, 0.08, 0), "hold"], ["move", "shell", Vector3.ZERO, Vector3(0, -0.06, 0), "hold"],
 				["fx", 0.25, "puff", {"from": "Crater01", "color": "#2a2422", "amount": 12, "size": 1.2, "rise": 1.2}],

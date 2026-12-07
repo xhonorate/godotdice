@@ -18,6 +18,7 @@ func _init() -> void:
 	_test_bot_runs()
 	_test_hoard_opal()
 	_test_hoard_geode()
+	_test_no_carried_finds()
 	_test_sparkle()
 	_test_salvage()
 	_test_grubstake()
@@ -30,6 +31,7 @@ func _init() -> void:
 	_test_loadout_luck()
 	_test_deep_start()
 	_test_deep_start_round5()
+	_test_quarry_deep_cards()
 	_test_lift_short()
 	_test_json_round_trip()
 	_test_refusal_changes_nothing()
@@ -641,7 +643,9 @@ func _test_stall_stock() -> void:
 	var tagged: Callable = func(skill: String, tags: Array) -> bool:
 		return DeepContent.skill(skill).get("tags", []).any(func(t: Variant) -> bool: return tags.has(str(t)))
 	var quarry: Array = DeepForge.skill_pool(DeepContent.mine("QUARRY"))
-	check(quarry.filter(func(k: String) -> bool: return tagged.call(k, ["poison"])) == ["VENOM"], "the Quarry's one poison skill is Venom, which these checks lean on")
+	var quarry_poison: Array = quarry.filter(func(k: String) -> bool: return tagged.call(k, ["poison"]))
+	quarry_poison.sort()
+	check(quarry_poison == ["MIASMA", "VENOM"], "the Quarry's poison skills are Miasma and Venom (the gem map, December 7, 2026), which these checks lean on: %s" % str(quarry_poison))
 	var rue_cfg: Callable = func(seed_value: int, with_venom: bool) -> Dictionary:
 		var cfg: Dictionary = config(seed_value, false)
 		cfg.players[1].character = "RUE"
@@ -662,9 +666,9 @@ func _test_stall_stock() -> void:
 			var offered: Array = stones_of.call(run, who)
 			check(offered.size() == 3 and offered.all(func(s: Dictionary) -> bool: return not held.has(str(s.skill)) and bool(s.appraised)), "%s's stall holds no skill they carry, read or raw (seed %d): %s against %s" % [who, 900 + seed_value, str(offered.map(func(s: Dictionary) -> String: return str(s.skill))), str(held)])
 			check(offered.all(func(s: Dictionary) -> bool: return str(DeepContent.skill(str(s.skill)).get("color", "")) != DeepContent.OPAL), "and no opal")
-		## Rue, holding no Venom: her first stone is the Quarry's one poison skill.
+		## Rue, holding no Venom: her first stone is one of the Quarry's poison skills.
 		var rue_first: Dictionary = stones_of.call(run, "b")[0]
-		check(str(rue_first.skill) == "VENOM", "Rue's stall leads with a poison stone (seed %d): %s" % [900 + seed_value, str(rue_first.skill)])
+		check(str(rue_first.skill) in ["VENOM", "MIASMA"], "Rue's stall leads with a poison stone (seed %d): %s" % [900 + seed_value, str(rue_first.skill)])
 		## Ardor's Rally wants sets: his first stone carries a pair, triple, quad or quint tag.
 		var ardor_first: Dictionary = stones_of.call(run, "a")[0]
 		check(tagged.call(str(ardor_first.skill), ["pair", "triple", "quad", "quint"]), "Ardor's stall leads with a stone his Birthstone wants (seed %d): %s" % [900 + seed_value, str(ardor_first.skill)])
@@ -673,8 +677,8 @@ func _test_stall_stock() -> void:
 		DeepDescent.player(again, "a").haul.append_array([raw.duplicate(true), stone("TEMPO", 2, 4, 3, "a_tempo")])
 		open_stall.call(again)
 		check(JSON.stringify(DeepDescent.stall_stock(again, "b")) == JSON.stringify(DeepDescent.stall_stock(run, "b")), "the same seed lays out the same stall (seed %d)" % (900 + seed_value))
-	## Rue holding Venom already: no poison skill is left to her, so her first stone is one of
-	## her sockets' colors (red, green or violet), and never a second Venom.
+	## Rue holding Venom already: her first stone is Miasma, the poison skill left to her, or one
+	## of her sockets' colors (red, green or violet), and never a second Venom.
 	for seed_value in range(8):
 		var run: Dictionary = old_save.call(DeepDescent.new_run(rue_cfg.call(950 + seed_value, true)))
 		open_stall.call(run)
@@ -1038,6 +1042,114 @@ func _test_hoard_opal() -> void:
 			wild += 1
 	check(wild == 0, "no vein, drop or merchant ever cuts an opal (%d of 400)" % wild)
 
+func _test_no_carried_finds() -> void:
+	## The Grubstake's stone and the Warden's and boss's hoards never offer a gem the player
+	## already carries, on the rail or read in the bag; a raw stone in the bag does not count
+	## (owner, December 6, 2026, review card V2). Only which skill comes out changes: the
+	## stones stream ends where it would have, so a seed replays the same for the same choices.
+	var mine: Dictionary = DeepDescent.mine_of(DeepDescent.new_run(config(1, true)))
+	var table: Dictionary = DeepForge.skill_table(mine)
+	var plain: Array = table.keys().filter(func(k: String) -> bool: return float(table[k]) > 0.0)
+	plain.sort()
+	var raw_skill: String = ""
+	for key in plain:
+		if not ["STRIKE", "GUARD", "MEND", "PROSPECT", "TERRACE", "MIST"].has(key) and (raw_skill.is_empty() or float(table[key]) > float(table[raw_skill])):
+			raw_skill = str(key)
+	var dress: Callable = func(unit: Dictionary) -> void:
+		## Three read gems in the bag beside the rail's three, and one still in its rock.
+		for key in ["PROSPECT", "TERRACE", "MIST"]:
+			unit.haul.append(stone(key, 5, 4, 3, "bag_" + key.to_lower()))
+		var rock: Dictionary = stone(raw_skill, 5, 4, 3, "bag_raw")
+		rock.appraised = false
+		unit.haul.append(rock)
+	var probe: Dictionary = DeepDescent.new_run(config(1, true))
+	dress.call(DeepDescent.player(probe, "a"))
+	var carried: Array = DeepDescent.carried_skills(DeepDescent.player(probe, "a"))
+	carried.sort()
+	check(carried == ["GUARD", "MEND", "MIST", "PROSPECT", "STRIKE", "TERRACE"], "carried: the rail and the read bag, not the stone in its rock: %s" % str(carried))
+	var twins: Array = []
+	var rolled: int = 0
+	var raw_seen: int = 0
+	var drifted: int = 0
+	var others_moved: int = 0
+	for trial in range(240):
+		var seed_value: int = 3100 + trial
+		var boss: bool = trial % 3 == 0
+		var plain_run: Dictionary = DeepDescent.new_run(config(seed_value, true))
+		var dressed: Dictionary = DeepDescent.new_run(config(seed_value, true))
+		dress.call(DeepDescent.player(dressed, "a"))
+		for run in [plain_run, dressed]:
+			run.depth = DeepDescent.bottom_of(run) if boss else 8
+			DeepDescent._offer_hoard(run)
+		for offered in dressed.hoard.a.offers:
+			if DeepStone.is_geode(offered):
+				continue
+			rolled += 1
+			if carried.has(str(offered.skill)):
+				twins.append(str(offered.skill))
+			if str(offered.skill) == raw_skill:
+				raw_seen += 1
+		if str(dressed.rng) != str(plain_run.rng):
+			drifted += 1
+		if str(dressed.hoard.b.offers.map(func(s: Dictionary) -> String: return str(s.skill) + str(s.carat))) != str(plain_run.hoard.b.offers.map(func(s: Dictionary) -> String: return str(s.skill) + str(s.carat))):
+			others_moved += 1
+	check(rolled > 600 and twins.is_empty(), "no Warden's or boss's pedestal holds a gem the player carries (%d of %d: %s)" % [twins.size(), rolled, str(twins.slice(0, 6))])
+	check(raw_seen > 0, "a skill held only in its rock still comes out of a hoard (%s, %d times)" % [raw_skill, raw_seen])
+	check(drifted == 0, "the hoard takes as many draws either way: the stream ends in the same place (%d of 240 drifted)" % drifted)
+	check(others_moved == 0, "and the next player's pedestals are what they were (%d of 240 changed)" % others_moved)
+	## Every opal but one carried: an opal pedestal holds that one. Every opal carried, and every
+	## gem the rock gives: the hoard falls back to today's roll rather than offering nothing.
+	var opals: Array = DeepForge.opal_pool()
+	var spare: String = str(opals[opals.size() - 1])
+	var opal_twins: int = 0
+	var opal_seen: int = 0
+	for trial in range(200):
+		var run: Dictionary = DeepDescent.new_run(config(5200 + trial, true))
+		run.depth = 8
+		var unit: Dictionary = DeepDescent.player(run, "a")
+		for key in opals:
+			if str(key) != spare:
+				unit.haul.append(stone(str(key), 3, 4, 3, "bag_" + str(key).to_lower()))
+		DeepDescent._offer_hoard(run)
+		var middle: Dictionary = run.hoard.a.offers[1]
+		if DeepStone.is_opal(middle):
+			opal_seen += 1
+			if str(middle.skill) != spare:
+				opal_twins += 1
+	check(opal_seen > 0 and opal_twins == 0, "with every opal but %s carried, the opal pedestal holds %s (%d opal piles, %d twins)" % [spare, spare, opal_seen, opal_twins])
+	var full: Dictionary = DeepDescent.new_run(config(5300, true))
+	full.depth = 8
+	var hoarder: Dictionary = DeepDescent.player(full, "a")
+	for key in DeepForge.skill_pool(mine) + opals:
+		hoarder.haul.append(stone(str(key), 3, 4, 3, "all_" + str(key).to_lower()))
+	DeepDescent._offer_hoard(full)
+	check(full.hoard.a.offers.size() == 3 and full.hoard.a.offers.all(func(s: Dictionary) -> bool: return not str(s.get("skill", "")).is_empty()),
+		"with every gem the rock gives carried, the hoard still lays out three stones")
+	## The Grubstake's stone: a Read Stone, a Fragile Find and the Pick of Three's three.
+	var stake_twins: Array = []
+	var staked: int = 0
+	for trial in range(120):
+		var run: Dictionary = DeepDescent.new_run(config(6100 + trial, true))
+		var unit: Dictionary = DeepDescent.player(run, "a")
+		dress.call(unit)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 6100 + trial
+		var bag: Array = unit.haul.duplicate()
+		for key in ["RAW_STONE", "FRAGILE_STONE"]:
+			unit.haul = bag.duplicate()
+			var made: Dictionary = DeepBoons.apply(run, unit, {"id": "t", "kind": "stone", "boons": [key], "needs": [], "picks": [], "pick_kind": ""}, {}, rng)
+			for s in made.get("made", []):
+				staked += 1
+				if carried.has(str(s.skill)):
+					stake_twins.append(key + ":" + str(s.skill))
+		unit.haul = bag.duplicate()
+		var pick: Dictionary = DeepBoons._make_offer(run, unit, "stone", ["PICK_STONE"], rng)
+		for s in pick.picks:
+			staked += 1
+			if carried.has(str(s.skill)):
+				stake_twins.append("PICK:" + str(s.skill))
+	check(staked > 500 and stake_twins.is_empty(), "no Grubstake stone is a gem the player carries (%d of %d: %s)" % [stake_twins.size(), staked, str(stake_twins.slice(0, 6))])
+
 func _test_hoard_geode() -> void:
 	## The mine's last Warden trades its plainest pedestal for a Geode: sealed, carried up, and
 	## cracked at the workshop for the loupe's fee.
@@ -1357,6 +1469,17 @@ func _test_loadout_luck() -> void:
 func deep_cfg(seed_value: int, mine: String) -> Dictionary:
 	return config(seed_value, false).merged({"mine": mine, "boons": true}, true)
 
+func quarry_plain(o: Dictionary) -> bool:
+	## A card of the Quarry's own hand: nothing made better, no deep-start mark, and a deep card
+	## only if the Quarry deals it (its `quarry`), its words then filled with what it holds.
+	var deep_keys: Array = o.boons.filter(func(key: Variant) -> bool: return str(DeepContent.boon(str(key)).group) == "deep")
+	if o.has("k") or o.has("upgraded") or o.has("deep"):
+		return false
+	if deep_keys.is_empty():
+		return not o.has("texts")
+	return deep_keys.all(func(key: Variant) -> bool: return str(DeepContent.boon(str(key)).get("quarry", "")) != "") and o.texts.size() == o.boons.size() \
+		and o.texts.all(func(t: Variant) -> bool: return not str(t).contains("{"))
+
 func stake_payload(offer: Dictionary) -> Dictionary:
 	## A payload any card will take: the first stones a pouch allows, no swaps, the first pick.
 	var needs: Array = offer.get("needs", [])
@@ -1386,8 +1509,9 @@ func _test_deep_start() -> void:
 	check(DeepDescent.skipped_mines("WARRENS") == order.slice(0, 3), "the Warrens skip the three mines above them")
 	## Deep starts are gone (December 2026, docs/RUN_SHAPE.md): every run starts at the Quarry,
 	## and a run set down in a deeper mine (tests and bots only) plays that mine as a later place
-	## in the run, `slot_from`, with no deep start and no deep cards: its shaft head is the
-	## Quarry's own stakes, a stone, a kit and terms, plain.
+	## in the run, `slot_from`, with no deep start: its shaft head is the Quarry's own hand, a
+	## stone, a kit and terms, with only the deep cards the Quarry deals (December 7, 2026,
+	## `_test_quarry_deep_cards`) and nothing made better.
 	for mine in ["SEEPS", "GLASS_VEINS", "WARRENS", "RIFT"]:
 		var slot: int = DeepDescent.run_mines() + 1 if mine == "RIFT" else 2
 		for seed_value in range(6):
@@ -1398,19 +1522,19 @@ func _test_deep_start() -> void:
 				var offers: Array = run.grubstake.offers[who]
 				var plain: bool = offers.map(func(o: Dictionary) -> String: return str(o.kind)) == ["stone", "kit", "terms"]
 				for o in offers:
-					plain = plain and not o.has("k") and not o.has("upgraded") and not o.has("deep") and not o.has("texts") and o.boons.all(func(key: Variant) -> bool: return str(DeepContent.boon(str(key)).group) != "deep")
+					plain = plain and quarry_plain(o)
 				check(plain,
-					"%s seed %d %s: the Quarry's plain stakes, no deep card, nothing made better: %s" % [mine, seed_value, who, str(offers.map(func(o: Dictionary) -> Array: return o.boons))])
+					"%s seed %d %s: the Quarry's own stakes, no deep-start card, nothing made better: %s" % [mine, seed_value, who, str(offers.map(func(o: Dictionary) -> Array: return o.boons))])
 		check(JSON.stringify(DeepDescent.new_run(deep_cfg(800, mine)).grubstake.offers) == JSON.stringify(DeepDescent.new_run(deep_cfg(800, mine)).grubstake.offers), "%s: the same seed, the same cards" % mine)
 	var stronger: Array = DeepBoons.stronger_pool(DeepDescent.player(DeepDescent.new_run(deep_cfg(800, "WARRENS")), "a"))
 	check(not stronger.has("STEADY_HANDS") and not stronger.has("SOFT_ROCK") and not stronger.any(func(key: Variant) -> bool: return str(DeepContent.boon(str(key)).group) in ["cost", "deep"])
 		and ["REWARD_HP", "REWARD_CARATS", "REWARD_ORE", "REWARD_WILD", "REWARD_ALL", "STAKED", "HARDY", "HAMMERED", "RAW_STONE"].all(func(key: Variant) -> bool: return stronger.has(key)),
 		"the better stake's pool: stones, kit and rewards, no costs, no Steady Hands, no Soft Rock: %s" % str(stronger))
-	## The first mine's own grubstake is as it was: a stone, a kit and terms, plain.
+	## The first mine's own grubstake: a stone, a kit and terms, nothing made better.
 	var quarry: Dictionary = DeepDescent.new_run(config(800, false).merged({"boons": true}, true))
 	check(not quarry.has("deep_start") and quarry.grubstake.offers.a.map(func(o: Dictionary) -> String: return str(o.kind)) == ["stone", "kit", "terms"]
-		and quarry.grubstake.offers.a.all(func(o: Dictionary) -> bool: return not o.has("k") and not o.has("upgraded") and not o.has("deep") and not o.has("texts")),
-		"the Quarry's grubstake is unchanged")
+		and quarry.grubstake.offers.a.all(func(o: Dictionary) -> bool: return quarry_plain(o)),
+		"the Quarry's grubstake is a stone, a kit and terms")
 	## The Quarry's stakes, better for every mine skipped; a cost stays what it was.
 	var scaled: Callable = func(key: String, k: int) -> Dictionary: return DeepBoons.upgraded_effect(DeepContent.boon(key).effects[0], k)
 	for k in range(1, 7):
@@ -1426,7 +1550,7 @@ func _test_deep_start() -> void:
 	var seeps: Dictionary = DeepDescent.new_run(deep_cfg(810, "SEEPS"))
 	check(DeepBoons.stake_text(seeps, "STAKED", 2) == "120 pyrite in hand." and DeepBoons.stake_text(seeps, "HARDY", 3) == "+30% health for this run."
 		and DeepBoons.stake_text(seeps, "STEADY_HANDS", 1) == "+1 reroll every turn down to depth 8."
-		and DeepBoons.stake_text(seeps, "REWARD_ALL", 1) == "Every stone set on your rail gains 1 carat, a Cut step and a Clarity step for this run."
+		and DeepBoons.stake_text(seeps, "REWARD_ALL", 1) == "Every stone set on your rail gains 1 carat, a Cut step, and a Clarity step for this run."
 		and DeepBoons.stake_text(seeps, "COST_WOUND", 4) == str(DeepContent.boon("COST_WOUND").text), "a better stake's words carry its numbers; a cost's are its own")
 	check(DeepBoons.stake_text(seeps, "FRAGILE_STONE", 6).contains("depth %d" % int(DeepDescent.mine_of(seeps).depth)), "a Fragile Find never comes from deeper than the Seeps go (%d floors in its place)" % int(DeepDescent.mine_of(seeps).depth))
 	## A better stake does what its words say.
@@ -1630,12 +1754,15 @@ func _test_deep_start_round5() -> void:
 			var first := RandomNumberGenerator.new()
 			first.seed = 900 + n
 			var before: int = first.state
+			## Never a gem already carried (review card V2): the hand roll leaves them out too.
+			var carried: Array = DeepDescent.carried_skills(unit)
 			var made: Dictionary = DeepBoons.apply(run, unit, DeepBoons._make_offer(run, unit, "stone", ["RAW_STONE"], first, k), {}, first).made[0]
 			var again := RandomNumberGenerator.new()
 			again.seed = 900 + n
 			again.state = before
 			var id: String = "%s_stake%08x" % ["a", again.randi()]
-			var by_hand: Dictionary = DeepForge.roll_stone(again, start, depth, 0, {}, id)
+			var by_hand: Dictionary = DeepForge.roll_stone(again, start, depth, 0, {}, id, DeepDescent.without_carried(start, [], carried))
+			check(not carried.has(str(made.skill)), "%s: a better Read Stone is never a gem already carried (%s)" % [mine, str(made.skill)])
 			check(str(made.provenance.mine) == mine and int(made.provenance.depth) == depth and DeepForge.skill_pool(start).has(str(made.skill)),
 				"%s: a better Read Stone comes from the %s at depth %d: %s" % [mine, mine, depth, str(made.provenance)])
 			check(str(made.skill) == str(by_hand.skill) and int(made.carat) == int(by_hand.carat) and int(made.cut) == int(by_hand.cut) and int(made.clarity) == int(by_hand.clarity),
@@ -1762,6 +1889,82 @@ func _test_deep_start_round5() -> void:
 			if choice.has("improved"):
 				check(str(choice.improved.text).contains("**") and str(choice.improved.text).count("**") % 2 == 0 and not DeepContent.plain(str(choice.improved.text)).contains("*")
 					and not DeepContent.plain(str(choice.improved.label)).contains("*"), "%s %s: the better words mark their upgrade: %s" % [room, str(choice.id), str(choice.improved.text)])
+
+func _test_quarry_deep_cards() -> void:
+	## December 7, 2026: with deep starts gone, three deep cards are dealt at the Quarry for a
+	## start with more to it: Bag of Dice and Smith's Voucher with the kit stakes, One Material
+	## with the rewards, behind a cost. No mercy draw holds one; the deep start's better stake
+	## never does.
+	var kit: Array = DeepBoons.quarry_pool("kit")
+	var reward: Array = DeepBoons.quarry_pool("reward")
+	check(kit.has("BAG_OF_DICE") and kit.has("SMITHS_VOUCHER") and not kit.has("ONE_MATERIAL") and reward.has("ONE_MATERIAL") and not reward.has("BAG_OF_DICE"),
+		"Bag of Dice and Smith's Voucher join the kit, One Material the rewards: %s / %s" % [str(kit), str(reward)])
+	for key in ["BAG_OF_GEMS", "HEIRLOOM_POLISH", "DEEP_PURSE"]:
+		check(not kit.has(key) and not reward.has(key), "%s draws on the mines above: never dealt at the Quarry" % key)
+	check(not DeepBoons.quarry_pool("kit", "mercy").any(func(key: Variant) -> bool: return str(DeepContent.boon(str(key)).group) == "deep"), "a mercy kit is never a deep card")
+	check(not DeepBoons.stronger_pool(DeepDescent.player(DeepDescent.new_run(deep_cfg(800, "WARRENS")), "a")).any(func(key: Variant) -> bool: return str(DeepContent.boon(str(key)).group) == "deep"),
+		"the better stake's pool is as it was")
+	## The validator: only a deep card, only a kit or a reward, only a card that needs no mine above.
+	var bad_slot: Dictionary = DeepContent.boon("BAG_OF_DICE").duplicate(true)
+	bad_slot.quarry = "stone"
+	var bad_card: Dictionary = DeepContent.boon("HEIRLOOM_POLISH").duplicate(true)
+	bad_card.quarry = "kit"
+	var bad_group: Dictionary = DeepContent.boon("STAKED").duplicate(true)
+	bad_group.quarry = "kit"
+	check(not DeepBoons.validate(bad_slot, {}).is_empty() and not DeepBoons.validate(bad_card, {}).is_empty() and not DeepBoons.validate(bad_group, {}).is_empty()
+		and DeepBoons.validate(DeepContent.boon("BAG_OF_DICE"), {}).is_empty(), "the validator holds a Quarry deep card to its rules")
+	## Dealt in the ordinary hand, over many seeds, always as the Quarry's own card.
+	var seen: Dictionary = {}
+	for seed_value in range(80):
+		var c: Dictionary = config(4000 + seed_value, false)
+		c.boons = true
+		c.players[1].last_depth = 2
+		c.players[1].last_outcome = "fallen"
+		var s: Dictionary = DeepDescent.new_run(c)
+		for o in s.grubstake.offers.a:
+			for key in o.boons:
+				if str(DeepContent.boon(str(key)).group) == "deep":
+					seen[str(key)] = int(seen.get(str(key), 0)) + 1
+			check(quarry_plain(o), "seed %d: a Quarry card, its words filled: %s %s" % [4000 + seed_value, str(o.boons), str(o.get("texts", []))])
+		check(not s.grubstake.offers.b.any(func(o: Dictionary) -> bool: return str(o.kind) == "kit" and str(DeepContent.boon(str(o.boons[0])).group) == "deep"),
+			"seed %d: a lapidary shown mercy draws no deep card as their kit" % (4000 + seed_value))
+	check(seen.has("BAG_OF_DICE") and seen.has("SMITHS_VOUCHER") and seen.has("ONE_MATERIAL") and seen.size() == 3, "all three turn up in 80 hands, and no other: %s" % str(seen))
+	## Each one taken at the Quarry.
+	var run: Dictionary = DeepDescent.new_run(config(4200, false))
+	var u: Dictionary = DeepDescent.player(run, "a")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 42
+	var bag: Dictionary = DeepBoons._make_offer(run, u, "kit", ["BAG_OF_DICE"], rng, 0)
+	check(str(bag.kind) == "kit" and bag.needs == ["swaps"] and str(bag.pick_kind) == "dice" and bag.picks.size() == 2 and not bag.has("deep")
+		and str(bag.texts[0]) == "Swap any of your dice around with 2 random ones drawn from the bag.", "a Quarry Bag of Dice holds two dice: %s" % str(bag.texts))
+	check(bag.picks.all(func(d: Dictionary) -> bool: return not u.dice.any(func(own: Dictionary) -> bool: return DeepDescent.same_die(own, d))), "neither bag die is one the player has")
+	var hand: Array = u.dice.map(func(d: Dictionary) -> String: return str(d.id))
+	var first_id: String = str(hand[0])
+	hand[0] = str(bag.picks[1].id)
+	var swapped: Dictionary = DeepBoons.apply(run, u, bag, {"hand": hand}, rng)
+	check(swapped.ok and str(u.dice[0].id) == first_id and str(u.dice[0].shape) == str(bag.picks[1].shape) and str(u.dice[0].get("pattern", "")) == str(bag.picks[1].get("pattern", "")),
+		"a bag die swapped in takes the first die's place and id: %s" % str(swapped.get("error", "")))
+	var voucher: Dictionary = DeepBoons._make_offer(run, u, "kit", ["SMITHS_VOUCHER"], rng, 0)
+	check(int(voucher.rooms) == 1 and str(voucher.texts[0]) == "1 voucher for better upgrades at the smithy or carver.", "a Quarry Smith's Voucher holds one: %s" % str(voucher.texts))
+	check(DeepBoons.apply(run, u, voucher, {}, rng).ok and int(u.vouchers) == 1, "taken, the player holds one voucher")
+	var material: Dictionary = DeepBoons._make_offer(run, u, "terms", ["COST_HP", "ONE_MATERIAL"], rng, 0)
+	check(material.needs == ["pick"] and str(material.pick_kind) == "material" and material.picks.size() == 3 and material.names == ["Thinner Blood", "One Material"]
+		and str(material.texts[0]) == str(DeepContent.boon("COST_HP").text) and str(material.texts[1]) == "Every die you carry takes one material: pick of 3.",
+		"One Material behind a cost: three materials, the cost's words and its own: %s" % str(material.texts))
+	check(not DeepBoons.apply(run, u, material, {}, rng).ok, "One Material needs one of its three")
+	var health: int = int(u.max_hp)
+	var dyed: Dictionary = DeepBoons.apply(run, u, material, {"pick": 2}, rng)
+	check(dyed.ok and u.dice.all(func(d: Dictionary) -> bool: return str(d.material) == str(material.picks[2])) and str(dyed.material) == str(material.picks[2]) and int(u.max_hp) < health,
+		"taken, every die wears the material and the cost is paid (%d health to %d)" % [health, int(u.max_hp)])
+	## Through the command, as the screens send it: the staked event says the material.
+	var cmd_run: Dictionary = DeepDescent.new_run(config(4201, false).merged({"boons": true}, true))
+	var ca: Dictionary = DeepDescent.player(cmd_run, "a")
+	var crng := RandomNumberGenerator.new()
+	crng.seed = 7
+	cmd_run.grubstake.offers.a[2] = DeepBoons._make_offer(cmd_run, ca, "terms", ["COST_WOUND", "ONE_MATERIAL"], crng, 0)
+	cmd_run.grubstake.offers.a[2].id = "stake2"
+	var staked: Dictionary = cmd(cmd_run, "a", "stake", {"offer": "stake2", "payload": {"pick": 0}})
+	check(staked.ok and str(staked.event.get("material", "")) == str(cmd_run.grubstake.offers.a[2].picks[0]) and not staked.event.has("deep"), "the staked event names the material, no deep mark: %s" % str(staked.get("error", "")))
 
 func _test_coming_home() -> void:
 	## Everything found on a run comes home, the bag and whatever was set on the rail; the
@@ -1919,7 +2122,8 @@ func _test_grubstake() -> void:
 		c.boons = true
 		var s: Dictionary = DeepDescent.new_run(c)
 		for o in s.grubstake.offers.a:
-			if not o.needs.has("pick"):
+			## A stone's pick (One Material is a pick of materials, `_test_quarry_deep_cards`).
+			if not o.needs.has("pick") or str(o.pick_kind) != "stone":
 				continue
 			picks_seen += 1
 			var colors: Array = o.picks.map(func(st: Dictionary) -> String: return DeepStone.color(st))
@@ -1954,7 +2158,7 @@ func _test_grubstake() -> void:
 	check(DeepBoons.warden_unbeaten(book, fell) and DeepBoons.warden_unbeaten({}, fell), "a mine with no Warden beaten (or no record) is unbeaten")
 	book.mines.QUARRY.wardens = [8]
 	check(not DeepBoons.warden_unbeaten(book, fell) and not DeepBoons.warden_unbeaten(book, {}), "one Warden beaten, or no run at all, and it is not")
-	check(a_offers[2].boons.size() == 2 and DeepContent.boon(str(a_offers[2].boons[0])).group == "cost" and DeepContent.boon(str(a_offers[2].boons[1])).group == "reward", "terms are a cost and a reward")
+	check(a_offers[2].boons.size() == 2 and DeepContent.boon(str(a_offers[2].boons[0])).group == "cost" and DeepBoons.quarry_pool("reward").has(str(a_offers[2].boons[1])), "terms are a cost and a reward")
 	check(not cmd(state, "a", "vote_tunnel", {"offer": "x"}).ok, "no tunnels before the stake is taken")
 	var picked: Array = a_offers.filter(func(o: Dictionary) -> bool: return o.needs.has("pick"))
 	if not picked.is_empty():
@@ -2129,9 +2333,9 @@ func _test_mines() -> void:
 	## A mine's pool is its own batch and the batches above it.
 	var quarry_pool: Array = DeepForge.skill_pool(DeepContent.mine("QUARRY"))
 	var seeps_pool: Array = DeepForge.skill_pool(DeepContent.mine("SEEPS"))
-	check(quarry_pool.has("STRIKE") and not quarry_pool.has("APEX") and not quarry_pool.has("JACKPOT"), "the Quarry holds only its own batch")
-	check(seeps_pool.has("STRIKE") and seeps_pool.has("APEX") and not seeps_pool.has("BARRAGE"), "the Seeps adds its batch to the Quarry's")
-	check(DeepForge.skill_pool(DeepContent.mine("RIFT")).has("JACKPOT"), "the Rift holds every batch")
+	check(quarry_pool.has("STRIKE") and quarry_pool.has("JACKPOT") and not quarry_pool.has("APEX") and not quarry_pool.has("ARSENIC"), "the Quarry holds only its own batch")
+	check(seeps_pool.has("STRIKE") and seeps_pool.has("GRUDGE") and not seeps_pool.has("BIRTHRIGHT"), "the Seeps adds its batch to the Quarry's")
+	check(DeepForge.skill_pool(DeepContent.mine("RIFT")).has("STAKE") and DeepForge.skill_pool(DeepContent.mine("RIFT")).has("BRAMBLE"), "the Rift holds every batch")
 	## Carat stays inside each mine's band, however much luck is piled on.
 	var rng: RandomNumberGenerator = DeepRng.streams(77).stones
 	for key in order:
@@ -2286,7 +2490,7 @@ func _test_hazard_ladder() -> void:
 	check(int(top.cap) == 24 and int(top.soft) == 19 and is_equal_approx(float(top.pressure), 65.0), "the Hollow on Hazard 20 runs 19 / 24 with pressure 65: %s" % str(top))
 	check(int(DeepForge.carat_band(DeepForge.at_hazard(quarry, 20), 1).cap) == 8, "the Quarry's cap rises by one")
 	check(not DeepForge.carat_band(hollow, 1).has("pressure") and int(DeepForge.carat_band(hollow, 1).cap) == 17, "tier 0 is the band as it was")
-	check(is_equal_approx(DeepForge.luck(DeepForge.at_hazard(hollow, 20), 24) - DeepForge.luck(hollow, 24), 5.0), "Hazard 20 rolls with five more luck")
+	check(is_equal_approx(DeepForge.luck(DeepForge.at_hazard(hollow, 20), 24) - DeepForge.luck(hollow, 24), 8.0), "Hazard 20 rolls with eight more luck")
 	var rng: RandomNumberGenerator = DeepRng.streams(91).stones
 	var heaviest: int = 0
 	var full: int = 0

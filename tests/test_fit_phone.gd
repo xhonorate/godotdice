@@ -497,6 +497,7 @@ func _run(app: Control) -> void:
 	var descent: Control = app.descent
 	descent.show_state(app.session.run)
 	await _fits(screen, "the grubstake")
+	await _quarry_deep_cards(descent, app.session.run, app.session.local_id)
 	## Every oddity, smithy and carver: its card along the bottom of its room, and the way out
 	## in the room's corner, clear of the cards.
 	var room: Dictionary = app.session.run.duplicate(true)
@@ -521,11 +522,14 @@ func _run(app: Control) -> void:
 			seen.tunnels = true
 			while descent.walking():
 				await process_frame
-			## A won fight's spoils come first (review card R1): three cards in a row, then Skip.
+			## A won fight's spoils come first (review card R1): three cards in a row, with no Skip
+			## (review card E2, December 6, 2026: a card must be taken; the rules' own skip clears them
+			## here).
 			if not DeepDescent.spoils_of(run, app.session.local_id).is_empty():
 				descent._hold = {}
 				descent.show_state(run)
 				await _fits(screen, "the spoils of a fight")
+				check(descent._way_out_key == null or not is_instance_valid(descent._way_out_key), "the phone's spoils have no way past them in the corner")
 				app.session.send({"kind": "spoils", "pick": -1})
 			descent.show_state(run)
 			await _fits(screen, "the crossroads")
@@ -606,6 +610,43 @@ func _run(app: Control) -> void:
 	DeepDescent._offer_spoils(won, DeepDescent.player(won, app.session.local_id), DeepDescent.streams_of(won), true, true, 44, 0, 0)
 	descent.show_state(won)
 	await _fits(screen, "the spoils of an elite")
+	## The phone's spoils (December 5, 2026): each card's name stands whole ("Soften the low f..."
+	## was cut), and the cards never stand over the head's line while the line shows.
+	await process_frame
+	var spoils_row: Node = descent._page_holder.find_child("SpoilsRow", true, false)
+	for card in (spoils_row.get_children() if spoils_row != null else []):
+		if card is DeepUi.HeadedCard:
+			var named: Label = (card as DeepUi.HeadedCard).name_label
+			var wide: float = named.get_theme_font("font").get_string_size(named.text, HORIZONTAL_ALIGNMENT_LEFT, -1, named.get_theme_font_size("font_size")).x
+			check(wide <= named.size.x + 2.0, "a spoils card's name stands whole on the phone: '%s' %.0f in %.0f" % [named.text, wide, named.size.x])
+	var spoils_content: Node = descent._page_holder.find_child("SpoilsContent", true, false)
+	if spoils_content is Control and descent._cross_sub_plate != null and descent._cross_sub_plate.self_modulate.a > 0.5:
+		check((spoils_content as Control).get_global_rect().position.y >= descent._cross_sub_plate.get_global_rect().end.y - 1.0,
+			"the spoils cards stand under the head's line, not over it")
+	## The Grubstake's result for a stone it made (December 5, 2026): its Set key stood in the card
+	## and was cut off at the card's foot; it stands in Onward's row now, on the screen.
+	var staked: Dictionary = app.session.run.duplicate(true)
+	staked.phase = "grubstake"
+	var made: Dictionary = DeepForge.roll_stone(DeepRng.streams(21).stones, DeepContent.mine(DeepContent.starter_mine()), 3, 2, {}, "fit_pick")
+	made.appraised = true
+	made.inclusions_revealed = true
+	var staker: Dictionary = DeepDescent.player(staked, app.session.local_id)
+	staker.haul.append(made)
+	## A socket free for it, so the result offers to set it.
+	if not staker.get("rail", []).is_empty():
+		staker.rail[staker.rail.size() - 1] = null
+	descent._hold_page("stake", {"result": {"boons": ["PICK_STONE"], "message": "You take the red pebble. Under the loupe it is a Good Clear 2-carat Ember.", "made": [made]}})
+	descent.show_state(staked)
+	await _fits(screen, "the grubstake's result")
+	var setter: Button = null
+	for b in descent._page_holder.find_children("*", "Button", true, false):
+		if (b as Button).text.begins_with("Set ") and (b as Button).is_visible_in_tree():
+			setter = b
+	var stake_dock: float = (descent._chip.get_parent() as Control).get_global_rect().end.y - descent._run_dock.height()
+	check(setter != null and setter.get_global_rect().end.y <= stake_dock + 1.0 and setter.get_parent().get_parent() == (descent._main_button as Control).get_parent(),
+		"the grubstake result's Set key stands in Onward's row, over the dock (%s; Onward %s; hold %s)" % [str(setter.get_global_rect()) if setter != null else "no Set key",
+			str((descent._main_button as Control).get_parent()) if descent._main_button != null else "none", str(descent._hold.get("kind", ""))])
+	descent._hold = {}
 	## The in-run Oven (review card F5, round 4): the ladder alone with Continue, then what the
 	## stone does now at its new grade, each inside the room. The heaviest reading: a firing that
 	## froze a Grain and a Void into a gem.
@@ -648,6 +689,38 @@ func _run(app: Control) -> void:
 	await _fits(screen, "the end of a run")
 	descent._show_over_tab("haul")
 	await _fits(screen, "the end of a run, its haul")
+
+func _quarry_deep_cards(descent: Control, run: Dictionary, me_id: String) -> void:
+	## December 7, 2026: the deep cards the Quarry deals (a Bag of Dice and a Smith's Voucher as
+	## kit stakes, One Material behind a cost), on the Grubstake and on their own pages.
+	var state: Dictionary = run.duplicate(true)
+	state.phase = "grubstake"
+	state.erase("deep_start")
+	state.erase("daily")
+	var unit: Dictionary = DeepDescent.player(state, me_id)
+	unit.stake = ""
+	unit.temps = []
+	unit.erase("dice_offers")
+	unit.erase("twin")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 71
+	var hand: Array = [DeepBoons._make_offer(state, unit, "kit", ["BAG_OF_DICE"], rng), DeepBoons._make_offer(state, unit, "kit", ["SMITHS_VOUCHER"], rng),
+		DeepBoons._make_offer(state, unit, "terms", ["COST_CHIPPED", "ONE_MATERIAL"], rng)]
+	DeepBoons._number(hand)
+	state.grubstake = {"offers": {me_id: hand}, "chosen": {}}
+	descent._stake_choosing = ""
+	descent.show_state(state)
+	await _fits(screen, "the Quarry's Grubstake with its deep cards")
+	descent._stake_choosing = "stake0"
+	descent.show_state(state)
+	descent._bag_trade("bag", 0, "hand", 0)
+	await _fits(screen, "the Quarry's Bag of Dice, one die traded")
+	descent._stake_choosing = "stake2"
+	descent.show_state(state)
+	await _fits(screen, "the Quarry's One Material, behind a cost")
+	check(descent._page_holder.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.visible and l.text.contains("Chipped")), "One Material's page says what the terms cost, on the phone")
+	descent._stake_choosing = ""
+	descent.show_state(run)
 
 func _stall_fits(app: Control, descent: Control) -> void:
 	## The merchant (mobile pass M1-M3, December 3, 2026): its wares as a row of cards at the

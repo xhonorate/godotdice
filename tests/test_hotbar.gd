@@ -524,6 +524,7 @@ func _review() -> void:
 	battle.show_state(f.state, 1)
 	await process_frame
 	check(page.resolve_plate.visible and not battle._reroll_button.visible and not battle._lock_button.visible, "resolving, one plate stands where the buttons were")
+	await _speed_key(battle, page)
 	battle.perform({"kind": "resolution_begin"})
 	battle.perform({"kind": "gem_fire", "unit": "p", "socket": 0, "skill": "STRIKE", "effects": [{"kind": "damage", "amount": 9, "target": str(f.state.enemies[0].id)}]})
 	var fig: Label = battle._figure_of(page.socket_cards[0])
@@ -544,6 +545,72 @@ func _review() -> void:
 	battle.free()
 	await process_frame
 
+class SpeedOwner extends Node:
+	## Stands in for the app for the speed key: its settings and its session.
+	var settings: Dictionary = {"speed": 1.0}
+	var session: DeepSession = DeepSession.new()
+	var saves: Variant = null
+
+func _speed_key(battle: Control, page: Variant) -> void:
+	## N6 (the owner, December 6, 2026): a 1× / 2× / 4× key on the resolve plate sets the fight speed
+	## as Settings does and stays set; the words of how far along made its room; nothing moves when
+	## it is pressed; a guest's shows the host's speed and takes no press.
+	var plate: Control = page.resolve_plate
+	var key: Control = plate.find_child("Speed", true, false)
+	var form: String = "phone" if DeepUi.phone else "desk"
+	check(key != null and key.is_visible_in_tree() and plate.find_child("Progress", true, false) == null, "%s: the plate has a speed key, and no words of how far along" % form)
+	if key == null:
+		return
+	check(plate.get_global_rect().encloses(key.get_global_rect()), "%s: the key stands inside the plate (%s in %s)" % [form, str(key.get_global_rect()), str(plate.get_global_rect())])
+	if DeepUi.phone:
+		## Drawn small, its press reaching a finger's least either way and the plate's height.
+		var reach: Control = key.get_node_or_null("Reach")
+		var area: Rect2 = key.get_global_rect().merge(reach.get_global_rect()) if reach != null else key.get_global_rect()
+		check(area.size.x >= DeepUi.pt(DeepUi.FINGER_LEAST) - 0.5 and area.size.y >= DeepUi.pt(DeepUi.FINGER_LEAST) - 0.5, "phone: the key's press is a finger's least either way (%s)" % str(area.size / DeepUi.PT))
+		check(key.get_theme_font_size("font_size") >= int(DeepUi.min_text()), "phone: the key's words are at the floor at least")
+	else:
+		check(key.get_child_count() == 3 and plate.get_combined_minimum_size().x <= float(plate.get_meta("across", 0.0)) + 0.5, "desk: three segments, and the plate no wider than the buttons it stands in for (%.0f of %.0f)" % [plate.get_combined_minimum_size().x, float(plate.get_meta("across", 0.0))])
+	var owner := SpeedOwner.new()
+	battle.speed_owner = owner
+	battle._sync_speed_key()
+	var before: Rect2 = plate.get_global_rect()
+	var spots: Array = []
+	for part in ([key] if DeepUi.phone else key.get_children()):
+		spots.append((part as Control).get_global_rect())
+	battle._speed_pressed(-1 if DeepUi.phone else 1)
+	await process_frame
+	check(is_equal_approx(float(owner.settings.speed), 2.0) and is_equal_approx(owner.session.speed, 2.0), "%s: the key sets the fight speed, the setting and the clock (%s, %s)" % [form, str(owner.settings.speed), str(owner.session.speed)])
+	battle._speed_pressed(-1 if DeepUi.phone else 2)
+	await process_frame
+	check(is_equal_approx(float(owner.settings.speed), 4.0), "%s: and again to 4×" % form)
+	var after: Array = []
+	for part in ([key] if DeepUi.phone else key.get_children()):
+		after.append((part as Control).get_global_rect())
+	check(plate.get_global_rect() == before and after == spots, "%s: pressing it moves nothing (%s -> %s)" % [form, str(before), str(plate.get_global_rect())])
+	if DeepUi.phone:
+		check((key as Button).text == "4×", "phone: the key says the speed (%s)" % (key as Button).text)
+		battle._speed_pressed(-1)
+		check(is_equal_approx(float(owner.settings.speed), 1.0), "phone: past 4× it comes round to 1×")
+	else:
+		check(int(key.get_child(2).get_meta("lit", 0)) == 1 and int(key.get_child(0).get_meta("lit", 1)) == 0, "desk: the 4× segment is lit, the others not")
+		battle._speed_pressed(0)
+	## A guest: the host's speed, no press.
+	var wire := Node.new()
+	owner.session.is_host = false
+	owner.session.transport = wire
+	owner.session.host_speed = 2.0
+	battle._sync_speed_key()
+	var guest_keys: Array = [key] if DeepUi.phone else key.get_children()
+	check(guest_keys.all(func(b: Variant) -> bool: return (b as Button).disabled), "%s: a guest's key takes no press" % form)
+	check((key as Button).text == "2×" if DeepUi.phone else int(key.get_child(1).get_meta("lit", 0)) == 1, "%s: a guest's key shows the host's speed" % form)
+	battle._speed_pressed(-1 if DeepUi.phone else 2)
+	check(is_equal_approx(float(owner.settings.speed), 1.0) and is_equal_approx(owner.session.speed, 1.0), "%s: a guest's press sets nothing" % form)
+	owner.session.transport = null
+	wire.free()
+	battle.speed_owner = null
+	owner.session.free()
+	owner.free()
+
 func _review_phone() -> void:
 	## The phone keeps the same rules: Puck's row inside the safe edges, triggers in their cards.
 	DeepUi.phone = true
@@ -559,6 +626,7 @@ func _review_phone() -> void:
 	battle.show_state(f.state, 1)
 	await process_frame
 	check(page.resolve_plate.visible and page.resolve_plate.get_global_rect().end.x <= float(viewport.size.x) - DeepUi.inset_at(page.resolve_plate.get_global_rect().position.y, page.resolve_plate.get_global_rect().end.y, false) + 0.5, "the phone's resolving plate stands inside the safe edge (%s, screen %d, safe %d, min %s)" % [str(page.resolve_plate.get_global_rect()), viewport.size.x, int(DeepUi.safe_right), str(page.resolve_plate.get_combined_minimum_size())])
+	await _speed_key(battle, page)
 	battle.free()
 	await process_frame
 	DeepUi.phone = false

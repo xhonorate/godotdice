@@ -187,7 +187,11 @@ func _ready() -> void:
 	_viewport.transparent_bg = true
 	_viewport.own_world_3d = true
 	_viewport.disable_3d = false
-	_viewport.msaa_3d = Viewport.MSAA_4X
+	## Drawn at twice the size and scaled down, not multisampled, as a die is (DiceView.supersample,
+	## T1, December 6, 2026): 4x MSAA held 14.5 MB of video memory a stone on Direct3D 12.
+	_viewport.msaa_3d = Viewport.MSAA_DISABLED
+	_viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	_viewport.scaling_3d_scale = 2.0
 	_viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 	_viewport.use_debanding = true
 	# A stone that never moves does not need a camera running every frame.
@@ -315,7 +319,7 @@ func configure(new_gem: Dictionary) -> void:
 ## color shows through, and roughly how big it is, and nothing else — not its cut, not how
 ## clear it is, and not the skill's emblem, which stays out of the crown until someone has
 ## looked at it properly.
-const UNAPPRAISED_TEXT := "An unappraised stone. You can see its color and rough size. Appraise it to learn its cut, clarity and skill."
+const UNAPPRAISED_TEXT := "An unappraised stone. You can see its color and rough size. Appraise it to learn its cut, clarity, and skill."
 
 func sealed() -> bool:
 	return gem.has("appraised") and not bool(gem.appraised)

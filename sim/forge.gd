@@ -7,10 +7,10 @@ extends RefCounted
 ##
 ## Luck is the one number every distribution reads: how kindly the rock is rolling right
 ## now. It is the mine the party is in, plus how far down it they have gone (up to a cap, so
-## the bottom of a stretch is not worth more than the mine below it), plus whatever the
-## thing handing out the stone is worth. The Quarry rolls a little below the pack's written
-## weights; every mine under it rolls further above them. Luck moves the distributions the
-## way the design asks: Carat's mean rises, Cut leans toward Perfect, and Clarity's tails
+## the bottom of a stretch is not worth more than the mine below it; the Rift counts Wardens
+## instead of floors), plus the Hazard tier, plus whatever the thing handing out the stone is
+## worth. The Quarry rolls a little below the pack's written weights; every mine under it
+## rolls further above them. Luck moves the distributions the way the design asks: Carat's mean rises, Cut leans toward Perfect, and Clarity's tails
 ## widen without moving its centre — both tails, because an Intricate stone is as much a
 ## prize as a Flawless one and both should be rare near the surface.
 
@@ -33,7 +33,17 @@ static func luck(mine: Dictionary, depth: int, bonus: float = 0.0) -> float:
 	## `bonus` is a float because Sparkle is counted in fractions of a point. A Hazard tier's
 	## rock rolls kinder for every tier (docs/HAZARDS.md).
 	var hazard: float = float(DeepContent.constant("hazard_luck", 0.25)) * float(maxi(0, int(mine.get("hazard", 0))))
-	return quality(depth, float(mine_luck(mine)) + bonus + hazard)
+	var base: float = float(mine_luck(mine)) + bonus + hazard
+	## The Rift in a run (its place's `luck_per_warden`, December 7, 2026) has no shallows: its
+	## first floor rolls with the whole of depth's share, and every Warden above adds more.
+	if bool(mine.get("endless", false)) and mine.has("luck_per_warden"):
+		return LUCK_DEPTH_CAP + float(wardens_above(mine, depth)) * float(mine.luck_per_warden) + base
+	return quality(depth, base)
+
+static func wardens_above(mine: Dictionary, depth: int) -> int:
+	## How many of an endless mine's Wardens stand above this depth: what its band and its luck
+	## climb by.
+	return maxi(0, depth - 1) / maxi(1, int(mine.get("warden_every", 8)))
 
 static func at_hazard(mine: Dictionary, tier: int) -> Dictionary:
 	## A mine as a Hazard tier's rock: what the map and the expedition read off it.
@@ -44,11 +54,16 @@ static func at_hazard(mine: Dictionary, tier: int) -> Dictionary:
 	return out
 
 static func hazard_carats(mine: Dictionary, tier: int = -1) -> int:
-	## How far a Hazard tier lifts a mine's carat band: up to `hazard_carats` at the top of the
-	## ladder, all of it for the Hollow and the Rift and a sixth of it a mine further up.
+	## How far a Hazard tier lifts a mine's carat band. In a run the mine's place sets it (its
+	## `hazard_carats` at Hazard 20, `run_slots`, December 7, 2026), so the same tier lifts mine III
+	## further than mine II whichever mine stands there. A mine read outside a run (the home's
+	## rolls, a run from before forks) takes the pack's `hazard_carats` at the top of the ladder,
+	## all of it for the Hollow and the Rift and a sixth of it a mine further up.
 	var hazard: int = tier if tier >= 0 else int(mine.get("hazard", 0))
 	if hazard <= 0:
 		return 0
+	if mine.has("hazard_carats"):
+		return int(round(float(mine.hazard_carats) * float(hazard) / float(maxi(1, DeepContent.hazard_max()))))
 	var share: float = float(clampi(int(mine.get("tier", 1)), 1, 6)) / 6.0
 	return int(round(float(DeepContent.constant("hazard_carats", 7)) * float(hazard) / float(maxi(1, DeepContent.hazard_max())) * share))
 
@@ -70,8 +85,7 @@ static func carat_band(mine: Dictionary, depth: int) -> Dictionary:
 	var soft: int = int(band.get("soft", DeepStone.carat_max()))
 	var cap: int = int(band.get("cap", DeepStone.carat_max()))
 	if bool(mine.get("endless", false)):
-		var every: int = maxi(1, int(mine.get("warden_every", 8)))
-		var climbed: int = maxi(0, depth - 1) / every * int(mine.get("carat_per_warden", 0))
+		var climbed: int = wardens_above(mine, depth) * int(mine.get("carat_per_warden", 0))
 		soft += climbed
 		cap += climbed
 	## A Hazard tier lifts the band, and past its usual top a stone keeps growing toward the

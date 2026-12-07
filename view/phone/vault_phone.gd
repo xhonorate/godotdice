@@ -147,6 +147,12 @@ static func _tile(home: Control, grid: GridContainer, entry: Dictionary) -> void
 	## On the phone a tap, not a press: a lift far from where the finger came down ends a drag or
 	## a scroll (X18), and a hold is the close look.
 	tile.chosen.connect(func() -> void: pass)
+	## A kept stone's held card offers Details, the close look a right-click gives on the desk: it
+	## had only Close, and said to hold for details inside the card the hold opened (December 5,
+	## 2026; Tips drops that line on the phone).
+	if str(entry.state) == "owned":
+		var shown: Dictionary = entry.get("stone", {})
+		Tips.hold(tile, func() -> void: load("res://view/inspect/inspector.gd").stone(shown))
 	tile.gui_input.connect(func(event: InputEvent) -> void:
 		if not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
 			return

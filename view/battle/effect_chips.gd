@@ -26,14 +26,14 @@ const GIMMICKS: Dictionary = {
 	"cloud_socket": ["cloud", "Fogger", "Fogs one of your sockets each turn. Hit it to clear the fog."],
 	"reflect_zero_resonance": ["prism", "Mirror-hide", "When hit at Resonance 0 or 1, throws half that damage back at every player."],
 	"bury_socket": ["rampart", "Buries", "Buries one of your sockets in rubble each turn: that gem cannot fire."],
-	"mirror_last_gem": ["copy", "Mirror", "Adds half the party’s strongest last turn, up to 6 damage, shared across its dice."],
+	"mirror_last_gem": ["copy", "Mirror", "Adds half the party's strongest last turn, up to 6 damage, shared across its dice."],
 	"roll_for_you": ["die", "Roller", "On odd turns it rolls your dice for you, and you get no rerolls."],
 	"regrow": ["heart", "Regrows", "Heals 3 at the end of every turn."]}
 
 ## The traits the deeper mines' creatures carry (docs/BESTIARY.md), in the same words. A
 ## trait with a number says it with %d; `aura` is spelled out from its statuses.
 const TRAITS: Dictionary = {
-	"steadfast": ["shield_burst", "Steadfast", "Stun, Bound and Clouded last half as long on it, and it cannot be stunned two actions in a row."],
+	"steadfast": ["shield_burst", "Steadfast", "Stun, Bound, and Clouded last half as long on it, and it cannot be stunned two actions in a row."],
 	"sturdy": ["rampart", "Sturdy", "No single hit takes more than %d%% of its health off it."],
 	"backlash": ["bolt", "Backlash", "While it lives, every gem that fires costs its owner 1 health."],
 	"flee": ["hourglass", "Flees", "After its %d%s action it leaves the fight with everything it stole."],
@@ -55,7 +55,7 @@ const TRAITS: Dictionary = {
 	"hydra": ["copy", "Many heads", "Every %d%% of its health you take cuts a head off (one die fewer). As it next acts, every cut head grows back as two, up to six."],
 	"countdown_reset": ["hourglass", "Held back", "Any turn the party takes %d%% of its health, its countdown starts again."],
 	"taunt": ["magnet", "Gravity", "While it stands, gems aimed at one creature hit it instead. Gems that hit every creature are not bent."],
-	"acid_armour": ["drop", "Acid Armour", "Whoever hits it takes %d Poison for every hit."],
+	"acid_armour": ["drop", "Acid Armor", "Whoever hits it takes %d Poison for every hit."],
 	"reroll_all": ["reroll", "Paradox", "Every reroll throws the whole bowl again."],
 	## W4 and W3 (November 13, 2026): a blow that costs its thrower, and the Wardens' dice rules,
 	## pinned by a face until its next action.
@@ -354,7 +354,7 @@ static func for_enemy(foe: Dictionary, battle: Dictionary = {}) -> Array:
 	if bool(foe.get("risen", false)):
 		out.append(entry("risen", "drop", "", true, "Risen", "It has already got back up once. The next killing blow keeps it down.", Color("8fd0e8")))
 	if not str(foe.get("echo_of", "")).is_empty():
-		out.append(entry("echo", "copy", "", false, "Echo", "A Rift echo of %s: its health, dice and moves over again." % str(DeepContent.creature(str(foe.echo_of)).get("name", foe.echo_of)), Color("c8b8ff")))
+		out.append(entry("echo", "copy", "", false, "Echo", "A Rift echo of %s: its health, dice, and moves over again." % str(DeepContent.creature(str(foe.echo_of)).get("name", foe.echo_of)), Color("c8b8ff")))
 	if not str(foe.get("escort_of", "")).is_empty():
 		out.append(entry("escort", "copy", "", false, "Escort", "It came with the creature it stands beside.", Color("c8b8ff")))
 	if not str(foe.get("champion", "")).is_empty():
@@ -446,21 +446,29 @@ static func _status_entries(statuses: Dictionary, on_enemy: bool, weight: int = 
 	var breaker: int = int(statuses.get("combo_breaker", 0))
 	if breaker > 0:
 		out.append(entry("combo_breaker", "shield_burst", str(breaker), not on_enemy, "Combo Breaker",
-			"Three turns in a row it could not act, so it shook off every affliction and broke free. Stun, Bound, Clouded and Dread cannot land on it %s." % ("this turn" if breaker == 1 else "for %s" % DeepUi.plural(breaker, "more turn")), DeepUi.INFO))
+			"Three turns in a row it could not act, so it shook off every affliction and broke free. Stun, Bound, Clouded, and Dread cannot land on it %s." % ("this turn" if breaker == 1 else "for %s" % DeepUi.plural(breaker, "more turn")), DeepUi.INFO))
 	var reflect: int = int(statuses.get("reflect", 0))
 	if reflect > 0:
 		var pct: int = clampi(int(statuses.get("reflect_pct", 50)), 0, 100)
 		out.append(entry("reflect", "flip", str(reflect), not on_enemy, "Reflect", "%s of the next %s a creature lands goes back at whoever threw it; the rest lands. Falls away at your next turn." % ["All" if pct >= 100 else "%d%%" % pct, DeepUi.plural(reflect, "blow")], Color("dfe6ff")))
+	## A Bramble's Thorns: Poison for whoever hits its owner. What a plain Bramble laid comes down
+	## as their next turn opens (`timed`); what a Flawless one laid lasts the fight.
+	var thorns: int = int(statuses.get("thorns", 0))
+	if thorns > 0:
+		var held: int = mini(thorns, int(unit.get("timed", {}).get("thorns", 0))) if unit.get("timed", null) is Dictionary else 0
+		var lasts: String = "Lasts the fight." if held <= 0 else ("Falls away at your next turn." if held >= thorns else "%s of it falls away at your next turn; the rest lasts the fight." % DeepUi.number(held))
+		out.append(entry("thorns", "thorn_wreath", DeepUi.number(thorns), not on_enemy, "Thorns",
+			"Whoever hits you gains %s Poison for every hit, blocked hits too. %s" % [DeepUi.number(thorns), lasts], DeepUi.POISON))
 	var descriptions: Dictionary = {
-		"lifeline": ["pulse", "Lifeline", "The next lethal hit or Poison tick consumes all stacks and restores %d HP, up to maximum HP. Lasts this fight.", true],
-		"ward": ["shield_burst", "Ward", "Blocks the next %d debuff applications, consuming one charge each. Maximum 99. Lasts this fight.", true],
+		"lifeline": ["pulse", "Lifeline", "Taking lethal damage consumes all stacks and restores %d HP. Lasts this fight.", true],
+		"ward": ["shield_burst", "Ward", "Prevents the next %d debuffs from landing. Lasts this fight.", true],
 		"retain": ["shield", "Retain", "Preserves up to %d unspent Block at the next Block reset, then is consumed.", true],
-		"charged": ["bolt", "Charged Battery", "At next turn start, consumes all stacks to start your rail at %d Resonance.", true],
+		"charged": ["bolt", "Charged Battery", "At next turn start, consumes all stacks to gain %d Resonance.", true],
 		"marked": ["eye", "Marked", "Every hit of the next gem or move to land takes +%d%% damage; that gem spends every mark, even if Block soaked its hits.", false],
-		"regeneration": ["heart", "Regeneration", "Heals %d HP at turn end after Poison, then loses one stack. Cannot revive.", true],
+		"regeneration": ["heart", "Regeneration", "Heals %d HP at turn end after Poison, then loses one stack. Cannot revive a downed player.", true],
 		"spikes": ["caltrop", "Spikes", "Retaliates for %d hit damage once per attacking gem or ability, including blocked hits. Lasts the fight.", true],
 		"envenom": ["drop", "Envenomed", "Every hit that gets past Block also applies %d Poison. Lasts the fight.", true],
-		"dulled": ["cut", "Dulled", "Gems lose %d Cut steps after bonuses (minimum Poor). Loses one stack at turn end; Birthstone is unaffected.", false],
+		"dulled": ["cut", "Dulled", "Your gems are judged %d Cut steps lower, down to Poor. Loses one stack at turn end.", false],
 		"festering": ["drop", "Festering", "Healing you receive is halved. Counts down 1 each turn (%d left).", false],
 		"scorched": ["flame", "Scorched", "Block you gain is halved. Counts down 1 each turn (%d left).", false],
 		"burn": ["flame", "Burn", "Hurts %d at the end of the turn, block soaking it first, then one less each turn.", false],

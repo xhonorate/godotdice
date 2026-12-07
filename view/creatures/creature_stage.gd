@@ -42,7 +42,11 @@ func _init(creature_key: String = "", warden: bool = false, echo_of: String = ""
 	_viewport = SubViewport.new()
 	_viewport.own_world_3d = true
 	_viewport.transparent_bg = true
-	_viewport.msaa_3d = Viewport.MSAA_4X
+	## Drawn at twice the size and scaled down, not multisampled, as every small 3D view is (T1,
+	## the owner, December 6, 2026; DiceView.supersample).
+	_viewport.msaa_3d = Viewport.MSAA_DISABLED
+	_viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	_viewport.scaling_3d_scale = 2.0
 	frame.add_child(_viewport)
 	var env := Environment.new()
 	env.background_mode = Environment.BG_CLEAR_COLOR

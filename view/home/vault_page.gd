@@ -192,7 +192,7 @@ static func _views(home: Control, row: Node, tray: Array) -> void:
 		b.icon = null
 		b.custom_minimum_size.y = 46
 		b.name = "VaultCollection" if view == "collection" else "VaultUnappraised"
-		b.tooltip_text = "Every skill, kept or not" if view == "collection" else "%s waiting on the tray to be read and kept, sold or turned in" % DeepUi.plural(tray.size(), "stone")
+		b.tooltip_text = "Every skill, kept or not" if view == "collection" else "%s waiting on the tray to be appraised and kept, sold, or turned in" % DeepUi.plural(tray.size(), "stone")
 		var pip: Node = b.get_node_or_null("Count")
 		if pip != null:
 			pip.name = "VaultTrayPip"
@@ -549,7 +549,7 @@ static func _lamp(home: Control, holder: Control) -> void:
 		var card := _card(holder, STATS.position - Vector2(0, 318), Vector2(STATS.size.x, 200), tone)
 		var box := DeepUi.vbox(card, 10)
 		DeepUi.label(box, "Stones you keep come here, one per skill.", 20, DeepUi.PAPER).add_theme_font_override("font", DeepUi.bold_font())
-		DeepUi.wrap(box, "Every stone you bring home is read on the tray and kept, sold or turned in. The first of each skill always stays: it is a stone of the collection.", 16, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, 560)
+		DeepUi.wrap(box, "Every stone you bring home is appraised on the tray and kept, sold, or turned in. The first of each skill always stays: it is a stone of the collection.", 16, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, 560)
 		return
 	var skill: String = str(shown.get("skill", ""))
 	var fam: Dictionary = _family(home)
@@ -982,12 +982,12 @@ static func _where_to_look(home: Control, key: String) -> Array:
 			mine = str(candidate)
 			break
 	if DeepContent.is_transcendent(key):
-		return [["spark", "Made at an altar, never found in the rock.", DeepUi.PAPER]]
+		return [["spark", "Only made at an altar.", DeepUi.PAPER]]
 	if mine.is_empty():
 		return [["pick", "Any mine's rock can hold it.", DeepUi.PAPER]]
-	## A mine's own batch comes out of its rock most often, and stays in the rock of every mine
-	## below it (DeepForge.skill_pool).
-	var out: Array = [["pick", "First found in %s." % DeepContent.mine_name(mine), DeepUi.PAPER], ["depth", "Most often there, and in the rock of every mine below it.", DeepUi.MUTED]]
+	## A mine's own batch comes out of its rock most often, and joins the run's pool once the party
+	## goes in, so every mine after it on that run can hold it too (DeepDescent.shaped_mine).
+	var out: Array = [["pick", "Found in %s." % DeepContent.mine_name(mine).replace("The ", "the "), DeepUi.PAPER], ["depth", "Most often there, and in every mine after it on the same run.", DeepUi.MUTED]]
 	if not bool(home.profile.get("mines", {}).get(mine, {}).get("unlocked", false)):
 		out.append(["lock", "%s is still sealed." % DeepContent.mine_name(mine), DeepUi.DIM])
 	return out
@@ -1015,7 +1015,7 @@ static func _reference(home: Control, holder: Control, key: String) -> void:
 	var tags := DeepUi.hbox(box, 10)
 	StoneCard.rarity_tag(tags, str(skill.get("rarity", "COMMON")), 15)
 	DeepUi.pill(tags, "eye", "Seen, not kept", DeepUi.MUTED, 15)
-	DeepUi.wrap(box, "Read here at one carat, Poor cut and Clear clarity. The stone you find will have its own.", 15, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, 590)
+	DeepUi.wrap(box, "Shown here at one carat, Poor cut, and Clear clarity. The stone you find will have its own.", 15, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, 590)
 	_set_aside_row(home, holder, key)
 	home.enter(card, 0.1)
 
@@ -1046,13 +1046,13 @@ static func _unfound(home: Control, holder: Control, key: String) -> void:
 		var stat := DeepUi.stat(box, str(line[0]), str(line[1]), line[2], 16)
 		_wrap_words(stat, INFO.size.x - 90.0)
 	DeepUi.spacer(box, false)
-	DeepUi.wrap(box, "Its name and its mark are written here the first time one is read.", 15, DeepUi.DIM, HORIZONTAL_ALIGNMENT_LEFT, INFO.size.x - 60.0)
+	DeepUi.wrap(box, "Its name and its mark are written here the first time one is appraised.", 15, DeepUi.DIM, HORIZONTAL_ALIGNMENT_LEFT, INFO.size.x - 60.0)
 	var stats := _card(holder, STATS.position, STATS.size, fam.field, 26.0, 14.0)
 	var row := DeepUi.vbox(stats, 8)
 	var tags := DeepUi.hbox(row, 10)
 	StoneCard.rarity_tag(tags, str(skill.get("rarity", "COMMON")), 15)
 	DeepUi.pill(tags, "gem", "%s · %s" % [str(named.get("name", color)), str(named.get("domain", ""))], fam.hl, 15)
-	DeepUi.wrap(row, "A stone of every skill can be kept, one each: this is a place still empty.", 15, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, 590)
+	DeepUi.wrap(row, "One stone of each skill can be kept. This place is still empty.", 15, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, 590)
 	home.enter(card, 0.1)
 
 static func _set_aside_row(home: Control, holder: Control, key: String) -> void:
@@ -1089,7 +1089,7 @@ static func _reference_phone(home: Control, side: Control, key: String, stone: D
 	_favorite_star(home, top, key).custom_minimum_size = Vector2(DeepUi.pt(36), DeepUi.pt(36))
 	DiceIcons.build(column, DeepPatterns.describe(skill.get("trigger", {"kind": "always"}), int(stone.cut)), DeepUi.pt(16), DeepUi.PAPER)
 	DeepUi.effect_text(column, DeepStone.text(stone), 12, DeepUi.PAPER, true)
-	DeepUi.wrap(column, "At one carat, Poor cut and Clear clarity. The stone you find will have its own.", 11, DeepUi.DIM)
+	DeepUi.wrap(column, "Shown here at one carat, Poor cut, and Clear clarity. The stone you find will have its own.", 11, DeepUi.DIM)
 	home.enter(card, 0.05)
 
 static func _unfound_phone(home: Control, side: Control, key: String, skill: Dictionary, color: String) -> void:
@@ -1111,5 +1111,5 @@ static func _unfound_phone(home: Control, side: Control, key: String, skill: Dic
 	for line in _where_to_look(home, key):
 		var stat := DeepUi.stat(column, str(line[0]), str(line[1]), line[2], 12)
 		_wrap_words(stat, DeepUi.pt(220))
-	DeepUi.wrap(column, "Its name and its mark are written here the first time one is read.", 11, DeepUi.DIM)
+	DeepUi.wrap(column, "Its name and its mark are written here the first time one is appraised.", 11, DeepUi.DIM)
 	home.enter(card, 0.05)

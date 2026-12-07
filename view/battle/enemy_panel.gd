@@ -21,6 +21,7 @@ const Tips = preload("res://view/ui/tips.gd")
 const Plates = preload("res://view/ui/plates.gd")
 const Sheet = preload("res://view/inspect/creature_ledger.gd")
 const GemIcons = preload("res://view/gems/gem_icons.gd")
+const DockLook = preload("res://view/battle/dock_look.gd")
 
 const WIDTH: float = 374.0
 ## The Poster look (the owner's approved hotbar J1 board, November 27, 2026; the mockup's
@@ -101,6 +102,11 @@ var _bar: Tag.HealthBar
 var _over: Control
 var _block: PanelContainer
 var _block_label: Label
+## The Block the chip last showed and whose it was, so a drop flashes it (`Tag.flash_chip`, N3,
+## December 6, 2026), and how much the last drop took.
+var _block_was: int = 0
+var _block_of: String = ""
+var block_dropped: int = 0
 var _body: MarginContainer
 var _list: VBoxContainer
 ## The phone's head (L3): the die as a small chip, the name, the bar while folded, the health,
@@ -113,6 +119,28 @@ var _ph_hp: Label
 var _spine_bar: Tag.HealthBar
 var _spine: PanelContainer
 var _fold_key: Button
+## A page kept for each creature it has read (December 5, 2026). The ledger turns to the creature
+## acting and back to the target several times a turn, and every turn used to tear its rows down
+## and build them again (seven milliseconds of script, and as much again laying the words out):
+## now each creature keeps the list it was last given, and turning to it puts that list back. By
+## creature id: {key, list, rows, dense, paged, page, parts, two_columns, phone_width, used}; a
+## page whose key no longer holds (a move's words changed, the room it may stand in) is laid
+## again in place. `_list` and `_rows` are the page being read, the only list in the tree: the
+## others wait out of it, held by their books (so the panel's children are one creature's rows,
+## as they always were), and are freed by `reset`, or with the panel.
+var _books: Dictionary = {}
+var _list_owner: String = ""
+var _book_clock: int = 0
+const BOOKS_MOST: int = 8
+## The creature the key was last worked out for, as a copy (the fight's own dictionary is changed
+## in place), and the room it was worked out with: told the same creature again, its words, its
+## die and its rows are the same, and none of them is read off the rules again.
+var _key_foe: Dictionary = {}
+var _key_room: int = -1
+## The rows were laid or turned to since they were last lit and ringed.
+var _rows_fresh: bool = true
+## The die in the head, one kept a creature as its page is: {key, view, token}.
+var _die_kept: Dictionary = {}
 ## Folded to its spine (L4): the head alone, 28 points tall, the bar beside the name. The screen
 ## opens it again on a fight's first turn and when the target changes.
 var folded: bool = false
@@ -455,8 +483,35 @@ func reset() -> void:
 	lit = ""
 	shown_move = ""
 	_key = ""
-	_rows.clear()
+	_block_of = ""
+	_block_was = 0
+	_drop_books()
 	visible = false
+
+func _drop_books() -> void:
+	## Every creature's kept page and die go (the fight is over, or another has begun: its
+	## creatures' ids start again). The list being read stays, empty, for the next one.
+	for id in _books:
+		var list: Variant = _books[id].get("list", null)
+		if list is Node and is_instance_valid(list) and list != _list:
+			_free_list(list)
+	_books.clear()
+	_list_owner = ""
+	_rows = {}
+	_parts = []
+	if _list != null and is_instance_valid(_list):
+		DeepUi.clear(_list)
+	_key_foe = {}
+	_key_room = -1
+	_rows_fresh = true
+	for id in _die_kept:
+		var view: Variant = _die_kept[id].get("view", null)
+		if view is Node and is_instance_valid(view):
+			(view as Node).queue_free()
+	_die_kept.clear()
+	_die_view = null
+	_die_key = ""
+	_die_token = ""
 
 func show_enemy(unit: Dictionary, _turn: int = 0) -> void:
 	## The ledger on one creature, as your target.
@@ -465,28 +520,34 @@ func show_enemy(unit: Dictionary, _turn: int = 0) -> void:
 func show_foe(unit: Dictionary, _battle: Dictionary, whose: String, lit_move: String) -> void:
 	if enemy_id != str(unit.get("id", "")):
 		page = 0
+	## The same creature as it was last told (`_key_foe`): what is read off the rules for it (how
+	## many faces its dice have, the die in the head, the key its rows are laid by) is as it was.
+	var same: bool = not _key_foe.is_empty() and unit == _key_foe
 	foe = unit
 	enemy_id = str(unit.get("id", ""))
 	who = whose if WHO.has(whose) else "target"
 	visible = true
 	_who.text = str(WHO[who][0]).to_upper()
-	_who.add_theme_color_override("font_color", WHO[who][1])
+	DockLook.set_ink(_who, &"font_color", WHO[who][1])
 	_who_mark.texture = GemIcons.texture(str(WHO_GLYPH[who]), GemIcons.baked_size(_who_mark.custom_minimum_size.x))
 	_who_mark.modulate = WHO[who][1]
 	_name.text = str(foe.get("name", "")).to_upper()
 	## On the coral head ink over a pale coral; on the slate head (the one looked at) paper over
 	## the foe's coral. A Warden's name is the same: the head says what it is.
 	var on_slate: bool = who == "looking"
-	_name.add_theme_color_override("font_color", DeepUi.PAPER if on_slate else DeepUi.INK)
-	_name.add_theme_color_override("font_shadow_color", FOE if on_slate else DeepUi.CORAL_TEXT)
-	_dice_words.text = Look.dice_words(foe)
-	_dice_words.add_theme_color_override("font_color", DeepUi.MUTED if on_slate else DeepUi.INK)
+	DockLook.set_ink(_name, &"font_color", DeepUi.PAPER if on_slate else DeepUi.INK)
+	DockLook.set_ink(_name, &"font_shadow_color", FOE if on_slate else DeepUi.CORAL_TEXT)
+	if not same:
+		_dice_words.text = Look.dice_words(foe)
+	DockLook.set_ink(_dice_words, &"font_color", DeepUi.MUTED if on_slate else DeepUi.INK)
 	if _ph_row != null:
 		_ph_name.text = str(foe.get("name", ""))
-		_ph_name.add_theme_color_override("font_color", DeepUi.PAPER if on_slate else DeepUi.INK)
-		_ph_hp.add_theme_color_override("font_color", DeepUi.PAPER if on_slate else DeepUi.INK)
-		_die_chip_label.text = die_chip_words(foe)
-	_sync_die()
+		DockLook.set_ink(_ph_name, &"font_color", DeepUi.PAPER if on_slate else DeepUi.INK)
+		DockLook.set_ink(_ph_hp, &"font_color", DeepUi.PAPER if on_slate else DeepUi.INK)
+		if not same:
+			_die_chip_label.text = die_chip_words(foe)
+	if not same or (_die_view != null and not is_instance_valid(_die_view)):
+		_sync_die()
 	_lay_head()
 	var max_hp: int = maxi(1, int(foe.get("max_hp", 1)))
 	var hp: int = maxi(0, int(foe.get("hp", 0)))
@@ -496,19 +557,118 @@ func show_foe(unit: Dictionary, _battle: Dictionary, whose: String, lit_move: St
 	if _ph_row != null:
 		_ph_hp.text = _hp.text
 		_spine_bar.show_health(float(hp) / float(max_hp), "", clampf(float(block) / float(max_hp), 0.0, 0.4))
+	## The same creature's Block dropping: its chip flashes as it drops, as the one on its tag does
+	## (the phone's target shows its tag as a bar alone while the ledger reads it).
+	if _block_of == enemy_id and _block_was > 0 and block < _block_was:
+		block_dropped = _block_was - block
+		Tag.flash_chip(_block, self, block <= 0)
+	_block_of = enemy_id
+	_block_was = block
 	_block.visible = block > 0 and not folded
 	_block_label.text = DeepUi.number(block)
 	_place_block()
-	var key: String = "%s|%s|%s|%s|%d" % [enemy_id, str(Look.groups(foe)), str(Look.moves(foe).map(func(m: Dictionary) -> String: return str(m.get("name", "")) + Look.text(foe, m))),
-		str(Look.traits(foe).map(func(c: Dictionary) -> String: return str(c.get("key", "")))), roundi(max_height)]
+	var key: String = _key
+	if not same or roundi(max_height) != _key_room:
+		key = "%s|%s|%s|%s|%d" % [enemy_id, str(Look.groups(foe)), str(Look.moves(foe).map(func(m: Dictionary) -> String: return str(m.get("name", "")) + Look.text(foe, m))),
+			str(Look.traits(foe).map(func(c: Dictionary) -> String: return str(c.get("key", "")))), roundi(max_height)]
+		## Copied once its moves have been read: reading them leaves a note of them on the creature.
+		_key_foe = unit.duplicate(true)
+		_key_room = roundi(max_height)
 	if key != _key:
 		_key = key
-		_build()
-	set_lit(lit_move)
-	set_shown(_landed_move())
+		_open()
+	## The rows already wear what they were last lit and ringed with, unless they were laid or
+	## turned to since (a die at a time, a lit move on another die still turns the ledger to it).
+	if _rows_fresh or lit_move != lit or (paged and not lit_move.is_empty() and not _rows.has(lit_move)):
+		set_lit(lit_move)
+	var landed: String = _landed_move()
+	if _rows_fresh or landed != shown_move:
+		set_shown(landed)
+	_rows_fresh = false
 	_fit_phone_name()
 	_style()
 	reset_size()
+
+func _open() -> void:
+	## Turns the ledger to the creature it now reads: the page kept for it (`_books`) while that
+	## still holds, shown as it was left; otherwise its rows are laid, in a list of its own.
+	var book: Variant = _books.get(enemy_id, null)
+	var kept: bool = book != null and book.get("list", null) is Node and is_instance_valid(book.list)
+	if kept and str(book.key) == _key and (not bool(book.paged) or int(book.page) == page):
+		_show_list(book.list)
+		_list_owner = enemy_id
+		_rows = book.rows
+		dense = bool(book.dense)
+		paged = bool(book.paged)
+		page = int(book.page)
+		_parts = book.parts
+		two_columns = bool(book.two_columns)
+		_rows_fresh = true
+		if DeepUi.phone:
+			_phone_width = float(book.phone_width)
+			if not folded:
+				custom_minimum_size.x = _phone_width
+		else:
+			_set_compact(dense)
+		_book_clock += 1
+		book.used = _book_clock
+		return
+	if kept:
+		## Its own page, out of date: laid again in place.
+		_show_list(book.list)
+	elif not _list_owner.is_empty():
+		## Another creature's page is up: this one gets a list of its own, where the first stands.
+		var inner: Node = _body.get_node("Inner")
+		var list := DeepUi.vbox(inner, int(LIST_GAP) if DeepUi.phone else 0)
+		list.mouse_filter = Control.MOUSE_FILTER_PASS
+		_show_list(list)
+	_list_owner = enemy_id
+	_rows = {}
+	_build()
+
+func _show_list(list: VBoxContainer) -> void:
+	## The list being read stands in the body; the one it takes the place of waits out of the
+	## tree, held by its book.
+	var inner: Node = _body.get_node("Inner")
+	if _list != list and _list != null and is_instance_valid(_list) and _list.get_parent() == inner:
+		inner.remove_child(_list)
+	_list = list
+	if _list.get_parent() == null:
+		inner.add_child(_list)
+
+static func _free_list(list: Node) -> void:
+	if list.get_parent() != null:
+		list.get_parent().remove_child(list)
+	list.queue_free()
+
+func _notification(what: int) -> void:
+	## The pages waiting out of the tree go with the panel.
+	if what == NOTIFICATION_PREDELETE:
+		for id in _books:
+			var list: Variant = _books[id].get("list", null)
+			if list is Node and is_instance_valid(list) and (list as Node).get_parent() == null:
+				(list as Node).free()
+
+func _keep_book() -> void:
+	## The rows just laid are this creature's page from now (`_books`); past BOOKS_MOST creatures,
+	## the page read longest ago goes.
+	if enemy_id.is_empty() or _list_owner != enemy_id:
+		return
+	_rows_fresh = true
+	_book_clock += 1
+	_books[enemy_id] = {"key": _key, "list": _list, "rows": _rows, "dense": dense, "paged": paged, "page": page, "parts": _parts,
+		"two_columns": two_columns, "phone_width": _phone_width, "used": _book_clock}
+	while _books.size() > BOOKS_MOST:
+		var oldest: String = ""
+		for id in _books:
+			if str(id) != enemy_id and (oldest.is_empty() or int(_books[id].used) < int(_books[oldest].used)):
+				oldest = str(id)
+		if oldest.is_empty():
+			break
+		var gone: Variant = _books[oldest].get("list", null)
+		if gone is Node and is_instance_valid(gone) and gone != _list:
+			_free_list(gone)
+		_books.erase(oldest)
 
 func _landed_move() -> String:
 	## The move its first die shows now: the face it last landed on, kept through the party's
@@ -521,27 +681,37 @@ func _landed_move() -> String:
 
 func _sync_die() -> void:
 	## The die at the head's right, a still picture of the face it shows now (its rest face
-	## before its first throw). Rebuilt only when the die changes.
+	## before its first throw). Rebuilt only when the die changes; each creature keeps its own
+	## (`_die_kept`), so turning the ledger from one to another shows a die already made.
 	var dice: Array = Look.face_dice(foe)
 	if dice.is_empty() or DeepUi.headless() or _ph_row != null:
 		if _die_view != null and is_instance_valid(_die_view):
-			_die_view.queue_free()
+			_die_view.visible = false
 		_die_view = null
 		_die_key = ""
 		return
 	var die: Dictionary = dice[0].die
 	var key: String = "%s|%s|%s" % [str(die.get("id", "")), str(die.get("shape", "")), ",".join(die.get("faces", []).map(func(f: Variant) -> String: return str(f.get("move", "")) if f is Dictionary else ""))]
-	if key != _die_key or _die_view == null or not is_instance_valid(_die_view):
-		_die_key = key
-		_die_token = ""
-		if _die_view != null and is_instance_valid(_die_view):
-			_die_view.queue_free()
+	var kept: Variant = _die_kept.get(enemy_id, null)
+	if kept == null or str(kept.key) != key or not (kept.view is Node and is_instance_valid(kept.view)):
+		if kept != null and kept.view is Node and is_instance_valid(kept.view):
+			if _die_view == kept.view:
+				_die_view = null
+			(kept.view as Node).queue_free()
 		var view: Control = load("res://view/dice/dice_view.gd").new()
 		view.set("live", false)
 		view.set("tilt", true)
 		view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_die_box.add_child(view)
-		_die_view = view
+		kept = {"key": key, "view": view, "token": ""}
+		_die_kept[enemy_id] = kept
+	if _die_view != kept.view:
+		if _die_view != null and is_instance_valid(_die_view):
+			_die_view.visible = false
+		_die_view = kept.view
+		_die_view.visible = true
+	_die_key = key
+	_die_token = str(kept.token)
 	var roll: Dictionary = {}
 	var hand: Array = foe.get("hand", []) if bool(foe.get("acting", false)) or str(foe.get("beat", "")) == "done" else []
 	for thrown in hand:
@@ -552,6 +722,7 @@ func _sync_die() -> void:
 	var token: String = "%s#%s#%s" % [str(roll.get("die_id", "")), str(roll.get("face", -1)), str(roll.get("turn_tag", ""))]
 	if token != _die_token:
 		_die_token = token
+		kept.token = token
 		_die_view.call("configure", die, roll, false, false, Look.ink("attack"))
 		_die_view.call("settle_immediately")
 
@@ -639,6 +810,7 @@ func _build() -> void:
 	var mode: int = ROOMY
 	if DeepUi.phone:
 		_build_phone(groups, room)
+		_keep_book()
 		return
 	if _estimate(ROOMY) > room:
 		mode = DENSE if _estimate(DENSE) <= room or groups.size() < 2 else PAGED
@@ -681,6 +853,7 @@ func _build() -> void:
 	if not lit.is_empty():
 		for name in _rows:
 			Look.set_lit(_rows[name], str(name) == lit)
+	_keep_book()
 
 # --- the phone's list ----------------------------------------------------------------------------
 
@@ -711,7 +884,7 @@ const TAG_WORDS: Dictionary = {"stun": "Stun", "poison": "Poison", "poison_tick"
 	"summon": "Summons", "retain": "Keeps block", "burrow": "Burrows", "reflect": "Reflects", "spikes": "Spikes", "die_steal": "Breaks a die",
 	"etch": "Etches a face", "grow_die": "Grows a die", "grow_faces": "Grows faces", "max_hp": "Max health", "swell": "Swells", "flee": "Flees",
 	"grip_die": "Grips a die", "die_lock": "Locks a die", "grind_die": "Grinds a die", "downgrade_die": "Shrinks a die", "break_die": "Breaks a die",
-	"absorb_color": "Drinks a colour", "remove_block": "Breaks block", "break_gem": "Breaks a gem", "empower_next": "Empowers", "hold_gem": "Holds a gem",
+	"absorb_color": "Drinks a color", "remove_block": "Breaks block", "break_gem": "Breaks a gem", "empower_next": "Empowers", "hold_gem": "Holds a gem",
 	"fog": "Clouded", "bury_socket": "Buries a socket", "dice_dread": "Dread", "charge": "Charges", "purge": "Purges", "cleanse": "Cleanses",
 	"blank_face": "Blanks a face", "blank_next": "Blanks", "exhibit": "Exhibits", "end_action": "Ends its action", "morph": "Changes",
 	"swap_gems": "Swaps gems", "cling": "Clings", "roll_again": "Throws again", "mirror": "Mirrors", "regeneration": "Regenerates"}
@@ -952,6 +1125,10 @@ func _phone_row(parent: Control, move: Dictionary, pips: int, note: String, acro
 	tag.clip_text = true
 	tag.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	tag.custom_minimum_size.x = DeepUi.pt(4)
+	## Cut, it always ends in the ellipsis (December 5, 2026: Godot drops the ellipsis when fewer
+	## than six letters would stand before it, and a boss's two columns read "Call the Rats ·
+	## Summo"): at a word where its first word stands whole, else wherever it runs out.
+	tag.resized.connect(func() -> void: _mark_cut(tag))
 	if pips > 0:
 		var faces := Look.small_faces(pips, str(move.get("mark", "")), kind, DeepUi.pt(8), false)
 		faces.name = "Faces"
@@ -976,7 +1153,8 @@ func _phone_row(parent: Control, move: Dictionary, pips: int, note: String, acro
 	var name_w: float = DeepUi.bold_font().get_string_size(named.text, HORIZONTAL_ALIGNMENT_LEFT, -1, named.get_theme_font_size(&"font_size")).x + 2.0
 	if name_w > across - fixed - 2.0:
 		named.clip_text = true
-		named.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		## Always with its ellipsis, however little of the name stands (December 5, 2026).
+		named.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS_FORCE
 		named.custom_minimum_size.x = maxf(DeepUi.pt(24), across - fixed - 2.0)
 	var words: String = Look.text(foe, move)
 	var title: String = str(move.get("name", ""))
@@ -985,6 +1163,19 @@ func _phone_row(parent: Control, move: Dictionary, pips: int, note: String, acro
 		var at: Vector2 = box.get_global_rect().position + (box.get_meta("tip_press_at", box.size * 0.5) as Vector2)
 		Tips.show_word(box, at, "%s: %s%s" % [title, words if not words.is_empty() else "does nothing", share]))
 	return box
+
+static func _mark_cut(said: Label) -> void:
+	## A phone row's short tag ("· Summons") where its room is too short for it: cut at a word, with
+	## the ellipsis, where the first word stands whole; else cut where it runs out, still with the
+	## ellipsis. Never a word cut off with no mark (`_phone_row`).
+	if not is_instance_valid(said) or said.text.is_empty():
+		return
+	var font: Font = said.get_theme_font("font")
+	var px: int = said.get_theme_font_size("font_size")
+	var words: PackedStringArray = said.text.split(" ", false)
+	var first: String = " ".join(words.slice(0, mini(2, words.size()))) if words.size() > 0 and words[0] == "·" else (words[0] if words.size() > 0 else "")
+	var whole: bool = font.get_string_size(first + "…", HORIZONTAL_ALIGNMENT_LEFT, -1, px).x <= said.size.x
+	said.text_overrun_behavior = TextServer.OVERRUN_TRIM_WORD_ELLIPSIS_FORCE if whole else TextServer.OVERRUN_TRIM_ELLIPSIS_FORCE
 
 func _trait_chips(parent: Control, traits: Array) -> void:
 	## What it always is, as chips under the list (L1): a trait's mark and name; a finger held

@@ -1021,9 +1021,9 @@ static func luck_key(parent: Node, stones: int, size: int = 11, short: bool = fa
 
 static func luck_said(stones: int) -> Dictionary:
 	## Travelling light or heavy, said with its cause and its cure (S3, November 13, 2026). The
-	## line leaves the luck itself to the "Travelling light · +2 luck" beside it: with a pixel more
+	## line leaves the luck itself to the "Traveling light · +2 luck" beside it: with a pixel more
 	## between words it no longer fit the Descend column in one line (November 21, 2026).
-	## {short: "Travelling heavy · -2 luck", why: "4 stones loaded (3 travel light): -2 luck.
+	## {short: "Traveling heavy · -2 luck", why: "4 stones loaded (3 travel light): -2 luck.
 	## Take one out to lose it.", tip: the same, longer}. {} for a loadout of three.
 	var luck: float = DeepDescent.loadout_luck(stones)
 	if luck == 0.0:
@@ -1033,11 +1033,11 @@ static func luck_said(stones: int) -> Dictionary:
 	var loaded_words: String = "%s loaded" % DeepUi.plural(stones, "stone")
 	if luck < 0.0:
 		var over: int = stones - base
-		return {"short": "Travelling heavy · %+d luck" % int(luck), "word": "Travelling heavy",
+		return {"short": "Traveling heavy · %+d luck" % int(luck), "word": "Traveling heavy",
 			"why": "%s (%d travel light). Take %s out to lose it." % [loaded_words, base, "one" if over == 1 else str(over)],
 			"why_long": "%s (%d travel light): %+d luck. Take %s out to lose it." % [loaded_words, base, int(luck), "one" if over == 1 else str(over)],
 			"tip": "%s, and %d travel light: every stone the mine gives you rolls %d luck worse, %d for each stone over %d. Take %s out to lose it." % [loaded_words, base, -int(luck), per, base, "one" if over == 1 else str(over)]}
-	return {"short": "Travelling light · %+d luck" % int(luck), "word": "Travelling light",
+	return {"short": "Traveling light · %+d luck" % int(luck), "word": "Traveling light",
 		"why": "%s (%d is even): %d luck for each socket left empty." % [loaded_words, base, per],
 		"why_long": "%s (%d is even): %+d luck, %d for each socket left empty." % [loaded_words, base, int(luck), per],
 		"tip": "%s, and %d is even: every stone the mine gives you rolls %d luck better, %d for each socket left empty." % [loaded_words, base, int(luck), per]}
@@ -1342,7 +1342,7 @@ static func _go(home: Control, box: VBoxContainer) -> void:
 	var seed_word := DeepUi.label(seed_row, "Seed", 14, DeepUi.PAPER)
 	seed_word.add_theme_font_override("font", DeepUi.bold_font())
 	seed_word.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	seed_word.tooltip_text = "Go down a seed of your own: the same mines, rooms and stones for anyone who goes down it. Leave it blank for a new one."
+	seed_word.tooltip_text = "Go down a seed of your own: the same mines, rooms, and stones for anyone who goes down it. Leave it blank for a new one."
 	seed_word.mouse_filter = Control.MOUSE_FILTER_PASS
 	## Kept across the Daily dig's page, which has no field (`typed_seed`, November 20, 2026).
 	var typed: String = home.typed_seed()

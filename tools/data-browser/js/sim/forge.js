@@ -22,7 +22,15 @@ export const quality = (depth, bonus = 0) => Math.min(depth * LUCK_PER_DEPTH, LU
 // A Hazard tier's rock rolls kinder for every tier (docs/HAZARDS.md); the tier rides on the
 // mine as `hazard`, the way sim/descent.gd mine_of hands it to the forge.
 export const hazardOf = (mine) => Math.max(0, Math.trunc(Number(mine?.hazard ?? 0)));
-export const luck = (mine, depth, bonus = 0) => quality(depth, mineLuck(mine) + bonus + Number(C.constant('hazard_luck', 0.25)) * hazardOf(mine));
+// How many of an endless mine's Wardens stand above this depth: what its band and its luck climb by.
+export const wardensAbove = (mine, depth) => Math.trunc(Math.max(0, depth - 1) / Math.max(1, Math.trunc(Number(mine.warden_every ?? 8))));
+// The Rift in a run (its place's `luck_per_warden`) has no shallows: its first floor rolls with the
+// whole of depth's share, and every Warden above adds more.
+export function luck(mine, depth, bonus = 0) {
+	const base = mineLuck(mine) + bonus + Number(C.constant('hazard_luck', 0.25)) * hazardOf(mine);
+	if (mine.endless && mine.luck_per_warden != null) return LUCK_DEPTH_CAP + wardensAbove(mine, depth) * Number(mine.luck_per_warden) + base;
+	return quality(depth, base);
+}
 export const hazardMax = () => Math.min(Math.trunc(Number(C.constant('hazard_max', 20))), Array.isArray(C.getPack().hazard_tiers) ? C.getPack().hazard_tiers.length : 0);
 
 // A mine as a Hazard tier's rock: what the map and the expedition read off it.
@@ -31,11 +39,14 @@ export function atHazard(mine, tier) {
 	return { ...mine, hazard: Math.trunc(tier) };
 }
 
-// How far a Hazard tier lifts a mine's carat band: up to `hazard_carats` at the top of the
-// ladder, all of it for the Hollow and the Rift and a sixth of it a mine further up.
+// How far a Hazard tier lifts a mine's carat band. In a run the mine's place sets it (its
+// `hazard_carats` at Hazard 20, `run_slots`); a mine read outside a run takes the pack's
+// `hazard_carats` at the top of the ladder, all of it for the Hollow and the Rift and a sixth of
+// it a mine further up.
 export function hazardCarats(mine, tier = -1) {
 	const hazard = tier >= 0 ? Math.trunc(tier) : hazardOf(mine);
 	if (hazard <= 0) return 0;
+	if (mine.hazard_carats != null) return Math.round(Number(mine.hazard_carats) * hazard / Math.max(1, hazardMax()));
 	const share = Math.max(1, Math.min(6, Math.trunc(Number(mine.tier ?? 1)))) / 6;
 	return Math.round(Number(C.constant('hazard_carats', 7)) * hazard / Math.max(1, hazardMax()) * share);
 }
@@ -61,7 +72,7 @@ export function caratBand(mine, depth) {
 	let soft = Number(band.soft ?? Stone.caratMax());
 	let cap = Number(band.cap ?? Stone.caratMax());
 	if (mine.endless) {
-		const climbed = Math.trunc(Math.max(0, depth - 1) / Math.max(1, Number(mine.warden_every ?? 8))) * Number(mine.carat_per_warden ?? 0);
+		const climbed = wardensAbove(mine, depth) * Number(mine.carat_per_warden ?? 0);
 		soft += climbed;
 		cap += climbed;
 	}

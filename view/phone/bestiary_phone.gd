@@ -111,7 +111,7 @@ static func _detail(home: Control, holder: Control, box: Rect2) -> void:
 	var facts := DeepUi.vbox(side, int(DeepUi.pt(3)))
 	facts.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if not known:
-		DeepUi.wrap(facts, "Not met yet. Its name, its dice and what it does are written down the first time a fight opens on it.", 11, DeepUi.PAPER)
+		DeepUi.wrap(facts, "Not met yet. Its name, its dice, and what it does are written down the first time a fight opens on it.", 11, DeepUi.PAPER)
 		var where_plate := DeepUi.plate(body, tone, DeepUi.pt(6), DeepUi.pt(4))
 		where_plate.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		var page := _scroll(where_plate)
@@ -125,10 +125,12 @@ static func _detail(home: Control, holder: Control, box: Rect2) -> void:
 		return
 	var numbers := DeepUi.hbox(facts, int(DeepUi.pt(8)))
 	numbers.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_stat(numbers, "heart", str(int(def.get("hp", 0))), DeepUi.GO_HI, "Its health as written. Deeper floors, deeper mines and a bigger party breed it tougher.")
+	_stat(numbers, "heart", str(int(def.get("hp", 0))), DeepUi.GO_HI, "Its health as written. Deeper floors, deeper mines, and a bigger party breed it tougher.")
 	_stat(numbers, "skull", str(int(def.get("threat", 1))), DeepUi.MUTED, "How much of a fight's budget it takes.")
 	if int(def.get("block", 0)) > 0:
 		_stat(numbers, "shield", str(int(def.block)), DeepUi.BLOCK, "The block it starts every fight with, as written.")
+	## What these numbers are, on the page (the desk's line; December 5, 2026).
+	DeepUi.wrap(facts, BestiaryPage.AS_WRITTEN, 11, DeepUi.MUTED).name = "AsWritten"
 	DeepUi.small_label(facts, "Your record", DeepUi.DIM, Color(0, 0, 0, 0), 11)
 	var tally := DeepUi.hbox(facts, int(DeepUi.pt(6)))
 	tally.mouse_filter = Control.MOUSE_FILTER_IGNORE

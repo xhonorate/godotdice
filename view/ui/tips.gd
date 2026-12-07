@@ -132,10 +132,30 @@ static func _adopted_build(control: Control) -> Callable:
 			control.tooltip_text = ""
 		if said.is_empty():
 			return null
+		var words: String = DeepUi.touch_words(said)
+		if DeepUi.phone:
+			words = _unheld(words)
+			if words.is_empty():
+				return null
 		var Plates = load("res://view/ui/plates.gd")
 		var box: Control = Plates.plate(280.0)
-		DeepUi.effect_text(box, DeepUi.touch_words(said), 12, DeepUi.PAPER)
+		DeepUi.effect_text(box, words, 12, DeepUi.PAPER)
 		return box
+
+static func _unheld(text: String) -> String:
+	## A desk's tooltip as the phone's card: the card is what a hold opens, so a line telling the
+	## finger to hold ("Hold for details", "· hold for its close look") is dropped; the card's
+	## own Details is that (December 5, 2026). Nothing left: the hold goes straight to its action.
+	var lines: Array = []
+	for line in text.split("\n"):
+		var parts: Array = []
+		for part in str(line).split(" · "):
+			if not str(part).strip_edges().to_lower().begins_with("hold for"):
+				parts.append(part)
+		var kept: String = " · ".join(parts).strip_edges()
+		if not kept.is_empty():
+			lines.append(kept)
+	return "\n".join(lines)
 
 ## How far a held finger may drift, in canvas pixels, before the hold is a drag instead.
 const HOLD_SLIP: float = 14.0
@@ -186,6 +206,10 @@ static func _long_press(control: Control) -> void:
 	control.get_tree().create_timer(LONG_PRESS).timeout.connect(func() -> void:
 		var pressed: Control = held_ref.get_ref() as Control
 		if token != _press_token or _press_id != id or pressed == null or not pressed.is_visible_in_tree():
+			## A press whose control was freed or hidden (a list built again under a drag) is over:
+			## left standing, its ring stayed on screen for good (December 5, 2026).
+			if token == _press_token and _press_id == id:
+				_press_id = 0
 			return
 		var action: Callable = pressed.get_meta("tip_hold", Callable())
 		if DeepUi.phone:
@@ -217,7 +241,15 @@ static func _ring_for(control: Control, token: int, id: int) -> void:
 		return
 	var at: Vector2 = control.get_global_transform_with_canvas() * Vector2(control.get_meta("tip_press_at", control.size * 0.5))
 	var ring := HoldRing.new()
-	ring.alive = func() -> bool: return token == _press_token and _press_id == id
+	var pressed_ref: WeakRef = weakref(control)
+	ring.alive = func() -> bool:
+		## A drag that starts takes the press (its moves no longer reach the control, so the
+		## slip never ends it), and a control freed or hidden ends it: the ring goes with either
+		## (December 5, 2026: it stayed stuck after a stone was dragged into a socket).
+		var pressed: Control = pressed_ref.get_ref() as Control
+		if _press_id == id and (pressed == null or not pressed.is_visible_in_tree() or (pressed.is_inside_tree() and pressed.get_viewport().gui_is_dragging())):
+			_press_id = 0
+		return token == _press_token and _press_id == id
 	ring.radius = DeepUi.pt(30.0) if DeepUi.phone else 34.0
 	ring.width = DeepUi.pt(3.5) if DeepUi.phone else 5.0
 	ring.centre = at

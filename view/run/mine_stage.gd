@@ -67,6 +67,8 @@ signal mouth_hovered(index: int)
 signal mouth_pressed(index: int)
 ## A finger held on a mouth (the phone): show where it leads, choose nothing.
 signal mouth_held(index: int)
+## A way shown but not open yet pressed (a landing's ways down before the respite): say why.
+signal mouth_refused(index: int)
 signal pick_hovered(id: String)
 signal pick_pressed(id: String)
 signal pick_inspected(id: String)
@@ -99,6 +101,11 @@ const ENV_FIELDS: Array = ["background_color", "ambient_light_color", "ambient_l
 
 ## The graphics setting: 0 lets the governor decide, 1-3 fixes low, medium or high.
 static var quality_pref: int = 0
+## Where Auto starts: Medium (4x multisampling), climbing to High (8x) once the machine has
+## held 55 frames a second for a while (`_govern`). Starting at High made a weak machine pay
+## for 8x buffers (about 350 MB at 1080p) before it could ease off (owner, December 5, 2026).
+const AUTO_START: int = 2
+
 ## The "Soften edges" setting: FXAA over the room on top of the multisampling (`screen_aa`).
 static var soften_pref: bool = false
 ## How long after the last change of size the viewport waits before it is cut to the new
@@ -131,6 +138,9 @@ var frozen: bool = false
 var _headless: bool = false
 var _warmed: bool = false
 var _warmed_in_view: bool = false
+## True while `warm_up` draws the hidden room: it is drawn with the room's own multisampling,
+## so the shaders it pays for are the ones the shown room uses (`_apply_msaa`).
+var _warming: bool = false
 var _lantern: SpotLight3D = null
 var _lantern_fill: OmniLight3D = null
 var _lantern_level: float = 0.0
@@ -161,6 +171,9 @@ var _business_key: String = ""
 var _obstacle: float = 0.0
 ## The mouths can be clicked from where the party stands (a landing), not only at the crossroads.
 var _mouths_live: bool = false
+## A landing's ways down stand named but shut until the respite is taken (`shut_ways`): their
+## tags are up and greyed, a hover or a hold reads where they lead, a press says why.
+var _ways_shut: bool = false
 ## When the last block of a rockfall lands, in engine milliseconds. A fight waits for it:
 ## the way out is shut first, and what is waiting in the room rises after.
 var _seal_until: int = 0
@@ -258,7 +271,7 @@ func _ready() -> void:
 	## The window's pixels per canvas unit change with its size (a 1600×900 canvas stretched
 	## over it) even when the stage's own size in canvas units does not.
 	get_window().size_changed.connect(_frame_resized)
-	_set_quality(3 if quality_pref <= 0 else clampi(quality_pref, 1, 3))
+	_set_quality(AUTO_START if quality_pref <= 0 else clampi(quality_pref, 1, 3))
 	_fit_frame()
 
 func _on_visibility() -> void:
@@ -268,8 +281,24 @@ func _on_visibility() -> void:
 	var shown := is_visible_in_tree()
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if shown else SubViewport.UPDATE_DISABLED
 	world.process_mode = Node.PROCESS_MODE_INHERIT if shown else Node.PROCESS_MODE_DISABLED
+	_apply_msaa()
 	if shown:
 		_fit_frame()
+
+func _wanted_msaa() -> Viewport.MSAA:
+	return Viewport.MSAA_8X if quality >= 3 else (Viewport.MSAA_4X if quality == 2 else Viewport.MSAA_DISABLED)
+
+func _apply_msaa() -> void:
+	## The room's multisampling, only while the room is on show (or being warmed up). Its
+	## buffers are the largest thing the game holds on the graphics card: 196 MB at 8x in a
+	## 1440x810 window, more with every pixel of a larger one, and they were held all the while
+	## the workshop was up with no room drawn at all (measured December 5, 2026). A hidden stage
+	## lets them go; they are made again in the frame the stage is shown.
+	if viewport == null:
+		return
+	var want: Viewport.MSAA = _wanted_msaa() if (is_visible_in_tree() or _warming) else Viewport.MSAA_DISABLED
+	if viewport.msaa_3d != want:
+		viewport.msaa_3d = want
 
 # --- the frame's pixels ------------------------------------------------------------------------
 ##
@@ -445,6 +474,7 @@ func _clear_room() -> void:
 	_business_key = ""
 	_obstacle = 0.0
 	_mouths_live = false
+	_ways_shut = false
 	_falls.clear()
 	_mouths.clear()
 	_entries = []
@@ -514,6 +544,7 @@ func crossroads(entries: Array) -> void:
 	if _headless or not has_room():
 		return
 	_entries = entries
+	_ways_shut = false
 	_light_ways(WAYS_LAMP)
 	for mouth in _mouths:
 		var index: int = int(mouth.index)
@@ -573,6 +604,12 @@ func _mouths_open() -> bool:
 	## are live.
 	return _at == "crossroads" or (_mouths_live and _at == "home")
 
+func _ways_shown() -> bool:
+	## Whether the ways on stand named for the party to read: whenever they can be chosen, and at
+	## a landing from the moment the party arrives, shut until the respite is taken (review card
+	## N4, December 6, 2026: the ways down never had tags, the lift's came only after a station).
+	return _mouths_open() or (_ways_shut and _at == "home")
+
 func _mouth_at(local: Vector2) -> int:
 	## A way's tag is the way, as its mouth is.
 	for hit in _tag_hits:
@@ -608,15 +645,27 @@ func _hold_look() -> Variant:
 	if looked.is_empty():
 		## Held on a way on: what waits down it, in place of the desk's hover. The lift that
 		## follows is not a tap, so nothing is chosen.
-		var mouth: int = _mouth_at(get_meta("tip_press_at", Vector2(-1000, -1000))) if _mouths_open() else -1
+		var mouth: int = _mouth_at(get_meta("tip_press_at", Vector2(-1000, -1000))) if _ways_shown() else -1
 		if mouth < 0:
 			return false
 		_mouth_down = -1
 		DeepAudio.play("ui_tap", {"volume": 0.6})
+		## The way held lights as a pointed-at one does (a finger's touch no longer hovers it).
+		_set_hover(mouth)
 		mouth_held.emit(mouth)
 		return true
 	pick_inspected.emit(looked)
 	return true
+
+func _press_way(index: int) -> void:
+	## A way on pressed (a click, or a finger's tap as it lifts): taken while the ways can be
+	## chosen; while they stand shut, the screen says why instead of nothing happening.
+	if _mouths_open():
+		DeepAudio.play("ui_confirm", {"volume": 0.7})
+		mouth_pressed.emit(index)
+	else:
+		DeepAudio.play("ui_back", {"volume": 0.6})
+		mouth_refused.emit(index)
 
 func _gui_input(event: InputEvent) -> void:
 	if _headless:
@@ -635,10 +684,10 @@ func _gui_input(event: InputEvent) -> void:
 		pick_pressed.emit(picked)
 		if not picked.is_empty():
 			accept_event()
-		elif down_on >= 0 and _mouths_open() and _mouth_at(event.position) == down_on:
-			## The phone's tap on a way on, taken as the finger lifts from it.
-			DeepAudio.play("ui_confirm", {"volume": 0.7})
-			mouth_pressed.emit(down_on)
+		elif down_on >= 0 and _ways_shown() and _mouth_at(event.position) == down_on:
+			## The phone's tap on a way on, taken as the finger lifts from it; on a way not open
+			## yet, the tap asks why.
+			_press_way(down_on)
 			accept_event()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT and still:
 		## Right-click anything standing in the room for the close look, the same as a stone
@@ -652,15 +701,14 @@ func _gui_input(event: InputEvent) -> void:
 		if _at == "walking":
 			hurry()
 			accept_event()
-		elif _mouths_open() and _pick_under(event.position).is_empty():
+		elif _ways_shown() and _pick_under(event.position).is_empty():
 			var index: int = _mouth_at(event.position)
 			if index >= 0:
 				if DeepUi.phone:
 					## On the phone the lift takes it (above), so a hold can read it instead.
 					_mouth_down = index
 				else:
-					DeepAudio.play("ui_confirm", {"volume": 0.7})
-					mouth_pressed.emit(index)
+					_press_way(index)
 				accept_event()
 		elif _at == "moving" and str(_travel.get("to", "")) == "crossroads" and _pick_under(event.position).is_empty():
 			var index: int = _mouth_at(event.position)
@@ -671,7 +719,14 @@ func _gui_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion:
 		var over: String = _pick_under(event.position) if still else ""
 		_hover_pick(over)
-		_set_hover(_mouth_at(event.position) if _mouths_open() and over.is_empty() else -1)
+		var way: int = _mouth_at(event.position) if _ways_shown() and over.is_empty() else -1
+		## On the phone a finger coming down on a way (or moving on it while held) is not a hover:
+		## a tap takes the way and a hold reads where it leads (`_hold_look`). Hovered, the vein's
+		## card opened over its own tag and the finger's lift landed on the card, not the way
+		## (December 5, 2026). Off every way, the card still goes.
+		if DeepUi.phone and way >= 0:
+			way = _hovered
+		_set_hover(way)
 		if not over.is_empty():
 			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
@@ -886,6 +941,17 @@ func retire_business() -> float:
 		return 0.0
 	return _retire(done)
 
+func hush_business_words() -> void:
+	## The words drawn over the room's business (a stall's tags and price plates) go out, the
+	## business itself left standing: the run is ending in this room (a salvage, the lift, a
+	## fall), and they are not for pressing any more.
+	var done: Node3D = business()
+	if done == null or not is_inside_tree():
+		return
+	for spot in get_tree().get_nodes_in_group(NAME_GROUP):
+		if done.is_ancestor_of(spot):
+			(spot as Node).set_meta("alpha", 0.0)
+
 func _dim_room(key: float, lamps: float) -> void:
 	## The poster look: takes the room's wide lamp down to `key` and its hanging lamps to `lamps`
 	## of their strength, or puts them back (1.0, 1.0). The chamber animates their flicker from a
@@ -1052,7 +1118,24 @@ func open_ways(entries: Array) -> void:
 			mouth.configure(entries[index])
 	_open_mouths()
 	_mouths_live = true
+	_ways_shut = false
 	_light_ways(WAYS_LAMP_LANDING)
+
+func shut_ways(entries: Array) -> void:
+	## A landing's ways down before its respite is taken (review card N4, December 6, 2026): each
+	## named on its tag from the moment the party arrives, as the crossroads names its tunnels,
+	## and greyed (`Mouth` "shut": the tag up, the arch still dark). `entries` as `crossroads`
+	## takes them, their `sub` saying when they open. A press on one says why (`mouth_refused`).
+	if _headless or not has_room():
+		return
+	_entries = entries
+	_mouths_live = false
+	_ways_shut = true
+	for mouth in _mouths:
+		var index: int = int(mouth.index)
+		if index < entries.size():
+			mouth.configure(entries[index])
+		mouth.set_state("shut" if index < entries.size() else "dark")
 
 func _light_ways(share: float) -> void:
 	## The far wall's lamp (see WAYS_LAMP), made once for the room and brought up over a moment.
@@ -1084,6 +1167,12 @@ func close_ways() -> void:
 	_mouths_live = false
 	_queued_mouth = -1
 	_set_hover(-1)
+	## Ways that stood shut go dark again (a station's page is up, a stone is under the loupe).
+	if _ways_shut:
+		_ways_shut = false
+		for mouth in _mouths:
+			if str(mouth.state) == "shut":
+				mouth.set_state("dark")
 
 func ride_lift(done: Callable) -> void:
 	## The run's closing shot: into the cage, and up into the light.
@@ -1095,6 +1184,7 @@ func ride_lift(done: Callable) -> void:
 	_stop_travel()
 	close_ways()
 	clear_picks()
+	hush_business_words()
 	var cage: Node3D = lift.cage
 	var inside: Vector3 = cage.global_position + Vector3(0.1, EYE + 0.16, 0.0)
 	var front: Vector3 = cage.global_position + Vector3(2.6, EYE + 0.1, 0.4)
@@ -1135,6 +1225,7 @@ func darken(done: Callable) -> void:
 		return
 	close_ways()
 	clear_picks()
+	hush_business_words()
 	## A third quicker than it was (2.2 s), and skippable (`skip_end`; November 21, 2026).
 	var tween := create_tween().set_parallel(true)
 	_end_tween = tween
@@ -1342,6 +1433,10 @@ func salvage(rolls: Array, bag_at: Vector2) -> void:
 	## stone. The top face keeps the stone and it goes to the bag; anything else shatters it.
 	if _headless or not has_room() or not _laid_out():
 		return
+	## The room is being left: a stall's price tags and its goods' picks go with it (they stood
+	## behind the salvage panel and on through "Climbing out", December 5, 2026).
+	hush_business_words()
+	clear_picks()
 	## On the floor ahead, far enough out to be in the frame: from a landing's high camera,
 	## pitched down, the floor 2.8 m out is under the bottom edge and only the numbers showed.
 	var forward: Vector3 = (-camera.global_transform.basis.z * Vector3(1, 0, 1)).normalized()
@@ -1806,6 +1901,24 @@ func hurry() -> void:
 		return
 	_travel.t = 1.0
 	_advance(0.0)
+
+## The session whose `paused` holds a walk still (`_menu_holds`), found once up the tree.
+var _paused_by: WeakRef = null
+
+func _menu_holds() -> bool:
+	## A dig played alone waits while the menu is open (the app sets its session's `paused` only
+	## then: never in a party, whose clock does not stop for one menu). The walk to the next room
+	## waits with it: it went on and arrived behind "The dig is paused" (December 5, 2026).
+	var line: Object = _paused_by.get_ref() as Object if _paused_by != null else null
+	if line == null:
+		var node: Node = get_parent()
+		while node != null and line == null:
+			var held: Variant = node.get("session")
+			if held is Node and "paused" in held:
+				line = held
+				_paused_by = weakref(held)
+			node = node.get_parent()
+	return line != null and bool(line.get("paused"))
 
 func _advance(delta: float) -> void:
 	var travel: Dictionary = _travel
@@ -2317,7 +2430,7 @@ func _process(delta: float) -> void:
 		_fit_frame()
 	if not _warmed_in_view and has_room():
 		_warm_in_view()
-	if not _travel.is_empty() and not frozen:
+	if not _travel.is_empty() and not frozen and not _menu_holds():
 		_advance(delta)
 	_lantern_level = move_toward(_lantern_level, _lantern_goal, delta * (1.6 if _lantern_goal > _lantern_level else 0.9))
 	## Brighter than it was (2.4): the cel steps took a violet or blue lantern's tunnel to black.
@@ -2405,6 +2518,9 @@ func _sync_names() -> void:
 					label.set_meta("stagger", spot.get_meta("stagger"))
 				if spot.has_meta("under_tags"):
 					label.set_meta("under_tags", true)
+				if bool(spot.get_meta("yields", false)):
+					## The cage's tag steps sideways out of the ways' row (`_clear_stations`).
+					label.set_meta("yields", true)
 				if spot.has_meta("pair"):
 					label.set_meta("pair", str(spot.get_meta("pair")))
 					label.set_meta("pair_index", int(spot.get_meta("pair_index", 0)))
@@ -2454,10 +2570,16 @@ func _sync_names() -> void:
 				label.pivot_offset = label.size * 0.5
 			var point: Vector3 = spot.global_position
 			var alpha: float = float(spot.get_meta("alpha", 1.0))
-			if bool(label.get_meta("mouth", false)) and not (_mouths_open() and (_at == "crossroads" or not DeepUi.phone)):
-				## A way on is named only while it can be taken: not on the walk down it. The
-				## phone names them at the crossroads only (X-TunnelsPhone): from beside a
-				## landing's lift its far mouths stand among the stations' own tags.
+			if bool(label.get_meta("mouth", false)) and not _ways_shown():
+				## A way on is named while it can be taken, or at a landing while it waits on the
+				## respite (`_ways_shown`): not on the walk down it. The phone names a landing's
+				## ways too now (review card N4, December 6, 2026; X-TunnelsPhone had them at the
+				## crossroads only): they keep off the stations' tags (`_clear_stations`).
+				alpha = 0.0
+			if _at == "walking":
+				## Nor is anything in the room being walked out of: the landing's "Ride the lift
+				## up" stayed, cut by the screen's edge, all the way into a Warden's hall
+				## (December 5, 2026).
 				alpha = 0.0
 			label.visible = spot.is_visible_in_tree() and alpha > 0.01 and not camera.is_position_behind(point)
 			if label.has_meta("mouth_index"):
@@ -2492,6 +2614,7 @@ func _sync_names() -> void:
 		_lay_pairs()
 		_lay_mouth_tags()
 		_clear_head()
+		_clear_stations()
 		_lay_rows()
 		_note_tag_hits()
 	for key in _names.keys():
@@ -2559,12 +2682,137 @@ func _clear_head() -> void:
 	## below it (the smallest window's larger line of help came down onto the ways' tags).
 	if tags_clear.is_empty():
 		return
+	## A landing's ways down keep clear of the head as one row (`_clear_stations`).
+	var landing_ways: bool = _at == "home" and _ways_shown()
 	for key in _names:
 		var label: Variant = _names[key]
 		if label is Label and is_instance_valid(label) and (label as Label).visible and (label as Label).has_meta("tag"):
+			if landing_ways and (label as Label).has_meta("mouth_index"):
+				continue
 			for part in tags_clear:
 				if Rect2((label as Label).position, (label as Label).size).intersects(part as Rect2):
 					(label as Label).position.y = round((part as Rect2).end.y + 4.0)
+
+func _clear_stations() -> void:
+	## A landing's ways down are named over their plaques at the back of the hall (review card
+	## N4, December 6, 2026), where the stations' tags stand too: the cage's at the left, the
+	## bench's in front of the mouths. The ways' tags stand as one row: first each clear of the
+	## one before it (the desk's may overlap a little, as they always have), centred where they
+	## stood; then the row steps aside, as one, by the least that clears every other station's
+	## tag and the room's head: up, or sideways (which costs twice as much, as a tag's pointer
+	## then leaves its mouth), or two such steps, never down onto the bench; where nothing
+	## clears it, it stays. Then the cage's tag, wide and at the left, steps sideways out of the
+	## row's way, its pointer kept on the cage (the phone's hall had no room for both). The row
+	## goes back to its place as soon as that is clear, and while it cannot it keeps where it
+	## stood the frame before (the room's `ways_aside`), so the camera's breath does not make it
+	## hop.
+	for key in _names:
+		var yielding: Variant = _names[key]
+		if yielding is Label and is_instance_valid(yielding) and bool((yielding as Label).get_meta("yields", false)):
+			_aim(yielding as Label, 0.0)
+	if _at != "home" or not _ways_shown() or not has_room():
+		return
+	var ways: Array = []
+	var stations: Array = []
+	## Tags may touch: only a real overlap moves one (each rect is taken in by this much).
+	var slack: float = DeepUi.pt(4) if DeepUi.phone else 8.0
+	for key in _names:
+		var label: Variant = _names[key]
+		if not (label is Label and is_instance_valid(label) and (label as Label).visible and (label as Label).has_meta("tag")):
+			continue
+		if (label as Label).has_meta("mouth_index"):
+			ways.append(label)
+		else:
+			stations.append(label)
+	if ways.is_empty():
+		return
+	var gap: float = DeepUi.pt(3) if DeepUi.phone else 6.0
+	ways.sort_custom(func(a: Label, b: Label) -> bool: return a.position.x < b.position.x)
+	var was_x: float = 0.0
+	for label in ways:
+		was_x += (label as Label).position.x
+	for index in range(1, ways.size()):
+		var left: Label = ways[index - 1]
+		var right: Label = ways[index]
+		var allowed: float = minf(left.size.x, right.size.x) * 0.2 if not DeepUi.phone else -gap
+		var into: float = left.position.x + left.size.x - right.position.x - allowed
+		if into > 0.0:
+			for later in range(index, ways.size()):
+				(ways[later] as Label).position.x += into
+	var now_x: float = 0.0
+	for label in ways:
+		now_x += (label as Label).position.x
+	var back: float = round((now_x - was_x) / float(ways.size()))
+	var block := Rect2()
+	for index in range(ways.size()):
+		var label: Label = ways[index]
+		label.position.x -= back
+		var rect := Rect2(label.position, label.size)
+		block = rect if index == 0 else block.merge(rect)
+	var screen := Rect2(Vector2.ZERO, _names_layer.size)
+	var taken: Array = []
+	for label in stations:
+		if not bool((label as Label).get_meta("yields", false)):
+			taken.append(Rect2((label as Label).position, (label as Label).size).grow(-slack))
+	for part in tags_clear:
+		taken.append(part as Rect2)
+	var clear := func(shift: Vector2, margin: float) -> bool:
+		var at := Rect2(block.position + shift, block.size)
+		var inner: Rect2 = at.grow(margin - slack)
+		return screen.encloses(at) and not taken.any(func(r: Rect2) -> bool: return r.intersects(inner))
+	var was: Vector2 = room.get_meta("ways_aside", Vector2.ZERO)
+	var chosen: Vector2 = Vector2.ZERO
+	if clear.call(Vector2.ZERO, gap if was != Vector2.ZERO else 0.0):
+		chosen = Vector2.ZERO
+	elif was != Vector2.ZERO and clear.call(was, 0.0):
+		chosen = was
+	else:
+		var best: float = INF
+		for first in _asides(block, taken, gap, slack):
+			var steps: Array = [first]
+			for second in _asides(Rect2(block.position + first, block.size), taken, gap, slack):
+				steps.append(first + second)
+			for shift in steps:
+				var cost: float = absf((shift as Vector2).x) * 2.0 - minf((shift as Vector2).y, 0.0)
+				if (shift as Vector2).y <= 0.0 and cost < best and clear.call(shift, 0.0):
+					best = cost
+					chosen = shift
+	room.set_meta("ways_aside", chosen)
+	block.position += chosen
+	for label in ways:
+		(label as Label).position += chosen
+	var row_inner: Rect2 = block.grow(-slack)
+	for label in stations:
+		var box := Rect2((label as Label).position, (label as Label).size)
+		if not bool((label as Label).get_meta("yields", false)) or not box.grow(-slack).intersects(row_inner):
+			continue
+		var dx: float = (row_inner.position.x - gap - (box.end.x - slack)) if box.get_center().x < block.get_center().x else (row_inner.end.x + gap - (box.position.x + slack))
+		var moved := Rect2(box.position + Vector2(dx, 0.0), box.size)
+		var others: Array = stations.filter(func(other: Label) -> bool: return other != label).map(func(other: Label) -> Rect2: return Rect2(other.position, other.size).grow(-slack))
+		if absf(dx) < box.size.x * 0.4 and screen.encloses(moved) and not (others + tags_clear).any(func(r: Rect2) -> bool: return r.intersects(moved.grow(-slack))):
+			(label as Label).position.x += dx
+			_aim(label as Label, -dx)
+
+static func _aim(label: Label, shift: float) -> void:
+	## A stepped-aside tag's pointer kept on its thing (`FacetTag.point_shift`).
+	var tag: Variant = label.get_meta("tag") if label.has_meta("tag") else null
+	if tag is FacetTag and not is_equal_approx((tag as FacetTag).point_shift, shift):
+		(tag as FacetTag).point_shift = shift
+		(tag as FacetTag).emit_changed()
+
+static func _asides(box: Rect2, taken: Array, gap: float, slack: float) -> Array:
+	## The four ways a tag can step clear of each rect it lies on, by the least that clears it.
+	var out: Array = []
+	var inner: Rect2 = box.grow(-slack)
+	for r in taken:
+		var them: Rect2 = r
+		if not them.intersects(inner):
+			continue
+		out.append(Vector2(0.0, them.position.y - gap - inner.end.y))
+		out.append(Vector2(0.0, them.end.y + gap - inner.position.y))
+		out.append(Vector2(them.position.x - gap - inner.end.x, 0.0))
+		out.append(Vector2(them.end.x + gap - inner.position.x, 0.0))
+	return out
 
 func _lay_rows() -> void:
 	## A ware's grade row stands inside its card's body, at the right (board merchant.png). The
@@ -2612,6 +2860,13 @@ func tag_rects() -> Array:
 	## over the room keeps clear of.
 	return _tag_hits.map(func(hit: Dictionary) -> Rect2: return hit.rect)
 
+func mouth_tag_rect(index: int) -> Rect2:
+	## Where the tag of way on `index` stands now, in the stage's own coordinates, or nothing.
+	for hit in _tag_hits:
+		if int(hit.mouth) == index and index >= 0:
+			return hit.rect
+	return Rect2()
+
 func _lay_pairs() -> void:
 	## Words that stand at one spot side by side (a stall stone's two pills on the desktop):
 	## laid out across it, centred on where the spot is seen, a little apart.
@@ -2655,7 +2910,9 @@ func _stagger_names() -> void:
 			rows[group].append(label)
 	for group in rows:
 		var row: Array = rows[group]
-		if row.size() < 2:
+		## A landing's ways down step clear of the stations' tags and of each other on their own
+		## (`_clear_stations`): stepped down a line here, one stood on the bench's tag.
+		if row.size() < 2 or (group == "mouths" and _at == "home"):
 			continue
 		row.sort_custom(func(a: Label, b: Label) -> bool: return a.position.x < b.position.x)
 		var crowded: bool = false
@@ -2787,7 +3044,7 @@ func apply_quality() -> void:
 	_fast = 0.0
 	_climb_after = 6.0
 	_since_climb = INF
-	_set_quality(3 if quality_pref <= 0 else clampi(quality_pref, 1, 3))
+	_set_quality(AUTO_START if quality_pref <= 0 else clampi(quality_pref, 1, 3))
 
 func apply_look() -> void:
 	## The outline setting was switched: the room in front of you changes with it, no reload.
@@ -2808,7 +3065,7 @@ func _set_quality(level: int) -> void:
 	if has_room() and env != null:
 		room.set_quality(quality, env)
 	if viewport != null:
-		viewport.msaa_3d = Viewport.MSAA_8X if quality >= 3 else (Viewport.MSAA_4X if quality == 2 else Viewport.MSAA_DISABLED)
+		_apply_msaa()
 		viewport.screen_space_aa = screen_aa(quality, soften_pref)
 
 static func screen_aa(level: int, soften: bool) -> int:
@@ -2854,6 +3111,8 @@ func warm_up() -> void:
 	if _headless or _warmed or viewport == null:
 		return
 	_warmed = true
+	_warming = true
+	_apply_msaa()
 	var below := Vector3(0, -400, 0)
 	var spare := Node3D.new()
 	spare.position = below
@@ -2943,6 +3202,8 @@ func warm_up() -> void:
 	view.queue_free()
 	spare.queue_free()
 	creature.queue_free()
+	_warming = false
+	_apply_msaa()
 
 func _sample_goods(parent: Node3D, biome: Dictionary) -> void:
 	## A merchant's counter and a Warden's pile, stocked with one stone of each kind a
@@ -3055,6 +3316,9 @@ class FacetTag extends StyleBox:
 	var kicker: String = ""
 	var sub: String = ""
 	var point: String = ""
+	## How far the pointer stands from the plate's middle: a tag stepped aside keeps it on its
+	## thing (the cage's, out of the ways' row at a landing; `MineStage._clear_stations`).
+	var point_shift: float = 0.0
 	var picked: bool = false
 	var hot: bool = false
 	var shut: bool = false
@@ -3320,12 +3584,16 @@ class FacetTag extends StyleBox:
 			var mid: float = rect.position.y + content_margin_top - face.get_descent(px) * 0.5 + face.get_height(px) * 0.5
 			var edge: float = f * 0.62
 			var dull: float = 0.55 if shut else 1.0
-			_icon(ci, "coin", Vector2(x + edge * 0.5, mid), edge, Color(DeepUi.ORE, dull))
+			## Every fee down the mine is pyrite: the purse's nugget, not the workshop's gold coin
+			## (December 5, 2026).
+			_icon(ci, "ore", Vector2(x + edge * 0.5, mid), edge, Color(DeepUi.ORE, dull))
 			var at := Vector2(x + edge + f * 0.2, mid + (bold.get_ascent(size) - bold.get_descent(size)) * 0.5)
 			for word in price.split(" ", false):
 				bold.draw_string(ci, at, word, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(price_tone, price_tone.a * dull))
 				at.x += bold.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + f * 0.22
 		var plate_mid: float = plate.position.x + block_w + (plate.size.x - block_w) * 0.5
+		if point_shift != 0.0:
+			plate_mid = clampf(plate_mid + point_shift, plate.position.x + _tip(), plate.end.x - _tip())
 		_pointer(ci, plate, plate_mid if point in ["down", "up"] else 0.0, field)
 		if picked:
 			_check(ci, plate)
@@ -3362,7 +3630,7 @@ class FacetTag extends StyleBox:
 			var base: float = mid + (face.get_ascent(p) - face.get_descent(p)) * 0.5
 			var edge: float = float(p) * 0.55
 			var dear: bool = price_tone != DeepUi.ACCENT_HI
-			_icon(ci, "coin", Vector2(x + edge * 0.5, mid), edge, Color(DeepUi.ORE, 0.55 if dear else 1.0))
+			_icon(ci, "ore", Vector2(x + edge * 0.5, mid), edge, Color(DeepUi.ORE, 0.55 if dear else 1.0))
 			face.draw_string(ci, Vector2(x + edge + float(p) * 0.34, base), price, HORIZONTAL_ALIGNMENT_LEFT, -1, p, DeepUi.DANGER if dear else DeepUi.GOLD_HI)
 		if not sub.is_empty():
 			var s: int = _sub_px()

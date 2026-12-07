@@ -616,6 +616,39 @@ func _test_well(rng: RandomNumberGenerator, ctx: Dictionary) -> void:
 		if DeepOddities.well_rung(rng, 120.0, true) == heal_rung:
 			healed_hurt += 1
 	check(heal_rung >= 0 and healed_full == 0 and healed_hurt > 0, "the well never draws its heal at full health, and does when wounded (%d, %d of 3000)" % [healed_full, healed_hurt])
+	## The weights came out into `well_odds` for the sheet's preview (review card N8, December 6,
+	## 2026): the draws are the ones the old inline weights made, seed for seed.
+	var differ: int = 0
+	var drawn: int = 0
+	for seed_value in [1, 7, 42, 9001]:
+		for worth in [5.0, 20.0, 64.0, 150.0, 400.0, 1000.0, 2500.0]:
+			for wounded in [true, false]:
+				var a := RandomNumberGenerator.new()
+				a.seed = seed_value
+				var b := RandomNumberGenerator.new()
+				b.seed = seed_value
+				for _i in range(25):
+					var share: float = pow(clampf(worth / DeepOddities.WELL_MOST, 0.0, 1.0), DeepOddities.WELL_CLIMB)
+					var top: float = float(DeepOddities.WELL_PRIZES.size() - 1)
+					var centre: float = DeepOddities.WELL_FLOOR + (top - DeepOddities.WELL_FLOOR) * share
+					var spread: float = 0.8 + 3.2 * share
+					var old: Array = []
+					for index in range(DeepOddities.WELL_PRIZES.size()):
+						var off: float = float(index) - centre
+						var dead: bool = not wounded and str(DeepOddities.WELL_PRIZES[index].get("kind", "")) == "heal"
+						old.append(0.0 if dead else exp(-(off * off) / (2.0 * spread * spread)))
+					drawn += 1
+					if DeepOddities.well_rung(a, worth, wounded) != maxi(0, DeepRng.weighted_index(b, old)):
+						differ += 1
+	check(differ == 0 and drawn == 1400, "the well draws the same rung as before for the same seed (%d of %d differ)" % [differ, drawn])
+	var likely: Array = DeepOddities.well_likely(120.0, false, 3)
+	var odds: Array = DeepOddities.well_odds(120.0, false)
+	var total: float = 0.0
+	for weight in odds:
+		total += float(weight)
+	check(likely.size() == 3 and float(likely[0].share) >= float(likely[1].share) and float(likely[1].share) >= float(likely[2].share)
+		and is_equal_approx(float(likely[0].share), float(odds[int(likely[0].rung)]) / total) and not likely.any(func(e: Dictionary) -> bool: return int(e.rung) == heal_rung),
+		"the preview names the likeliest prizes from the same odds, never the heal for someone whole (%s)" % str(likely.map(func(e: Dictionary) -> String: return str(e.name))))
 	## A read stone is worth three times what the same stone in its rock is worth.
 	var raw: Dictionary = stone("STRIKE", 10, 3, 3)
 	var known: Dictionary = read(stone("STRIKE", 10, 3, 3))
@@ -655,7 +688,7 @@ func _test_echo(rng: RandomNumberGenerator, ctx: Dictionary) -> void:
 	check(bool(p.haul[1].appraised) and bool(p.haul[1].inclusions_revealed), "and it comes already read")
 	check(out.lost == ["strike"] and out.changed.size() == 1 and str(out.changed[0].id) == str(p.haul[1].id) and out.made.is_empty(),
 		"the room says what was lost and what came of it, and counts nothing found: %s" % str(out))
-	check(str(out.message) == "The walls ring your Strike back as another: the same skill, already read, everything else drawn fresh.", "and says so: %s" % str(out.message))
+	check(str(out.message) == "The walls ring your Strike back as another: the same skill, already appraised, everything else drawn fresh.", "and says so: %s" % str(out.message))
 	check(not p.haul.any(func(s: Dictionary) -> bool: return str(s.id) == "strike"), "the stone held up is gone")
 	## A socketed stone's echo is set in its socket, and carries the marks of the stone it
 	## replaced: a lent vault copy stays lent, a fragile stone fragile, a temporary one temporary.

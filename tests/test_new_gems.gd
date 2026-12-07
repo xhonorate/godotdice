@@ -1,5 +1,6 @@
 extends SceneTree
 ## The October 2026 gems: each one fired for real, against the rules it was approved with.
+const ConquestSheet = preload("res://view/inspect/conquest_sheet.gd")
 var checks: int = 0
 var failures: Array = []
 
@@ -12,6 +13,7 @@ func _init() -> void:
 	gold()
 	opals()
 	r12()
+	map_gems()
 	print("New gems: %d assertions, %d failures" % [checks, failures.size()])
 	for failure in failures:
 		printerr("FAIL: " + str(failure))
@@ -706,3 +708,81 @@ func r12() -> void:
 			check(not DeepStone.evaluate(gem, low).active and DeepStone.evaluate(gem, high).active, "%s at Cut %d wants a %d" % [key, cut, need])
 	check(DeepPatterns.words({"kind": "at_least", "ladder": [10, 9, 8, 7, 6]}, 0) == "A die showing at least 10.", "the trigger reads like the others: " + DeepPatterns.words({"kind": "at_least", "ladder": [10, 9, 8, 7, 6]}, 0))
 	check(DeepPatterns.words(DeepContent.skill("APEX").trigger, 4).begins_with("A die showing at least"), "Apex says it the same way")
+
+# --- The mine map's four (December 7, 2026) ---------------------------------------------------------
+
+func gained_gold(f: Dictionary, flawless: bool = false, carat: int = 1, count: int = -1) -> int:
+	equip(f, "ROOTSTOCK", 0, flawless, carat)
+	if count >= 0:
+		f.player.run_counts = {"gem0": count}
+	rolls(f, [1, 2, 3, 4, 5])
+	var before: int = int(f.player.get("gold", 0))
+	DeepBattle.resolve_gem(f.state, f.player, 0, {}, f.rng.dice)
+	return int(f.player.get("gold", 0)) - before
+
+func map_gems() -> void:
+	# Bramble: Block from both pairs, and Thorns until the owner's next turn.
+	var f: Dictionary = setup()
+	check(fired(fire(f, "BRAMBLE", [5, 5, 3, 3, 1])) and int(f.player.block) == 8, "Bramble: Block equal to both pair values")
+	check(int(f.player.statuses.get("thorns", 0)) == 2, "and 2 Thorns: %s" % str(f.player.statuses))
+	DeepBattle._damage(f.state, f.foe, f.player, 5, f.rng.creatures)
+	check(int(f.foe.statuses.get("poison", 0)) == 2 and int(f.player.block) == 3, "a creature's blow the Block stopped still takes 2 Poison")
+	DeepBattle._damage(f.state, f.foe, f.player, 5, f.rng.creatures)
+	check(int(f.foe.statuses.get("poison", 0)) == 4, "and every hit takes it again")
+	DeepBattle._damage(f.state, f.player, f.foe, 5, f.rng.dice)
+	check(int(f.foe.statuses.get("poison", 0)) == 4, "the owner's own blows lay none")
+	DeepBattle._begin_turn(f.state, f.rng.dice, f.rng.creatures)
+	check(int(f.player.statuses.get("thorns", 0)) == 0, "the Thorns fall away as the owner's next turn opens")
+	f = setup()
+	fire(f, "BRAMBLE", [5, 5, 3, 3, 1], false, 13)
+	check(int(f.player.statuses.get("thorns", 0)) == 8, "a 13 ct Bramble lays 8 Thorns: %d" % int(f.player.statuses.get("thorns", 0)))
+	f = setup()
+	fire(f, "BRAMBLE", [5, 5, 3, 3, 1], true)
+	var kept: int = int(f.player.statuses.get("thorns", 0))
+	DeepBattle._begin_turn(f.state, f.rng.dice, f.rng.creatures)
+	check(kept > 0 and int(f.player.statuses.get("thorns", 0)) == kept, "a Flawless Bramble's Thorns last the fight")
+	fire(f, "BRAMBLE", [5, 5, 3, 3, 1], true)
+	check(int(f.player.statuses.get("thorns", 0)) == kept * 2, "and stack as it fires again")
+
+	# Rootstock: 1 Pyrite, and 1 more for every fire this run before it.
+	f = setup()
+	var paid: Array = [gained_gold(f), gained_gold(f), gained_gold(f)]
+	check(paid == [1, 2, 3], "Rootstock: 1 Pyrite, then 2, then 3: %s" % str(paid))
+	f = setup()
+	check(gained_gold(f, false, 13, 9) == 20, "a 13 ct stone's tenth fire pays 10 by steps, x2")
+	check(DeepStone.text(DeepStone.make("ROOTSTOCK", 13, 4, 3, [], {}, "t")) == "Gain 2 Pyrite, plus 2 for every time it has fired this run.", "its card says the stone's own numbers")
+	var weight: float = 1.0 + DeepRules.carat_steps(DeepStone.effective(DeepStone.make("ROOTSTOCK", 1, 4, 5, [], {}, "t")).magnitude)
+	f = setup()
+	var tenth: int = gained_gold(f, true, 1, 9)
+	var eleventh: int = gained_gold(f, true, 1, 10)
+	check(tenth == 10 * int(floor(10.0 * weight)) and eleventh == int(floor(11.0 * weight)), "a Flawless Rootstock's tenth fire pays ten times over, the eleventh does not: %d, %d" % [tenth, eleventh])
+
+	# Afterglow: every ally heals a share of the Resonance so far.
+	f = setup()
+	for unit in f.state.players:
+		unit.hp = 900
+	f.player.resonance = 10
+	check(fired(fire(f, "AFTERGLOW", [1, 2, 3, 4, 5])), "Afterglow fires on a straight")
+	check(int(f.player.hp) == 920 and int(f.state.players[1].hp) == 920, "every ally heals 200%% of the 10 Resonance at Perfect: %d, %d" % [int(f.player.hp), int(f.state.players[1].hp)])
+	f = setup()
+	f.player.resonance = 10
+	fire(f, "AFTERGLOW", [1, 2, 3, 4, 5], true)
+	var charged: Array = f.state.players.map(func(u: Dictionary) -> int: return int(u.statuses.get("charged", 0)))
+	check(charged == [10, 10], "a Flawless Afterglow keeps healing past full as Charged, no more than the 10 Resonance it read: %s" % str(charged))
+
+	# Gold Leaf: heal 1 for every 10 Pyrite carried, up to 10.
+	f = setup()
+	f.player.hp = 900
+	check(fired(fire(f, "GOLD_LEAF", [5, 5, 5, 1, 2])) and int(f.player.hp) == 910, "Gold Leaf: 100 Pyrite heals 10")
+	f = setup()
+	f.player.hp = 900
+	fire(f, "GOLD_LEAF", [5, 5, 5, 1, 2], true)
+	check(int(f.player.hp) == 930, "Flawless: 1 for every 5, up to 20, at the Flawless weight: %d" % int(f.player.hp))
+
+	# The fork sheet says what a mine is known for, its gems Red to White.
+	check(ConquestSheet.gems_line("WARRENS", 12) == "Found here · 12 gems · Poison and growth", "the fork sheet's line: %s" % ConquestSheet.gems_line("WARRENS", 12))
+	var laid: Array = ConquestSheet.by_color(DeepContent.mine("WARRENS").get("batch", []))
+	var colors: Array = laid.map(func(k: Variant) -> int: return ConquestSheet.COLOR_ORDER.find(str(DeepContent.skill(str(k)).color)))
+	var sorted_colors: Array = colors.duplicate()
+	sorted_colors.sort()
+	check(laid.size() == 12 and colors == sorted_colors, "and lays the gems out by color: %s" % str(laid))

@@ -72,6 +72,8 @@ var _cut_pending: bool = false
 var _kicked_cuts: int = -1
 ## The phone's face chips while cutting: a finger wide with their padding (`DeepUi.FINGER_LEAST`).
 const CHISEL_PHONE_EDGES: Array = [24.0, 22.0]
+## The phone's face chips for every other pick, in points: their pad takes them past 28.
+const PHONE_FACE_EDGES: Array = [28.0, 26.0]
 ## The chisel's way out (review card M3, round 3): "Never mind" before a cut, "Put the chisel
 ## down" after, as the room's corner key (`DeepUi.way_out`) where its "Leave it" stands, not a
 ## button in the sheet. It stands over the scrim, so it is a child of this sheet and not of the
@@ -482,6 +484,14 @@ func _build() -> void:
 		_confirm.name = "DoIt"
 		_confirm.custom_minimum_size = Vector2(DeepUi.pt(130), DeepUi.pt(DeepUi.FINGER_LEAST)) if DeepUi.phone else Vector2(200, 48)
 		_confirm.disabled = payload().is_empty() or not str(spec.get("blocked", "")).is_empty() or not hp_short.is_empty()
+		## What the deed pays, on its key once something is picked ("Do it · +42" with the
+		## pyrite mark): the Collector's sheet never said what a stone fetched before it was
+		## gone (December 5, 2026). `spec.pays`: (picks) -> pyrite.
+		var pays: Callable = spec.get("pays", Callable())
+		if pays.is_valid():
+			var sum: int = int(pays.call(picks))
+			if sum > 0:
+				DeepUi.priced(_confirm, "+%d" % sum, -1, "ore")
 		_confirm.mouse_entered.connect(func() -> void: hp_preview.emit(_hp_cost()))
 		_confirm.mouse_exited.connect(func() -> void: hp_preview.emit(0))
 		_confirm.tree_exiting.connect(func() -> void: hp_preview.emit(0))
@@ -779,7 +789,9 @@ func _extras(tone: Color) -> void:
 		slider.max_value = most
 		slider.step = 1
 		slider.value = int(extras.get(str(slider_spec.key), least))
-		slider.custom_minimum_size = Vector2(240, 26)
+		## On the phone a finger's height (it stood 22 points tall, under the 28 point floor;
+		## December 5, 2026): the whole bar takes the press, wherever the grabber is drawn.
+		slider.custom_minimum_size = Vector2(DeepUi.pt(200), DeepUi.pt(44)) if DeepUi.phone else Vector2(240, 26)
 		slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		slider.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		row.add_child(slider)
@@ -788,13 +800,36 @@ func _extras(tone: Color) -> void:
 		var readout := DeepUi.label(row, "%d %s" % [int(slider.value), unit_word], 14, DeepUi.ORE)
 		readout.custom_minimum_size.x = 90
 		var extra_key: String = str(slider_spec.key)
+		## A spec's `preview` ((value) -> words) says what this much most likely does, under the
+		## slider, as it moves (the well's likeliest prizes: review card N8, December 6, 2026); it
+		## stands in the general `hint`'s place, which it then carries as its tooltip.
+		var preview: Callable = slider_spec.get("preview", Callable())
+		## (Held in an array: a lambda keeps a copy of a plain local as it stood when it was made.)
+		var hint_at: Array = [null]
+		var hint_words: String = str(slider_spec.get("hint", ""))
+		if preview.is_valid():
+			hint_words = str(preview.call(int(slider.value)))
 		slider.value_changed.connect(func(value: float) -> void:
 			extras[extra_key] = int(value)
 			readout.text = "%d %s" % [int(value), unit_word]
+			if preview.is_valid() and hint_at[0] is Label and is_instance_valid(hint_at[0]):
+				(hint_at[0] as Label).text = str(preview.call(int(value)))
 			if _confirm != null and is_instance_valid(_confirm):
 				_confirm.disabled = payload().is_empty())
 		var top := DeepUi.icon_button(row, "rise", "Max", func() -> void: slider.value = most, 12, DeepUi.ORE)
 		slab_keys(top, false, DeepUi.ORE)
+		## What more does, from the rule (DeepOddities.well_rung: the more thrown, the higher up
+		## the ladder the draw centres and the wider it reaches, climbing fastest for the first
+		## coins); the slider said nothing (December 5, 2026). A slider spec may say it.
+		if not hint_words.is_empty():
+			var hint: Label = DeepUi.wrap(_extras_box, hint_words, 12, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER, DeepUi.pt(330) if DeepUi.phone else 440.0)
+			hint.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			hint.name = "SliderHint"
+			hint_at[0] = hint
+			if preview.is_valid():
+				## Two lines kept for it whatever it says, so nothing on the sheet moves as it changes.
+				hint.custom_minimum_size.y = ceilf(hint.get_theme_font("font").get_height(hint.get_theme_font_size("font_size")) * 2.0 + 4.0)
+				hint.tooltip_text = str(slider_spec.get("hint", ""))
 
 func _face_count(tone: Color) -> void:
 	## Faces chosen several at a time: how many of the most, and each one chosen as a chip naming
@@ -870,13 +905,17 @@ func _lay_faces() -> void:
 	var edges: Array = FACE_EDGES
 	if cutting and DeepUi.phone:
 		edges = CHISEL_PHONE_EDGES.map(func(e: float) -> float: return DeepUi.pt(e))
+	elif DeepUi.phone:
+		## A finger's chips (the carver's "Which face?" faces drew about 15 points, under the 28
+		## point floor; December 5, 2026): in points, the chip with its pad at least 28.
+		edges = PHONE_FACE_EDGES.map(func(e: float) -> float: return DeepUi.pt(e))
 	var layout: Dictionary = face_layout(chips.size(), wide, tall, edges)
 	if layout.is_empty():
 		chips = face_groups(list, lowering, blanks, true)
 		layout = face_layout(chips.size(), wide, tall, edges)
 	if layout.is_empty():
 		## Past anything the mine makes: the smallest face, as many rows as it takes.
-		var least: float = float(FACE_EDGES[FACE_EDGES.size() - 1])
+		var least: float = float(edges[edges.size() - 1])
 		var across: int = maxi(1, int(floor((wide + FACE_GAP) / (least + FACE_PAD * 2.0 + FACE_GAP))))
 		layout = {"edge": least, "across": across, "rows": ceili(float(chips.size()) / float(across))}
 	var edge: float = float(layout.edge)

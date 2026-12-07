@@ -217,7 +217,7 @@ static func luck_words(luck: float) -> String:
 	## What the stars mean, for a tooltip; "" when the loadout is three stones.
 	if luck == 0.0:
 		return ""
-	return " Travelling %s: %+d luck on every stone the mine gives you." % ["light" if luck > 0.0 else "heavy", int(luck)]
+	return " Traveling %s: %+d luck on every stone the mine gives you." % ["light" if luck > 0.0 else "heavy", int(luck)]
 
 func loadout_luck() -> float:
 	## The current delver's loadout luck, from the stones set in their open sockets.

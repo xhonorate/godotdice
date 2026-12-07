@@ -31,17 +31,17 @@ const COUNTS: Array = [["Full", 1.0], ["Quick", 0.5], ["Off", 0.0]]
 const TEXT_SIZES: Array = [["Standard", 0.0], ["Large", 1.0]]
 ## How to play on the phone: what a finger does, in place of the keys (board sys-touch).
 const TOUCHES: Array = [
-	["Tap", "Picks a die to reroll, takes a way on, an offer or a stone"],
+	["Tap", "Picks a die to reroll, takes a way on, an offer, or a stone"],
 	["Hold", "Anything's card: a stone, a die, a creature, a mark, where a tunnel leads. Details on the card opens the close look. While a turn plays out, it runs fast as long as you hold"],
 	["Drag", "A stone into a socket, a die to a new place; turns a model in the close look"],
 	["Swipe", "Sideways across a workshop page turns its tabs: Expedition and Daily dig, the Market's, You's"],
-	["Tap outside", "Puts away a card, a panel or a close look"],
-	["Gear", "This menu: settings, how to play and the way out"],
+	["Tap outside", "Puts away a card, a panel, or a close look"],
+	["Gear", "This menu: settings, how to play, and the way out"],
 ]
 const CONTROLS: Array = [
-	["Right-click", "Inspect a stone, a die or a creature: its full details and a model to turn"],
+	["Right-click", "Inspect a stone, a die, or a creature: its full details and a model to turn"],
 	["Drag", "Turn the model in the inspector"],
-	["1 – 5", "Pick a die to reroll (or click it); at the mouths, 1 – 3 picks a way on"],
+	["1 – 5", "Pick a die to reroll (or click it); at the mouths, 1-3 picks a way on"],
 	["1 – 5", "In the workshop, open its places, Descend to Bestiary"],
 	["Q / E", "In the workshop, step through your delvers"],
 	["Enter", "In the workshop, set out from Descend"],
@@ -81,6 +81,10 @@ const WAYS: Dictionary = {
 	"close_party": ["door", "Close it?", "Everyone goes home. Press again to close."],
 	"quit": ["door", "Quit?", "Press again to quit."],
 }
+## How long a way out ignores presses once it asks again (milliseconds): the row turns into
+## "Abandon?" under the cursor, so a double-click's second click would otherwise answer it
+## (December 5, 2026).
+const ARM_GUARD_MS: int = 500
 
 var settings: Dictionary = {}
 ## {in_run, host, solo, phase, depth, mine, daily, party, host_lost, host_retry}: what the ways
@@ -97,6 +101,9 @@ var _page: String = "main"
 ## The way out waiting on its second press ("" for none), its rows ({key: [calm, armed]}) and
 ## the sheet's foot that says what it does.
 var _armed: String = ""
+## When the way out began asking (ticks, milliseconds): presses before ARM_GUARD_MS has passed are
+## not an answer.
+var _armed_at: int = 0
 var _ways: Dictionary = {}
 var _foot: Label = null
 var _invite: String = ""
@@ -731,7 +738,13 @@ func _arm(key: String) -> void:
 	var armed := Armed.new()
 	armed.name = calm.name + "Sure"
 	armed.build(str(WAYS[key][0]), str(WAYS[key][1]) if not (DeepUi.phone and key == "quit") else "Close?", str(WAYS[key][2]), DeepUi.DANGER if harm else DeepUi.PAPER)
-	armed.pressed.connect(func() -> void: _act(key))
+	_armed_at = Time.get_ticks_msec()
+	armed.pressed.connect(func() -> void:
+		## A press hard on the heels of the first (a double-click, a doubled tap) is not the
+		## deliberate second press this asks for.
+		if Time.get_ticks_msec() - _armed_at < ARM_GUARD_MS:
+			return
+		_act(key))
 	calm.get_parent().add_child(armed)
 	calm.get_parent().move_child(armed, calm.get_index() + 1)
 	calm.visible = false
@@ -1135,7 +1148,7 @@ func _page_settings() -> void:
 	var group := _group(left, "Display")
 	_row(group, "Fullscreen", _toggle("fullscreen", false))
 	_row(group, "Vertical sync", _toggle("vsync", true))
-	_row(group, "Graphics", _choice("quality", QUALITY, 0), "Auto starts high and eases off if fights run slow.")
+	_row(group, "Graphics", _choice("quality", QUALITY, 0), "Auto starts at Medium, rises to High when the game runs smoothly, and eases off if fights run slow.")
 	_row(group, "Soften edges (FXAA)", _toggle("fxaa", false), "Runs a smoothing pass over the room on top of the multisampling: softer ink creases and crystal edges, a softer picture with them. Low graphics always has it.")
 	_row(group, "Ink outlines", _toggle("outlines", true), "Draws the rock and the creatures in line. Off for a few more frames a second.")
 	group = _group(left, "Sound")
@@ -1146,9 +1159,9 @@ func _page_settings() -> void:
 	group = _group(right, "Comfort")
 	_row(group, "Screen shake", _slider("shake", 1.0))
 	_row(group, "Fewer flashes", _toggle("reduced_motion", false), "Softens the flashes and color smears on heavy blows.")
-	_row(group, "Rumble", _toggle("rumble", true), "Shakes a gamepad (or a phone) as dice count, gems fire and blows land.")
+	_row(group, "Rumble", _toggle("rumble", true), "Shakes a gamepad (or a phone) as dice count, gems fire, and blows land.")
 	_row(group, "Text size", _choice("text_size", TEXT_SIZES, 0.0), "Large sets the smallest words on every screen at the biggest size the screens still fit. A small window already shows them that size.")
-	_row(group, "Color marks", _marks(), "Marks each color with the shape its stones are cut in: Red a triangle, Blue a square, Green a heart, Violet a pear, Gold a hexagon, White a circle, Opal an oval. On stones, empty sockets and color dots.")
+	_row(group, "Color marks", _marks(), "Marks each color with the shape its stones are cut in: Red a triangle, Blue a square, Green a heart, Violet a pear, Gold a hexagon, White a circle, Opal an oval. On stones, empty sockets, and color dots.")
 	group = _group(right, "Fights")
 	_row(group, "Fight speed", _choice("speed", SPEEDS, 1.0), "How fast a locked-in turn plays out, every animation with it. F toggles 4× mid-fight; a click or Space hurries one turn.")
 	_row(group, "Gem count", _choice("count", COUNTS, 1.0), "How each gem counts its number out before it fires: every die and multiplier (Full), the same twice as fast (Quick), or only the total (Off). In a party, the host's choice.")
@@ -1172,7 +1185,7 @@ func _page_settings_phone() -> void:
 	_row(group, "Fight speed", _choice("speed", SPEEDS, 1.0), "How fast a locked-in turn plays out. A tap or a hold hurries one turn.")
 	_row(group, "Gem count", _choice("count", COUNTS, 1.0), "How each gem counts its number out before it fires: in full, twice as fast, or only the total. In a party, the host's choice.")
 	group = _group(left, "Picture")
-	_row(group, "Graphics", _choice("quality", QUALITY, 0), "Auto starts high and eases off if fights run slow.")
+	_row(group, "Graphics", _choice("quality", QUALITY, 0), "Auto starts at Medium, rises to High when the game runs smoothly, and eases off if fights run slow.")
 	var pair := HBoxContainer.new()
 	pair.add_theme_constant_override("separation", int(DeepUi.pt(6)))
 	pair.add_child(_toggle("fxaa", false))
@@ -1182,8 +1195,8 @@ func _page_settings_phone() -> void:
 	group = _group(right, "Comfort")
 	_row(group, "Screen shake", _slider("shake", 1.0))
 	_row(group, "Fewer flashes", _toggle("reduced_motion", false), "Softens the flashes and color smears on heavy blows.")
-	_row(group, "Vibration", _toggle("rumble", true), "The phone buzzes as dice count, gems fire and blows land.")
-	_row(group, "Color marks", _marks(), "Marks each color with the shape its stones are cut in, on stones, empty sockets and color dots.")
+	_row(group, "Vibration", _toggle("rumble", true), "The phone buzzes as dice count, gems fire, and blows land.")
+	_row(group, "Color marks", _marks(), "Marks each color with the shape its stones are cut in, on stones, empty sockets, and color dots.")
 	group = _group(right, "The game")
 	var made := Control.new()
 	var how := DeepUi.quiet_button(made, "book", "Open", func() -> void: _show("controls"), false, 12)

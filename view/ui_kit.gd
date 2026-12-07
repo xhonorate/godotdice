@@ -74,41 +74,42 @@ const EFFECT_KEYWORDS: Dictionary = {"damage": {"color": Color("ff7a6b")}, "bloc
 	"flawless": {"color": Color("ffcf5a")}}
 ## Shared keyword definitions, shown only when hovering a highlighted word.
 const KEYWORD_HINTS: Dictionary = {
- "resonance": "Builds when gems fire and powers the Birthstone. Starts at zero each turn unless Charged supplies a starting value. Fizzles preserve it.",
- "ward": "Consumes one stack to block one debuff application. Maximum 99; lasts this fight.",
- "retain": "At the next Block reset, preserves up to its stacks of remaining Block, then is consumed.",
- "charge": "Charged Battery: all stacks become starting Resonance at your next turn, then are consumed. No cap.",
- "regeneration": "Heals its stacks at turn end after Poison, then loses one stack. Cannot revive. No cap.",
- "spikes": "Retaliates once per attacking gem or ability, even against blocked hits. Lasts the fight. No cap.",
+ "resonance": "Builds as your gems fire from sockets that match their color, and powers your Birthstone. When a gem fires after another gem of the same color, they Harmonize to produce 1 extra. Resonance resets each turn.",
+ "ward": "Blocks debuffs. One stack is consumed to prevent one debuff from landing. Lasts for the fight duration.",
+ "retain": "When Block resets on next turn, keep this much of it.",
+ "charge": "Your next turn starts with this much Resonance.",
+ "regeneration": "Heals this much at the end of turn, then loses one stack.",
+ "spikes": "When attacked, reflect this much damage back at the attacker once per attack. Lasts for the fight duration.",
+ "thorns": "Whoever hits you gains this much Poison for every hit, blocked hits too. From a Bramble they fall away at your next turn; from a Flawless one they last the fight.",
  "strength": "Each stack adds 1 damage to every hit its owner deals. Lasts the fight.",
- "bound": "Suppresses one die per stack for the next action, even if no dice remain.",
- "clouded": "On enemies: disables one random ability for its duration; reapplication extends the same ability. On players: disables a socket until the fogging enemy is hit.",
- "curse": "Each stack reduces hit damage dealt by 10% and increases hit damage taken by 10%. Maximum 10; loses one stack per turn.",
- "marked": "Every hit of the next gem, Birthstone or creature's move to land on it deals +25% per stack; the marks are spent once that gem is done, even if Block soaked its hits. No cap.",
- "dread": "Each stack lowers every enemy die one size tier, to a minimum d2. Loses one stack after each enemy action.",
- "dulled": "Each stack reduces effective Cut by one step, to a minimum Poor. Loses one stack per turn.",
- "lifeline": "Before lethal damage downs you, consumes all stacks and restores that much HP, up to maximum HP. Lasts this fight.",
- "cleanse": "Removes the stated number of debuff stacks, starting with Poison, then Stun, Curse, Marked, Dulled, Clouded and Dread.",
- "sparkle": "Maximum 100. The next stone find consumes every stack for +1 generation luck each. Carries between fights.",
- "block": "Absorbs hit damage before HP. Resets at your next turn; Retain preserves some. Poison bypasses Block.",
+ "bound": "Suppresses one die per stack for the next action.",
+ "clouded": "On a creature: one of its moves, picked at random, can't be used until it wears off. Clouding it again makes that longer. On you: a socket can't fire until you hit the creature that fogged it.",
+ "curse": "Reduce damage dealt and increase damage taken by 10% per stack, up to 100% at 10 stacks. One stack falls off each turn.",
+ "marked": "Every hit of the next gem, Birthstone, or creature's move to land on it deals +25% per stack; the marks are spent once that gem is done, even if Block soaked its hits. No cap.",
+ "dread": "Each stack makes the creature's dice a size smaller, preventing them from rolling certain abilities. A stack wears off after each of its actions.",
+ "dulled": "Each stack reduces effective Cut by one step, to a minimum Poor. One stack falls off each turn.",
+ "lifeline": "The next time you would be downed by lethal damage, instead consume all stacks and restore that much HP. Lasts for the fight duration.",
+ "cleanse": "Removes the stated number of debuff stacks, starting with Poison, then Stun, Curse, Marked, Dulled, Clouded, and Dread.",
+ "sparkle": "The next stone find consumes every stack for +1 luck each. Maximum 100. Carries between fights.",
+ "block": "Absorbs damage before HP. Resets at the start of every turn. Poison bypasses Block.",
  "poison": "Loses HP equal to its stacks at turn end, then loses one stack. Bypasses Block.",
- "pyrite": "Currency in your bag plus combat earnings, less spending. Wager and Stake pay once per activation.",
- "opal": "Opals never work with one another: a Seam, Matrix or Echo never repeats, wakes or copies an opal, and a Doublet skips past opals to copy the gem behind them.",
+ "pyrite": "Currency used in the mines. Earned through combat, veins, and gems. Spent at merchant stalls, the well, or to pay the lift fare.",
+ "opal": "Opals never work with one another: a Seam, Matrix, or Echo never repeats, wakes, or copies an opal, and a Doublet skips past opals to copy the gem behind them.",
  "fizzle": "A gem fizzles when it stays dark: its trigger is not met, or its socket is buried or clouded. Resonance carries on past it.",
- "carat": "Increases gem magnitude; whole-number effects usually gain additional procs instead. Temporary bonuses last this fight.",
- "cut": "The gem’s trigger/effect ladder: Poor, Fair, Good, Keen, Perfect. Temporary bonuses last this fight.",
- "clarity": "Pristine doubles base Resonance gain. Flawless triples it, grants ×1.5 magnitude and activates the Flawless line. Temporary bonuses preserve inclusions.",
- "phantom": "An extra temporary die read by later gems. It cannot receive permanent face upgrades.",
+ "carat": "The gem's weight and overall strength. Multiplies effect values or gives a chance to fire multiple times, depending on the gem. Carats gained in a fight last for the fight duration.",
+ "cut": "Poor, Fair, Good, Keen, Perfect: a better Cut fires on an easier hand and hits harder. Cut gained in a fight lasts that fight.",
+ "clarity": "The gem's internal purity. Included gems can take on additional properties. Pristine gems ring double Resonance. Flawless ring triple, gain 1.5x magnitude, and a unique Flawless effect.",
+ "phantom": "An extra temporary die read by later gems.",
  "reflect": "Splits the next blow a creature lands on you: part goes straight back at whoever threw it, the rest lands. One blow a stack; they fall away at your next turn.",
  "crown": "A die showing its own top face. On Gambler's dice, the 7.",
  "void": "Takes no socket: rides beside a socketed gem and fires right after it.",
  "changing face": "Puck's Motley: a face different from last turn's pays double, and one more for every turn running the faces keep changing (×2, ×3, ×4). The same face twice, or a turn with no face, starts over.",
  "turn over": "The die lands on the face underneath: its mirror face (a 2 on a d6 to its 5), always of the other parity, or the nearest face of the other parity it has.",
- "break": "A broken die leaves your bowl. Next turn a plain die takes its place for good, without its material, pattern or etchings. A die broken for the fight is back as it was once the fight ends. Granite can't break.",
- "amplif": "Increases the next evaluated gem’s magnitude. Consumed even if that gem fizzles.",
+ "break": "A broken die leaves your bowl. Next turn a plain die takes its place for good, without its material, pattern, or etchings. A die broken for the fight is back as it was once the fight ends. Granite can't break.",
+ "amplif": "Increases the next evaluated gem's magnitude. Consumed even if that gem fizzles.",
  "inverted": "Turned around: damage becomes Block and Block becomes damage; healing becomes Poison and Poison becomes healing; Regeneration becomes Poison; Spikes and Marked swap; Strength and Curse swap; Retain counts as Block.",
  "permanent": "Lasts for the current run, including later fights. Does not alter your stored collection.",
- "stun": "Skips the next action per stack. Enemies break out after three consecutive missed actions and resist Stun through the following turn.",
+ "stun": "Each stack skips an action. A creature that misses three actions in a row breaks free, and can't be stunned again until the turn after.",
  ## The variant Birthstones' own words (November 2026).
  "troph": "Renown takes a Trophy for every creature its Lance kills. Kept for the rest of the run; each one adds 2 damage to every Lance.",
  "prize": "One-Armed Bandit, by the number matched: 1s heal 8× Resonance, 2s give 8× Resonance Block, 3s poison for 8× Resonance, 4s pay 8× Resonance pyrite, 5s deal 16× Resonance, 7s deal 32× Resonance. Any other number deals Resonance times its points over 3.",
@@ -120,7 +121,7 @@ const KEYWORD_HINTS: Dictionary = {
  "envenom": "Every hit its owner lands that gets past Block also applies 1 Poison a stack. Lasts the fight.",
  ## The second five Transcendents (November 18, 2026).
  "half of its size": "A die's low half is 1 to half its size, the high half the rest: 1-3 and 4-6 on a d6, 1-10 and 11-20 on a d20. A raised face does not move the line.",
- "random effect": "Mosaic: one of damage, Block, Poison, healing, Pyrite or Resonance, drawn at random, the same one perhaps twice. The first is 1x, the next 2x and so on; Cut raises every number, and carat all but Resonance."
+ "random effect": "Mosaic: one of damage, Block, Poison, healing, Pyrite, or Resonance, drawn at random, the same one perhaps twice. The first is 1x, the next 2x, and so on; Cut raises every number, and carat all but Resonance."
 }
 ## The mark each chamber kind is drawn with, anywhere a chamber is shown.
 ## An oddity wears the swirl; the question mark is a dark mouth's alone.
@@ -153,6 +154,100 @@ static var text_large: bool = false
 ## Settings > Comfort > Color marks: each color also drawn as the shape its stones are cut in,
 ## for a player who cannot tell the hues apart. The app sets it (`reading`).
 static var color_marks: bool = false
+
+# --- very wide windows -----------------------------------------------------------------------------
+## Past 21:9 the page stops growing sideways (card E3, owner, December 6, 2026): the canvas is
+## 900 tall and as wide as the window's shape makes it (`canvas_items`, aspect `expand`), and at
+## 2000x700 a page had 2570 canvas pixels to spread over, the Descend page sitting left with 770
+## empty on its right and the fight's rail 800 from its dice. The app lays its screens in the
+## middle WIDEST_ASPECT of the canvas (`page_width`) and sets `wide_side`, the canvas left over at
+## each side; what is a backdrop (the workshop's cave, the run's room, a band's ink, a dim) runs
+## on under the sides (`bleed`, `bleed_box`). The phone is never capped.
+const WIDEST_ASPECT: float = 21.0 / 9.0
+static var wide_side: float = 0.0
+## Nodes told (`wide_changed`) when `wide_side` changes.
+const WIDE_GROUP: StringName = &"wide_pages"
+## What bleeds, held weakly: [WeakRef to a Control or StyleBox, how far it reached past its own
+## edge before (its offsets, or its expand margins)].
+static var _bleeds: Array = []
+
+static func page_width(canvas: Vector2) -> float:
+	## How wide a page lays itself out on a canvas of `canvas` (canvas pixels): the canvas, or
+	## WIDEST_ASPECT of its height where the window is wider than that.
+	if phone:
+		return canvas.x
+	return minf(canvas.x, maxf(1600.0, floor(canvas.y * WIDEST_ASPECT)))
+
+static func page_size(node: CanvasItem) -> Vector2:
+	## The room a page has (`page_width` of the canvas across, the canvas down): what a screen
+	## laid out from the viewport's size uses in its place, so it keeps inside the page.
+	if node == null or not node.is_inside_tree():
+		return Vector2(PHONE_CANVAS) if phone else Vector2(1600, 900)
+	var canvas: Vector2 = node.get_viewport_rect().size
+	return Vector2(page_width(canvas), canvas.y)
+
+static func page_left(node: CanvasItem) -> float:
+	## Where the page starts across the canvas (0 unless the window is wider than WIDEST_ASPECT):
+	## for something laid out on the whole canvas (a sheet's layer) that should keep to the page.
+	if node == null or not node.is_inside_tree():
+		return 0.0
+	var canvas: Vector2 = node.get_viewport_rect().size
+	return floor((canvas.x - page_width(canvas)) * 0.5)
+
+static func bleed(control: Control) -> void:
+	## A backdrop inside a page (a dim, the room) that runs on under the sides: its left and right
+	## offsets reach `wide_side` further out, now and whenever the app changes it.
+	if control == null or phone:
+		return
+	_forget_gone()
+	_bleeds.append([weakref(control), Vector2(control.offset_left, control.offset_right)])
+	_bleed_one(_bleeds.back())
+
+static func _forget_gone() -> void:
+	## Pages drawn again and again leave their old bleeds behind: let go of the freed ones now
+	## and then.
+	if _bleeds.size() < 64:
+		return
+	_bleeds = _bleeds.filter(func(entry: Array) -> bool: return (entry[0] as WeakRef).get_ref() != null)
+
+static func bleed_box(box: StyleBoxFlat) -> void:
+	## A band's plate (the strip's ink, the dock's) that runs on under the sides: its left and
+	## right expand margins reach `wide_side` further out.
+	if box == null or phone:
+		return
+	_forget_gone()
+	_bleeds.append([weakref(box), Vector2(box.get_expand_margin(SIDE_LEFT), box.get_expand_margin(SIDE_RIGHT))])
+	_bleed_one(_bleeds.back())
+
+static func set_wide_side(side: float) -> void:
+	## The app's word that the canvas left at each side of the page changed: everything that
+	## bleeds reaches as far.
+	side = 0.0 if phone else maxf(0.0, side)
+	if is_equal_approx(side, wide_side):
+		return
+	wide_side = side
+	var kept: Array = []
+	for entry in _bleeds:
+		if _bleed_one(entry):
+			kept.append(entry)
+	_bleeds = kept
+	## Whatever lays a backdrop by hand (the workshop's cave) lays it again.
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree != null:
+		tree.call_group(WIDE_GROUP, &"wide_changed")
+
+static func _bleed_one(entry: Array) -> bool:
+	var thing: Variant = (entry[0] as WeakRef).get_ref()
+	var base: Vector2 = entry[1]
+	if thing is Control:
+		(thing as Control).offset_left = base.x - wide_side
+		(thing as Control).offset_right = base.y + wide_side
+		return true
+	if thing is StyleBoxFlat:
+		(thing as StyleBoxFlat).set_expand_margin(SIDE_LEFT, base.x + wide_side)
+		(thing as StyleBoxFlat).set_expand_margin(SIDE_RIGHT, base.y + wide_side)
+		return true
+	return false
 
 # --- the phone form ------------------------------------------------------------------------------
 ## The phone form (November 7, 2026; docs/PHONE_UI.md): the game laid out for a phone held
@@ -1761,6 +1856,7 @@ static func priced(b: Button, sum: String, size: int = -1, glyph: String = "coin
 	## Sets a price tag (`price_chip`) at the right end of a button built with its own mark and
 	## words, and widens the button's right margin to make room for it. The tag dims with the
 	## button when it is disabled. `sum` is the number as shown: "240", or "+38" for a payout.
+	tap_only(b)
 	var words_row: Node = b.get_node_or_null("Words")
 	if words_row is HBoxContainer and words_row.get_node_or_null("Word") is Label:
 		## A Poster button (go_button, menu_button) draws none of its own text: its words are a row
@@ -1813,6 +1909,31 @@ static func priced(b: Button, sum: String, size: int = -1, glyph: String = "coin
 	chip.minimum_size_changed.connect(place)
 	place.call()
 	return b
+
+static func tap_only(b: Button) -> void:
+	## A key with a price on it (every `priced` one, and any other key that spends) pays on a
+	## finger's tap only: a hold brings up what it says (its plate, Tips) and its lift pays
+	## nothing (holding "Light the way" spent 10 pyrite, December 5, 2026). What is connected to
+	## `pressed` by then (the key's own action, its sound) runs only for a press shorter than
+	## the hold. The desk's mouse is not held to it.
+	if bool(b.get_meta(&"tap_only", false)) or not (phone or DisplayServer.is_touchscreen_available()):
+		return
+	b.set_meta(&"tap_only", true)
+	var tips: GDScript = load("res://view/ui/tips.gd")
+	if not bool(b.get_meta("tip_wired", false)):
+		tips.hold(b, Callable())
+	b.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			b.set_meta(&"tap_down" if (event as InputEventMouseButton).pressed else &"tap_up", Time.get_ticks_msec()))
+	var hold_ms: int = roundi(float(tips.LONG_PRESS) * 1000.0)
+	for link in b.pressed.get_connections():
+		var call: Callable = link.callable
+		b.pressed.disconnect(call)
+		b.pressed.connect(func() -> void:
+			var up: int = int(b.get_meta(&"tap_up", -100000))
+			var held: bool = Time.get_ticks_msec() - up < 120 and up - int(b.get_meta(&"tap_down", up)) >= hold_ms
+			if not held and call.is_valid():
+				call.call(), int(link.flags) & ~CONNECT_ONE_SHOT)
 
 static func choice_card(parent: Node, tone: Color, callback: Callable, pad: int = 16) -> PanelContainer:
 	## An option that is a whole card rather than a card with a button on it: it lights in its
@@ -2659,6 +2780,16 @@ static func stone_name(stone: Dictionary) -> String:
 
 static func plural(count: int, word: String, many: String = "") -> String:
 	return "%d %s" % [count, word if count == 1 else (many if not many.is_empty() else word + "s")]
+
+static func series(items: Array, conjunction: String = "and") -> String:
+	## A list in words with the serial comma (owner, December 7, 2026): "Mira", "Mira and Bo",
+	## "Mira, Bo, and Cy". Every list built from parts goes through here.
+	var words: Array = items.map(func(item: Variant) -> String: return str(item))
+	if words.size() <= 1:
+		return "".join(words)
+	if words.size() == 2:
+		return "%s %s %s" % [words[0], conjunction, words[1]]
+	return "%s, %s %s" % [", ".join(words.slice(0, words.size() - 1)), conjunction, words.back()]
 
 # --- the Facet look (the Poster look grew from it; docs/POSTER.md) ------------------------------
 
@@ -3752,6 +3883,7 @@ class HeadedCard extends Container:
 		_foot_back.visible = back.is_valid()
 		_foot_rule.visible = take.is_valid() and back.is_valid()
 		_restyle()
+		_relift()
 		return _foot_take if take.is_valid() else null
 
 	func _foot_key(words: String, glyph: String) -> Button:
@@ -3836,8 +3968,15 @@ class HeadedCard extends Container:
 		var mark_tone: Color = _family.get("hl", DeepUi.PAPER)
 		var words: String = _foot_text
 		var glyph: String = _foot_glyph
+		## A chosen card whose foot holds its commit ("Take it ✓ ↺") wears the gold foot a taken
+		## card wears: it is not taken yet, but its foot is the thing to press (December 5, 2026).
+		var committing: bool = state == "chosen" and _foot_take != null and (_foot_take.visible or _foot_back.visible)
 		match state:
 			"taken":
+				fill = DeepUi.GOLD_HI
+				ink = DeepUi.INK
+				mark_tone = DeepUi.INK
+			"chosen" when committing:
 				fill = DeepUi.GOLD_HI
 				ink = DeepUi.INK
 				mark_tone = DeepUi.INK
@@ -3884,6 +4023,10 @@ class HeadedCard extends Container:
 		## Taken, the card stays where it stood (mobile pass R1): its paper outline and the TAKEN
 		## stamp inside it mark it, so nothing in the row moves under the finger.
 		if state == "taken" or state == "cannot":
+			return 0.0
+		## A chosen card with its commit on its foot holds still too: its Take it does not move
+		## under the finger that chose it (December 5, 2026; mobile pass R1).
+		if state == "chosen" and _foot_take != null and _foot_take.visible:
 			return 0.0
 		if _down:
 			return -2.0

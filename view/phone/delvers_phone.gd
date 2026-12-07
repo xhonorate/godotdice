@@ -185,8 +185,11 @@ static func _numbers(home: Control, body: VBoxContainer, key: String, tone: Colo
 			dice.append(DeepForge.die_from(die_key, "roster_%s_%d" % [key, index]))
 			index += 1
 	dice_line.tooltip_text = home.OWN_DICE
+	## The die's numeral is part of its picture, about a quarter of its edge on a d6 (less on a
+	## d8): at 22 points it read at 6, under the text floor, where the floor's test (which reads
+	## labels) could not see it. At 30 a d6's numeral stands at the floor (December 5, 2026).
 	for die in dice:
-		dice_line.add_child(Thumbs.DieThumb.new(die, DeepUi.pt(22)))
+		dice_line.add_child(Thumbs.DieThumb.new(die, DeepUi.pt(30)))
 
 static func _panel_locked(home: Control, body: VBoxContainer, key: String, stone: Dictionary, tone: Color) -> void:
 	## Not joined: their silhouette, LOCKED and how they join; their numbers under it.
@@ -364,6 +367,12 @@ static func _sockets(home: Control, character_key: String) -> void:
 	## The count and its luck, how to set one, and the tools.
 	var bar := DeepUi.hbox(content, int(DeepUi.pt(6)))
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	## A locked socket's price pressed once: its question (Unlock / Not yet) takes the bar's place
+	## until it is answered (December 5, 2026).
+	if str(home._socket_sure) == character_key and DeepEconomy.socket_price(home.profile, character_key) >= 0:
+		bar.visible = false
+		var ask := DelversPage.socket_ask(home, content, character_key)
+		content.move_child(ask, bar.get_index())
 	var count := DeepUi.label(bar, "%d of %d set" % [filled, rail_cap], 12, DeepUi.GO_HI if filled >= rail_cap else DeepUi.PAPER)
 	count.name = "SetCount"
 	count.add_theme_font_override("font", DeepUi.bold_font())

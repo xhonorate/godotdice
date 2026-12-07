@@ -679,6 +679,35 @@ static func _ask_row(home: Control, parent: Node, key: String, read: String) -> 
 	DeepUi.voice(no, "ui_back")
 	return 48.0
 
+static func socket_ask(home: Control, parent: Node, character_key: String) -> Control:
+	## The question the first press on a locked socket's price asks, where the loadout's count
+	## stood, and its two answers: the variants' Unlock / Not yet (December 5, 2026). Anything but
+	## Unlock calls it off.
+	var phone: bool = DeepUi.phone
+	var price: int = DeepEconomy.socket_price(home.profile, character_key)
+	var row := DeepUi.hbox(parent, int(DeepUi.pt(6)) if phone else 12)
+	row.name = "SocketAsk"
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var ask := _semibold(DeepUi.wrap(row, "Open socket %d for %s gold?" % [DeepProfile.open_sockets(home.profile, character_key) + 1, HomeParts.gold_words(price)], 11 if phone else 18, DeepUi.GOLD_HI))
+	ask.name = "SocketAskWords"
+	ask.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ask.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var yes := DeepUi.quiet_button(row, "lock_open", "Unlock", func() -> void: home.buy_socket(character_key), false, 11 if phone else 15)
+	yes.name = "SocketYes"
+	yes.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	yes.add_theme_color_override("font_color", DeepUi.GOLD_HI)
+	DeepUi.voice(yes, "buy")
+	yes.disabled = int(home.profile.get("gold", 0)) < price
+	home.gold_gate(yes, price)
+	var no := DeepUi.quiet_button(row, "cross_out", "Not yet", func() -> void: home.ask_socket(""), false, 11 if phone else 15)
+	no.name = "SocketNo"
+	no.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	DeepUi.voice(no, "ui_back")
+	if phone:
+		for key in [yes, no]:
+			(key as Control).custom_minimum_size.y = DeepUi.pt(DeepUi.FINGER_LEAST)
+	return row
+
 static func _tiers(parent: Node, stone: Dictionary, room: float) -> void:
 	## The stone's tiers as rows (`.qfd-tier`): the tier's name and how many dice it counts on the
 	## left, its words on the right ("A pair:" bold). The board's sizes, stepped down until every
@@ -903,7 +932,9 @@ static func birth_row(home: Control, holder: Control, key: String, read: String,
 			"owned":
 				if joined:
 					said.append("Owned")
-					DeepUi.label(standing, "Hold to wear" if phone else "Owned · hold to wear", small, DeepUi.SLATE_HI if is_read else DeepUi.MUTED).add_theme_font_override("font", DeepUi.bold_font())
+					## The mouse's words at a desk, a finger's on the phone (December 5, 2026): "hold"
+					## alone read as a finger's word on the desk.
+					DeepUi.label(standing, "Hold to wear" if phone else "Click and hold to wear", small, DeepUi.SLATE_HI if is_read else DeepUi.MUTED).add_theme_font_override("font", DeepUi.bold_font())
 				else:
 					DeepUi.label(standing, "Their first", small, DeepUi.SLATE_HI if is_read else DeepUi.DIM).add_theme_font_override("font", DeepUi.bold_font())
 		for node in standing.get_children():
@@ -930,7 +961,7 @@ static func birth_row(home: Control, holder: Control, key: String, read: String,
 		## right-click; a finger reads it on the page with a tap.
 		var wearable: bool = joined and state == "owned"
 		if wearable:
-			said.append("Hold to wear it")
+			said.append("Hold to wear it" if phone else "Click and hold to wear it")
 			var worn_key: String = stone_key
 			HoldPress.wire(b, func() -> void:
 				if is_instance_valid(home):
@@ -1020,7 +1051,12 @@ static func _loadout(home: Control, character_key: String) -> void:
 	said.alignment = BoxContainer.ALIGNMENT_CENTER
 	said.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var price: int = DeepEconomy.socket_price(home.profile, character_key)
+	## A locked socket's price pressed once: its question stands here, in place of the count.
+	var asking: bool = str(home._socket_sure) == character_key and price >= 0
+	if asking:
+		socket_ask(home, said, character_key)
 	var count_row := DeepUi.hbox(said, 10)
+	count_row.visible = not asking
 	count_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var count := DeepUi.label(count_row, "%d of %d set" % [filled, rail_cap], 24, DeepUi.GO_HI if filled >= rail_cap else DeepUi.PAPER)
 	count.name = "SetCount"
@@ -1030,7 +1066,9 @@ static func _loadout(home: Control, character_key: String) -> void:
 	going.mouse_filter = Control.MOUSE_FILTER_PASS
 	going.tooltip_text = "Changing a delver's sockets makes them the one going down."
 	var luck: Dictionary = DescendPage.luck_said(filled)
-	if not luck.is_empty():
+	if asking:
+		pass
+	elif not luck.is_empty():
 		var light := DeepUi.stat(said, "gem", "%s · %s" % [str(luck.word), str(luck.get("why_long", luck.why))], DeepUi.GO_HI if DeepDescent.loadout_luck(filled) > 0.0 else DeepUi.DANGER, 14, str(luck.tip))
 		light.name = "LuckWhy"
 		Tips.hold(light, Callable())
@@ -1125,6 +1163,10 @@ static func _socket_card(home: Control, parent: Node, index: int, socket_color: 
 			buy.name = "BuySocket"
 			buy.custom_minimum_size = Vector2(0, DeepUi.pt(DeepUi.FINGER_LEAST) if phone else 34.0)
 			buy.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+			if str(home._socket_sure) == character_key:
+				## Asked: the price stands lit while the question waits beside the sockets.
+				for look in ["font_color", "font_hover_color", "font_focus_color"]:
+					buy.add_theme_color_override(look, DeepUi.GOLD_HI)
 			buy.disabled = int(home.profile.get("gold", 0)) < price
 			home.gold_gate(buy, price)
 			buy.tooltip_text = ("Open this socket for good: it is filled from the vault before every run, in every mine." if not buy.disabled
@@ -1133,6 +1175,14 @@ static func _socket_card(home: Control, parent: Node, index: int, socket_color: 
 			Tips.hold(buy, Callable())
 		else:
 			DeepUi.name_label(box, "open %d first" % (DeepProfile.open_sockets(home.profile, character_key) + 1), 11 if phone else 13, DeepUi.DIM, inner)
+		## A stone dropped on a locked socket is refused out loud, as one of the wrong color is
+		## (December 5, 2026): it was let fall with nothing said.
+		## Not one of the drop targets a drag lights (`home.wire`): it takes nothing, it only says so.
+		var stone_dragged := func(incoming: Variant) -> bool: return incoming is Dictionary and str(incoming.get("kind", "")) == "loadout_stone"
+		card.set_drag_forwarding(Callable(), func(_at: Vector2, incoming: Variant) -> bool: return stone_dragged.call(incoming),
+			func(_at: Vector2, incoming: Variant) -> void:
+				if stone_dragged.call(incoming):
+					home.refuse_at(card, "that socket is locked: open it with gold to set a stone in it"))
 		return card
 	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	card.focus_mode = Control.FOCUS_ALL
@@ -1613,3 +1663,16 @@ static func fill_empty(home: Control, character_key: String) -> void:
 		DeepAudio.play("dice_lock", {"volume": 0.8})
 		home._bench_socket = -1
 		home.profile_changed.emit()
+		return
+	## Nothing set: said, in the wrong-color drop's voice, where the press used to do nothing
+	## (December 5, 2026).
+	var shows: Array = []
+	var empty: int = 0
+	for index in range(sockets.size()):
+		if DeepProfile.fillable_socket(home.profile, character_key, index) and home.rail_skill(record, index).is_empty():
+			empty += 1
+			var named: String = DeepContent.socket_name(str(sockets[index])).to_lower()
+			if not shows.has(named):
+				shows.append(named)
+	if empty > 0:
+		home.refuse_at(home.find_child("FillEmpty", true, false) as Control, "no stone left in the vault fits an empty socket: %s %s" % ["it shows" if empty == 1 else "they show", ", ".join(shows)])

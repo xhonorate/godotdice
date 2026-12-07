@@ -656,10 +656,16 @@ func _stage_input(event: InputEvent) -> void:
 			finish()
 		get_viewport().set_input_as_handled()
 
-func _process(delta: float) -> void:
-	## Space held down strikes on its own, a blow every third of a second.
-	if _pressing and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+func _notification(what: int) -> void:
+	## A release the game never saw (the window left mid-press) does not keep it striking.
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		_pressing = false
+
+func _process(delta: float) -> void:
+	## Space held down strikes on its own, a blow every third of a second. A held press ends with
+	## its release, seen in `_input` and `_stage_input`: asking the Input singleton whether the
+	## button is still down missed a press pushed straight into the viewport (the playtest
+	## driver's finger), so a hold struck once (December 5, 2026).
 	if _phase == "ready" and (Input.is_key_pressed(KEY_SPACE) or _pressing):
 		_held += delta
 		if _held > 0.33:
@@ -673,6 +679,8 @@ func _input(event: InputEvent) -> void:
 	## the end takes the gentlest way out. Nothing reaches the screen underneath.
 	if not is_instance_valid(_root) or is_queued_for_deletion() or _closing:
 		return
+	if (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed) or (event is InputEventScreenTouch and not event.pressed):
+		_pressing = false
 	if event is InputEventKey and event.pressed and not event.echo:
 		if not _done:
 			if event.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]:

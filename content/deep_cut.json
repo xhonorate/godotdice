@@ -107,6 +107,7 @@
         "warden_damage": 0.93,
         "carat": { "soft": 5, "cap": 7 },
         "luck": -1,
+        "hazard_carats": 1,
         "first_conquest_gold": 150,
         "geode_gold": 150
       },
@@ -118,8 +119,9 @@
         "warden_damage": 0.45,
         "boss_hp": 0.45,
         "boss_damage": 0.8,
-        "carat": { "soft": 7, "cap": 11 },
-        "luck": 1,
+        "carat": { "soft": 6, "cap": 10 },
+        "luck": 0,
+        "hazard_carats": 5,
         "first_conquest_gold": 400,
         "geode_gold": 250
       },
@@ -131,8 +133,9 @@
         "warden_damage": 0.45,
         "boss_hp": 0.5,
         "boss_damage": 0.75,
-        "carat": { "soft": 10, "cap": 15 },
-        "luck": 3,
+        "carat": { "soft": 8, "cap": 12 },
+        "luck": 1,
+        "hazard_carats": 8,
         "first_conquest_gold": 900,
         "geode_gold": 350
       },
@@ -142,8 +145,11 @@
         "warden_damage": 0.35,
         "boss_hp": 0.15,
         "boss_damage": 0.55,
-        "carat": { "soft": 13, "cap": 17 },
-        "luck": 5
+        "carat": { "soft": 10, "cap": 14 },
+        "luck": 1,
+        "hazard_carats": 8,
+        "carat_per_warden": 1,
+        "luck_per_warden": 1
       }
     ],
     "fight_kinds": 2,
@@ -161,7 +167,7 @@
     "altar_nudge_pct": 17,
     "altar_carat_nudge": 1,
     "hazard_max": 20,
-    "hazard_luck": 0.25,
+    "hazard_luck": 0.4,
     "hazard_carats": 7,
     "hazard_pressure_pct": 3.25,
     "hazard_daily_gold": 0.05,
@@ -2143,7 +2149,7 @@
       "color": "VIOLET",
       "rarity": "COMMON",
       "tags": ["high", "control"],
-      "text": "Apply a random debuff: Clouded, Bound, Dread, Marked or Stun.",
+      "text": "Apply a random debuff: Clouded, Bound, Dread, Marked, or Stun.",
       "trigger": {
         "kind": "at_least",
         "ladder": [10, 9, 8, 7, 6]
@@ -2842,7 +2848,7 @@
         }
       ],
       "flawless": {
-        "text": "With twice the price in hand, pay double and deals double damage.",
+        "text": "With twice the price in hand, it pays double and deals double damage.",
         "when": {
           "op": "ge",
           "args": [
@@ -3323,7 +3329,7 @@
         }
       ],
       "flawless": {
-        "text": "Neighbours already at Flawless gains 1 Carat instead.",
+        "text": "Adjacent gems already at Flawless gain 1 Carat instead.",
         "quiet": true,
         "modify": [
           {
@@ -3408,7 +3414,7 @@
         }
       ],
       "flawless": {
-        "text": "Neighbour already at Perfect gains 1 Carat instead.",
+        "text": "Adjacent gems already at Perfect gain 1 Carat instead.",
         "quiet": true,
         "modify": [
           {
@@ -3657,6 +3663,229 @@
             "target": "self",
             "amount": 1,
             "scale": "none"
+          }
+        ]
+      }
+    },
+    "BRAMBLE": {
+      "name": "Bramble",
+      "color": "BLUE",
+      "rarity": "UNCOMMON",
+      "tags": ["two_pair", "guard", "poison"],
+      "text": "Gain Block equal to both pair values. Until your next turn, every enemy that hits you gains 2 Poison per hit.",
+      "trigger": {
+        "kind": "two_pair",
+        "ladder": [5, 4, 3, 2, 1]
+      },
+      "effects": [
+        {
+          "kind": "block",
+          "amount": {
+            "op": "+",
+            "args": [
+              {
+                "term": "value"
+              },
+              {
+                "term": "second"
+              }
+            ]
+          }
+        },
+        {
+          "kind": "thorns",
+          "target": "self",
+          "amount": 2,
+          "scale": "carat",
+          "until": "next_turn"
+        }
+      ],
+      "flawless": {
+        "text": "The thorns last the whole fight.",
+        "quiet": true,
+        "modify": [
+          {
+            "effect": 1,
+            "until": ""
+          }
+        ]
+      }
+    },
+    "ROOTSTOCK": {
+      "name": "Rootstock",
+      "color": "GOLD",
+      "rarity": "UNCOMMON",
+      "tags": ["distinct", "pyrite", "growth"],
+      "text": "Gain {pay} Pyrite, plus {pay} for every time it has fired this run.",
+      "numbers": {
+        "pay": {
+          "const": 1,
+          "scale": "steps"
+        }
+      },
+      "trigger": {
+        "kind": "distinct",
+        "ladder": [5, 4, 3, 2, 1]
+      },
+      "effects": [
+        {
+          "kind": "gold",
+          "target": "self",
+          "amount": {
+            "op": "+",
+            "args": [
+              1,
+              {
+                "term": "run_fires"
+              }
+            ]
+          },
+          "scale": "steps"
+        }
+      ],
+      "flawless": {
+        "text": "Every tenth firing pays ten times as much.",
+        "when": {
+          "op": "eq",
+          "args": [
+            {
+              "op": "-",
+              "args": [
+                {
+                  "op": "+",
+                  "args": [
+                    {
+                      "term": "run_fires"
+                    },
+                    1
+                  ]
+                },
+                {
+                  "op": "*",
+                  "args": [
+                    10,
+                    {
+                      "op": "floor_div",
+                      "args": [
+                        {
+                          "op": "+",
+                          "args": [
+                            {
+                              "term": "run_fires"
+                            },
+                            1
+                          ]
+                        },
+                        10
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            0
+          ]
+        },
+        "x": 10
+      }
+    },
+    "AFTERGLOW": {
+      "name": "Afterglow",
+      "color": "GREEN",
+      "rarity": "RARE",
+      "tags": ["straight", "sustain", "party", "resonance"],
+      "text": "Heal every ally {share}% of the Resonance so far.",
+      "numbers": {
+        "share": {
+          "ladder": [100, 125, 150, 175, 200],
+          "scale": "steps"
+        }
+      },
+      "trigger": {
+        "kind": "straight",
+        "ladder": [5, 4, 4, 3, 3]
+      },
+      "effects": [
+        {
+          "kind": "heal",
+          "target": "allies",
+          "amount": {
+            "op": "pct",
+            "args": [
+              {
+                "term": "resonance"
+              },
+              {
+                "ladder": [100, 125, 150, 175, 200]
+              }
+            ]
+          },
+          "scale": "steps"
+        }
+      ],
+      "flawless": {
+        "text": "Healing past full is kept as Charged, up to the Resonance it read.",
+        "quiet": true,
+        "modify": [
+          {
+            "effect": 0,
+            "overflow": "charged",
+            "flawless_overflow": true
+          }
+        ]
+      }
+    },
+    "GOLD_LEAF": {
+      "name": "Gold Leaf",
+      "color": "GREEN",
+      "rarity": "UNCOMMON",
+      "tags": ["triple", "sustain", "pyrite"],
+      "text": "Heal 1 for every 10 Pyrite you carry, up to 10.",
+      "trigger": {
+        "kind": "triple",
+        "ladder": [5, 4, 3, 2, 1]
+      },
+      "effects": [
+        {
+          "kind": "heal",
+          "target": "self",
+          "amount": {
+            "op": "min",
+            "args": [
+              {
+                "op": "floor_div",
+                "args": [
+                  {
+                    "term": "pyrite"
+                  },
+                  10
+                ]
+              },
+              10
+            ]
+          }
+        }
+      ],
+      "flawless": {
+        "text": "Count 1 for every 5 Pyrite, up to 20.",
+        "modify": [
+          {
+            "effect": 0,
+            "amount": {
+              "op": "min",
+              "args": [
+                {
+                  "op": "floor_div",
+                  "args": [
+                    {
+                      "term": "pyrite"
+                    },
+                    5
+                  ]
+                },
+                20
+              ]
+            }
           }
         ]
       }
@@ -4197,7 +4426,7 @@
       "cut": "kite",
       "rarity": "TRANSCENDENT",
       "tags": ["straight", "transcendent"],
-      "text": "By the top of the straight: deal {dmg}% as damage, gain {blk}% as Block, heal {mend}%, apply {psn}% as Poison and gain {pay}% as Pyrite.",
+      "text": "By the top of the straight: deal {dmg}% as damage, gain {blk}% as Block, heal {mend}%, apply {psn}% as Poison, and gain {pay}% as Pyrite.",
       "numbers": {
         "dmg": {
           "ladder": [100, 200, 300, 400, 500]
@@ -4344,7 +4573,7 @@
       "cut": "pentagon",
       "rarity": "TRANSCENDENT",
       "tags": ["quint", "transcendent"],
-      "text": "Deal 5 damage, gain 5 Block, heal 5 and gain 5 Pyrite. Then this gem gains 5 carats for the rest of the fight.",
+      "text": "Deal 5 damage, gain 5 Block, heal 5, and gain 5 Pyrite. Then this gem gains 5 carats for the rest of the fight.",
       "trigger": {
         "kind": "quint",
         "ladder": [5, 4, 3, 2, 1]
@@ -4417,7 +4646,7 @@
         }
       ],
       "flawless": {
-        "text": "If its two neighbours share a color, they fire one more time.",
+        "text": "If its two neighbors share a color, they fire one more time.",
         "modify": [
           {
             "effect": 0,
@@ -4985,7 +5214,7 @@
       "name": "Halo",
       "class": "FEATHER",
       "rarity": "UNCOMMON",
-      "text": "Neighbouring gems of this color gain a carat.",
+      "text": "Neighboring gems of this color gain a carat.",
       "modifiers": [
         {
           "kind": "adjacent_carat",
@@ -5058,7 +5287,7 @@
       "class": "FRACTURE",
       "rarity": "RARE",
       "weight": 1.0,
-      "text": "Can be equipped without taking up a socket. Fragile: cannot be sold or kept in the vault; shatters when the run ends. It only forms down the mine: a stone read at home grows another inclusion in its place.",
+      "text": "Can be equipped without taking up a socket. Fragile: cannot be sold or kept in the vault; shatters when the run ends. It only forms down the mine: a stone appraised at home grows another inclusion in its place.",
       "modifiers": [
         {
           "kind": "slotless"
@@ -5499,7 +5728,7 @@
       "rarity": "COMMON",
       "hue": "6b665f",
       "edge": "302c29",
-      "text": "Creatures can't break, blank or shrink it."
+      "text": "Creatures can't break, blank, or shrink it."
     },
     "BLOOD": {
       "name": "Blood",
@@ -5517,7 +5746,7 @@
       "starter": true,
       "unlock_order": 0,
       "hp": 80,
-      "text": "The tank. Locks in early, heals for unused rerolls, and hits hard with three of a kind.",
+      "text": "The tank. Heals for every reroll left unused, and hits hard with three of a kind.",
       "wants": ["pair", "triple", "quad", "quint"],
       "sockets": ["RED", "BLUE", "GREEN", "RAINBOW", "RAINBOW", "RAINBOW"],
       "dice": ["D6", "D6", "D6", "D8", "D8"],
@@ -6558,7 +6787,7 @@
           "style": "drop",
           "hue": "2f4f3d",
           "hue2": "b3261e",
-          "text": "Every 1 is the price and the growth. Sets spend what the 1s bought.",
+          "text": "Every 1 costs health and grows your max health. Sets turn that health into damage.",
           "head_start": {
             "max_hp": 175
           },
@@ -7351,7 +7580,7 @@
   },
   "boons": {
     "RAW_STONE": {
-      "name": "A Read Stone",
+      "name": "An Appraised Stone",
       "group": "stone",
       "text": "An appraised stone from deep in the mine.",
       "deep_text": "An appraised stone from deep in the mine.",
@@ -7576,8 +7805,8 @@
       "name": "The Whole Rail",
       "group": "reward",
       "weight": 2,
-      "text": "Every stone set on your rail gains a carat, a Cut step and a Clarity step for this run.",
-      "deep_text": "Every stone set on your rail gains {carats#carat}, a Cut step and a Clarity step for this run.",
+      "text": "Every stone set on your rail gains a carat, a Cut step, and a Clarity step for this run.",
+      "deep_text": "Every stone set on your rail gains {carats#carat}, a Cut step, and a Clarity step for this run.",
       "effects": [
         {
           "kind": "rail_all",
@@ -7591,12 +7820,13 @@
       "name": "Bag of Gems",
       "group": "deep",
       "needs": "picks",
-      "text": "Take {take} of {offered} read stones from the mines above.",
+      "text": "Take {take} of {offered} appraised stones from the mines above.",
       "effects": [{ "kind": "gem_pouch", "offered": 4, "take": 1 }]
     },
     "BAG_OF_DICE": {
       "name": "Bag of Dice",
       "group": "deep",
+      "quarry": "kit",
       "needs": "swaps",
       "text": "Swap any of your dice around with {count} random ones drawn from the bag.",
       "effects": [{ "kind": "dice_bag", "count": 2 }]
@@ -7604,6 +7834,7 @@
     "ONE_MATERIAL": {
       "name": "One Material",
       "group": "deep",
+      "quarry": "reward",
       "needs": "pick",
       "text": "Every die you carry takes one material: pick of {count}.",
       "effects": [{ "kind": "one_material", "count": 3 }]
@@ -7623,6 +7854,7 @@
     "SMITHS_VOUCHER": {
       "name": "Smith's Voucher",
       "group": "deep",
+      "quarry": "kit",
       "text": "{rooms#voucher} for better upgrades at the smithy or carver.",
       "effects": [{ "kind": "vouchers", "per_mine": 1 }]
     }
@@ -8400,7 +8632,7 @@
       "block": 15,
       "threat": 40,
       "warden": true,
-      "text": "The Quarry's final boss: a drilling machine of iron drums. Its treads roll your dice for you, jam your smallest dice, grind your gems dull, rev an Overdrive onto its drill and call rail rats; its drill bores.",
+      "text": "The Quarry's final boss: a drilling machine of iron drums. Its treads roll your dice for you, jam your smallest dice, grind your gems dull, rev an Overdrive onto its drill, and call rail rats; its drill bores.",
       "tip": "Each Rev puts another Overdrive on its drill.",
       "rising": {
         "health_pct": 60,
@@ -8767,7 +8999,7 @@
       "block": 8,
       "threat": 22,
       "warden": true,
-      "text": "Warden of the Seeps: a sluice-snail with a valve wheel. Its wheel die locks your best die in the gate, raises the water over your low dice and turns the wheel, which etches another Sluice onto its gate die; Flood is its worst.",
+      "text": "Warden of the Seeps: a sluice-snail with a valve wheel. Its wheel die locks your best die in the gate, raises the water over your low dice, and turns the wheel, which etches another Sluice onto its gate die; Flood is its worst.",
       "tip": "Every Turn of the Wheel puts another Sluice on its gate.",
       "dice": [
         {
@@ -9029,7 +9261,7 @@
       "block": 13,
       "threat": 45,
       "warden": true,
-      "text": "The Seeps' final boss: a serpent of cut boulders. Its jaws bite and drag the whole party under; its tail thrashes, dives and surfaces hard, calls seep eels and raises the water over your low dice.",
+      "text": "The Seeps' final boss: a serpent of cut boulders. Its jaws bite and drag the whole party under; its tail thrashes, dives and surfaces hard, calls seep eels, and raises the water over your low dice.",
       "tip": "Drag Under stuns the whole party at once.",
       "rising": {
         "health_pct": 60,
@@ -9662,8 +9894,8 @@
       "block": 10,
       "threat": 34,
       "warden": true,
-      "text": "Warden of the Glass Veins: a great eye of coloured glass, two dice. Drink drinks a colour for a turn and steals what those gems do; both dice on Drink and it drinks the party's favourite too. In its Hall of Mirrors every die that matches another costs you health.",
-      "tip": "The colour it drinks does it no harm, and feeds it.",
+      "text": "Warden of the Glass Veins: a great eye of colored glass, two dice. Drink drinks a color for a turn and steals what those gems do; both dice on Drink and it drinks the party's favorite too. In its Hall of Mirrors every die that matches another costs you health.",
+      "tip": "The color it drinks does it no harm, and feeds it.",
       "dice": [
         {
           "shape": "D8",
@@ -9707,7 +9939,7 @@
           "kind": "guard",
           "mark": "prism",
           "anim": "drink",
-          "text": "Drinks a colour for one turn",
+          "text": "Drinks a color for one turn",
           "trigger": { "kind": "face" },
           "effects": [
             {
@@ -9740,7 +9972,7 @@
           "kind": "guard",
           "mark": "prism",
           "anim": "drink",
-          "text": "Both dice on Drink: it drinks the colour the party fires most, too",
+          "text": "Both dice on Drink: it drinks the color the party fires most, too",
           "effects": [
             {
               "kind": "absorb_color",
@@ -9761,7 +9993,7 @@
       "block": 15,
       "threat": 50,
       "warden": true,
-      "text": "The Glass Veins' final boss: a crowned colossus of crystal with prisms floating round it. While a prism floats it takes half damage. Its crown raises prisms, gathers light and grows brighter; its shards crush and lance.",
+      "text": "The Glass Veins' final boss: a crowned colossus of crystal with prisms floating round it. While a prism floats it takes half damage. Its crown raises prisms, gathers light, and grows brighter; its shards crush and lance.",
       "tip": "Shatter the prisms first. Hold back while it gathers light.",
       "rising": {
         "health_pct": 60,
@@ -10263,7 +10495,7 @@
       "block": 8,
       "threat": 28,
       "warden": true,
-      "text": "Warden of the Warrens: a crab tilling a garden on its back. Its trowel tends and strengthens every creature, plants puffballs and prunes your dice; its shell rams, sows root horrors and grows thorns. Its blows lay Poison as well.",
+      "text": "Warden of the Warrens: a crab tilling a garden on its back. Its trowel tends and strengthens every creature, plants puffballs, and prunes your dice; its shell rams, sows root horrors, and grows thorns. Its blows lay Poison as well.",
       "tip": "Kill what it plants, or the garden fights for it.",
       "traits": { "venomous": 25 },
       "dice": [
@@ -10925,7 +11157,7 @@
       "block": 10,
       "threat": 32,
       "warden": true,
-      "text": "Warden of the Furnace: a tortoise whose shell is a volcano. Its crucible pours, scalds and melts a face of your dice blank; its hide armours, tramples and stokes. Its blows lay Burn as well.",
+      "text": "Warden of the Furnace: a tortoise whose shell is a volcano. Its crucible pours, scalds, and melts a face of your dice blank; its hide armors, tramples, and stokes. Its blows lay Burn as well.",
       "tip": "Melt blanks a face of your dice for the fight.",
       "traits": { "molten": 25 },
       "dice": [
@@ -10946,13 +11178,13 @@
         {
           "shape": "D8",
           "faces": [
-            "Slag Armour",
+            "Slag Armor",
             "Trample",
             "Stoke",
-            "Slag Armour",
+            "Slag Armor",
             "Trample",
             "Stoke",
-            "Slag Armour",
+            "Slag Armor",
             "Trample"
           ],
           "label": "hide"
@@ -10987,7 +11219,7 @@
           "effects": [{ "kind": "blank_face", "target": "heroes", "amount": 1 }]
         },
         {
-          "name": "Slag Armour",
+          "name": "Slag Armor",
           "kind": "guard",
           "mark": "thorns_c",
           "anim": "guard",
@@ -11029,7 +11261,7 @@
       "block": 18,
       "threat": 38,
       "warden": true,
-      "text": "Warden of the Furnace: an empty suit of armour with fire for a head. Its anvil builds (thorny block it keeps, Strength, tempering Hammers into Smites); its hammer spends it, and flattens your high dice.",
+      "text": "Warden of the Furnace: an empty suit of armor with fire for a head. Its anvil builds (thorny block it keeps, Strength, tempering Hammers into Smites); its hammer spends it, and flattens your high dice.",
       "tip": "Every Temper turns a Hammer into a Smite. End it quickly.",
       "dice": [
         {
@@ -11177,7 +11409,7 @@
       "block": 15,
       "threat": 60,
       "warden": true,
-      "text": "The Furnace's final boss: a red dragon. Its claws rend and pin your dice; its breath burns, dulls, melts a gem and brings down lavafalls; its tail sweeps, quakes your block away and stirs more lava onto its breath.",
+      "text": "The Furnace's final boss: a red dragon. Its claws rend and pin your dice; its breath burns, dulls, melts a gem, and brings down lavafalls; its tail sweeps, quakes your block away, and stirs more lava onto its breath.",
       "tip": "Each Stir puts more lava on its breath.",
       "rising": {
         "health_pct": 60,
@@ -11504,7 +11736,7 @@
       "hp": 46,
       "block": 8,
       "threat": 4,
-      "text": "A grey golem split open on amethyst. No single hit takes more than a quarter of its health.",
+      "text": "A gray golem split open on amethyst. No single hit takes more than a quarter of its health.",
       "tip": "No hit takes more than a quarter of its health: use many.",
       "dice": [
         {
@@ -11776,7 +12008,7 @@
       "block": 10,
       "threat": 36,
       "warden": true,
-      "text": "Warden of the Hollow: a floating obsidian brilliant with a gold eye and a balance. No gem counts for more than 5 carats while it stands. Its scale weighs and balances; its ledger taxes, audits, seizes a die and raises the rate.",
+      "text": "Warden of the Hollow: a floating obsidian brilliant with a gold eye and a balance. No gem counts for more than 5 carats while it stands. Its scale weighs and balances; its ledger taxes, audits, seizes a die, and raises the rate.",
       "tip": "Spend your pyrite before it taxes it.",
       "dice": [
         {
@@ -12297,7 +12529,7 @@
       "block": 0,
       "threat": 3,
       "text": "A ghostly copy of a creature from the first four mines. One face of its first die is Echo Anew, which turns it into another creature at full health.",
-      "tip": "It is something you have met before, until it becomes something else.",
+      "tip": "It copies a creature you have met. Echo Anew turns it into another one at full health.",
       "dice": [
         {
           "shape": "D6",
@@ -12468,7 +12700,7 @@
       "hp": 30,
       "block": 0,
       "threat": 4,
-      "text": "A ribbon of folded stone. It shifts neighbouring gems on your rail for the fight, and folds out of reach.",
+      "text": "A ribbon of folded stone. It shifts neighboring gems on your rail for the fight, and folds out of reach.",
       "tip": "Check your rail after a Shift: your gems have moved.",
       "dice": [
         {
@@ -12500,7 +12732,7 @@
           "kind": "meddle",
           "mark": "gem_d",
           "anim": "cast",
-          "text": "Two neighbouring gems on each of your rails change places for the fight",
+          "text": "Two neighboring gems on each of your rails change places for the fight",
           "trigger": { "kind": "face" },
           "effects": [{ "kind": "swap_gems", "target": "heroes", "amount": 1 }]
         },
@@ -12978,6 +13210,10 @@
       "hp_mult": 1.05,
       "damage_mult": 1.08,
       "start_pyrite": 0,
+      "start_dice_offer": {
+        "steps": [30, 1, 0],
+        "variation": 15
+      },
       "fare_gold": 0,
       "insurance_gold": 15,
       "first_conquest_gold": 150,
@@ -12997,35 +13233,37 @@
         "CLEAVE",
         "CRUSH",
         "SPALL",
-        "EMBER",
         "CROSSCUT",
+        "EMBER",
+        "BARRAGE",
         "GUARD",
-        "SHELTER",
-        "ANCHOR",
         "TEMPO",
+        "ANCHOR",
+        "CALTROP",
         "BULWARK",
+        "BASH",
+        "HARDENING",
         "MEND",
         "GRAFT",
         "BLOOM",
-        "VENOM",
+        "LICHEN",
         "HEX",
+        "VENOM",
         "MIST",
+        "MIASMA",
         "TITHE",
-        "PROSPECT",
-        "GLIMMER",
-        "MIRROR",
-        "REFRACT",
-        "CASCADE",
         "LUCKY_SEVEN",
+        "PROSPECT",
         "TAILINGS",
-        "BASH",
-        "HARDENING",
-        "TUMBLE",
-        "SEDIMENT",
         "PLACER",
-        "GILDING",
-        "CALTROP",
-        "TERRACE"
+        "JACKPOT",
+        "GLIMMER",
+        "CASCADE",
+        "MIRROR",
+        "TUMBLE",
+        "TERRACE",
+        "OVERTURN",
+        "REFRACT"
       ],
       "inclusions": [],
       "dice": ["D4", "D6", "D8", "D10", "D12", "D20"],
@@ -13127,18 +13365,18 @@
       },
       "skills": [],
       "batch": [
-        "APEX",
-        "ETCH",
-        "SHATTER",
-        "FACET",
-        "LICHEN",
-        "DIVIDEND",
-        "FLURRY",
-        "TEMPER",
-        "ARSENIC",
-        "INVERT",
+        "GRUDGE",
+        "SHELTER",
+        "REBOUND",
+        "MORTAR",
         "THIRST",
-        "LIFELINE"
+        "LIFELINE",
+        "CONTAGION",
+        "CONFLUENCE",
+        "CURSE",
+        "DIVIDEND",
+        "SEDIMENT",
+        "POLISH"
       ],
       "inclusions": [],
       "dice": ["D4", "D6", "D8", "D10", "D12", "D20"],
@@ -13188,7 +13426,7 @@
       "tier": 3,
       "key": "GLASS_VEINS",
       "palette": "9b8cff",
-      "text": "The walls are crystal and they cut. Lean on straights, rerolls or a one-color rail and the creatures make you pay.",
+      "text": "The walls are crystal and they cut. Lean on straights, rerolls, or a one-color rail and the creatures make you pay.",
       "depth": 22,
       "warden_depths": [8, 16],
       "wardens": ["THE_GLAZIER", "THE_KALEIDOSCOPE"],
@@ -13222,17 +13460,17 @@
       },
       "skills": [],
       "batch": [
-        "BARRAGE",
         "FURY",
+        "CRESCENDO",
         "AEGIS",
+        "BEZEL",
         "RENEWAL",
+        "AFTERGLOW",
+        "SHATTER",
         "DREAD",
         "GILDED_ARMOR",
-        "PRISM",
         "LODESTONE",
-        "CRESCENDO",
-        "SPECTRUM",
-        "BLOODLETTING",
+        "PRISM",
         "BIRTHRIGHT"
       ],
       "inclusions": [],
@@ -13318,17 +13556,17 @@
       "skills": [],
       "batch": [
         "DETONATE",
+        "FLURRY",
+        "BRAMBLE",
         "SIPHON",
-        "SAP",
-        "MIASMA",
-        "CURSE",
-        "POLISH",
-        "CONFLUENCE",
-        "FERMENT",
-        "CONTAGION",
-        "RATTLE",
         "HEARTWOOD",
-        "PETRIFY"
+        "SAP",
+        "HEMLOCK",
+        "ARSENIC",
+        "FERMENT",
+        "RATTLE",
+        "ROOTSTOCK",
+        "ENRICH"
       ],
       "inclusions": [],
       "dice": ["D4", "D6", "D8", "D10", "D12", "D20"],
@@ -13415,17 +13653,18 @@
       },
       "skills": [],
       "batch": [
-        "BIND",
-        "MORTAR",
-        "THRIVE",
-        "BASTION",
-        "ENRICH",
-        "RIPOSTE",
-        "BEZEL",
-        "CHAINMAIL",
-        "REBOUND",
         "HONE",
-        "FORTIFY"
+        "TEMPER",
+        "APEX",
+        "FORTIFY",
+        "CHAINMAIL",
+        "RIPOSTE",
+        "THRIVE",
+        "BIND",
+        "GILDING",
+        "APPRAISE",
+        "SPECTRUM",
+        "INVERT"
       ],
       "inclusions": [],
       "dice": ["D4", "D6", "D8", "D10", "D12", "D20"],
@@ -13512,17 +13751,18 @@
       },
       "skills": [],
       "batch": [
-        "JACKPOT",
-        "DOUBLE_DOWN",
-        "STAKE",
-        "APPRAISE",
-        "OVERKILL",
-        "WAGER",
         "CREST",
-        "OVERTURN",
+        "BLOODLETTING",
+        "OVERKILL",
+        "BASTION",
         "WELLSPRING",
-        "HEMLOCK",
-        "GRUDGE"
+        "GOLD_LEAF",
+        "ETCH",
+        "PETRIFY",
+        "WAGER",
+        "STAKE",
+        "DOUBLE_DOWN",
+        "FACET"
       ],
       "inclusions": [],
       "dice": ["D4", "D6", "D8", "D10", "D12", "D20"],
@@ -13573,7 +13813,7 @@
       "tier": 7,
       "key": "RIFT",
       "palette": "8b7dff",
-      "text": "Under the last mine of a run the tunnels stop making sense, and nobody has reached the bottom. Its creatures slow Resonance, cap big hits, punish long chains and unmake dice.",
+      "text": "Under the last mine of a run the tunnels stop making sense, and nobody has reached the bottom. Its creatures slow Resonance, cap big hits, punish long chains, and unmake dice.",
       "depth": 0,
       "warden_depths": [],
       "wardens": [
@@ -13948,7 +14188,7 @@
     "FIELD_MEDIC": {
       "name": "Rest Stop",
       "room": "rest_stop",
-      "text": "A nook in the wall with a bench, a stove and a polishing cloth someone left behind.",
+      "text": "A nook in the wall with a bench, a stove, and a polishing cloth someone left behind.",
       "choices": [
         {
           "id": "heal",
@@ -13978,7 +14218,7 @@
         {
           "id": "tumble",
           "label": "Tumble a stone",
-          "text": "Rerolls its skill among the skills of its color. Carats, Cut, Clarity and inclusions stay the same, Void included: a Void gem still rides a socket.",
+          "text": "Rerolls its skill among the skills of its color. Carats, Cut, Clarity, and inclusions stay the same, Void included: a Void gem still rides a socket.",
           "needs": "stone",
           "action": {
             "kind": "tumble"
@@ -14030,7 +14270,7 @@
     "SMITHY": {
       "name": "The Smithy",
       "room": "smithy",
-      "text": "A forge with warm coals, an anvil and a rack of files. Dice can be reworked here.",
+      "text": "A forge with warm coals, an anvil, and a rack of files. Dice can be reworked here.",
       "choices": [
         {
           "id": "hammer",
@@ -14089,7 +14329,7 @@
     "CARVER": {
       "name": "The Carver's Bench",
       "room": "carver",
-      "text": "Chisels and etching needles laid out under a lamp. Dice faces can be raised, lowered or etched here.",
+      "text": "Chisels and etching needles laid out under a lamp. Dice faces can be raised, lowered, or etched here.",
       "choices": [
         {
           "id": "chisel",
@@ -14329,7 +14569,7 @@
       {
         "key": "POISONER",
         "name": "The Poisoner's Satchel",
-        "text": "Poison laid on, spread, and cashed in.",
+        "text": "Gems that apply, increase, or benefit from poison effects.",
         "skills": [
           "VENOM",
           "MIASMA",
@@ -14343,7 +14583,7 @@
       {
         "key": "PROSPECTOR",
         "name": "The Prospector's Purse",
-        "text": "Pyrite, luck and the gambles that spend them.",
+        "text": "Pyrite, luck, and gambling.",
         "skills": [
           "TITHE",
           "PROSPECT",
@@ -14391,7 +14631,7 @@
       {
         "key": "BINDINGS",
         "name": "The Binder's Case",
-        "text": "Control: bound dice, clouded abilities, marks and dread.",
+        "text": "Control: bound dice, clouded abilities, marks, and dread.",
         "skills": ["HEX", "MIST", "BIND", "DREAD", "ETCH", "CURSE", "SHATTER"]
       }
     ]
@@ -14415,14 +14655,14 @@
       "name": "Sealed Tray",
       "kind": "rail",
       "glyph": "contract",
-      "text": "Your rail starts empty and your bag holds a dozen read stones. Set the ones you want.",
+      "text": "Your rail starts empty and your bag holds a dozen appraised stones. Set the ones you want.",
       "weight": 2
     },
     "BIG_HAUL": {
       "name": "The Big Haul",
       "kind": "rail",
       "glyph": "bag",
-      "text": "Your rail starts empty and your bag is full of raw stones. Read them and set what you find.",
+      "text": "Your rail starts empty and your bag is full of raw stones. Appraise them and set what you find.",
       "weight": 1
     },
     "BARE_HANDS": {
@@ -14649,7 +14889,7 @@
       "name": "Lamplight",
       "kind": "blessing",
       "glyph": "loupe",
-      "text": "Stones come out of the rock already read."
+      "text": "Stones come out of the rock already appraised."
     },
     "TORPOR": {
       "name": "Torpor",
@@ -14773,7 +15013,7 @@
       "name": "Big Game",
       "kind": "twist",
       "glyph": "flag",
-      "text": "Elites are twice as common, and the stones they drop come out read."
+      "text": "Elites are twice as common, and the stones they drop come out appraised."
     },
     "SWARMS": {
       "name": "Swarms",
@@ -14830,7 +15070,7 @@
       "name": "Midas",
       "kind": "twist",
       "glyph": "coins",
-      "text": "Fights and veins pay twice the pyrite, but there are no Smithies, Carvers or Vats."
+      "text": "Fights and veins pay twice the pyrite, but there are no Smithies, Carvers, or Vats."
     },
     "GLASS_LUNGS": {
       "name": "Glass Lungs",

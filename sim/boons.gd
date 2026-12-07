@@ -33,6 +33,13 @@ extends RefCounted
 ## itself: the stones in its pouch, the dice in its bag, the materials, how many carats, how
 ## much pyrite, how many vouchers.
 ##
+## Deep starts are gone (December 1, 2026), and three deep cards are dealt at the Quarry
+## instead (December 7, 2026), for a start with more to it: a deep card's content `quarry`
+## names the Quarry slot it joins (`QUARRY_SLOTS`): Bag of Dice and Smith's Voucher with the
+## kit stakes, One Material with the rewards, behind a cost. Only the cards that need no mines
+## above can be (`QUARRY_KINDS`); each holds what it would one mine down, but a Smith's
+## Voucher holds one (`_deep_fill`). They wear no "Deep" mark: there they are the Quarry's own.
+##
 ## Hammered and A Wild Face are charges (November 2026): the player chooses the die each one
 ## lands on, in click order, the same die as often as it will take one (`charges` on the
 ## offer, `can_charge`, `charge_preview`).
@@ -50,6 +57,10 @@ const EFFECT_KINDS: Array = ["cut_step", "carat", "reroll_cut", "reroll_clarity"
 	"gem_pouch", "dice_bag", "one_material", "heirloom", "deep_purse", "vouchers"]
 ## The effects only a deep card carries.
 const DEEP_KINDS: Array = ["gem_pouch", "dice_bag", "one_material", "heirloom", "deep_purse", "vouchers"]
+## The Quarry slots a deep card may join (its content `quarry`), and the deep cards' effects
+## that mean something with no mine above to draw from.
+const QUARRY_SLOTS: Array = ["kit", "reward"]
+const QUARRY_KINDS: Array = ["dice_bag", "one_material", "vouchers"]
 ## How many times a deep card's stone or material is drawn again when it comes out unfit
 ## (fragile, or a material already taken).
 const DEEP_TRIES: int = 8
@@ -72,6 +83,14 @@ static func validate(def: Variant, p: Dictionary) -> Array:
 		errors.append("weight must be positive")
 	if def.has("shallow_only") and not def.shallow_only is bool:
 		errors.append("shallow_only is true or false")
+	if def.has("quarry"):
+		if not str(def.quarry) in QUARRY_SLOTS:
+			errors.append("quarry is one of " + ", ".join(QUARRY_SLOTS))
+		if str(def.get("group", "")) != "deep":
+			errors.append("only a deep card is dealt at the Quarry by its quarry slot")
+		for effect in def.get("effects", []):
+			if effect is Dictionary and not str(effect.get("kind", "")) in QUARRY_KINDS:
+				errors.append(str(effect.get("kind", "")) + " draws on the mines above, so it is never dealt at the Quarry")
 	for other in def.get("not_with", []):
 		if not p.get("boons", {}).has(str(other)):
 			errors.append("not_with names an unknown boon " + str(other))
@@ -189,6 +208,16 @@ static func pool(group: String, tag: String = "") -> Array:
 	keys.sort()
 	return keys
 
+static func quarry_pool(group: String, tag: String = "") -> Array:
+	## What the Quarry's `group` slot ("kit", or "reward" behind a cost) draws from: its own
+	## stakes and the deep cards dealt there (their `quarry`). `tag` as for `pool`: no deep card
+	## is tagged for mercy, so a player shown mercy never draws one.
+	var keys: Array = pool(group, tag)
+	for key in pool("deep", tag):
+		if str(DeepContent.boon(str(key)).get("quarry", "")) == group:
+			keys.append(key)
+	return keys
+
 static func _draw(rng: RandomNumberGenerator, keys: Array) -> String:
 	if keys.is_empty():
 		return ""
@@ -237,18 +266,20 @@ static func _number(offers: Array) -> void:
 
 static func _stakes(state: Dictionary, unit: Dictionary, rng: RandomNumberGenerator, kinds: Array, k: int) -> Array:
 	## The Quarry's stakes of these kinds, in the order stone, kit, terms, each drawn as the
-	## Quarry draws it. `k` above nought makes every one better for each mine skipped.
+	## Quarry draws it. `k` above nought makes every one better for each mine skipped. At the
+	## Quarry (k 0) the kit and the reward draw on the deep cards dealt there too (`quarry_pool`).
 	var offers: Array = []
 	var stand: Dictionary = standing(unit)
 	var usable: Callable = _usable(unit)
+	var slot_pool: Callable = func(group: String, tag: String = "") -> Array: return quarry_pool(group, tag) if k <= 0 else pool(group, tag)
 	if kinds.has("stone"):
 		var stone_key: String = _draw(rng, pool("stone").filter(usable))
 		if not stone_key.is_empty():
 			offers.append(_make_offer(state, unit, "stone", [stone_key], rng, k))
 	if kinds.has("kit"):
-		var kit_pool: Array = pool("kit", "mercy") if bool(stand.mercy) else pool("kit")
+		var kit_pool: Array = slot_pool.call("kit", "mercy") if bool(stand.mercy) else slot_pool.call("kit")
 		if kit_pool.is_empty():
-			kit_pool = pool("kit")
+			kit_pool = slot_pool.call("kit")
 		var kit_key: String = _draw(rng, kit_pool)
 		if not kit_key.is_empty():
 			var kit: Dictionary = _make_offer(state, unit, "kit", [kit_key], rng, k)
@@ -259,7 +290,7 @@ static func _stakes(state: Dictionary, unit: Dictionary, rng: RandomNumberGenera
 	if kinds.has("terms"):
 		var cost: String = _draw(rng, pool("cost").filter(usable))
 		if not cost.is_empty():
-			var rewards: Array = pool("reward").filter(func(key: String) -> bool: return _pairs(cost, key) and usable.call(key))
+			var rewards: Array = slot_pool.call("reward").filter(func(key: String) -> bool: return _pairs(cost, key) and usable.call(key))
 			var reward: String = _draw(rng, rewards)
 			if not reward.is_empty():
 				offers.append(_make_offer(state, unit, "terms", [cost, reward], rng, k))
@@ -309,11 +340,17 @@ static func stronger_pool(unit: Dictionary) -> Array:
 static func _make_offer(state: Dictionary, unit: Dictionary, kind: String, keys: Array, rng: RandomNumberGenerator, k: int = 0) -> Dictionary:
 	var out: Dictionary = {"id": "", "kind": kind, "boons": keys.duplicate(), "needs": [], "picks": [], "pick_kind": ""}
 	var mine: Dictionary = DeepDescent.mine_of(state)
+	var dealt_deep: bool = false
 	for key in keys:
 		var def: Dictionary = DeepContent.boon(str(key))
 		var needs: String = str(def.get("needs", ""))
 		if not needs.is_empty() and not out.needs.has(needs):
 			out.needs.append(needs)
+		## A deep card dealt at the Quarry (its `quarry`): what it holds, rolled now.
+		if str(def.get("group", "")) == "deep":
+			_deep_fill(state, unit, str(key), rng, 0, out)
+			dealt_deep = true
+			continue
 		for effect in effects_of(str(key), k):
 			## Hammered, A Wild Face: so many charges, each on a die the player chooses.
 			if CHARGE_KINDS.has(str(effect.get("kind", ""))):
@@ -324,8 +361,11 @@ static func _make_offer(state: Dictionary, unit: Dictionary, kind: String, keys:
 					## One raw stone of each color drawn, so the three are a choice of color
 					## and size rather than three readings of the same table.
 					var colors: Array = _pick_colors(rng, mine, int(effect.get("count", 3)))
+					## None of the three is a gem the player already carries: read under the
+					## loupe on taking, it would be a twin (DeepDescent.without_carried).
+					var carried: Array = DeepDescent.carried_skills(unit)
 					for color in colors:
-						out.picks.append(_raw_pick(rng, mine, str(color), int(effect.get("depth", 4)), int(effect.get("bonus", 0)), str(effect.get("min_tier", "")), str(state.get("run_id", "")), "%s_%s_%d" % [str(unit.id), str(key), out.picks.size()]))
+						out.picks.append(_raw_pick(rng, mine, str(color), int(effect.get("depth", 4)), int(effect.get("bonus", 0)), str(effect.get("min_tier", "")), str(state.get("run_id", "")), "%s_%s_%d" % [str(unit.id), str(key), out.picks.size()], carried))
 	## A Quarry stake made better for a deep start says so, and how much better, in its own
 	## words with the numbers filled in.
 	if k > 0:
@@ -333,6 +373,11 @@ static func _make_offer(state: Dictionary, unit: Dictionary, kind: String, keys:
 		out.upgraded = true
 		out.names = keys.map(func(key: Variant) -> String: return str(DeepContent.boon(str(key)).get("name", key)))
 		out.texts = keys.map(func(key: Variant) -> String: return stake_text(state, str(key), k))
+	## A deep card's words are filled with what it holds; a cost beside it says what it says.
+	elif dealt_deep:
+		out.names = keys.map(func(key: Variant) -> String: return str(DeepContent.boon(str(key)).get("name", key)))
+		out.texts = keys.map(func(key: Variant) -> String:
+			return deep_text(out, str(key)) if str(DeepContent.boon(str(key)).get("group", "")) == "deep" else str(DeepContent.boon(str(key)).get("text", "")))
 	return out
 
 # --- the deep start --------------------------------------------------------------------------
@@ -434,9 +479,11 @@ static func stake_text(state: Dictionary, key: String, k: int) -> String:
 				numbers.carats = int(effect.get("carat", 1))
 	return fill(str(def.deep_text), numbers)
 
-static func deep_text(offer: Dictionary) -> String:
-	## A deep card's words, with what the offer holds written in (its `text` in content).
-	var key: String = str(offer.get("boons", [""])[0])
+static func deep_text(offer: Dictionary, key: String = "") -> String:
+	## A deep card's words, with what the offer holds written in (its `text` in content). `key`:
+	## the deep card among the offer's boons (a Quarry terms card holds a cost first).
+	if key.is_empty():
+		key = str(offer.get("boons", [""])[0])
 	var numbers: Dictionary = {"k": int(offer.get("k", 0)), "take": int(offer.get("take", 0)), "offered": offer.get("picks", []).size(),
 		"count": offer.get("picks", []).size(), "carats": int(offer.get("carats", 0)), "ore": int(offer.get("ore", 0)),
 		"raw": offer.get("stones", []).size(), "rooms": int(offer.get("rooms", 0))}
@@ -454,7 +501,14 @@ static func _make_deep_offer(state: Dictionary, unit: Dictionary, key: String, r
 	var needs: String = str(def.get("needs", ""))
 	var out: Dictionary = {"id": "", "kind": "deep", "boons": [key], "needs": [] if needs.is_empty() else [needs], "picks": [], "pick_kind": "",
 		"deep": true, "k": k, "names": [str(def.get("name", key))]}
-	for effect in def.get("effects", []):
+	_deep_fill(state, unit, key, rng, k, out)
+	out.texts = [deep_text(out)]
+	return out
+
+static func _deep_fill(state: Dictionary, unit: Dictionary, key: String, rng: RandomNumberGenerator, k: int, out: Dictionary) -> void:
+	## What one deep card holds, rolled into `out` (see `_make_deep_offer`). At the Quarry (k 0)
+	## a Bag of Dice holds two and a Smith's Voucher one (December 7, 2026).
+	for effect in DeepContent.boon(key).get("effects", []):
 		match str(effect.get("kind", "")):
 			"gem_pouch":
 				out.pick_kind = "stones"
@@ -473,9 +527,7 @@ static func _make_deep_offer(state: Dictionary, unit: Dictionary, key: String, r
 				out.ore = int(effect.get("ore_per_mine", 60)) * k
 				out.stones = _deep_stones(state, unit, rng, int(effect.get("raw", 2)) + k / 2, false)
 			"vouchers":
-				out.rooms = int(effect.get("per_mine", 1)) * k
-	out.texts = [deep_text(out)]
-	return out
+				out.rooms = int(effect.get("per_mine", 1)) * maxi(1, k)
 
 static func _deep_stones(state: Dictionary, unit: Dictionary, rng: RandomNumberGenerator, count: int, read: bool) -> Array:
 	## Stones from the mines a deep start skipped, each from one of them drawn at random, out
@@ -630,10 +682,12 @@ static func _pick_colors(rng: RandomNumberGenerator, mine: Dictionary, count: in
 		out.append(drawn)
 	return out
 
-static func _raw_pick(rng: RandomNumberGenerator, mine: Dictionary, color: String, depth: int, bonus: int, min_tier: String, run_id: String, id: String) -> Dictionary:
+static func _raw_pick(rng: RandomNumberGenerator, mine: Dictionary, color: String, depth: int, bonus: int, min_tier: String, run_id: String, id: String, carried: Array = []) -> Dictionary:
 	## A stone of one color, still in its rock: what it is stays the loupe's to say until
-	## it is taken. `min_tier` is a promise about what the loupe will find.
+	## it is taken. `min_tier` is a promise about what the loupe will find. `carried`: the
+	## skills it may not be (`DeepDescent.without_carried`).
 	var pool: Array = DeepForge.skill_pool(mine).filter(func(k: String) -> bool: return str(DeepContent.skill(k).get("color", "")) == color)
+	pool = DeepDescent.without_carried(mine, pool, carried)
 	var stone: Dictionary = DeepForge.roll_stone(rng, mine, depth, bonus, {"run": run_id, "source": "grubstake"}, id, pool)
 	if not min_tier.is_empty():
 		var wanted: int = DeepStone.TIERS.find(min_tier)
@@ -841,8 +895,10 @@ static func _effect(state: Dictionary, unit: Dictionary, effect: Dictionary, cho
 			var from_depth: int = int(effect.get("depth", 4))
 			if int(mine.get("depth", 0)) > 0:
 				from_depth = mini(from_depth, int(mine.depth))
+			## Never a gem the player already carries (DeepDescent.without_carried).
 			var stone: Dictionary = DeepForge.roll_stone(rng, mine, from_depth, int(effect.get("bonus", 0)),
-				{"run": str(state.get("run_id", "")), "source": "grubstake", "finder": str(unit.id)}, "%s_stake%08x" % [str(unit.id), rng.randi()])
+				{"run": str(state.get("run_id", "")), "source": "grubstake", "finder": str(unit.id)}, "%s_stake%08x" % [str(unit.id), rng.randi()],
+				DeepDescent.without_carried(mine, [], DeepDescent.carried_skills(unit)))
 			var read: bool = bool(effect.get("read", false))
 			stone.appraised = read
 			stone.inclusions_revealed = read
@@ -1041,7 +1097,7 @@ static func _max_hp(unit: Dictionary, pct: int) -> String:
 	unit.hp = clampi(int(unit.get("hp", unit.max_hp)) + delta, 1, int(unit.max_hp))
 	## Says the most health moved too, or beside a cost's "You start N health down" it reads as
 	## one number going down and back up, with no word of why the top is now further away.
-	return ("Your most health rises by %d, and your health with it." % delta) if delta >= 0 else ("Your most health falls by %d, and your health with it." % -delta)
+	return ("Your max health rises by %d, and your health with it." % delta) if delta >= 0 else ("Your max health falls by %d, and your health with it." % -delta)
 
 static func _refuse(error: String) -> Dictionary:
 	return {"ok": false, "error": error, "message": "", "made": [], "dice": []}

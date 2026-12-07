@@ -61,6 +61,11 @@ var _offered: Array = []
 ## What stands here with nothing in it for this player (a fire for someone whole, a bench with
 ## no raw stone to read, a well with nothing to throw in): dimmed, its name greyed.
 var _shut: Array = []
+## What stands named but closed until the landing's respite is taken (the cage, review card N4,
+## December 6, 2026: its tag came only after a station was used): its tag up and greyed, with
+## `_waiting_why` under its name ("After your respite").
+var _waiting: Array = []
+var _waiting_why: String = ""
 ## While a landing's page is open its own words say what the station is: the names float no more.
 var names_hushed: bool = false
 var _respites: bool = true
@@ -257,6 +262,9 @@ func _build_cage(rng: RandomNumberGenerator, daylight: bool, ground: Callable) -
 	cage.add_child(inside)
 	_glow(cage, "up", Color("ffe0a0"), Vector3(1.6, 1.6, 0.6), 4.0)
 	_label(cage, "up", "Ride the lift up", Vector3(0, 3.5, 0.4), DeepUi.CHAMBER_colorS.landing, "lift")
+	## Wide and at the left, its tag steps sideways out of the ways' row, its pointer kept on the
+	## cage (`MineStage._clear_stations`, review card N4).
+	(_labels["up"] as Node3D).set_meta("yields", true)
 	parts["up"] = cage
 
 # --- the respites --------------------------------------------------------------------------------
@@ -456,9 +464,23 @@ func set_shut(keys: Array) -> void:
 	## The stations with nothing for this player go dim and grey (the owner, November 17, 2026);
 	## the screen says why when one is clicked.
 	_shut = keys
+	_relabel()
+
+func set_waiting(keys: Array, why: String = "") -> void:
+	## Stations shown before they open, greyed, `why` under their names (`_waiting`).
+	_waiting = keys
+	_waiting_why = why
+	_relabel()
+
+func _relabel() -> void:
 	for key in _labels:
-		## Its tag's block greys and its word dims (MineStage.FacetTag).
-		(_labels[key] as Node3D).set_meta("shut", _shut.has(key))
+		## Its tag's block greys and its word dims (MineStage.FacetTag); a waiting one says when.
+		var spot: Node3D = _labels[key]
+		spot.set_meta("shut", _greyed(key))
+		spot.set_meta("sub", _waiting_why if _waiting.has(key) else "")
+
+func _greyed(key: String) -> bool:
+	return _shut.has(key) or _waiting.has(key)
 
 func is_shut(key: String) -> bool:
 	return _shut.has(key)
@@ -494,17 +516,17 @@ func _process(delta: float) -> void:
 		_well.rest_light((0.3 if _shut.has("wish") else 0.9) if _hover == "wish" else (0.4 if _taken in ["", "wish"] and not _shut.has("wish") else 0.12))
 	for key in _glows:
 		var light: OmniLight3D = _glows[key]
-		var on: bool = key == _hover and not _shut.has(key)
+		var on: bool = key == _hover and not _greyed(key)
 		light.light_energy = move_toward(light.light_energy, 2.4 if on else (0.9 if _offered.has(key) else 0.15), delta * 10.0)
 	for key in _beams:
 		var beam: SpotLight3D = _beams[key]
-		var lit: float = ((1.4 if _shut.has(key) else 7.0) if key == _hover else (4.2 if _offered.has(key) else 0.8)) * float(BEAM_SCALE.get(key, 1.0))
+		var lit: float = ((1.4 if _greyed(key) else 7.0) if key == _hover else (4.2 if _offered.has(key) else 0.8)) * float(BEAM_SCALE.get(key, 1.0))
 		## A breath in it, so a thing waiting to be used is never quite still.
 		beam.light_energy = move_toward(beam.light_energy, lit * (1.0 + 0.06 * sin(_clock * 1.7 + float(key.length()))), delta * 6.0)
 	for key in _labels:
 		var spot: Node3D = _labels[key]
 		## Facet tags are opaque: one standing at rest is whole, not see-through, and the one
 		## pointed at lifts and lights instead of only coming up a shade.
-		var shown: float = 0.0 if names_hushed else (1.0 if key == _hover or _offered.has(key) else 0.0)
+		var shown: float = 0.0 if names_hushed else (1.0 if key == _hover or _offered.has(key) or _waiting.has(key) else 0.0)
 		spot.set_meta("alpha", move_toward(float(spot.get_meta("alpha", 0.0)), shown, delta * 6.0))
-		spot.set_meta("hot", key == _hover and not _shut.has(key))
+		spot.set_meta("hot", key == _hover and not _greyed(key))

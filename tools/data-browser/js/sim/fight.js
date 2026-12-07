@@ -60,7 +60,7 @@ const MAX_RAIL = 24;
 // The most gems (and Birthstone firings) one rail may play in a turn (DeepBattle.RAIL_CAP).
 export const RAIL_CAP = 200;
 const SPARKLE_MAX_STACKS = 100;
-const STATUS_KINDS = ['poison', 'stun', 'curse', 'charged', 'marked', 'regeneration', 'spikes', 'dulled', 'lifeline', 'festering', 'scorched', 'burn', 'strength', 'envenom'];
+const STATUS_KINDS = ['poison', 'stun', 'curse', 'charged', 'marked', 'regeneration', 'spikes', 'dulled', 'lifeline', 'festering', 'scorched', 'burn', 'strength', 'envenom', 'thorns'];
 export const DUMMY_HP = 1000000;
 
 // --- units ---------------------------------------------------------------------------------
@@ -527,12 +527,14 @@ export function resolveGem(state, unit, socket, opts, rng) {
 	if (rings && unit.previous_fired && unit.previous_rang !== false) for (const color of unit.previous_colors) if (ev.colors.includes(color)) harmony = true;
 	unit.previous_rang = rings;
 	const gain = rings ? satMul(I(ev.resonance_gain) + (harmony ? 1 : 0), Math.max(1, I(unit.resonance_mult))) : 0;
+	// What the rail stood at as this gem read it, before its own ring (a Flawless Afterglow's cap).
+	const openedOn = I(unit.resonance);
 	unit.resonance = satAdd(I(unit.resonance), gain);
 	const results = [];
 	const previousSocket = unit.previous_socket ?? -1;
 	const reactions = {};
 	unit.firing_colors = ev.colors.slice();
-	unit.firing_stone = { stone_id: String(stone.id || '') };
+	unit.firing_stone = { stone_id: String(stone.id || ''), reads: openedOn };
 	unit.fired_count = (I(unit.fired_count)) + 1;
 	// What this go does, kept for an Invert in the socket after it (see noteResult).
 	const outerResults = unit.firing_results;
@@ -1981,6 +1983,12 @@ export function applyOne(state, source, target, kind, amount, effect, rng, react
 			if (source.side === 'player') source.overhealed = satAdd(I(source.overhealed), Math.max(0, spill));
 			if (effect.overflow && spill > 0 && (I(target.hp)) > 0) {
 				if (effect.overflow === 'block' || effect.overflow === 'regeneration') applyOne(state, source, target, effect.overflow, spill, {}, rng, reactions);
+				// A Flawless Afterglow: healing nobody needed starts the next rail higher, never by
+				// more than the Resonance its gem read.
+				else if (effect.overflow === 'charged') {
+					const kept = Math.min(spill, Math.max(0, I((source.firing_stone || {}).reads ?? source.resonance)));
+					if (kept > 0) applyOne(state, source, target, 'charged', kept, {}, rng, reactions);
+				}
 				else apply(state, source, { kind: effect.overflow === 'poison' ? 'poison' : 'damage', amount: spill, target: 'enemy', repeat: 1 }, rng, '', reactions);
 			}
 			break;
@@ -2215,6 +2223,9 @@ function damage(state, source, target, amount, rng, reactions = {}, reactive = f
 	// A Flawless Arsenic's owner's Spikes and reflected blows carry it too.
 	const thorned = reactive && Boolean(source.envenom_thorns);
 	if ((!reactive || thorned) && !pure && venom > 0 && loss > 0 && target.side === 'enemy' && (I(target.hp)) > 0 && source.side === 'player') applyOne(state, source, target, 'poison', venom, {}, rng, reactions);
+	// A Bramble's Thorns: every hit a creature lands on their owner, blocked or not, leaves that much Poison on it.
+	const thorns = target.side === 'player' ? I((target.statuses || {}).thorns) : 0;
+	if (!reactive && !pure && amount > 0 && thorns > 0 && source.side === 'enemy' && (I(source.hp)) > 0) applyOne(state, target, source, 'poison', thorns, {}, rng, reactions);
 	const spikes = I(target.statuses.spikes);
 	if (!reactive && !pure && amount > 0 && spikes > 0 && !reactions[target.id] && (I(source.hp)) > 0) {
 		reactions[target.id] = true;

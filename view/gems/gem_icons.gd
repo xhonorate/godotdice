@@ -21,7 +21,7 @@ const HINTS := {
 	"carat": "Carat: how much. One multiplier over everything the stone does, and for an effect that cannot be a fraction, how many times over it happens.",
 	"clarity": "Clarity: how pure. Pristine and Flawless stones ring the rail for double and triple Resonance, Flawless hits harder besides; included stones carry inclusions instead.",
 	"cut": "Cut: how often. A better cut stands on a looser rung of the trigger ladder.",
-	"resonance": "Resonance: builds as each gem in your rail fires from a socket that shows its color, a neighbour of the same color adding extra; a gem in any other socket adds none. Your Birthstone reads it last.",
+	"resonance": "Resonance: builds as each gem in your rail fires from a socket that shows its color, a neighbor of the same color adding extra; a gem in any other socket adds none. Your Birthstone reads it last.",
 	"high": "The highest dice in your hand.",
 	"low": "The lowest dice in your hand.",
 	"pair": "The value shown by your highest pair, not the two dice added together.",
@@ -55,8 +55,8 @@ const HINTS := {
 	"scale3": "A scale of 3: dice that climb from your smallest die to your largest, each showing more than the last.",
 	"scale4": "A scale of 4: dice that climb from your smallest die to your largest, each showing more than the last.",
 	"scale5": "A scale of 5: dice that climb from your smallest die to your largest, each showing more than the last.",
-	"odd": "Odd dice: results of 1, 3, 5 and so on.",
-	"even": "Even dice: results of 2, 4, 6 and so on.",
+	"odd": "Odd dice: results of 1, 3, 5, and so on.",
+	"even": "Even dice: results of 2, 4, 6, and so on.",
 	"distinct": "Different values: no two of the counted dice alike.",
 	"face": "A die showing one exact value.",
 	"total_high": "Your five dice added together, at or above a line.",
@@ -576,6 +576,8 @@ const SKILL_EMBLEMS := {
 	"PLACER": "placer_stones", "DIVIDEND": "sprouting_coin", "GILDING": "gilded_die", "RATTLE": "knocking_dice",
 	"SEDIMENT": "settled_jar", "OVERTURN": "turned_die", "LODESTONE": "magnet", "BIRTHRIGHT": "crowned_gem", "TUMBLE": "rolling_boulder", "SPECTRUM": "six_cuts",
 	"INVERT": "negative_gem", "TERRACE": "stacked_terraces",
+	## The mine map's four (December 7, 2026).
+	"BRAMBLE": "thorn_wreath", "ROOTSTOCK": "coin_tree", "AFTERGLOW": "radiant_cross", "GOLD_LEAF": "gilt_leaf",
 	## The second five Transcendents (November 18, 2026).
 	"ZENITH": "rising_burst", "NADIR": "sinking_burst", "MOSAIC": "tesserae", "SYZYGY": "orbit_line", "EQUINOX": "day_night",
 	"PINFIRE": "pin_sparks", "CONTRA_LUZ": "backlit_gem", "HYDROPHANE": "drop_die"}
@@ -967,6 +969,31 @@ static func _spade_cut(centre: Vector2, size: float, turn: float) -> Array:
 	for point in [Vector2(0.0, size * 0.10), Vector2(size * 0.22, size * 0.58), Vector2(-size * 0.22, size * 0.58)]:
 		foot.append(centre + point.rotated(turn))
 	return [ {"op": "sub", "poly": blade}, {"op": "sub", "poly": foot}]
+
+static func _leaf(base: Vector2, tip: Vector2, width: float) -> PackedVector2Array:
+	## A pointed leaf from its stalk to its tip, its widest a little below the middle.
+	var along := tip - base
+	var normal := along.orthogonal().normalized() * width
+	var one := _curve(base, base + along * 0.42 + normal * 1.25, tip, 16)
+	var two := _curve(tip, base + along * 0.42 - normal * 1.25, base, 16)
+	var built := PackedVector2Array()
+	for point in one:
+		built.append(point)
+	for index in range(1, two.size() - 1):
+		built.append(two[index])
+	return built
+
+static func _leaf_veins(base: Vector2, tip: Vector2, width: float, thickness: float, count: int = 3) -> Array:
+	## A leaf's midrib and its side veins, cut out of it.
+	var along := tip - base
+	var normal := along.orthogonal().normalized()
+	var built: Array = [ {"op": "sub", "poly": _bar(base + along * 0.06, base + along * 0.86, thickness)}]
+	for index in count:
+		var t := 0.26 + 0.20 * float(index)
+		var root := base + along * t
+		for side in [-1.0, 1.0]:
+			built.append({"op": "sub", "poly": _bar(root, root + along * 0.16 + normal * side * width * (0.95 - 0.15 * float(index)), thickness * 0.85)})
+	return built
 
 static func _emblem_shapes(glyph: String) -> Array:
 	match glyph:
@@ -1521,6 +1548,52 @@ static func _emblem_shapes(glyph: String) -> Array:
 				{"op": "add", "poly": _rounded(0.28, 0.35, 0.72, 0.51, 0.05)},
 				{"op": "add", "poly": _rect(0.36, 0.08, 0.64, 0.30)}, {"op": "sub", "poly": _rect(0.43, 0.15, 0.57, 0.23)},
 				{"op": "sub", "poly": _rect(0.47, 0.06, 0.53, 0.17)}, {"op": "sub", "poly": _rect(0.47, 0.21, 0.53, 0.32)}]
+		"thorn_wreath":
+			# Bramble (December 7, 2026): a ring of thorny cane round a drop of poison: reach in and it stings.
+			var centre := Vector2(0.5, 0.5)
+			var ring: Array = _along(centre, 0.31, 0.31, -PI * 0.5, PI * 1.5, 45)
+			var built: Array = [ {"op": "add", "poly": _band(centre, 0.31, 0.31, 0.09, 0.0, TAU, 0.0, 60)}]
+			for index in range(0, 45, 5):
+				var a: Vector2 = ring[index]
+				var along: Vector2 = (ring[index + 1] - a).normalized()
+				var out: Vector2 = (a - centre).normalized()
+				built.append({"op": "add", "poly": PackedVector2Array([a - along * 0.065 - out * 0.03, a + out * 0.17 + along * 0.09, a + along * 0.065 - out * 0.03])})
+			built.append({"op": "add", "poly": _drop(Vector2(0.5, 0.31), Vector2(0.5, 0.555), 0.12)})
+			return _fitted(built)
+		"coin_tree":
+			# Rootstock (December 7, 2026): a young tree whose crown is three coins, on a flare of roots: money that grows.
+			var built: Array = _stroke([Vector2(0.50, 0.92), Vector2(0.50, 0.50)], 0.09)
+			built += _stroke([Vector2(0.50, 0.66), Vector2(0.27, 0.46)], 0.065)
+			built += _stroke([Vector2(0.50, 0.60), Vector2(0.74, 0.42)], 0.065)
+			built.append({"op": "add", "poly": _poly([[0.38, 0.95], [0.44, 0.86], [0.56, 0.86], [0.62, 0.95]])})
+			built += _stroke([Vector2(0.44, 0.90), Vector2(0.24, 0.96)], 0.045)
+			built += _stroke([Vector2(0.56, 0.90), Vector2(0.76, 0.96)], 0.045)
+			for coin in [[Vector2(0.50, 0.25), 0.18], [Vector2(0.22, 0.45), 0.16], [Vector2(0.78, 0.41), 0.16]]:
+				var at: Vector2 = coin[0]
+				var radius: float = coin[1]
+				built.append({"op": "sub", "circle": [at.x, at.y, radius + 0.04]})
+				built.append({"op": "add", "circle": [at.x, at.y, radius]})
+				built.append({"op": "sub", "poly": _band(at, radius * 0.66, radius * 0.66, 0.03, 0.0, TAU)})
+			return _fitted(built)
+		"radiant_cross":
+			# Afterglow (December 7, 2026): a healer's cross giving off light all round: the glow that heals.
+			var centre := Vector2(0.5, 0.5)
+			var built: Array = [ {"op": "add", "poly": _rounded(0.405, 0.24, 0.595, 0.76, 0.04)},
+				{"op": "add", "poly": _rounded(0.24, 0.405, 0.76, 0.595, 0.04)}]
+			for index in 8:
+				var angle: float = -PI * 0.5 + PI * 0.25 * float(index)
+				var diagonal: bool = index % 2 == 1
+				built.append({"op": "add", "poly": _sun_ray(centre, angle, 0.33 if diagonal else 0.35, 0.49 if diagonal else 0.47, 0.10 if diagonal else 0.08)})
+			return _fitted(built)
+		"gilt_leaf":
+			# Gold Leaf (December 7, 2026): a single broad leaf, its veins cut in, with a glint off its gold.
+			var base := Vector2(0.26, 0.76)
+			var tip := Vector2(0.82, 0.18)
+			var built: Array = [ {"op": "add", "poly": _leaf(base, tip, 0.30)}]
+			built += _leaf_veins(base, tip, 0.22, 0.03)
+			built += _stroke([base, Vector2(0.12, 0.92)], 0.06)
+			built.append({"op": "add", "poly": _star(4, 0.11, 0.028, Vector2(0.80, 0.80))})
+			return _fitted(built)
 		"onward":
 			# Two chevrons pointing into a stone: whatever fires next fires again.
 			return _fitted(_stroke([[0.08, 0.24], [0.24, 0.50], [0.08, 0.76]], 0.11) + _stroke([[0.29, 0.24], [0.45, 0.50], [0.29, 0.76]], 0.11)

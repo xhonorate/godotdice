@@ -12,11 +12,14 @@ const GemIcons = preload("res://view/gems/gem_icons.gd")
 
 var index: int = 0
 var entry: Dictionary = {}
-## "dark" (a hole, nothing known yet), "open" (lit by what waits) or "sealed".
+## "dark" (a hole, nothing known yet), "open" (lit by what waits), "shut" (a landing's way down
+## before the respite: dark, its tag up and greyed, review card N4) or "sealed".
 var state: String = "dark"
 var hovered: bool = false
 
 var _level: float = 0.0
+## How far a shut way's tag has come up (it has no light of its own to follow).
+var _shut_shown: float = 0.0
 var _clock: float = 0.0
 var _light: OmniLight3D
 var _haze: MeshInstance3D
@@ -157,6 +160,10 @@ func configure(new_entry: Dictionary) -> void:
 	## (a landing's "A way down"), and then it stands over its plaque rather than beside it.
 	_tag.set_meta("text", str(entry.get("name", "Go this way")))
 	_tag.set_meta("kicker", str(entry.get("kicker", "")))
+	## A line under the name: when a shut way opens ("After your respite").
+	_tag.set_meta("sub", str(entry.get("sub", "")))
+	## A smaller tag where the room is crowded (the phone's landing camp, among the stations').
+	_tag.set_meta("font_size", int(entry.get("font", 18 if DeepUi.phone else 24)))
 	_tag.set_meta("beside", str(entry.get("kicker", "")).is_empty())
 	_tag.set_meta("picked", bool(entry.get("mine", false)))
 	_light.light_color = entry.get("light", color)
@@ -237,8 +244,12 @@ func _process(delta: float) -> void:
 		(_glints[i] as Sprite3D).modulate.a = (0.9 * blink * _level) if hidden else 0.0
 	_lamps.visible = state == "open"
 	## Its tag comes up with its light: an open way that is more than the plain lit arch a room
-	## about to be sealed shows. The one pointed at, or picked, lifts.
-	_tag.set_meta("alpha", clampf(_level, 0.0, 1.0) if state == "open" and not plain else 0.0)
+	## about to be sealed shows. The one pointed at, or picked, lifts. A shut way's tag comes up
+	## by itself, greyed, and never lifts (as a landing's shut station does not).
+	_shut_shown = move_toward(_shut_shown, 1.0 if state == "shut" else 0.0, delta * 3.0)
+	## (A shut way that opens hands its tag on to its light without a blink.)
+	_tag.set_meta("alpha", maxf(clampf(_level, 0.0, 1.0) if state == "open" and not plain else 0.0, _shut_shown))
+	_tag.set_meta("shut", state == "shut")
 	_tag.set_meta("hot", state == "open" and (hovered or bool(entry.get("mine", false))))
 	## Another way pointed at, or chosen while this one is not, dims this one (tunnels_picked).
 	_tag.set_meta("dim", state == "open" and not hovered and not bool(entry.get("mine", false)) and (_others_hot() or (_any_mine() and not bool(entry.get("mine", false)))))

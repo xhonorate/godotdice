@@ -270,14 +270,14 @@ The seed is `hash("deep-cut-daily:<UTC date>:<pack version>:<DAILY_RULES>")`. `D
 
 **Rail rules** (one a day, `kind: "rail"`, weighted by `weight`):
 
-| Rule             | What it does                                                                                |
-| ---------------- | ------------------------------------------------------------------------------------------- |
-| **Lent Rail**    | Every socket starts with a lent stone of its color.                                         |
-| **Draft**        | Every socket starts empty and offers three stones of its color. Pick one for each.          |
-| **Sealed Tray**  | Your rail starts empty and your bag holds a dozen read stones. Set the ones you want.       |
-| **The Big Haul** | Your rail starts empty and your bag is full of raw stones. Read them and set what you find. |
-| **Bare Hands**   | Only the Birthstone is set. Every other socket starts empty.                                |
-| **One Trick**    | Every socket that can take it holds the same skill. The others start empty.                 |
+| Rule             | What it does                                                                                    |
+| ---------------- | ----------------------------------------------------------------------------------------------- |
+| **Lent Rail**    | Every socket starts with a lent stone of its color.                                             |
+| **Draft**        | Every socket starts empty and offers three stones of its color. Pick one for each.              |
+| **Sealed Tray**  | Your rail starts empty and your bag holds a dozen appraised stones. Set the ones you want.      |
+| **The Big Haul** | Your rail starts empty and your bag is full of raw stones. Appraise them and set what you find. |
+| **Bare Hands**   | Only the Birthstone is set. Every other socket starts empty.                                    |
+| **One Trick**    | Every socket that can take it holds the same skill. The others start empty.                     |
 
 **Hazards:**
 
@@ -320,7 +320,7 @@ The seed is `hash("deep-cut-daily:<UTC date>:<pack version>:<DAILY_RULES>")`. `D
 | **A Borrowed Opal** | One of your Any sockets holds an opal.                             |
 | **Big Bones**       | Every die is one size bigger.                                      |
 | **Motherlode**      | Veins open into motherlodes much more often.                       |
-| **Lamplight**       | Stones come out of the rock already read.                          |
+| **Lamplight**       | Stones come out of the rock already appraised.                     |
 | **Torpor**          | Every creature is stunned on its first turn.                       |
 | **Fireworks**       | Every die's highest face explodes.                                 |
 | **Overcast**        | Every die is cloud: it rolls twice and keeps the higher result.    |
@@ -344,7 +344,7 @@ The seed is `hash("deep-cut-daily:<UTC date>:<pack version>:<DAILY_RULES>")`. `D
 | **Flawed**              | Every stone has at least one inclusion.                                                         |
 | **Heavy Rock**          | Stones are two carats heavier, and swinging at the rock costs more health.                      |
 | **Restless Rock**       | At every landing, the stones on your rail may change to another skill of their color.           |
-| **Big Game**            | Elites are twice as common, and the stones they drop come out read.                             |
+| **Big Game**            | Elites are twice as common, and the stones they drop come out appraised.                        |
 | **Swarms**              | Every fight has one more creature, and each has less health.                                    |
 | **Lone Beasts**         | Every fight is one creature with the health of the whole group.                                 |
 | **Plated**              | You start every fight with 6 Block, but lose 1 max health after each fight.                     |

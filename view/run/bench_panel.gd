@@ -116,6 +116,8 @@ func _ready() -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 			close())
 	add_child(_dim)
+	## Past 21:9 the dim reaches the room under the sides too (card E3, December 6, 2026).
+	DeepUi.bleed(_dim)
 	_panel = PanelContainer.new()
 	_panel.name = "Drawer"
 	_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
@@ -190,7 +192,7 @@ func _shown_key() -> String:
 		ids.append("|")
 		for item in unit.get(group, []):
 			ids.append(DeepUi.stone_marks(item) + ("v" if bool(item.get("voided", false)) else ""))
-	var room: Vector2 = get_viewport_rect().size if is_inside_tree() else Vector2(1280, 720)
+	var room: Vector2 = DeepUi.page_size(self) if is_inside_tree() else Vector2(1280, 720)
 	return "%s#%s#%s#%s#%s#%s|%s|%s#%s#%d#%s#%s#%s#%s#%d" % [",".join(ids), str(unit.get("sockets", [])), str(unit.get("character", "")), tab, _pick, str(show_appraised), str(show_raw), str(show_geodes),
 		str(StoneBrowser.settings(self, "bench").sort), _haul_page, str(editable()), str(unit.is_empty()), str(room), str(DeepDescent.at_stall(run)), int(unit.get("ore", 0))]
 
@@ -253,7 +255,7 @@ func _readonly_words() -> String:
 	if bool(unit.get("downed", false)):
 		return "You are down. You can look, but nothing moves until you are back on your feet."
 	if not unit.get("twin", {}).is_empty():
-		return "You carry two of one gem: settle the twin first (swap, toss or fuse). Until then nothing here moves."
+		return "You carry two of one gem: settle the twin first (swap, toss, or fuse). Until then nothing here moves."
 	return "A fight is on. You can look, but nothing moves until it is over."
 
 # --- the page ----------------------------------------------------------------------------------
@@ -265,7 +267,7 @@ func _render() -> void:
 	_targets = []
 	_slots = []
 	var unit: Dictionary = me()
-	var room: Vector2 = get_viewport_rect().size if is_inside_tree() else Vector2(1600, 900)
+	var room: Vector2 = DeepUi.page_size(self) if is_inside_tree() else Vector2(1600, 900)
 	var top := _head.get_parent() as MarginContainer
 	var phone: bool = DeepUi.phone
 	if phone:
@@ -495,7 +497,7 @@ func _gems_tab(parent: VBoxContainer, unit: Dictionary) -> void:
 	rail_row.name = "Rail"
 	var count: int = unit.get("rail", []).size() + 1
 	## As wide as the left column lets each slot be, never past the mockup's.
-	var room: Vector2 = get_viewport_rect().size if is_inside_tree() else Vector2(1600, 900)
+	var room: Vector2 = DeepUi.page_size(self) if is_inside_tree() else Vector2(1600, 900)
 	var wide: float = (room.x - DRAWER_LEFT) - PAD_LEFT - PAD_RIGHT - PANE - PANE_GAP
 	var slot_w: float = DeepUi.pt(66) if phone else minf(SLOT, floor((wide - float(count - 1) * 6.0) / float(count)))
 	if phone:
@@ -548,7 +550,7 @@ func _gems_tab(parent: VBoxContainer, unit: Dictionary) -> void:
 	if haul_head.get_child_count() <= 1:
 		haul_head.visible = false
 	## Too wide for one line (the smallest window's larger words): the sort takes a line of its own.
-	var room_x: float = DeepUi.pt(700) if phone else (get_viewport_rect().size.x if is_inside_tree() else 1600.0) - DRAWER_LEFT - PAD_LEFT - PAD_RIGHT - PANE - PANE_GAP
+	var room_x: float = DeepUi.pt(700) if phone else (DeepUi.page_size(self).x if is_inside_tree() else 1600.0) - DRAWER_LEFT - PAD_LEFT - PAD_RIGHT - PANE - PANE_GAP
 	if bar.get_combined_minimum_size().x > room_x:
 		var second := DeepUi.hbox(parent, int(DeepUi.pt(4)) if phone else 6)
 		second.name = "SortBar"
@@ -737,7 +739,7 @@ func _fit_haul_page(holder: Control, flow: HFlowContainer, count: int) -> void:
 	var holds: int = maxi(1, int(floor(room.x / step.x))) * maxi(1, int(floor(room.y / step.y)))
 	if holds == _per_page:
 		return
-	var seen: String = "%s#%d#%s" % [str(get_viewport_rect().size), count, _haul_tab]
+	var seen: String = "%s#%d#%s" % [str(DeepUi.page_size(self)), count, _haul_tab]
 	if seen != _fit_seen:
 		_fit_seen = seen
 		_fit_tries = 0
@@ -800,7 +802,7 @@ func _birth_card(parent: Node, unit: Dictionary, wide: float) -> void:
 	## What it has come to this run (a Renown's Trophies, a Bloodroot's growth) is said on its tip
 	## and on its sheet, which opens knowing who wears it.
 	var more: Array = [Plates.birth_count(unit), Plates.birth_opened(unit)].filter(func(line: String) -> bool: return not line.is_empty())
-	var text: String = "%s\n%s\nYour Birthstone: always set, never moved." % [str(birth.get("name", "")), str(birth.get("text", ""))]
+	var text: String = "%s\n%s\nYour Birthstone. It always stays in this socket." % [str(birth.get("name", "")), str(birth.get("text", ""))]
 	if not more.is_empty():
 		text += "\n" + "\n".join(more)
 	card.tooltip_text = DeepUi.touch_words(text + "\nRight-click for details")
@@ -1102,7 +1104,7 @@ func _dice_tab(parent: VBoxContainer, unit: Dictionary) -> void:
 	tray_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var dice: Array = unit.get("dice", [])
 	## Each slot as wide as the column lets it be: the die and its faces sized to it.
-	var room_x: float = (get_viewport_rect().size.x if is_inside_tree() else 1600.0) - DRAWER_LEFT - PAD_LEFT - PAD_RIGHT - PANE - PANE_GAP
+	var room_x: float = (DeepUi.page_size(self).x if is_inside_tree() else 1600.0) - DRAWER_LEFT - PAD_LEFT - PAD_RIGHT - PANE - PANE_GAP
 	var inner: float = floor((room_x - float(maxi(0, dice.size() - 1)) * 10.0) / float(maxi(1, dice.size()))) - 26.0
 	if DeepUi.phone:
 		inner = 0.0
@@ -1462,7 +1464,7 @@ func _stone_body(body: VBoxContainer, unit: Dictionary, stone: Dictionary, hl: C
 	elif DeepStone.is_geode(stone):
 		DeepUi.wrap(body, "Sealed. Nothing down here can open it: carry it up and the workshop cracks it for a stone better than the rock gives. It can be traded at a landing.", 14, WORDS, HORIZONTAL_ALIGNMENT_LEFT, wide)
 	else:
-		DeepUi.wrap(body, "Raw: nobody has read it yet. A merchant appraises it for pyrite, a landing for free; until then it cannot be set.", 14, WORDS, HORIZONTAL_ALIGNMENT_LEFT, wide)
+		DeepUi.wrap(body, "Raw: not appraised yet. A merchant does it for pyrite, a landing for free; until then it cannot be set.", 14, WORDS, HORIZONTAL_ALIGNMENT_LEFT, wide)
 	## Where it would go: a pip a socket (lit, unlit, no), and the words.
 	var where := _block(body, "Sockets", hl)
 	var line := DeepUi.hbox(where, 12)
@@ -1491,7 +1493,9 @@ func _stone_body(body: VBoxContainer, unit: Dictionary, stone: Dictionary, hl: C
 		var target: int = _best_socket(unit, stone)
 		if target >= 0 and socket < 0 and place.is_empty():
 			var to: int = target
-			var go := DeepUi.go_button(body, "descend", ("Ride socket %d" if DeepStone.is_slotless(stone) else "Set in socket %d") % (to + 1), func() -> void:
+			## Where the socket would not light it, the key says so (December 5, 2026).
+			var unlit: String = " · unlit" if not DeepStone.is_slotless(stone) and answer_for(unit, stone, to) == "unlit" else ""
+			var go := DeepUi.go_button(body, "descend", ("Ride socket %d" if DeepStone.is_slotless(stone) else "Set in socket %d" + unlit) % (to + 1), func() -> void:
 				_pick = ""
 				_send({"kind": "socket", "stone_id": id, "index": to}, "dice_lock"))
 			go.name = "Set"
@@ -1512,9 +1516,10 @@ func _stone_body(body: VBoxContainer, unit: Dictionary, stone: Dictionary, hl: C
 	## Sell: only at a stall, only a stone in the haul the scales would buy.
 	var loose: bool = socket < 0 and place.is_empty()
 	if loose and DeepDescent.at_stall(run) and not DeepStone.is_geode(stone) and not DeepStone.known_fragile(stone) and not bool(unit.get("downed", false)):
+		## A stall pays in pyrite: the purse's nugget on it, not the workshop's coin (December 5, 2026).
 		var sell := DeepUi.price_button(quiet, "Sell", DeepStone.sell_value(stone), func() -> void:
 			_pick = ""
-			_send({"kind": "sell", "stone_id": id}, "sell"))
+			_send({"kind": "sell", "stone_id": id}, "sell"), true, "ore")
 		sell.name = "Sell"
 		## On ink, as the pane's other quiet buttons stand.
 		for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
@@ -1572,7 +1577,7 @@ func _sockets_words(unit: Dictionary, stone: Dictionary, answers: Array, socket:
 	return out
 
 static func _socket_list(numbers: Array, named: bool = true) -> String:
-	## "sockets 3 to 6", "socket 2", "1 and 2", "sockets 1, 3 and 5".
+	## "sockets 3 to 6", "socket 2", "1 and 2", "sockets 1, 3, and 5".
 	var lead: String = ("socket " if numbers.size() == 1 else "sockets ") if named else ""
 	if numbers.size() == 1:
 		return lead + str(numbers[0])
@@ -1582,8 +1587,7 @@ static func _socket_list(numbers: Array, named: bool = true) -> String:
 			run_of = false
 	if run_of and numbers.size() > 2:
 		return "%s%d to %d" % [lead, int(numbers[0]), int(numbers[-1])]
-	var head: Array = numbers.slice(0, numbers.size() - 1).map(func(n: Variant) -> String: return str(n))
-	return "%s%s and %d" % [lead, ", ".join(head), int(numbers[-1])]
+	return lead + DeepUi.series(numbers.map(func(n: Variant) -> String: return str(int(n))))
 
 func _best_socket(unit: Dictionary, stone: Dictionary) -> int:
 	## Where Set puts a stone: an empty socket that lights it, else any empty one, else in place of
@@ -1923,6 +1927,12 @@ class SocketCard extends PanelContainer:
 			"no":
 				drawn["state"] = "asleep"
 				drawn["unlit"] = false
+		## A gem set unlit says so on the bench's own tab across the card's foot, where an answer's
+		## stands, not on the dock's tab inside the foot: there it stood over the gem's trigger
+		## (December 5, 2026: "Unlit" over Strike's "⊟↑×3").
+		var set_unlit: bool = bool(drawn.get("unlit", false)) and answer in ["", "here"]
+		if set_unlit:
+			drawn["unlit"] = false
 		DockLook.draw_card(self, rect, drawn)
 		var ring: Color = Color(0, 0, 0, 0)
 		match answer:
@@ -1937,6 +1947,8 @@ class SocketCard extends PanelContainer:
 			"lit": _tab(rect, "Lit", DeepUi.GO_HI, DeepUi.INK, Color(0, 0, 0, 0))
 			"unlit": _tab(rect, "Unlit", DeepUi.INK, DeepUi.MUTED, DeepUi.DIM)
 			"rides": _tab(rect, "Rides", Color("b9d2ff"), DeepUi.INK, Color(0, 0, 0, 0))
+		if set_unlit:
+			_tab(rect, "Unlit", DeepUi.INK, DeepUi.MUTED, DeepUi.DIM)
 	func _tab(rect: Rect2, said: String, fill: Color, ink: Color, edge: Color) -> void:
 		## The answer on a tab across the card's foot.
 		var font: Font = DeepUi.bold_font()

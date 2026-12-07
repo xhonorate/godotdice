@@ -91,6 +91,9 @@ var _closing: bool = false
 var _back: Plates.Back
 ## Its buttons are a choice the game waits on: nothing but one of them puts it away.
 var _holds_choice: bool = false
+## The choice Escape stands for on a sheet that holds one (an action marked "escape": the
+## "Not now" of an unlock sheet), or null when Escape is no answer (December 5, 2026).
+var _escape: Button = null
 ## The conquest's line of what the pick passes by (`_frame_route`).
 var _conquest_note: Label = null
 
@@ -209,7 +212,14 @@ static func lapidary(character_key: String) -> void:
 		return
 	var stone: Dictionary = DeepStone.birthstone(character_key)
 	var tone: Color = GemMesh.tint(stone) if not stone.is_empty() else DeepUi.ACCENT
-	var sheet := _begin(tone, {"title": "A new delver", "subtitle": DeepContent.character_title(character_key), "button": "Take them on"})
+	## On the phone its title stands at the top of the screen, where the run's strip and a hall's
+	## banner are: they are dimmed out of the way, and the line under the title (the sheet names
+	## them and their calling at its head anyway) is left off for the room (December 5, 2026).
+	var fanfare: Dictionary = {"title": "A new delver", "subtitle": DeepContent.character_title(character_key), "button": "Take them on"}
+	if DeepUi.phone:
+		fanfare.dim = 0.94
+		fanfare.erase("subtitle")
+	var sheet := _begin(tone, fanfare)
 	if sheet != null:
 		sheet.call("_fill_lapidary", character_key, tone)
 
@@ -226,12 +236,15 @@ func _frame(tone: Color, fanfare: Dictionary) -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 	_dim = ColorRect.new()
-	_dim.color = Color(0.0, 0.0, 0.01, 0.74)
+	## A moment may dim what is behind it deeper (`dim`): a new delver's title on the phone stood
+	## over the hall's banner showing through (December 5, 2026).
+	_dim.color = Color(0.0, 0.0, 0.01, float(fanfare.get("dim", 0.74)))
 	_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	## A sheet whose buttons are a choice the game waits on (a conquered mine's two ways out)
 	## stays up until one is taken: a tap beside it is not an answer (November 10, 2026).
 	_holds_choice = not fanfare.get("actions", []).is_empty()
+	_escape = null
 	_dim.gui_input.connect(func(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed:
 			## The grade's count or the comparison stands over the page: a tap outside puts that
@@ -321,13 +334,9 @@ func _frame(tone: Color, fanfare: Dictionary) -> void:
 	if DeepUi.phone:
 		right.custom_minimum_size = Vector2.ZERO
 		right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var scroll := ScrollContainer.new()
-		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		scroll.set_meta("may_scroll", true)
-		right.add_child(scroll)
-		_book = DeepUi.vbox(scroll, 0)
-		_book.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		## Its words scroll in a well that says when more lies below (December 5, 2026: a new
+		## delver's Birthstone line stood cut at the sheet's foot with no mark).
+		_book = _phone_well(right)
 	else:
 		_book = DeepUi.vbox(right, 0)
 	_book.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -339,7 +348,7 @@ func _frame(tone: Color, fanfare: Dictionary) -> void:
 		_close = DeepUi.quiet_button(foot, "cross_out", "Close", _dismiss, false, 15)
 		_close.name = "Close"
 		DeepUi.voice(_close, "ui_back")
-		DeepUi.label(foot, "Tap outside to close" if DisplayServer.is_touchscreen_available() else "Esc, right-click or click outside to close", 12, DeepUi.DIM)
+		DeepUi.label(foot, "Tap outside to close" if DisplayServer.is_touchscreen_available() else "Esc, right-click, or click outside to close", 12, DeepUi.DIM)
 	elif not fanfare.get("actions", []).is_empty():
 		## The stone's own tint makes the main button, unless it is too dark or too grey to read
 		## as one: Ill Omen's grey "Wear it" looked disabled (November 20, 2026).
@@ -362,6 +371,8 @@ func _frame(tone: Color, fanfare: Dictionary) -> void:
 				go = DeepUi.quiet_button(foot, str(action.get("glyph", "cross_out")), str(action.get("label", "")), chosen, false, 13 if DeepUi.phone else 15)
 				if action.has("tone"):
 					go.add_theme_color_override("icon_normal_color", Color(action.tone))
+			if bool(action.get("escape", false)):
+				_escape = go
 			if action.has("price"):
 				DeepUi.priced(go, str(action.price), -1, str(action.get("price_glyph", "coin")))
 			## A button the sheet speaks to again (the conquest's dig button names the mine chosen).
@@ -484,9 +495,13 @@ func _phone_frame(root: Control, row: HBoxContainer, tone: Color) -> void:
 	_close.tooltip_text = "Close"
 	_tabs = DeepUi.hbox(right, int(DeepUi.pt(3)))
 	_tabs.visible = false
+	_book = _phone_well(right)
+
+func _phone_well(right: Control) -> VBoxContainer:
 	## The words scroll in their column, and say so (mobile pass O2, December 3, 2026: a stone's
 	## Flawless line stood cut at the sheet's foot with nothing to say more lay under it): while
-	## there is more below, the column's foot fades out over a mark pointing down.
+	## there is more below, the column's foot fades out over a mark pointing down. The close look
+	## and a won thing's sheet (a new delver's, December 5, 2026) both write into one.
 	var well := Control.new()
 	well.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	well.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -497,8 +512,8 @@ func _phone_frame(root: Control, row: HBoxContainer, tone: Color) -> void:
 	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scroll.set_meta("may_scroll", true)
 	well.add_child(scroll)
-	_book = DeepUi.vbox(scroll, 0)
-	_book.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var book: VBoxContainer = DeepUi.vbox(scroll, 0)
+	book.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var fade := TextureRect.new()
 	fade.name = "MoreBelow"
 	var ramp := Gradient.new()
@@ -531,6 +546,7 @@ func _phone_frame(root: Control, row: HBoxContainer, tone: Color) -> void:
 			fade.visible = bar.max_value - bar.page > bar.value + 2.0
 	bar.changed.connect(below)
 	bar.value_changed.connect(below)
+	return book
 
 func _dismiss() -> void:
 	if not is_instance_valid(self) or is_queued_for_deletion() or _closing:
@@ -559,9 +575,12 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE] and _holds_choice:
-			## Enter or Space takes the first choice offered; Escape is not an answer.
+			## Enter or Space takes the first choice offered; Escape is not an answer, unless one
+			## of the choices says it is (`_escape`).
 			if event.keycode != KEY_ESCAPE and _close != null and is_instance_valid(_close) and not _close.disabled:
 				_close.pressed.emit()
+			elif event.keycode == KEY_ESCAPE and _escape != null and is_instance_valid(_escape) and not _escape.disabled:
+				_escape.pressed.emit()
 		elif event.keycode in [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
 			if _reveal != null and _reveal.visible:
 				_close_reveal()
@@ -882,7 +901,7 @@ func _fill_geode(shelf_geode: Dictionary, opts: Dictionary) -> void:
 	DeepUi.stat(weighs, "coin", "about %d" % int(round(float(odds.get("worth", 0.0)))), DeepUi.ACCENT, 14, "What its stone sells for, on average, in gold")
 	if float(odds.get("opal", 0.0)) > 0.0:
 		DeepUi.stat(weighs, "spark", "%s an opal" % _share_words(float(odds.opal)), DeepUi.OPAL_TONE, 14)
-	DeepUi.wrap(facts, "Cut and cleared with more luck than the rock gives. Never Void, never fragile.", 13, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, 580)
+	DeepUi.wrap(facts, "Cut and cleared with more luck than the rock gives. It is never Void or fragile.", 13, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, 580)
 	if not profile.is_empty():
 		var all_keys: Array = []
 		for rarity in by_rarity:
@@ -1009,7 +1028,7 @@ func _fill_stone(item: Dictionary, opts: Dictionary) -> void:
 	var head := _head
 	if not appraised:
 		_named(head, DeepStone.raw_name(item), DeepUi.color(color_key))
-		DeepUi.wrap(head, "Unappraised, and still half in its rock. Its color shows, and roughly how big it is; its skill, its exact weight, its cut and whatever is frozen inside it do not. A merchant will appraise it for pyrite, a landing will do one for free, or it can wait for the Appraise tab at home.", 14, DeepUi.MUTED)
+		DeepUi.wrap(head, "Unappraised, and still half in its rock. Its color shows, and roughly how big it is; its skill, its exact weight, its cut, and whatever is frozen inside it do not. A merchant will appraise it for pyrite, a landing will do one for free, or it can wait for the Appraise tab at home.", 14, DeepUi.MUTED)
 		var facts := _tag_row(head, 10)
 		var named: Dictionary = DeepStone.size_class(int(item.get("carat", 1)))
 		DeepUi.pill(facts, "carat", "%s: %s" % [str(named.name), str(named.range)], DeepUi.PAPER, 14)
@@ -1042,9 +1061,9 @@ func _fill_stone(item: Dictionary, opts: Dictionary) -> void:
 	if DeepStone.is_voided(item):
 		DeepUi.pill(tags, "widening_spiral", "Void · until the run ends", DeepUi.VOID, 13, StoneCard.VOIDED_WORDS)
 	if reference:
-		DeepUi.pill(tags, "eye", "Seen, not kept", DeepUi.MUTED, 13, "One of these has passed through your hands. The vault keeps the page, not the stone.")
+		DeepUi.pill(tags, "eye", "Seen, not kept", DeepUi.MUTED, 13, "One of these has passed through your hands. Its page can be found in the vault.")
 	elif bool(item.get("temporary", false)):
-		DeepUi.pill(tags, "hourglass", "Temporary · lent for this run", DeepUi.INFO, 13, "Filled an empty socket at the shaft head. It cannot be sold, kept or wished on, and it is gone when the run ends.")
+		DeepUi.pill(tags, "hourglass", "Temporary · lent for this run", DeepUi.INFO, 13, "Filled an empty socket at the shaft head. It cannot be sold, kept, or wished on, and it is gone when the run ends.")
 	elif DeepStone.is_fragile(item):
 		DeepUi.pill(tags, "split_shield", "Fragile · cannot sell or keep", DeepUi.BAD, 13)
 	elif opts.get("market", {}).is_empty():
@@ -2115,7 +2134,9 @@ func _fill_lapidary(character_key: String, tone: Color) -> void:
 	blurb.custom_minimum_size.x = 560
 	reveals.append(blurb)
 	var page := _page("", "")
-	page.add_theme_constant_override("separation", 18)
+	## The phone's column is short: its parts stand closer (December 5, 2026).
+	page.add_theme_constant_override("separation", int(DeepUi.pt(4)) if DeepUi.phone else 18)
+	var inner: int = int(DeepUi.pt(2)) if DeepUi.phone else 6
 	var stats := _tag_row(page, 14)
 	DeepUi.pill(stats, "heart", "%d health" % int(character.get("hp", 0)), DeepUi.HP, 14)
 	DeepUi.pill(stats, "gem", "%s" % DeepUi.plural(character.get("sockets", []).size(), "socket"), DeepUi.ACCENT, 14)
@@ -2123,20 +2144,20 @@ func _fill_lapidary(character_key: String, tone: Color) -> void:
 	reveals.append(stats)
 	var passive: Dictionary = character.get("passive", {})
 	if not passive.is_empty():
-		var own := DeepUi.vbox(page, 6)
+		var own := DeepUi.vbox(page, inner)
 		DeepUi.section(own, "spark", "Their gift", DeepUi.ACCENT_HI)
 		DeepUi.title(own, str(passive.get("name", "")), 20, DeepUi.ACCENT_HI)
 		DeepUi.effect_text(own, str(passive.get("text", "")), 15, DeepUi.PAPER).custom_minimum_size.x = 560
 		reveals.append(own)
 	if not stone.is_empty():
-		var birth := DeepUi.vbox(page, 6)
+		var birth := DeepUi.vbox(page, inner)
 		DeepUi.section(birth, "crown", "Their Birthstone", tone.lightened(0.3))
 		DeepUi.title(birth, str(stone.get("name", "")), 20, tone.lightened(0.35))
 		DeepUi.wrap(birth, str(stone.get("text", "")), 15, DeepUi.PAPER).custom_minimum_size.x = 560
 		for tier in stone.get("tiers", []):
 			var line := DeepUi.hbox(birth, 8)
 			DeepUi.icon(line, "cut", 15, tone.lightened(0.2)).size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			var said := DeepUi.effect_text(line, "%s — %s" % [str(tier.get("name", "")), str(tier.get("text", ""))], 13, DeepUi.MUTED)
+			var said := DeepUi.effect_text(line, "%s · %s" % [str(tier.get("name", "")), str(tier.get("text", ""))], 13, DeepUi.MUTED)
 			said.custom_minimum_size.x = 530
 			said.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		reveals.append(birth)
@@ -2197,7 +2218,8 @@ func _fill_past_run(run: Dictionary, dig: Callable, tone: Color) -> void:
 		frame.add_child(face)
 	else:
 		DeepUi.icon(frame, "calendar" if daily else "pick", 160, tone.lightened(0.2))
-	var heads: Dictionary = {"fallen": "Fallen in %s", "conquered": "Conquered %s", "extracted": "Back from %s"}
+	## A dig given up is on the record as a fall; the sheet calls it by its own word.
+	var heads: Dictionary = {"fallen": "Abandoned in %s" if load("res://view/home/home_parts.gd").gave_up(run) else "Fallen in %s", "conquered": "Conquered %s", "extracted": "Back from %s"}
 	_named(_head, ("Daily dig · %s" if daily else str(heads.get(outcome, "%s"))) % DeepContent.mine_name(mine_key), tone)
 	var tags := _tag_row(_head)
 	DeepUi.pill(tags, "calendar", str(run.get("date", "")), DeepUi.MUTED, 13)
@@ -2319,8 +2341,11 @@ func _frame_route(tone: Color, fanfare: Dictionary) -> void:
 	_rays.modulate.a = 0.22
 	root.add_child(_rays)
 	var area: Vector2 = root.get_viewport_rect().size
-	var left: float = DeepUi.safe_left if phone else 16.0
-	var right_edge: float = area.x - (DeepUi.safe_right if phone else 16.0)
+	## In a window wider than 21:9 the two halves keep to the page in the middle (card E3,
+	## December 6, 2026); the dim and the rays still cover the window.
+	var page_x0: float = DeepUi.page_left(root)
+	var left: float = page_x0 + (DeepUi.safe_left if phone else 16.0)
+	var right_edge: float = page_x0 + DeepUi.page_size(root).x - (DeepUi.safe_right if phone else 16.0)
 	var top: float = DeepUi.pt(5) if phone else 12.0
 	var bottom: float = area.y - (DeepUi.safe_bottom + DeepUi.pt(2) if phone else 14.0)
 	var screen := Control.new()

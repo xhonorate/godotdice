@@ -156,7 +156,12 @@ class OddsBar extends Control:
 
 	func _init(list: Array) -> void:
 		parts = list
-		custom_minimum_size = Vector2(120, 32)
+		## On the phone the names are never drawn under the bar: drawn at 12 canvas pixels they
+		## stood at 5 to 7 points, under the text floor, and the floor's test reads only labels,
+		## not drawn words (December 5, 2026). `odds_bar` gives the phone a key of labels; the
+		## Geode's close look lists the same shares in rows under its bars.
+		named = not DeepUi.phone
+		custom_minimum_size = Vector2(120, 32 if named else BAR + 2.0)
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		mouse_filter = Control.MOUSE_FILTER_PASS
 		tooltip_text = " "
@@ -583,6 +588,23 @@ static func keycaps(parent: Node, letters: Array, hint: String) -> HBoxContainer
 ## the phone's build both from these pieces; the workshop keeps what is being read
 ## (`HomeScreen.birth_read`) and does the buying and the wearing.
 
+static func gave_up(run: Dictionary) -> bool:
+	## Whether a run on the record was abandoned. The rules record it as a fall (its raw stones roll
+	## the salvage die, and the falls count it) with "Gave up the dig at depth N" for its cause
+	## (sim/descent.gd run_cause); the workshop calls it by its own word (December 5, 2026).
+	return str(run.get("outcome", "")) == "fallen" and str(run.get("cause", "")).begins_with("Gave up the dig")
+
+static func ending_words(run: Dictionary) -> String:
+	## How a run on the record ended, for the line under where it came back from: "fell at depth
+	## 3", "gave up the dig at depth 3", "conquered it, depth 16", "rode the lift at depth 9".
+	var depth: int = int(run.get("depth", 0))
+	match str(run.get("outcome", "extracted")):
+		"fallen":
+			return ("gave up the dig at depth %d" if gave_up(run) else "fell at depth %d") % depth
+		"conquered":
+			return "conquered it, depth %d" % depth
+	return "rode the lift at depth %d" % depth
+
 static func gold_words(sum: int) -> String:
 	## A sum of gold with its thousands set apart: "2,500".
 	var digits: String = str(absi(sum))
@@ -613,22 +635,24 @@ static func phone_caption(tile: Control) -> void:
 	var wide := func(words: String) -> float: return font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
 	if wide.call(text) <= width:
 		return
-	## The break: the space that leaves both lines narrowest, or in one long word the syllable
-	## nearest its middle (before a consonant, or a cluster like "st", that starts one), a hyphen
-	## after the first part.
+	## The break: the space that leaves both lines narrowest. A single word is never broken with
+	## a hyphen ("CAL-TROP", "HAR-DENING" read as two words, phone_run 23, December 5, 2026): it
+	## stands whole on one line at the floor, as wide as the tile it is in lets it (the tile is
+	## laid out wider than the least it was built with), never cut.
 	var best: String = ""
 	var worst: float = INF
-	var lower: String = text.to_lower()
 	for at in range(2, text.length() - 2):
-		var spaced: bool = text[at] == " "
-		if not spaced and (text.find(" ") >= 0 or not _syllable_starts(lower, at)):
+		if text[at] != " ":
 			continue
-		var lines: String = (text.left(at) + "\n" + text.substr(at + 1)) if spaced else (text.left(at) + "-\n" + text.substr(at))
-		var reach: float = maxf(wide.call(lines.get_slice("\n", 0)), wide.call(lines.get_slice("\n", 1))) + (0.0 if spaced else absf(at - text.length() * 0.5) * 2.0)
+		var lines: String = text.left(at) + "\n" + text.substr(at + 1)
+		var reach: float = maxf(wide.call(lines.get_slice("\n", 0)), wide.call(lines.get_slice("\n", 1)))
 		if reach < worst:
 			worst = reach
 			best = lines
 	if best.is_empty():
+		label.clip_text = false
+		label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+		label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		return
 	label.text = best
 	label.clip_text = false

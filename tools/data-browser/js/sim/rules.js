@@ -41,7 +41,7 @@ export const EFFECT_KINDS = ['damage', 'block', 'heal', 'gold', 'poison', 'stun'
 	'copy_hand', 'grip_die', 'lose_die', 'hasten', 'swap_gems', 'random_debuff', 'lose_hp',
 	'regen_tick', 'strength_guard', 'poison_safe', 'envenom_thorns', 'gild_block', 'carry_rerolls', 'mortar', 'graft_pairs', 'restart_rail', 'enrich_forever',
 	// The variant Birthstones' own, Birthstone-only (sim/rules.gd; fight.js birthstoneEffect).
-	'arpeggio', 'prize', 'quilt', 'second_act', 'grow_dice', 'fight_count'];
+	'arpeggio', 'prize', 'quilt', 'second_act', 'grow_dice', 'fight_count', 'thorns'];
 // What a random debuff (a Hex) may draw, and what an `of_target` amount reads off each target (sim/rules.gd).
 export const RANDOM_DEBUFFS = ['clouded', 'die_steal', 'dice_dread', 'marked', 'stun'];
 export const OF_TARGET = ['hp_missing', 'afflictions', 'block'];

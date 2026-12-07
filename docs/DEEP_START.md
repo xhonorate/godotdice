@@ -1,6 +1,8 @@
 # Deep start: the contract for the view
 
 > **December 1, 2026: deep starts are gone.** Every run starts at the Quarry (docs/RUN_SHAPE.md). The rules no longer set `deep_start`, so nothing below is reached; the deep cards' code is left in place. Kept for the record.
+>
+> **December 7, 2026: three deep cards are dealt at the Quarry** (Bag of Dice, Smith's Voucher, One Material), for a start with more variety. See section 7; sections 4 and 5 (taking them, vouchers at the benches) apply to them as written.
 
 Revised November 6, 2026 (playtest round 5). The first version was round 4 of November 5.
 
@@ -81,7 +83,7 @@ now carry charges (section 3).
 
 | key | `needs` | extra fields | text at k = 1 / 3 / 6 |
 |---|---|---|---|
-| `BAG_OF_GEMS` | `["picks"]` | `picks`: 4 + k read stones (`"stones"`); `take`: 1 + ceil(k/2) | Take 2 of 5 / 3 of 7 / 4 of 10 read stones from the mines above. |
+| `BAG_OF_GEMS` | `["picks"]` | `picks`: 4 + k appraised stones (`"stones"`); `take`: 1 + ceil(k/2) | Take 2 of 5 / 3 of 7 / 4 of 10 appraised stones from the mines above. |
 | `BAG_OF_DICE` | `["swaps"]` | `picks`: 2 + k whole dice (`"dice"`), each with its own id `"<unit>_bag<i>"` | Swap any of your dice around with 3 / 5 / 8 random ones drawn from the bag. *(the owner's own words: the one card over 60 characters, allowed up to 80)* |
 | `ONE_MATERIAL` | `["pick"]` | `picks`: 3 material keys (`"material"`), never the one every die shares | Every die you carry takes one material: pick of 3. |
 | `HEIRLOOM_POLISH` | `[]` | `carats`: k, `cut`: 1 | Stones you brought gain 1 carat / 3 carats / 6 carats and a Cut step this run. |
@@ -108,7 +110,7 @@ the content `deep_text`, filled by `DeepBoons.stake_text`.
 | Well Staked | 90 pyrite | 180 | 360 | 630 |
 | Hardy | +12% health | +18% | +30% | +48% |
 | Iron Constitution | +25% health | +31% | +43% | +61% |
-| A Read Stone, Pick of Three | depth 4 | depth 6 | depth 10 | depth 16 |
+| An Appraised Stone, Pick of Three | depth 4 | depth 6 | depth 10 | depth 16 |
 | A Fragile Find | depth 20 (“deeper in the mine”) | 20 (Seeps bottom) | 24 | 32 |
 | Weighed Heavier | +2 carats | +3 | +5 | +8 |
 | Four Carats | +4 carats | +6 | +10 | +16 |
@@ -282,3 +284,42 @@ asterisks**`** (`DeepContent.UPGRADE_MARK`). The view colours what lies between.
 - **Quarry stakes**: content `text`.
 - **Improved room work**: content `oddities.SMITHY` / `CARVER` `choices[i].improved`, returned
   by `room_choices`.
+
+## 7. Deep cards at the Quarry (December 7, 2026)
+
+With deep starts gone, three of the six deep cards join the Quarry's own hand, so the first
+shaft head varies more. The hand is still a stone, a kit and terms.
+
+- A deep card's content **`quarry`** names the slot it joins: `"kit"` or `"reward"` (a reward
+  stands behind a cost, in terms). `DeepBoons.quarry_pool(group, tag)` is the slot's pool: its own
+  stakes and those deep cards. The validator allows `quarry` only on a deep card, and only on one
+  whose effect needs no mine above (`DeepBoons.QUARRY_KINDS`: `dice_bag`, `one_material`,
+  `vouchers`).
+- No deep card is tagged `mercy`, so a player shown mercy never draws one as their kit. The deep
+  start's better stake (`stronger_pool`) is unchanged.
+
+| card | slot | what it holds at the Quarry | words |
+|---|---|---|---|
+| Bag of Dice | kit | 2 dice (2 + k at k = 0), each straying from one of yours by the Quarry's `start_dice_offer` (the Seeps' numbers: steps 30 / 1 / 0, variation 15) | Swap any of your dice around with 2 random ones drawn from the bag. |
+| Smith's Voucher | kit | 1 voucher (`per_mine` × max(1, k)) | 1 voucher for better upgrades at the smithy or carver. |
+| One Material | reward | 3 materials, never the one every die shares | Every die you carry takes one material: pick of 3. |
+
+Left out: Bag of Gems (at the Quarry it is Pick of Three again, and stones from deeper mines
+would break the rule that a mine's gems join the run only when the party enters it), Heirloom
+Polish (no carats at k = 0: The Whole Rail already gives its Cut step and more), Deep Purse
+(no pyrite at k = 0: Staked and An Appraised Stone already cover it).
+
+On the offer (`DeepBoons._make_offer` fills a deep card's fields through `_deep_fill`):
+
+- `kind` is the slot's card (`"kit"`, `"terms"`), never `"deep"`; no `deep`, `k` or `upgraded`,
+  so the card wears no "Deep" ribbon and the `staked` event no `deep` flag.
+- `names` and `texts` are set for every boon on the card, the deep card's filled with what it
+  holds (`DeepBoons.deep_text(offer, key)`), a cost's as content writes it.
+- Terms holding One Material `need` the cost's needs and `"pick"`; the payload is `{"pick": i}`.
+
+The screens: the cards draw as the Quarry's own kit and terms. The pick pages wear the card's
+color (`_offer_tone`), read the deep card's words, not the cost's (`_offer_words`), and One
+Material's page says the cost under its name (`_offer_costs`). On the phone a bag of three dice
+or fewer stands beside your dice, and One Material's cards are wider and lower, so neither page
+scrolls. Tests: `tests/test_descent.gd` `_test_quarry_deep_cards`, `tests/test_fit.gd` and
+`tests/test_fit_phone.gd` `_quarry_deep_cards`.

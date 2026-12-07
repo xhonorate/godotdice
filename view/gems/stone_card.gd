@@ -29,7 +29,7 @@ static func inclusion_tone(key: String) -> Color:
 		return DeepUi.VOID
 	return INCLUSION_TONES.get(str(DeepContent.inclusion(key).get("class", "PINPOINT")), DeepUi.INFO)
 ## What the Hollow's mark on a gem means, wherever the gem is shown.
-const VOIDED_WORDS := "The Hollow made it Void: it takes no socket, rides one instead and fires right after that socket's gem. When the run ends it is an ordinary gem again."
+const VOIDED_WORDS := "The Hollow made it Void: it takes no socket, rides one instead, and fires right after that socket's gem. When the run ends it is an ordinary gem again."
 
 static func picture(parent: Node, stone: Dictionary, size: float, live: bool = false) -> Control:
 	## A stone's image: a photograph, or for `live` a view that sways in its light.
@@ -303,7 +303,7 @@ static func build(parent: Node, stone: Dictionary, opts: Dictionary = {}) -> Pan
 	if DeepStone.is_voided(stone):
 		DeepUi.stat(footer, "widening_spiral", "Void · until the run ends", DeepUi.VOID, 12, VOIDED_WORDS)
 	if bool(stone.get("temporary", false)):
-		DeepUi.stat(footer, "hourglass", "Temporary · lent for this run only", DeepUi.INFO, 12, "Filled an empty socket at the shaft head. It cannot be sold, kept or wished on, and it is gone when the run ends.")
+		DeepUi.stat(footer, "hourglass", "Temporary · lent for this run only", DeepUi.INFO, 12, "Filled an empty socket at the shaft head. It cannot be sold, kept, or wished on, and it is gone when the run ends.")
 	elif DeepStone.is_fragile(stone):
 		DeepUi.stat(footer, "split_shield", "Fragile · cannot sell or keep", DeepUi.BAD, 12)
 	elif opts.has("value"):
@@ -492,7 +492,7 @@ static func rarity_tag(parent: Node, rarity: String, size: int = 13, as_pill: bo
 		DeepUi.facet_ends(box, style)
 		box.add_theme_stylebox_override("panel", style)
 		box.mouse_filter = Control.MOUSE_FILTER_PASS
-		box.tooltip_text = "Transcendent: made at an altar, and nowhere else."
+		box.tooltip_text = "Transcendent: only made at an altar."
 		parent.add_child(box)
 		var row := DeepUi.hbox(box, maxi(3, size / 4))
 		if as_pill:

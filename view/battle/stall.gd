@@ -72,7 +72,7 @@ const MARK_SIZE: int = 14
 const ROW_DROP: float = 0.28
 ## Poster (board merchant.png): what the Scales and the Lens are for, on their signposts (the
 ## words the strips under the room's name said before); `say_shut` puts why one is shut there.
-const SCALES_SUB: String = "any stone, read or raw"
+const SCALES_SUB: String = "any stone, appraised or raw"
 const LENS_SUB: String = "a raw stone"
 ## What a die on the counter's card says beside its price.
 const DIE_SUB: String = "Trade one of yours"

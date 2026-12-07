@@ -564,7 +564,7 @@ func _break_open() -> void:
 	_title.text = "Appraised"
 	_title.add_theme_color_override("font_shadow_color", _hue.darkened(0.2))
 	DeepUi.pulse(_title, 1.25, 0.5)
-	_subtitle.text = "Out of its rock at last. Here's what it is."
+	_subtitle.text = "Out of its rock at last."
 
 func _read(part: String) -> void:
 	_sheet.reveal(part)
@@ -666,7 +666,7 @@ func finish() -> void:
 		_graded = true
 		if not _shatters:
 			DeepAudio.play(DeepSoundBank.grade_sound(str(DeepStone.grade(stone).tier)), {"delay": 0.2})
-	_subtitle.text = _question() if not owned.is_empty() else "Out of its rock at last. Here's what it is."
+	_subtitle.text = _question() if not owned.is_empty() else "Out of its rock at last."
 	_view.call("set_spin", 0.45)
 	_flash.color.a = 0.0
 	_lamp.modulate.a = 0.35

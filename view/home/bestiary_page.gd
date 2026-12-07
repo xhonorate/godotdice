@@ -56,6 +56,8 @@ const TABS_TALL: float = 36.0
 ## The gap under a move's row, and the size its name is set at.
 const MOVE_GAP: float = 10.0
 const NAME_SIZE: int = 19
+## What the creature page's numbers are: the pack's, before a fight scales them (December 5, 2026).
+const AS_WRITTEN: String = "As written: fights scale it up by mine, depth, and party."
 ## A move's faces stand in a column this wide, three chips of FACE a row.
 const FACES_WIDE: float = 86.0
 const FACE: float = 24.0
@@ -605,7 +607,7 @@ static func _unknown(home: Control, holder: Control, key: String) -> void:
 	card.name = "CreatureUnknown"
 	var box := DeepUi.vbox(card, 10)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var said := DeepUi.wrap(box, "Not met yet. Its name, its dice and what it does are written down the first time a fight opens on it.", 16, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_LEFT, stats.size.x - 46.0)
+	var said := DeepUi.wrap(box, "Not met yet. Its name, its dice, and what it does are written down the first time a fight opens on it.", 16, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_LEFT, stats.size.x - 46.0)
 	said.add_theme_font_override("font", DeepUi.semibold_font())
 	DeepUi.small_label(box, "Where to look", DeepUi.DIM, DeepUi.GOLD)
 	var lines: Array = []
@@ -1001,7 +1003,7 @@ static func _stats(home: Control, holder: Control, def: Dictionary, record: Dict
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var nums := DeepUi.hbox(box, 18)
 	nums.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var facts: Array = [["Health", "heart", str(int(def.get("hp", 0))), DeepUi.GO_HI, "Its health as written. Deeper floors, deeper mines and a bigger party breed it tougher."],
+	var facts: Array = [["Health", "heart", str(int(def.get("hp", 0))), DeepUi.GO_HI, "Its health as written. Deeper floors, deeper mines, and a bigger party breed it tougher."],
 		["Threat", "skull", str(int(def.get("threat", 1))), DeepUi.MUTED, "How much of a fight's budget it takes. Fights are made from a budget that grows with depth and the party."]]
 	if int(def.get("block", 0)) > 0:
 		facts.append(["Block", "shield", str(int(def.block)), DeepUi.BLOCK, "The block it starts every fight with, as written. Like its health, it grows deeper down."])
@@ -1024,6 +1026,13 @@ static func _stats(home: Control, holder: Control, def: Dictionary, record: Dict
 		number.add_theme_font_override("font", DeepUi.bold_font())
 		number.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		Tips.hold(cell, Callable())
+	## Said on the page, not only on the hover: a fight's numbers are these after the mine, the
+	## depth and the party have bred it tougher (a Quarry Rail Rat of 9 meets you with 17), so
+	## the page read as wrong (December 5, 2026).
+	var written := DeepUi.wrap(nums, AS_WRITTEN, 14, DeepUi.MUTED)
+	written.name = "AsWritten"
+	written.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	written.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var tip: String = str(def.get("tip", ""))
 	if not tip.is_empty():
 		var line := DeepUi.hbox(box, 8)
@@ -1151,5 +1160,5 @@ static func _haunt_words(profile: Dictionary, haunt: Dictionary) -> Array:
 			return ["copy", "Called into fights by %s" % _name_of(profile, str(haunt.by))]
 		"echo":
 			var names: Array = haunt.get("mines", []).map(func(k: Variant) -> String: return DeepContent.mine_name(str(k)))
-			return ["ghost", "Takes the shape of a creature from %s" % (", ".join(names.slice(0, -1)) + " or " + str(names.back()) if names.size() > 1 else ", ".join(names))]
+			return ["ghost", "Takes the shape of a creature from %s" % DeepUi.series(names, "or")]
 	return ["spark", str(haunt.kind)]

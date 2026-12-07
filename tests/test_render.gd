@@ -14,6 +14,7 @@ var failures: Array = []
 func _init() -> void:
 	_viewport_pixels()
 	_screen_aa()
+	_small_views()
 	_geode_facets()
 	print("Render: %d assertions, %d failures" % [checks, failures.size()])
 	for failure in failures:
@@ -34,6 +35,24 @@ func _screen_aa() -> void:
 	check(MineStage.screen_aa(1, false) == fxaa, "low graphics, no multisampling: FXAA over the room")
 	check(MineStage.screen_aa(2, false) == none and MineStage.screen_aa(3, false) == none, "medium and high multisample, and no FXAA goes over that")
 	check(MineStage.screen_aa(2, true) == fxaa and MineStage.screen_aa(3, true) == fxaa, "Soften edges puts FXAA back over the multisampling")
+
+func _small_views() -> void:
+	## T1 (the owner, December 6, 2026): every small 3D view (a die, a stone, a Geode, the
+	## bestiary's creature) is drawn at twice the size and scaled down, never multisampled: on
+	## Direct3D 12 a multisampled view holds 4 MB a buffer however small it is.
+	var DiceView: Script = load("res://view/dice/dice_view.gd")
+	var view := SubViewport.new()
+	view.msaa_3d = Viewport.MSAA_4X
+	DiceView.supersample(view)
+	check(view.msaa_3d == Viewport.MSAA_DISABLED and view.scaling_3d_mode == Viewport.SCALING_3D_MODE_BILINEAR and is_equal_approx(view.scaling_3d_scale, 2.0),
+		"a small view is drawn at twice the size, bilinear, with no multisampling")
+	view.free()
+	for path in ["res://view/dice/dice_view.gd", "res://view/gems/gem_view.gd", "res://view/gems/geode_view.gd", "res://view/creatures/creature_stage.gd", "res://view/battle/creature_tag.gd", "res://view/gems/thumbs.gd"]:
+		var source: String = FileAccess.get_file_as_string(path)
+		var asks: bool = source.contains("MSAA_2X") or source.contains("MSAA_4X") or source.contains("MSAA_8X")
+		check(not asks, "%s asks for no multisampling" % path.get_file())
+		if path.ends_with("gem_view.gd") or path.ends_with("geode_view.gd") or path.ends_with("creature_stage.gd"):
+			check(source.contains("scaling_3d_scale = 2.0") and source.contains("SCALING_3D_MODE_BILINEAR"), "%s draws its 3D at twice the size" % path.get_file())
 
 func _geode_facets() -> void:
 	var tone := Color("c070ff")

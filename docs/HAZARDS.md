@@ -48,8 +48,8 @@ Ideas left on the bench in review: Hard Bargains (merchants a quarter dearer, no
 
 The reward is stones, never gold (gold buys sockets, so a gold bonus would make tiers farmable). Every stone found on a tier records it (`provenance.hazard`), shown in the vault.
 
-- **Luck**: +0.25 a tier (`hazard_luck`).
-- **Carat band**: the usual top and the cap both rise by up to `hazard_carats` (7) at Hazard 20, scaled by the mine's tier: all of it in the Hollow and the Rift, a sixth of it in the Quarry (`DeepForge.hazard_carats`). The Rift's cap never passes 24.
+- **Luck**: +0.4 a tier (`hazard_luck`; +0.25 before December 7, 2026), +8 at Hazard 20.
+- **Carat band**: the usual top and the cap both rise by the run place's `hazard_carats` at Hazard 20, in proportion below it (`DeepForge.hazard_carats`, rounded): the Quarry 1, mine II 5, mine III 8, the Rift 8, whichever mine stands in the place (December 7, 2026; before, it went by the mine's own tier, so a Seeps third rose 2 and a Hollow second 7). A mine read outside a run (the home's rolls, a run from before forks) still rises by the pack's `hazard_carats` (7) scaled by its tier. The Rift's cap never passes 24.
 - **Pressure**: a stone that reaches the usual top keeps growing a carat at a time toward the cap, each step at 3.25% a tier (`hazard_pressure_pct`), 65% at Hazard 20. Without it nothing reaches the cap, because the band holds the average under the usual top.
 
 Simulated odds in the Hollow's deepest stretch (a copy of `roll_carat`, not the game):
@@ -61,7 +61,16 @@ Simulated odds in the Hollow's deepest stretch (a copy of `roll_carat`, not the 
 | 16 | 18 / 23 | 15.9 | 5.1% | — |
 | 20 | 19 / 24 | 17.1 | 12.8% | 2.3% |
 
-Caps on Hazard 20: Quarry 8, Seeps 11, Glass Veins 15, Warrens 18, Furnace 21, Hollow 24, Rift 24. The map's carat chips and the expedition's "up to N ct" read the selected tier.
+The table above is from the old chain (October 2026). In a run since December 7, 2026 (usual top / cap):
+
+| Place | Hazard 0 | Hazard 10 | Hazard 20 |
+|---|---|---|---|
+| I (the Quarry) | 5 / 7 | 6 / 8 | 6 / 8 |
+| II | 6 / 10 | 9 / 13 | 11 / 15 |
+| III | 8 / 12 | 12 / 16 | 16 / 20 |
+| The Rift, first floor | 10 / 14 | 14 / 18 | 18 / 22 |
+
+The Rift then climbs a carat a Warden. The fork's and the conquest sheet's "up to N ct" read the run's tier.
 
 ## The daily dig
 

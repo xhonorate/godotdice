@@ -154,8 +154,9 @@ func _carry_old() -> void:
 	var old := _Carried.new()
 	old.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	old.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
+	## Full-rect anchors give it this control's size on entering the tree: setting `size` here
+	## as well only printed an engine warning every time the field was re-inked.
 	old.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	old.size = size
 	var under := Control.new()
 	var old_tones: Dictionary = tones
 	var old_look: String = look

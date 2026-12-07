@@ -9,7 +9,7 @@ The owner's gripes, November 30:
 - A run takes too long to get all the way through: every run chains all six mines (16 + 20 + 24 + 24 + 28 + 32 = 144 floors) before the Rift.
 - A player can reach "perfect dice" (enough carver, smithy and spoils work that every throw is the hand they want) halfway through a run, and the rest of the run is repetitive. Reaching it is fine, but it should come around the Rift on a lucky run, or a while into the Rift on most.
 - Fights are alike: do enough damage and one-shot everything. Mixed groups of three or more different creatures are too much reading.
-- Gem unlocks by mine want a rework, and no gem should be found only in the Rift.
+- Gem unlocks by mine want a rework, and no gem should be found only in the Rift. (Done December 7, 2026: the gem map, docs/MINES.md "Skills: one batch per mine".)
 
 ## What is decided (owner's answers, November 30)
 
@@ -46,7 +46,7 @@ All five screens approved, desktop and phone. The rules, as marked:
 
 ## What was built (December 1, 2026)
 
-**Rules** (sim/descent.gd, section "the run's shape"): `branching(state)` (every new run sets `shape: "branch"`; a save from before keeps the old chain), `run_slot`, `slot_tuning` (content constant `run_slots`), `shaped_mine` (laid over `mine_of`: the slot's length, Warden depths, creature strength, carats, luck and purses; bands stretched to the length; the run's gem pool in `skills`; the Rift's Wardens), `fork_offers` (two unvisited middle mines drawn from the run's seed; the Rift alone after the third), `run_won`. In a boss's hall the way down names its mine (`choose` / `descend` / `via`); a party takes the majority, a tie is tossed (`_fork_choice`). The cage up from the third boss's hall is free. Fights (`DeepForge.encounter`, mirrored in tools/data-browser/js/sim/forge.js): at most `fight_kinds` (2) kinds, up to `pack_most` (3) creatures; a third of ordinary fights are brutes (`brute_pct`, `brute_hp` 2.2, `brute_damage` 1.2: one creature or two of a kind). The merchant: `_stall_pools(..., owned_too)` and no two of one gem on a counter. Deep starts: no longer set (the DeepBoons deep cards are left in place but never offered). Profile: `grant_conquest(..., slot)` opens the Rift after the third mine; delvers by `bosses_beaten` / `bosses_to_meet`; run history keeps the `route`.
+**Rules** (sim/descent.gd, section "the run's shape"): `branching(state)` (every new run sets `shape: "branch"`; a save from before keeps the old chain), `run_slot`, `slot_tuning` (content constant `run_slots`), `shaped_mine` (laid over `mine_of`: the slot's length, Warden depths, creature strength, carats, luck and purses; bands stretched to the length; the run's gem pool in `skills`; the Rift's Wardens), `fork_offers` (two unvisited middle mines drawn from the run's seed; the Rift alone after the third), `run_won`. In a boss's hall the way down names its mine (`choose` / `descend` / `via`); a party takes the majority, a tie is tossed (`_fork_choice`). The cage up from the third boss's hall is free. Fights (`DeepForge.encounter`, mirrored in tools/data-browser/js/sim/forge.js): at most `fight_kinds` (2) kinds, up to `pack_most` (3) creatures; a third of ordinary fights are brutes (`brute_pct`, `brute_hp` 2.2, `brute_damage` 1.2: one creature or two of a kind). The merchant: `_stall_pools(..., owned_too)` and no two of one gem on a counter. Deep starts: no longer set (the DeepBoons deep cards are left in place; since December 7, 2026 three of them are dealt in the Quarry's own hand, docs/DEEP_START.md §7). Profile: `grant_conquest(..., slot)` opens the Rift after the third mine; delvers by `bosses_beaten` / `bosses_to_meet`; run history keeps the `route`.
 
 **Content:** the middle mines are all 22 floors with Wardens at 8 and 16 (bands rescaled to match), each with only its own creatures; the eight Rift gems moved (R6); the Rift's Warden lists gained the Hollow's boss and Wardens; every creature blow that ignores block is 30% lower (Wail 5, Overdrive 21, Sluice 8, Requiem Chorus 17, Slam 8, Shatterbreath 10, Lancet 8, Mycel Wail 5, Maul 3, Shatter 13, Lavafall 12, Collapse 5, Singularity 15).
 
@@ -55,11 +55,11 @@ All five screens approved, desktop and phone. The rules, as marked:
 | Place | Floors | Wardens | Creature health / damage | Wardens' damage | Final boss health / damage | Carats (soft / cap) |
 | --- | --- | --- | --- | --- | --- | --- |
 | I (the Quarry) | 16 | 8, 12 | ×1.05 / ×1.4 | ×0.93 | ×1 / ×1 | 5 / 7 |
-| II | 22 | 8, 16 | ×3.6 / ×2.3 | ×0.45 | ×0.45 / ×0.8 | 7 / 11 |
-| III | 22 | 8, 16 | ×6.5 / ×3.6 | ×0.45 | ×0.5 / ×0.75 | 10 / 15 |
-| The Rift | endless | every 8 | ×10 / ×4.6, growing | ×0.35 | its bosses ×0.15 / ×0.55 | 13 / 17 |
+| II | 22 | 8, 16 | ×3.6 / ×2.3 | ×0.45 | ×0.45 / ×0.8 | 6 / 10 |
+| III | 22 | 8, 16 | ×6.5 / ×3.6 | ×0.45 | ×0.5 / ×0.75 | 8 / 12 |
+| The Rift | endless | every 8 | ×10 / ×4.6, growing | ×0.35 | its bosses ×0.15 / ×0.55 | 10 / 14, +1 a Warden |
 
-The damage column was raised and the Wardens' and bosses' factors lowered to match in the difficulty pass of December 4-5, 2026 (below): ordinary fights hit harder, Wardens and bosses about as before (the Quarry's ×1.3, was ×1.08).
+The carats were lowered on December 7, 2026 (see "Stones by place" below; they were 7 / 11, 10 / 15 and 13 / 17). The damage column was raised and the Wardens' and bosses' factors lowered to match in the difficulty pass of December 4-5, 2026 (below): ordinary fights hit harder, Wardens and bosses about as before (the Quarry's ×1.3, was ×1.08).
 
 Each boss was made for one depth of the old chain, which is why the final bosses need their own scale now that any of them can stand second or third.
 
@@ -114,6 +114,37 @@ The owner's brief, after playtests where ordinary fights never cost health and t
 
 R7's share past Block starts from R3's (none), so it is 0% on the Rift's first floor, 5% on floor 9, 50% on floor 81 and all of it from floor 161; it is a run's end for any build that only ever blocks. The Sturdy loosening that R7 carried went with R1. Mirrored in `tools/data-browser/js/sim/forge.js` (`creatureScale`, `chipPct`) and `fight.js` (`damage`).
 
+## Stones by place (December 7, 2026)
+
+The owner: the luck and carats that grew mine by mine made sense on the old seven-mine chain; with three mines they grew too much by mine III. Part of that growth moved to the Hazard tier and to the Rift's depth.
+
+| Place | Band (usual top / cap) | Luck | Hazard 20 lifts the band by |
+| --- | --- | --- | --- |
+| I (the Quarry) | 5 / 7 (unchanged) | -1 (unchanged) | 1 (was 1) |
+| II | 6 / 10 (was 7 / 11) | 0 (was +1) | 5 (was 2-7 by the mine) |
+| III | 8 / 12 (was 10 / 15) | +1 (was +3) | 8 (was 2-7 by the mine) |
+| The Rift | 10 / 14 (was 13 / 17), +1 a Warden (unchanged) | +1, and +1 a Warden (was +5) | 8 (was 7) |
+
+- **Hazard by place** (`run_slots[].hazard_carats`, `DeepForge.hazard_carats`): the tier lifts a place's band by its own number at Hazard 20, in proportion below it, whichever mine stands there. Before, the lift went by the mine's own tier from the old chain, which a branching run made arbitrary. A mine read outside a run keeps the old rule (`hazard_carats` 7 by tier).
+- **Hazard luck** 0.25 → 0.4 a tier (+8 at Hazard 20).
+- **The Rift counts Wardens, not floors** (`run_slots[3].luck_per_warden`, `DeepForge.luck`, `wardens_above`): its first floor rolls with the whole of depth's share (10, what a mine's bottom has), so going into the Rift is never a step down from mine III's bottom, and each Warden above adds a point of luck and a carat to the band (`carat_per_warden`; two were tried and the owner kept one). The Rift read outside a run (the home's rolls, old saves) keeps its written band and the floor-by-floor luck.
+- **The conquest sheet's "up from N ct"** now lifts the earlier place's cap by the run's tier too, so on a Hazard run it compares like with like.
+- Mirrored in `tools/data-browser/js/sim/forge.js` (`luck`, `wardensAbove`, `hazardCarats`). Tests: `tests/test_run_shape.gd` `_test_stones_by_place`; `test_descent` holds Hazard 20 at eight more luck.
+
+Average carat of an ordinary find (bonus 0, every floor of the mine alike; a copy of `roll_carat`, the middle mines at their average old tier):
+
+| Place | Hazard 0, before → after | Hazard 10 | Hazard 20 |
+| --- | --- | --- | --- |
+| I | 2.6 → 2.6 | 3.5 → 3.9 | 4.2 → 4.7 |
+| II | 4.2 → 3.5 | 6.2 → 6.3 | 9.1 → 8.9 |
+| III | 6.6 → 4.8 | 8.9 → 8.7 | 12.1 → 13.2 |
+| Rift, floor 1 | 7.0 → 7.5 | 11.0 → 11.7 | 14.7 → 16.2 |
+| Rift, floor 17 | 12.1 → 9.5 | 16.2 → 13.9 | 19.6 → 18.4 |
+| Rift, floor 33 | 14.2 → 11.7 | 18.4 → 16.1 | 21.7 → 20.6 |
+| Rift, floor 49 | 15.9 → 13.8 | 20.2 → 18.3 | 21.7 → 22.5 |
+
+Played with two carats a Warden in the Rift (Hazard 0, whole runs to death in the Rift, 180 runs a kit, paired by seed; packs and the reader in `build/balance/luck/`, runs `lk_old_k*` and `lk_new_k*`): mine II beaten 8 / 19 / 43% before and 8 / 17 / 44% after at the 3, 10 and 18 ct kits; mine III 3 / 5 / 5% and 2 / 2 / 8%. Too few runs reach mine III for those to mean more than "no large change": the bot mostly falls in mine II, before the lighter finds matter. Rails that fell in mine III were 0.4-0.5 ct lighter.
+
 ## Later: rethink how delvers are unlocked
 
 R8 was approved with a note: "rethink this unlocking process later on". For now each different mine boss beaten (on any tier) brings the next delver in unlock order (`DeepProfile.bosses_to_meet`, `bosses_beaten`). Before, each mine's boss brought the delver of the mine below it, which no longer means anything when the mine below is chosen.
@@ -139,7 +170,7 @@ At the bedrock with all three, the drill bores down into the Rift. Other themes 
 The owner picked D3 from the next-mine review (page https://claude.ai/artifact/5r5HJwDJ823ZDSTSzme9JP, four rounds; marks in its db collections `nextmine1` to `nextmine4`): the whole run's map is drawn when the run starts, so the first fork already shows where each choice leads.
 
 - **The rule** (`DeepDescent.route_map`, `on_route`, `fork_offers`): the five middle mines are shuffled by the run's seed (`hash("route:<seed>")`, so a day's dig gives everyone the same map). Mine II offers two (shallowest first). Mine III offers three: the middle one reached from either mine II, the left one only through the first mine II, the right one only through the second. The first fork offers the two mine II; the second fork offers the two mine III the mine II taken reaches; after the third mine, the Rift. A run still digs three of the five, and the Rift's Wardens are still the bosses of the three passed by. A run set down deeper for a test (`slot_from`), a run saved before the route was drawn that went another way, or a pack without five middle mines or a three-mine run, draws its forks as before. `tests/test_run_shape.gd` `_test_planned_route`.
-- **The screen** (`view/inspect/conquest_sheet.gd`, laid out by `Inspector._frame_route`): the route as a map down the left (desk 760 wide; phone 44% of the safe width), plates joined by rails; on the right the title ("THE QUARRY" plain, only CONQUERED cut), one quiet line of what the kill opened, the page of the mine picked (its tag line and sentence, its numbers said once, the twelve gems first found there as stones with a plate on hover or hold, its creatures with the Wardens and the boss last), a line of what the pick passes by and the bag warning, then Return home and Dig. A plate is cleared (solid gold, a check, its boss in color with DEFEATED under the picture), your pick (its own color in a gold frame), on offer, kept open by the pick (teal, KEPT OPEN), given up (grey, a lock, GIVEN UP), passed by (grey, PASSED BY stamp), or still to come. Every place past the choice in hand (the mine III and the Rift, while mine II is chosen) stands back greyed and darkened (`FUTURE_FADE`). A boss's pill stands centred under its picture. Pointing at a mine further down reads it on the page as a preview (the phone: a tap, a second tap puts the pick back); Dig still names the pick. Unmet creatures are shadows lit from behind in the mine's color.
+- **The screen** (`view/inspect/conquest_sheet.gd`, laid out by `Inspector._frame_route`): the route as a map down the left (desk 760 wide; phone 44% of the safe width), plates joined by rails; on the right the title ("THE QUARRY" plain, only CONQUERED cut), one quiet line of what the kill opened, the page of the mine picked (its tag line and sentence, its numbers said once, the twelve gems found there as stones laid out Red to White under "Found here · 12 gems" and what the mine is known for (both desk and phone; December 7, 2026), with a plate on hover or hold, its creatures with the Wardens and the boss last), a line of what the pick passes by and the bag warning, then Return home and Dig. A plate is cleared (solid gold, a check, its boss in color with DEFEATED under the picture), your pick (its own color in a gold frame), on offer, kept open by the pick (teal, KEPT OPEN), given up (grey, a lock, GIVEN UP), passed by (grey, PASSED BY stamp), or still to come. Every place past the choice in hand (the mine III and the Rift, while mine II is chosen) stands back greyed and darkened (`FUTURE_FADE`). A boss's pill stands centred under its picture. Pointing at a mine further down reads it on the page as a preview (the phone: a tap, a second tap puts the pick back); Dig still names the pick. Unmet creatures are shadows lit from behind in the mine's color.
 - **Pictures**: `build/conquest_shot.gd -- first|later|rift|party|pick2|read out.png` (with `DEEPCUT_FORM=phone PHONE_SIZE=1440x664` for the phone), `build/runshape/fork_shots.sh`. Mockups and the review kit: `build/nextmine/` (the approved boards in `R4_V1/`).
 
 ## Review

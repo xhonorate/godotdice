@@ -49,6 +49,11 @@ func _ready() -> void:
 	if _phone_likely():
 		_also.append(PHONE_FIRST)
 	_build_card()
+	if _intro_wanted():
+		_play_studio()
+	## While the studio's mark is up the title waits unseen, so it does not flash before the
+	## video's first frame (owner, December 2, 2026); it shows as the mark fades.
+	_show_title(_studio == null)
 
 func _phone_likely() -> bool:
 	## The phone form as DeepUi.detect_phone has it, without loading the kit to ask: a phone or a
@@ -57,11 +62,6 @@ func _phone_likely() -> bool:
 	if asked.has("--desktop") or OS.get_environment("DEEPCUT_FORM") == "desktop":
 		return false
 	return asked.has("--phone") or OS.get_environment("DEEPCUT_FORM") == "phone" or OS.has_feature("ios") or OS.has_feature("android")
-	if _intro_wanted():
-		_play_studio()
-	## While the studio's mark is up the title waits unseen, so it does not flash before the
-	## video's first frame (owner, December 2, 2026); it shows as the mark fades.
-	_show_title(_studio == null)
 
 func _build_card() -> void:
 	_card = Control.new()

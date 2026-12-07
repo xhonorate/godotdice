@@ -12,6 +12,7 @@ func _init() -> void:
 	_test_planned_route()
 	_test_fork_votes()
 	_test_slot_tuning()
+	_test_stones_by_place()
 	_test_gem_pool()
 	_test_rift_wardens()
 	_test_run_won()
@@ -200,6 +201,41 @@ func _test_slot_tuning() -> void:
 	## The Rift's place sets its strength and carats; it keeps its endless shape.
 	var rift: Dictionary = DeepDescent.mine_of(DeepDescent.new_run(config(412, DeepDescent.endless_mine())))
 	check(bool(rift.endless) and float(rift.hp_mult) == float(slots[3].hp_mult) and rift.carat == slots[3].carat, "the Rift is the fourth place")
+
+func _test_stones_by_place() -> void:
+	## December 7, 2026: three mines grow the stones less than the old chain did. A Hazard tier
+	## lifts each place's band by the place's own `hazard_carats` (at Hazard 20), whichever mine
+	## stands there, and rolls kinder by `hazard_luck` a tier; the Rift counts its luck by Wardens.
+	var top: int = DeepContent.hazard_max()
+	var per_tier: float = float(DeepContent.constant("hazard_luck", 0.25))
+	var lifts: Dictionary = {}
+	for slot in [1, 2, 3]:
+		var tuning: Dictionary = DeepDescent.slot_tuning(slot)
+		var mines: Array = ["QUARRY"] if slot == 1 else DeepDescent.middle_mines()
+		for mine in mines:
+			var plain: Dictionary = DeepDescent.mine_of(DeepDescent.new_run(config(420 + slot, str(mine), 0 if slot == 1 else slot)))
+			var made: Dictionary = config(420 + slot, str(mine), 0 if slot == 1 else slot)
+			made.hazard = top
+			var hard: Dictionary = DeepDescent.mine_of(DeepDescent.new_run(made))
+			var band: Dictionary = DeepForge.carat_band(hard, 1)
+			var lift: int = int(band.cap) - int(tuning.carat.cap)
+			check(lift == int(tuning.hazard_carats) and int(band.soft) - int(tuning.carat.soft) == lift,
+				"%s in place %d on Hazard %d: band %s, lifted by the place's %d" % [str(mine), slot, top, str(band), int(tuning.hazard_carats)])
+			check(is_equal_approx(DeepForge.luck(hard, 10) - DeepForge.luck(plain, 10), per_tier * float(top)), "%s in place %d: Hazard %d rolls %.1f luckier" % [str(mine), slot, top, per_tier * float(top)])
+			lifts[slot] = lift
+	check(int(lifts[1]) < int(lifts[2]) and int(lifts[2]) < int(lifts[3]), "the higher tiers lift the later places further: %s" % str(lifts))
+	## The Rift: no shallows (its first floor as lucky as mine III's bottom), and its band and its
+	## luck climb with every Warden by its place's numbers.
+	var slots: Array = DeepContent.constant("run_slots", [])
+	var place: Dictionary = slots[3]
+	var rift: Dictionary = DeepDescent.mine_of(DeepDescent.new_run(config(430, DeepDescent.endless_mine())))
+	var third: Dictionary = DeepDescent.mine_of(DeepDescent.new_run(config(430, "WARRENS", 3)))
+	var every: int = DeepDescent.warden_every(rift)
+	check(DeepForge.luck(rift, 1) >= DeepForge.luck(third, int(third.depth)), "the Rift's first floor rolls at least as kindly as mine III's bottom: %.1f vs %.1f" % [DeepForge.luck(rift, 1), DeepForge.luck(third, int(third.depth))])
+	check(is_equal_approx(DeepForge.luck(rift, every + 1) - DeepForge.luck(rift, every), float(place.luck_per_warden)) and is_equal_approx(DeepForge.luck(rift, every), DeepForge.luck(rift, 1)),
+		"the Rift's luck climbs %s at each Warden and not between" % str(place.luck_per_warden))
+	check(int(DeepForge.carat_band(rift, every + 1).cap) - int(DeepForge.carat_band(rift, 1).cap) == int(place.carat_per_warden), "its band climbs %s carats a Warden" % str(place.carat_per_warden))
+	check(int(DeepForge.carat_band(rift, 1000).cap) == DeepStone.carat_max(), "up to the most a stone can weigh")
 
 func _test_gem_pool() -> void:
 	var all: Array = DeepContent.section("skills").keys().filter(func(k: Variant) -> bool: return not DeepContent.is_transcendent(str(k)))

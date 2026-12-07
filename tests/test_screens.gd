@@ -327,6 +327,7 @@ func _init() -> void:
 	check(str(app.descent._hold.get("kind", "")) == "stake" and _count_text(app.descent._page_holder, "ONWARD") == 1, "a stake left to chance holds its result up")
 	app.descent._hold = {}
 	await _nov5_c1(app)
+	await _landing_ways(app)
 	await _deep_start(app)
 	app._back_home()
 	await process_frame
@@ -529,6 +530,91 @@ func _nov5_c1(app: Control) -> void:
 		"a stone card's trigger row sits centred under its picture, not among the words")
 	check(card.custom_minimum_size.x == 340.0, "and the card keeps its width (%d)" % int(card.custom_minimum_size.x))
 	probe_box.free()
+
+func _landing_ways(app: Control) -> void:
+	## Review card N4 (December 6, 2026): a landing names its cage and every way down from the
+	## moment the party arrives, greyed until the respite is taken, and a press on one says why.
+	var landing: Dictionary = app.session.run.duplicate(true)
+	var me_id: String = app.session.local_id
+	landing.phase = "landing"
+	## A depth whose floor below has ways on the chart.
+	var at: int = 4
+	for depth in range(1, 30):
+		if not DeepDescent.row_of(landing.get("map", {}), depth + 1).is_empty():
+			at = depth
+			break
+	landing.depth = at
+	landing.landing = {"depth": at, "warden_next": false, "cleared": false, "respites": {}, "trades": {}, "trade": {"offers": {}, "accepted": []}}
+	landing.erase("hoard")
+	var mine: Dictionary = DeepDescent.player(landing, me_id)
+	mine.respite = ""
+	mine.downed = false
+	mine.connected = true
+	mine.choice = ""
+	mine.erase("twin")
+	mine.hp = maxi(1, int(mine.get("max_hp", 80)) - 20)
+	landing.players = [mine]
+	app.descent._hold = {}
+	app.descent._landing_view = ""
+	app.descent.show_state(landing)
+	var descent: Control = app.descent
+	check(DeepDescent.needs_respite(landing, mine) and descent._opens_when() == "After your respite", "wounded at a landing, the ways wait on this player's respite (%s)" % descent._opens_when())
+	var ways: Array = descent._landing_ways("After your respite")
+	check(not ways.is_empty() and ways.size() == descent._mouth_offers().size() and ways.all(func(e: Dictionary) -> bool: return str(e.get("sub", "")) == "After your respite" and str(e.get("kicker", "")) == "A way down" and not str(e.get("name", "")).is_empty()),
+		"every way down is named, with when it opens under it (%d ways)" % ways.size())
+	## The cage's tag stands greyed with the same words while it waits; a station's own shut stays its own.
+	var hall = load("res://view/battle/lift_hall.gd").new()
+	var spots: Dictionary = {"up": Node3D.new(), "rest": Node3D.new()}
+	hall._labels = spots
+	hall.set_shut(["rest"])
+	hall.set_waiting(["up"], "After your respite")
+	check(bool(spots.up.get_meta("shut", false)) and str(spots.up.get_meta("sub", "")) == "After your respite" and bool(spots.rest.get_meta("shut", false)) and str(spots.rest.get_meta("sub", "")) == "",
+		"the waiting cage's tag is greyed and says when it opens")
+	hall.set_waiting([], "")
+	check(not bool(spots.up.get_meta("shut", false)) and str(spots.up.get_meta("sub", "")) == "" and bool(spots.rest.get_meta("shut", false)), "and opens with the camp done")
+	for spot in spots.values():
+		(spot as Node).free()
+	hall.free()
+	## A way's tag: greyed while shut, never lifting, and up without a light of its own.
+	var mouth = load("res://view/battle/mouth.gd").new()
+	root.add_child(mouth)
+	mouth.configure({"kind": "fight", "color": Color.RED, "glyph": "sword", "name": "A fight", "kicker": "A way down", "sub": "After your respite", "font": 15})
+	mouth.set_state("shut")
+	mouth.set_hover(true)
+	mouth._process(1.0)
+	var tag: Node3D = mouth._tag
+	check(bool(tag.get_meta("shut", false)) and not bool(tag.get_meta("hot", true)) and float(tag.get_meta("alpha", 0.0)) > 0.9 and str(tag.get_meta("sub", "")) == "After your respite" and int(tag.get_meta("font_size", 0)) == 15,
+		"a shut way's tag stands greyed and up, says when it opens, and does not lift")
+	mouth.set_state("open")
+	mouth._process(0.05)
+	check(not bool(tag.get_meta("shut", true)) and float(tag.get_meta("alpha", 0.0)) > 0.5, "opened, it hands its tag on to its light without a blink")
+	mouth.free()
+	## A press on a way while it waits says why; it is taken only once the ways are open.
+	var stage: Control = descent._stage
+	var was: Array = [stage._at, stage._ways_shut, stage._mouths_live]
+	var pressed: Array = []
+	var refused: Array = []
+	var on_press := func(i: int) -> void: pressed.append(i)
+	var on_refuse := func(i: int) -> void: refused.append(i)
+	stage.mouth_pressed.connect(on_press)
+	stage.mouth_refused.connect(on_refuse)
+	stage._at = "home"
+	stage._ways_shut = true
+	stage._mouths_live = false
+	check(stage._ways_shown() and not stage._mouths_open(), "the ways stand named but not open")
+	stage._press_way(0)
+	check(refused == [0] and pressed.is_empty(), "a press on a shut way is refused, not taken")
+	stage._ways_shut = false
+	stage._mouths_live = true
+	stage._press_way(1)
+	check(pressed == [1] and refused == [0], "a press on an open way takes it")
+	stage.mouth_pressed.disconnect(on_press)
+	stage.mouth_refused.disconnect(on_refuse)
+	stage._at = was[0]
+	stage._ways_shut = was[1]
+	stage._mouths_live = was[2]
+	check(descent._cage_shut_words("The ways down open").begins_with("The ways down open once you have taken your respite"), "and the words say why: %s" % descent._cage_shut_words("The ways down open"))
+	await _frames(2)
 
 func _deep_config(seed_value: int, mine: String, me_id: String) -> Dictionary:
 	## A run set out in `mine` by this player and a teammate, each with three stones set.

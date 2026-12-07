@@ -127,7 +127,7 @@ func reworked_gems() -> void:
 	var one: Dictionary = fire(f, "HEX", [20, 2, 3, 4, 5])
 	var drawn: Array = _drawn(one)
 	check(drawn.size() == 1 and FIVE.has(drawn[0]) and _debuff_stacks(f.foe) == 1, "a one-carat Hex lands exactly one of the five: %s" % str(drawn))
-	check(DeepStone.text(f.player.rail[0], {}) == "Apply a random debuff: Clouded, Bound, Dread, Marked or Stun.", "its card names the five")
+	check(DeepStone.text(f.player.rail[0], {}) == "Apply a random debuff: Clouded, Bound, Dread, Marked, or Stun.", "its card names the five")
 	## A heavy stone has more goes (24 carats: four), each drawn on its own.
 	f = setup()
 	var heavy: Dictionary = fire(f, "HEX", [20, 2, 3, 4, 5], false, 4, 24)
@@ -201,7 +201,7 @@ func triggers() -> void:
 	check(cast(f, "DOUBLE_DOWN", [1, 2, 3, 4, 5]).kind == "gem_fizzle", "Double Down needs two ones")
 	check(cast(f, "DOUBLE_DOWN", [1, 1, 3, 4, 5]).kind == "gem_fire", "Double Down accepts two ones")
 	check(DeepContent.skill("SPALL").rarity == "COMMON" and DeepContent.skill("ANCHOR").rarity == "COMMON", "rarities updated")
-	check(DeepContent.section("skills").size() - DeepContent.transcendents().size() == 105, "all 105 skills that can be found are present")
+	check(DeepContent.section("skills").size() - DeepContent.transcendents().size() == 109, "all 109 skills that can be found are present (the mine map added four, December 7, 2026)")
 	check(DeepContent.transcendents().size() == 11, "and the eleven that are only made at an altar")
 	for key in ["CROSSCUT", "DETONATE", "SHELTER", "MORTAR", "SIPHON", "STAKE", "APEX", "ENRICH", "APPRAISE", "GILDED_ARMOR", "TAILINGS"]:
 		check(DeepForge.skill_pool(DeepContent.mine("RIFT")).has(key), key + " is in the deepest pool")

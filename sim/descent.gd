@@ -728,8 +728,9 @@ static func run_slot(state: Dictionary) -> int:
 
 static func slot_tuning(slot: int) -> Dictionary:
 	## What a place in the run sets for whichever mine stands there (`run_slots`): its length,
-	## Warden depths, creature strength, carats, luck and purses. The last entry stands for
-	## every place past the list.
+	## Warden depths, creature strength, carats, luck (and how far a Hazard tier lifts them, and
+	## in the Rift how they climb with each Warden) and purses. The last entry stands for every
+	## place past the list.
 	var slots: Array = DeepContent.constant("run_slots", [])
 	if slots.is_empty():
 		return {}
@@ -771,7 +772,8 @@ static func shaped_mine(state: Dictionary, def: Dictionary) -> Dictionary:
 	var mine: Dictionary = def.duplicate(true)
 	var tuning: Dictionary = slot_tuning(slot)
 	var endless: bool = bool(def.get("endless", false))
-	for field in ["hp_mult", "damage_mult", "warden_hp", "warden_damage", "boss_hp", "boss_damage", "carat", "luck", "first_conquest_gold", "geode_gold", "chip_pct"]:
+	for field in ["hp_mult", "damage_mult", "warden_hp", "warden_damage", "boss_hp", "boss_damage", "carat", "luck", "first_conquest_gold", "geode_gold", "chip_pct",
+			"hazard_carats", "carat_per_warden", "luck_per_warden"]:
 		if tuning.has(field):
 			mine[field] = tuning[field].duplicate(true) if tuning[field] is Dictionary or tuning[field] is Array else tuning[field]
 	if not endless:
@@ -2802,7 +2804,7 @@ static func _twin(state: Dictionary, unit: Dictionary, choice: String) -> Dictio
 			fields.fused = other.duplicate(true)
 			fields.paid = fee
 		_:
-			return _refuse("a twin is swapped, tossed or fused")
+			return _refuse("a twin is swapped, tossed, or fused")
 	unit.erase("twin")
 	DeepStone.normalize_rail(unit)
 	return {"ok": true, "event": _event(state, "twin_settled", fields)}
@@ -3240,6 +3242,43 @@ static func _held_skills(unit: Dictionary) -> Array:
 		if stone is Dictionary and not DeepStone.is_geode(stone) and not str(stone.get("skill", "")).is_empty() and not out.has(str(stone.skill)):
 			out.append(str(stone.skill))
 	return out
+
+static func carried_skills(unit: Dictionary) -> Array:
+	## Every gem a player knows they carry: set in a socket, riding one, or read in the bag
+	## (what `check_twins` would call a twin's match). A raw stone is not counted: nobody knows
+	## what is inside it yet. A Geode is no stone yet and holds none.
+	var out: Array = []
+	for stone in DeepStone.rail_stones(unit):
+		if stone is Dictionary and not str(stone.get("skill", "")).is_empty() and not out.has(str(stone.skill)):
+			out.append(str(stone.skill))
+	for stone in unit.get("haul", []):
+		if not stone is Dictionary or DeepStone.is_geode(stone) or not bool(stone.get("appraised", false)):
+			continue
+		if not str(stone.get("skill", "")).is_empty() and not out.has(str(stone.skill)):
+			out.append(str(stone.skill))
+	return out
+
+static func without_carried(mine: Dictionary, pool: Array, carried: Array) -> Array:
+	## The skills a find is rolled from with every gem the player carries taken out (`pool`
+	## empty: whatever the rock holds). The Grubstake's stone and the Warden's and boss's hoards
+	## never hand over a gem already on the rail or read in the bag: with no pyrite to fuse it,
+	## a twin there was an offer of nothing (owner, December 6, 2026, review card V2). The
+	## merchant's counter still shows owned gems. Where every skill the rock would give is
+	## carried, the pool comes back as it was and the roll is today's. Only which skill comes
+	## out changes, never how many draws the roll takes, so a seed replays the same for the
+	## same choices.
+	if carried.is_empty():
+		return pool
+	var base: Array = pool if not pool.is_empty() else DeepForge.skill_pool(mine)
+	var open: Array = base.filter(func(k: Variant) -> bool: return not carried.has(str(k)))
+	if open.size() == base.size():
+		return pool
+	## Only skills this roll could really give: an opal weighs nothing in the rock's own table,
+	## and a pool left holding nothing but those would hand one out.
+	var table: Dictionary = DeepForge.skill_table(mine, base)
+	if not open.any(func(k: Variant) -> bool: return float(table.get(str(k), 0.0)) > 0.0):
+		return pool
+	return open
 
 static func _stall_pools(unit: Dictionary, mine: Dictionary, owned_too: bool = false) -> Array:
 	## What a stall rolls for one player: [the first stone's skills, every other stone's]. No
@@ -3746,7 +3785,7 @@ static func _respite(state: Dictionary, unit: Dictionary, choice: String, stone_
 			fields.well = DeepOddities.well_summary(rung, worth, prize, spent)
 			fields.message = "%s %s" % [said, str(prize.get("message", ""))]
 		_:
-			return _refuse("rest, appraise or the well")
+			return _refuse("rest, appraise, or the well")
 	## Only a successful respite changes an offer: refusals send no patch to the party.
 	## A stone read or spent is no longer the stone the other side said yes to.
 	if not stone_id.is_empty() and str(trade_offer_of(state, str(unit.id)).get("stone", "")) == stone_id:
@@ -3847,7 +3886,7 @@ static func _choose_at_landing(state: Dictionary, unit: Dictionary, choice: Stri
 		if not offers.has(via):
 			return _refuse("choose which mine to go down into: %s" % ", ".join(offers.map(func(k: Variant) -> String: return DeepContent.mine_name(str(k)))))
 	if needs_respite(state, unit):
-		return _refuse("take your respite first: the fire, the bench or the well")
+		return _refuse("take your respite first: the fire, the bench, or the well")
 	if not at_crossroads(state):
 		var names: Array = camp_waiting(state).map(func(p: Dictionary) -> String: return str(p.get("name", "")))
 		return _refuse("the party is still at the camp: waiting for %s" % ", ".join(names))
@@ -4027,6 +4066,8 @@ static func _offer_hoard(state: Dictionary) -> void:
 		## pedestals lets the last ones take anything its rock holds.
 		var colors: Array = DeepBoons._pick_colors(streams.stones, mine_of(state), pedestals)
 		var next_color: int = 0
+		## No pedestal holds a gem this player already carries (`without_carried`).
+		var carried: Array = carried_skills(unit)
 		for index in range(pedestals):
 			if index == geode_at:
 				offers.append(DeepEconomy.roll_run_geode(streams.stones, str(state.mine), {"run": str(state.run_id), "finder": str(unit.id), "seat": int(unit.get("seat", 0))}, _id(state, "ge")))
@@ -4039,6 +4080,7 @@ static func _offer_hoard(state: Dictionary) -> void:
 					var color: String = str(colors[next_color])
 					pool = DeepForge.skill_pool(mine_of(state)).filter(func(k: String) -> bool: return str(DeepContent.skill(k).get("color", "")) == color)
 				next_color += 1
+			pool = without_carried(mine_of(state), pool, carried)
 			var stone: Dictionary = DeepForge.roll_stone(streams.stones, mine_of(state), int(state.depth), (opal_luck if opal else luck) + float(unit.get("loadout_luck", 0.0)), {"run": str(state.run_id), "source": "hoard", "finder": str(unit.id)}, _id(state, "st"), pool)
 			## The hoard is read (November 2026, review card R2): skill, carat, cut and trigger on
 			## every pedestal, so the pick is a choice for the rail. Every pedestal but the
@@ -4293,7 +4335,7 @@ static func _command(state: Dictionary, player_id: String, cmd: Dictionary) -> D
 	## landing has them back on their feet. Their own bench and the chart are still theirs.
 	## A twin in the bag is settled before anything else: swapped, tossed or fused.
 	if not unit.get("twin", {}).is_empty() and not kind in TWIN_ALLOWED:
-		return _refuse("settle your twin stone first: swap, toss or fuse it")
+		return _refuse("settle your twin stone first: swap, toss, or fuse it")
 	if bool(unit.get("downed", false)) and kind in DOWNED_CANNOT:
 		return _refuse("you are down: the party carries you to the next landing")
 	match kind:

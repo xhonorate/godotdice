@@ -526,7 +526,7 @@ static func _seed_panel(home: Control) -> void:
 	## The seed, typed on a panel of its own: kept until the next run starts.
 	var panel := _side_panel(home, "spark", "Seed", DeepUi.ACCENT)
 	var box: VBoxContainer = panel.get_meta("box")
-	DeepUi.wrap(box, "A seed of your own: the same mine, the same rooms and the same stones for anyone who goes down it. Leave it empty for a new one.", 12, DeepUi.MUTED)
+	DeepUi.wrap(box, "A seed of your own: the same mine, the same rooms, and the same stones for anyone who goes down it. Leave it empty for a new one.", 12, DeepUi.MUTED)
 	## Kept across a shut panel and the Daily dig's page (`typed_seed`, November 20, 2026).
 	var typed: String = home.typed_seed()
 	## A seed sent from a past run (K5) is typed in for the player.

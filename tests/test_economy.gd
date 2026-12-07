@@ -601,7 +601,7 @@ func _test_commissions() -> void:
 	## A deeper mine opened widens what can be asked for.
 	var wide: Dictionary = DeepProfile.new_profile("Wide")
 	wide.mines.SEEPS.unlocked = true
-	check(DeepEconomy.commission_pool(wide).size() > pool.size() and DeepEconomy.commission_pool(wide).has("APEX"), "the Seeps adds its skills")
+	check(DeepEconomy.commission_pool(wide).size() > pool.size() and DeepEconomy.commission_pool(wide).has("GRUDGE"), "the Seeps adds its skills")
 
 # --- no profit ----------------------------------------------------------------------------------
 

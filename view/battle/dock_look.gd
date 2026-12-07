@@ -118,6 +118,14 @@ static func shifted(points: PackedVector2Array, by: Vector2) -> PackedVector2Arr
 		out.append(point + by)
 	return out
 
+static func set_ink(node: Control, item: StringName, tone: Color) -> void:
+	## A color override set only where it differs (December 5, 2026). Set again to what it already
+	## is, a control is still told its theme changed: it shapes its words again and has its row
+	## laid out again once the frame's script is done, and a fight did that to every name and
+	## number on the dock with every step it played.
+	if not node.has_theme_color_override(item) or node.get_theme_color(item) != tone:
+		node.add_theme_color_override(item, tone)
+
 static func grown(rect: Rect2, by: float) -> Rect2:
 	return Rect2(rect.position - Vector2(by, by), rect.size + Vector2(by, by) * 2.0)
 

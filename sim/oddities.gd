@@ -135,7 +135,7 @@ static func hollow_refusal(stone: Dictionary, player: Dictionary = {}) -> String
 	if stone.is_empty() or DeepStone.is_birthstone(stone) or DeepStone.is_geode(stone):
 		return "choose one of your gems"
 	if not bool(stone.get("appraised", false)):
-		return "nobody has read it yet"
+		return "nobody has appraised it yet"
 	if DeepStone.is_slotless(stone):
 		return "it takes no socket already"
 	if not player.is_empty():
@@ -194,7 +194,7 @@ static func work_refusal(action: Dictionary, item: Dictionary, player: Dictionar
 			if str(action.get("kind", "")) == "collector_sell" and DeepStone.known_fragile(item):
 				return "fragile stones cannot be sold"
 			if not bool(item.get("appraised", false)):
-				return "nobody has read it yet"
+				return "nobody has appraised it yet"
 			if DeepStone.knot_held(player, item):
 				return "a Knot cannot leave its socket"
 			## The oven's own rule (push_clarity): a stone at the end of the ladder has nowhere to go.
@@ -214,7 +214,7 @@ static func work_refusal(action: Dictionary, item: Dictionary, player: Dictionar
 		"remove_inclusion":
 			return "" if not item.get("inclusions", []).is_empty() else "nothing is frozen inside it"
 		"appraise":
-			return "" if not bool(item.get("appraised", false)) else "it has already been read"
+			return "" if not bool(item.get("appraised", false)) else "it has already been appraised"
 		"hollow":
 			## Any of the five dice will go down the hole; only a read gem with a socket to give up comes away Void.
 			return "" if item.has("faces") else hollow_refusal(item, player)
@@ -516,7 +516,7 @@ static func apply(action: Dictionary, player: Dictionary, payload: Dictionary, r
 			replace_stone(player, str(stone.id), like)
 			out.lost.append(str(stone.id))
 			out.changed.append(like.duplicate(true))
-			out.message = "The walls ring your %s back as another: the same skill, already read, everything else drawn fresh." % [
+			out.message = "The walls ring your %s back as another: the same skill, already appraised, everything else drawn fresh." % [
 				str(DeepStone.skill_of(stone).get("name", stone.get("skill", "")))]
 		"geode_buy":
 			## One Geode, rolled when the room opened so the price on the card is the price paid.
@@ -1327,6 +1327,12 @@ static func well_rung(rng: RandomNumberGenerator, worth: float, wounded: bool = 
 	## so a modest offering is a real chance; a thousand is a broad reach across the top.
 	## At full health (`wounded` false) the heal rung is not drawn at all: warm water over no
 	## wounds was a dead result (X4, November 13, 2026).
+	return maxi(0, DeepRng.weighted_index(rng, well_odds(worth, wounded)))
+
+static func well_odds(worth: float, wounded: bool = true) -> Array:
+	## The weight of every rung of the ladder for an offering of this worth, in the ladder's
+	## order: what `well_rung` draws from, and what the well's sheet previews (`well_likely`), so
+	## the two can never drift apart (owner's note on review card N8, December 6, 2026).
 	var share: float = pow(clampf(worth / WELL_MOST, 0.0, 1.0), WELL_CLIMB)
 	var top: float = float(WELL_PRIZES.size() - 1)
 	var centre: float = WELL_FLOOR + (top - WELL_FLOOR) * share
@@ -1336,7 +1342,21 @@ static func well_rung(rng: RandomNumberGenerator, worth: float, wounded: bool = 
 		var off: float = float(index) - centre
 		var dead: bool = not wounded and str(WELL_PRIZES[index].get("kind", "")) == "heal"
 		weights.append(0.0 if dead else exp(-(off * off) / (2.0 * spread * spread)))
-	return maxi(0, DeepRng.weighted_index(rng, weights))
+	return weights
+
+static func well_likely(worth: float, wounded: bool = true, count: int = 3) -> Array:
+	## The `count` likeliest rungs for an offering of this worth, likeliest first:
+	## [{rung, name, share (0-1)}].
+	var weights: Array = well_odds(worth, wounded)
+	var total: float = 0.0
+	for weight in weights:
+		total += float(weight)
+	var out: Array = []
+	for index in range(weights.size()):
+		if float(weights[index]) > 0.0:
+			out.append({"rung": index, "name": str(WELL_PRIZES[index].get("name", "")), "share": float(weights[index]) / maxf(total, 0.000001)})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.share) > float(b.share) or (is_equal_approx(float(a.share), float(b.share)) and int(a.rung) < int(b.rung)))
+	return out.slice(0, count)
 
 static func well_prize(rng: RandomNumberGenerator, rung: int, player: Dictionary, mine: Dictionary, depth: int, run: String) -> Dictionary:
 	## The rung made real: pyrite into the purse, a stone into the haul, or every wound

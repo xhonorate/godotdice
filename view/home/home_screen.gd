@@ -78,7 +78,7 @@ const color_ORDER: Array = ["RED", "BLUE", "GREEN", "VIOLET", "GOLD", "WHITE", "
 ## Broken into lines by hand: an engine tooltip never wraps, and one line ran across the screen.
 const MINE_SOCKET: String = "Locked. Buy it with gold to fill it from the vault before every run.\nUntil then it is filled in the mine: below the Quarry with a temporary stone,\nand anywhere with a stone found on the way down."
 ## What the lock on a delver's dice says: they are never swapped.
-const OWN_DICE: String = "Every delver goes down with their own five dice. Dice are worked in the mine, at a smithy or a carver, never swapped."
+const OWN_DICE: String = "Every delver goes down with their own set of dice. Dice can be worked in the mine to change their size, material, or face values for the duration of the run."
 ## Pip tones: something new to look at, something to act on, something ready to collect.
 ## One language for every mark (the owner's workshop review U2, December 2, 2026): a number on
 ## gold is something waiting for you to do, a small paper dot something new to look at.
@@ -152,6 +152,10 @@ var _birth_swap: bool = false
 ## for the tail of the press that asked (milliseconds).
 var _birth_asked_msec: int = -100000
 const BIRTH_ASK_WAIT: int = 350
+## The delver whose next socket is asking its second press before it is bought for gold, and
+## when it asked: the variants' Unlock / Not yet, for the price of a socket (December 5, 2026).
+var _socket_sure: String = ""
+var _socket_asked_msec: int = -100000
 ## Vault: the stone under the lamp and whether the collection or the tray is shown.
 var _vault_pick: String = ""
 var _vault_view: String = "collection"
@@ -173,6 +177,9 @@ var _contract: Array = []
 var _contract_from: String = "all"
 var _contract_sure: bool = false
 var _commission_sure: String = ""
+## The case stone whose Buy is asking again: it would replace a finer, heavier or worn stone of
+## its skill (December 5, 2026).
+var _case_sure: String = ""
 ## Bestiary: how far down its list is scrolled (-1: to the creature picked), the creature
 ## picked, and which of its pages.
 var _bestiary_scroll: float = -1.0
@@ -245,10 +252,15 @@ func _ready() -> void:
 	_overlay.z_index = 30
 	add_child(_overlay)
 	## A window of another shape lays the shell out again (the gold and seats keep to the right).
-	resized.connect(func() -> void:
-		if not _headless and is_visible_in_tree() and not _relayout_queued:
-			_relayout_queued = true
-			_relayout.call_deferred())
+	resized.connect(wide_changed)
+	add_to_group(DeepUi.WIDE_GROUP)
+
+func wide_changed() -> void:
+	## The window's shape changed (or the sides left past 21:9, `DeepUi.wide_side`, which carry
+	## the Descend page's field): the page is laid out again.
+	if not _headless and is_visible_in_tree() and not _relayout_queued:
+		_relayout_queued = true
+		_relayout.call_deferred()
 
 var _relayout_queued: bool = false
 
@@ -326,7 +338,7 @@ func _draw_rail() -> void:
 	DeepUi.clear(_rail_box)
 	var gold: int = int(profile.get("gold", 0))
 	var purse := DeepUi.stat(_rail_box, "coin", DeepUi.number(gold), DeepUi.ACCENT_HI, 13,
-		"Gold: from selling stones, commissions, the daily dig and first conquests. It pays for the loupe, the way down to a deeper mine, insurance, sockets and the market.")
+		"Gold: from selling stones, commissions, the daily dig, and first conquests. It pays for the loupe, the way down to a deeper mine, insurance, sockets, and the market.")
 	purse.name = "Purse"
 	purse.alignment = BoxContainer.ALIGNMENT_CENTER
 	purse.custom_minimum_size.y = DeepUi.pt(28)
@@ -478,6 +490,7 @@ func _notification(what: int) -> void:
 			_regions = {}
 			_targets = []
 			_birth_sure = ""
+			_socket_sure = ""
 			_birth_swap = false
 			let_go_kept()
 			DeepUi.clear(_body)
@@ -660,7 +673,10 @@ func home_area(tone: Variant = null) -> Control:
 	_body.add_child(page)
 	var view: Vector2 = Vector2(maxf(size.x, 1600.0), maxf(size.y, 900.0))
 	_frame.panel_x1 = 0.0
-	_lay_field(Rect2(110, 0, view.x - 110.0, view.y), Rect2(Vector2(350, 0), Vector2(view.x - 460.0, view.y)), tone_color(tone))
+	## In a window wider than 21:9 the page stands in the middle and its field runs on to the
+	## window's right edge (card E3, December 6, 2026).
+	var bleed: float = DeepUi.wide_side
+	_lay_field(Rect2(110, 0, view.x - 110.0 + bleed, view.y), Rect2(Vector2(350, 0), Vector2(view.x - 460.0 + bleed, view.y)), tone_color(tone))
 	return page
 
 func _lay_field(cave_box: Rect2, field: Rect2, color: Color, look: String = "") -> void:
@@ -920,6 +936,7 @@ func open(tab_name: String, keep_view: bool = false, draw: bool = true) -> void:
 	_showcase_of = ""
 	## An unlock half asked and the rail's swap do not outlast the page they were on.
 	_birth_sure = ""
+	_socket_sure = ""
 	_birth_swap = false
 	if draw:
 		_render()
@@ -939,6 +956,7 @@ func _reset_views(tab_name: String) -> void:
 			_rework_pick = ""
 			_contract_sure = false
 			_commission_sure = ""
+			_case_sure = ""
 		"bestiary":
 			_bestiary_leaf = 0
 
@@ -1043,7 +1061,7 @@ func _legacy_bar() -> void:
 	DeepUi.gap(row, 10)
 	var gold: int = int(profile.get("gold", 0))
 	var purse := DeepUi.pill(row, "coin", "%d" % gold, DeepUi.ACCENT_HI, 14,
-		"Gold: from selling stones, commissions, the daily dig and first conquests. It pays for the loupe, the way down to a deeper mine, insurance, sockets and the market.")
+		"Gold: from selling stones, commissions, the daily dig, and first conquests. It pays for the loupe, the way down to a deeper mine, insurance, sockets, and the market.")
 	purse.name = "Purse"
 	purse.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var count: Label = purse.get_child(0).get_node("Value")
@@ -1084,7 +1102,7 @@ func _legacy_bar() -> void:
 	var chip := Button.new()
 	chip.name = "PlayerName"
 	chip.text = player_name
-	chip.tooltip_text = "%s · Your profile, records and showcase" % player_name
+	chip.tooltip_text = "%s · Your profile, records, and showcase" % player_name
 	chip.clip_text = true
 	chip.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	chip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -1201,7 +1219,7 @@ func _purse() -> void:
 	var gold: int = int(profile.get("gold", 0))
 	var purse := PanelContainer.new()
 	purse.name = "Purse"
-	purse.tooltip_text = "Gold: from selling stones, commissions, the daily dig and first conquests. It pays for the loupe, the way down to a deeper mine, insurance, sockets and the market."
+	purse.tooltip_text = "Gold: from selling stones, commissions, the daily dig, and first conquests. It pays for the loupe, the way down to a deeper mine, insurance, sockets, and the market."
 	purse.mouse_filter = Control.MOUSE_FILTER_STOP
 	var slab := StyleBoxFlat.new()
 	slab.bg_color = DeepUi.INK
@@ -1340,9 +1358,10 @@ func _step_back() -> bool:
 		_render()
 		return true
 	## The rail's Birthstone swap, or an unlock waiting on its second press, is put away first.
-	if (tab == "delvers" and (_birth_swap or not _birth_sure.is_empty())) or (tab == "descend" and _birth_swap):
+	if (tab == "delvers" and (_birth_swap or not _birth_sure.is_empty() or not _socket_sure.is_empty())) or (tab == "descend" and _birth_swap):
 		_birth_swap = false
 		_birth_sure = ""
+		_socket_sure = ""
 		_render()
 		return true
 	if tab == "delvers" and _roster_view != "dossier":
@@ -1480,6 +1499,7 @@ func step_character(direction: int) -> void:
 		return
 	var next: String = str(owned[posmod(owned.find(current) + direction, owned.size())])
 	_birth_swap = false
+	_socket_sure = ""
 	if tab == "delvers":
 		_roster_pick = next
 		if _roster_view == "sockets":
@@ -1526,6 +1546,7 @@ func sockets_back() -> void:
 	## (Descend, the Vault, the Market), or to the Delvers dossier (November 20, 2026).
 	_roster_view = "dossier"
 	_bench_socket = -1
+	_socket_sure = ""
 	var from: String = _sockets_from
 	_sockets_from = ""
 	if from.is_empty() or from == tab:
@@ -1610,16 +1631,19 @@ func _purse_float(purse: Control, text: String, tone: Color) -> void:
 	DeepUi.pulse(purse, 1.15, 0.35)
 	var rect: Rect2 = purse.get_global_rect()
 	var size_px: int = 16 if DeepUi.phone else 18
-	var face: Font = DeepUi.title_font(size_px)
-	var wide: Vector2 = face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size_px)
 	var at: Vector2
+	var rise: float = 12.0
 	if DeepUi.phone:
-		at = Vector2(rect.get_center().x, rect.position.y + (rect.size.y - wide.y) * 0.5)
+		## Just under the purse on the rail, sinking a little: laid over it, it hid the purse's own
+		## number as it counted (December 5, 2026, phone_run 23).
+		size_px = DeepUi.min_text()
+		at = Vector2(rect.get_center().x, rect.end.y + 2.0)
+		rise = -6.0
 	else:
 		## Under the gold, where nothing of a page stands (the seats are to its right).
 		at = Vector2(rect.get_center().x, rect.end.y + 6.0)
 	DeepUi.burst(self, rect.get_center() - global_position, tone, 14, 120.0, 0.5, 4.0)
-	DeepUi.float_text(self, at - global_position, text, tone, size_px, 12.0, 1.4)
+	DeepUi.float_text(self, at - global_position, text, tone, size_px, rise, 1.4)
 
 func _cheer_tab(key: String, text: String, color: Color, glyph: String) -> void:
 	## Looked up by name when it lands, a frame on: the bar may have been drawn again since the
@@ -1629,15 +1653,24 @@ func _cheer_tab(key: String, text: String, color: Color, glyph: String) -> void:
 		await get_tree().process_frame
 	var button: Node = (_rail_box.find_child("Tab_" + key, true, false) if DeepUi.phone and is_instance_valid(_rail_box) else (_bar.find_child("Tab_" + key, true, false) if is_instance_valid(_bar) else null))
 	if button is Control:
-		cheer_at(button as Control, text, color, glyph)
+		if DeepUi.phone:
+			## The rail is narrower than the words: floated under its tab they lay across the next
+			## tab's name and the page (December 5, 2026, phone_run 23). The tab swells and bursts;
+			## the words are the toast's.
+			cheer_at(button as Control, "", color, glyph)
+			tell(text, color, glyph)
+		else:
+			cheer_at(button as Control, text, color, glyph)
 
 func cheer_at(control: Control, text: String, color: Color, _glyph: String = "") -> void:
-	## A little celebration where something landed: a burst, a swell and a word.
+	## A little celebration where something landed: a burst, a swell and a word (none for "").
 	if _headless or not is_instance_valid(control) or not control.is_inside_tree():
 		return
 	DeepUi.pulse(control, 1.3, 0.45)
 	var at: Vector2 = control.global_position + Vector2(control.size.x * 0.5, control.size.y + 6.0) - global_position
 	DeepUi.burst(self, at, color, 26, 220.0, 0.7, 6.0)
+	if text.is_empty():
+		return
 	var label := DeepUi.float_text(self, at, text, color, 20, -40.0, 1.5)
 	label.z_index = 40
 
@@ -1647,14 +1680,20 @@ func refuse_at(control: Control, why: String) -> void:
 	## may be a rule's lowercase fragment ("that socket shows gold, not this stone's color").
 	if not _headless and control != null and is_instance_valid(control) and control.is_inside_tree():
 		DeepUi.shake(control, 4.0, 0.2)
+	if why.is_empty() or not tell(why, DeepUi.BAD, "cross_out"):
+		DeepAudio.play("ui_deny", {"volume": 0.7})
+
+func tell(text: String, color: Color, glyph: String = "") -> bool:
+	## Says something in the game's toast (the shell's), where a float would be missed or is too
+	## long to stand by a tab: what a buy replaced, a ceremony's result cut short (December 5,
+	## 2026). The toast brings its own sound. False when there is no shell to say it.
 	var shell: Node = get_parent()
 	while shell != null and not shell.has_method("toast"):
 		shell = shell.get_parent()
-	if shell != null and not why.is_empty():
-		## The toast brings its own sound.
-		shell.call("toast", why, DeepUi.BAD, "cross_out")
-	else:
-		DeepAudio.play("ui_deny", {"volume": 0.7})
+	if shell == null or text.is_empty():
+		return false
+	shell.call("toast", text, color, glyph)
+	return true
 
 func cheer(text: String, color: Color, glyph: String = "chest") -> void:
 	## Said over the Vault tab once the page has been rebuilt.
@@ -1710,13 +1749,30 @@ func set_socket(character_key: String, index: int, skill: Variant, sound: String
 	if not DeepProfile.set_rail(profile, character_key, index, skill).is_empty():
 		return
 	_bench_socket = -1
+	_socket_sure = ""
 	if not sound.is_empty():
 		DeepAudio.play(sound, {"volume": 0.7})
 	profile_changed.emit()
 
+func ask_socket(character_key: String) -> void:
+	## The first press on a locked socket's price (the loadout asks Unlock / Not yet, as a variant
+	## Birthstone does), or, with "", Not yet.
+	_socket_sure = character_key
+	_socket_asked_msec = Time.get_ticks_msec()
+	_render()
+
 func buy_socket(character_key: String) -> void:
+	## Opens the delver's next socket for gold, once asked twice. The question stands where the
+	## first press landed, so a double-click's second press is not the answer.
+	if _socket_sure != character_key:
+		ask_socket(character_key)
+		return
+	if Time.get_ticks_msec() - _socket_asked_msec < BIRTH_ASK_WAIT:
+		return
+	_socket_sure = ""
 	var bought: Dictionary = DeepEconomy.unlock_socket(profile, character_key)
 	if not bool(bought.get("ok", false)):
+		_render()
 		return
 	## The purse counts the price out on its own; the socket opening is the sound.
 	DeepAudio.play("unlock", {"volume": 0.8})
@@ -1781,7 +1837,9 @@ func buy_birthstone(character_key: String, key: String) -> void:
 		load("res://view/inspect/inspector.gd").stone(stone, {"reveal": true, "fanfare": {"title": "%s is unlocked" % str(stone.get("name", "Birthstone")),
 			"subtitle": "%s's to wear from now on. Put it on now, or keep %s and change it on the dossier any time." % [who, worn_name if not worn_name.is_empty() else "what they wear"],
 			"actions": [{"label": "Wear it", "glyph": "check", "call": func() -> void: wear_birthstone(character_key, key)},
-				{"label": "Not now", "glyph": "cross_out", "primary": false, "tone": DeepUi.MUTED, "call": func() -> void: pass}]}})
+				## "escape": the answer Escape gives (December 5, 2026); the inspector's sheet has to
+				## honour it, as it does not yet (view/inspect/inspector.gd `_holds_choice`).
+				{"label": "Not now", "glyph": "cross_out", "primary": false, "tone": DeepUi.MUTED, "escape": true, "call": func() -> void: pass}]}})
 
 func wear_birthstone(character_key: String, key: String) -> void:
 	## Puts on a Birthstone the delver owns, for every run from now: saved, and the party told.

@@ -23,6 +23,7 @@ const Tips = preload("res://view/ui/tips.gd")
 const Plates = preload("res://view/ui/plates.gd")
 const ScreenFx = preload("res://view/battle/screen_fx.gd")
 const CameraRig = preload("res://view/battle/camera_rig.gd")
+const DockLook = preload("res://view/battle/dock_look.gd")
 
 signal pressed
 signal inspect
@@ -181,6 +182,20 @@ var boss_bar: bool = false
 var boss_width: float = 0.0
 var _bar_only: bool = false
 var _head: HBoxContainer
+## What `update` was last told, whole (December 5, 2026): a fight sends its state again with every
+## step it plays, and every tag used to be read off the rules again for each one, changed or not
+## (its moves, its numbers, its traits, its dice: a millisecond and more a tag). A tag told
+## exactly what it already shows does nothing. `_told_foe` is a copy of the creature as it stood
+## (the fight's own dictionary is changed in place, so the copy is what is compared), `_told` the
+## rest of what `update` reads. `_stale` is set by whatever else touches something `update` sets
+## (a throw, a landing, a die swapped round, the boss bar's room), so the next `update` goes
+## through in full.
+var _told_foe: Dictionary = {}
+var _told: Array = []
+var _stale: bool = true
+## The Block its chip last showed, and how much the last drop of it took (`flash_chip`).
+var _block_was: int = 0
+var block_dropped: int = 0
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -308,6 +323,9 @@ func _init() -> void:
 		hovered.emit(false))
 	panel.minimum_size_changed.connect(_relayout)
 
+## A finger down on the phone's tag, not yet lifted (`_on_input`).
+var _finger_down: bool = false
+
 func _on_input(event: InputEvent) -> void:
 	## A click (or Enter, or a pad's accept, while it has the focus) makes it the target; a
 	## right-click opens its die.
@@ -315,7 +333,24 @@ func _on_input(event: InputEvent) -> void:
 		pressed.emit()
 		accept_event()
 		return
-	if not event is InputEventMouseButton or not event.pressed:
+	if not event is InputEventMouseButton:
+		return
+	if DeepUi.phone and event.button_index == MOUSE_BUTTON_LEFT:
+		## The phone's finger targets on the lift of a tap, and a hold only opens the die (its
+		## Tips.hold) (December 5, 2026). Targeting on the press shrank the new target to its bar
+		## while the finger was still down: the head it had landed on went hidden, Godot dropped
+		## the press with it, the lift never came, and the press ran on into a hold that opened the
+		## die window, which then took the next tap to close (phone_run 1 and 3c).
+		if event.pressed:
+			_finger_down = true
+		elif _finger_down:
+			_finger_down = false
+			var reach: Rect2 = Rect2(Vector2.ZERO, size).grow(DeepUi.pt(DeepUi.FINGER_LEAST) * 0.5)
+			if not Tips.held(self) and reach.has_point(event.position):
+				pressed.emit()
+		accept_event()
+		return
+	if not event.pressed:
 		return
 	if event.button_index == MOUSE_BUTTON_LEFT:
 		pressed.emit()
@@ -450,6 +485,16 @@ func is_targeted() -> bool:
 
 func update(foe: Dictionary, battle: Dictionary, targeted: bool, preview: int, aimers: Array = []) -> void:
 	## `aimers`: the rest of the party who aim at it, [{name, color}], as the screen reads them.
+	var standing: int = battle.get("enemies", []).filter(func(e: Variant) -> bool: return e is Dictionary and int(e.get("hp", 0)) > 0).size()
+	## Told nothing new, it shows nothing new (`_told`): everything below reads only the creature,
+	## these, and what the tag itself holds. The window's scale is among them because the dice are
+	## fitted again to the screen's pixels as the tag is laid out.
+	var told: Array = [targeted, preview, maxi(1, battle.get("players", []).size()), standing, aimers, canvas_scale()]
+	if not _stale and told == _told and foe == _told_foe:
+		_foe = foe
+		return
+	_stale = false
+	_told = told
 	_foe = foe
 	_party = maxi(1, battle.get("players", []).size())
 	_warden = bool(foe.get("warden", false))
@@ -461,7 +506,6 @@ func update(foe: Dictionary, battle: Dictionary, targeted: bool, preview: int, a
 		DeepUi.set_text_size(_name, _name_size())
 		_style()
 	## Three or more creatures standing: a smaller name, and the chips say their numbers alone.
-	var standing: int = battle.get("enemies", []).filter(func(e: Variant) -> bool: return e is Dictionary and int(e.get("hp", 0)) > 0).size()
 	var crowd: bool = standing >= 3 and not _warden
 	if crowd != _crowd:
 		_crowd = crowd
@@ -475,7 +519,8 @@ func update(foe: Dictionary, battle: Dictionary, targeted: bool, preview: int, a
 		if targeted:
 			DeepUi.pulse(self, 1.05, 0.3)
 	_name.text = str(foe.get("name", ""))
-	_name.add_theme_color_override("font_color", Color("ffb0a0") if _warden else DeepUi.PAPER)
+	## (Its ink only where it differs: an override set again shapes the name and lays the tag again.)
+	DockLook.set_ink(_name, &"font_color", Color("ffb0a0") if _warden else DeepUi.PAPER)
 	_show_aimers(aimers)
 	## A boss that gets back up: a pip a bar once they are shown (hidden until someone has
 	## watched it rise), and the name of the bar it is on in the colour of what that gave it.
@@ -486,8 +531,10 @@ func update(foe: Dictionary, battle: Dictionary, targeted: bool, preview: int, a
 	var called: String = str(foe.get("bar_name", ""))
 	_phase.text = called.to_upper()
 	_phase.visible = not called.is_empty()
-	var named: Array = DeepCreatures.named_traits(foe)
-	_phase.add_theme_color_override("font_color", EffectChips.trait_tone(str(named.back())) if not named.is_empty() else Color("ffb066"))
+	## Its colour is read (eight trait lookups) only while there is a bar's name to wear it.
+	if not called.is_empty():
+		var named: Array = DeepCreatures.named_traits(foe)
+		DockLook.set_ink(_phase, &"font_color", EffectChips.trait_tone(str(named.back())) if not named.is_empty() else Color("ffb066"))
 	var max_hp: int = maxi(1, int(foe.get("max_hp", 1)))
 	var hp: int = maxi(0, int(foe.get("hp", 0)))
 	var block: int = int(foe.get("block", 0))
@@ -500,12 +547,20 @@ func update(foe: Dictionary, battle: Dictionary, targeted: bool, preview: int, a
 	_bar.preview = clampf(float(maxi(0, preview - block)) / float(max_hp), 0.0, 1.0)
 	if lost >= IMPACT_SHARE:
 		_impact(lost)
+	## Its Block dropping (a blow it soaked, Block broken or gone): the chip flashes as it drops,
+	## before it shows the new number or goes (N3, the owner, December 6, 2026).
+	if _block_was > 0 and block < _block_was:
+		block_dropped = _block_was - block
+		flash_chip(_block, self, block <= 0)
+	_block_was = block
 	_block.visible = block > 0
 	_block_label.text = DeepUi.number(block)
 	_sync_dice(foe)
 	_sync_pills(foe)
 	_sync_chips(foe, battle)
 	_relayout()
+	## Copied last: reading its moves leaves a note of them on the creature (`DeepCreatures._ridden`).
+	_told_foe = foe.duplicate(true)
 
 func _show_aimers(aimers: Array) -> void:
 	## In a party, a mark of each other player's seat colour for each of them aiming at it, the
@@ -560,6 +615,60 @@ func _blink(strength: float) -> void:
 		if is_instance_valid(_flash):
 			_flash.visible = false)
 
+## How long a Block chip's flash takes as its Block drops, and how far it swells.
+const CHIP_FLASH: float = 0.32
+const CHIP_SWELL: float = 1.22
+
+static func flash_chip(chip: Control, host: Control, broke: bool) -> void:
+	## A Block chip whose Block just dropped flashes white and back with a small swell, so a blow
+	## that only went into Block is seen to do something (N3, the owner, December 6, 2026: a whole
+	## rail into the Crabman's Block read as nothing happening). One broken to nothing is about to
+	## go: a copy of it flashes where it stood, swells and fades, and the chip itself goes at once
+	## (so nothing laid beside it waits on the flash). The ledger's chip flashes the same way.
+	## On real time: the hit-stop holding the clock must not hold the flash with it.
+	if DeepUi.headless() or chip == null or host == null or not chip.is_visible_in_tree() or not host.is_inside_tree():
+		return
+	## A flash still running on the chip is cut short, the chip as it stands at rest.
+	var was: Variant = chip.get_meta("block_flash") if chip.has_meta("block_flash") else null
+	if was is Tween and (was as Tween).is_valid():
+		(was as Tween).kill()
+	chip.modulate = Color.WHITE
+	chip.scale = Vector2.ONE
+	var lit: Control = chip
+	if broke:
+		## Top level, where the chip stands on the canvas: a container host (the ledger) would
+		## otherwise lay the copy over its whole face.
+		lit = chip.duplicate(0) as Control
+		lit.name = "BlockBroke"
+		for node in [lit] + lit.find_children("*", "Control", true, false):
+			(node as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lit.top_level = true
+		## Drawn over whatever the chip stands on: a top-level copy is ordered on the canvas, so
+		## its depth is the chip's own summed up its parents (the phone's ledger stands at 4).
+		var depth: int = 0
+		var at: Node = chip
+		while at is CanvasItem:
+			depth += (at as CanvasItem).z_index
+			if not (at as CanvasItem).z_as_relative:
+				break
+			at = at.get_parent()
+		lit.z_as_relative = false
+		lit.z_index = clampi(depth + 2, RenderingServer.CANVAS_ITEM_Z_MIN, RenderingServer.CANVAS_ITEM_Z_MAX)
+		host.add_child(lit)
+		lit.global_position = chip.global_position
+		lit.size = chip.size
+	lit.pivot_offset = lit.size * 0.5
+	lit.modulate = Color(2.4, 2.4, 2.4, 1.0)
+	lit.scale = Vector2.ONE * CHIP_SWELL
+	var tween: Tween = lit.create_tween().set_ignore_time_scale(true).set_parallel(true)
+	tween.tween_property(lit, "scale", Vector2.ONE * (1.5 if broke else 1.0), CHIP_FLASH).set_trans(Tween.TRANS_BACK if not broke else Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	if broke:
+		tween.tween_property(lit, "modulate", Color(1.6, 1.8, 2.4, 0.0), CHIP_FLASH).set_trans(Tween.TRANS_SINE)
+		tween.chain().tween_callback(lit.queue_free)
+	else:
+		tween.tween_property(lit, "modulate", Color.WHITE, CHIP_FLASH).set_trans(Tween.TRANS_SINE)
+		chip.set_meta("block_flash", tween)
+
 func _sync_chips(foe: Dictionary, battle: Dictionary) -> void:
 	## Its statuses as the party's chips, without its block (the corner chip says it) or what
 	## it always is (the ledger says that); and what it pinned on itself until its next action.
@@ -606,11 +715,14 @@ static func pinned_chip(foe: Dictionary, name: String) -> Dictionary:
 func _sync_pills(foe: Dictionary) -> void:
 	## One grey pill a move on its faces, in the order its dice show them, then a pill for each
 	## match its faces make together (its marks side by side, edged violet).
+	## Its moves are read off the rules once for the whole row (each `Look.move_of` and
+	## `Look.matches` reads them again).
+	var moves: Array = Look.moves(foe)
 	var faces: Array = Look.distinct(foe)
-	var matched: Array = Look.matches(foe)
+	var matched: Array = moves.filter(func(m: Dictionary) -> bool: return str(m.get("trigger", {}).get("kind", "")) == "match")
 	var entries: Array = []
 	for entry in faces:
-		var move: Dictionary = Look.move_of(foe, str(entry.move))
+		var move: Dictionary = DeepCreatures.move_in(moves, str(entry.move))
 		entries.append({"name": str(entry.move), "mark": str(entry.mark), "kind": str(entry.kind), "value": Look.number(foe, move), "count": int(entry.count), "move": move})
 	var key: String = str(entries.map(func(e: Dictionary) -> String: return "%s:%s:%s:%s" % [e.name, e.mark, e.value, e.count])) + str(matched.map(func(m: Dictionary) -> String: return str(m.get("name", "")) + Look.number(foe, m)))
 	key += str(_warden) + str(_crowd)
@@ -876,6 +988,7 @@ func place_of(index: int) -> int:
 func _bring_forward(index: int) -> void:
 	## A die thrown from behind the stack swaps round to the front, passing over the others,
 	## while the one that stood there drops back under them to the place it left.
+	_stale = true
 	var place: int = int(_holders[index].place)
 	if place == 0 or place >= _spots.size():
 		_stack()
@@ -918,7 +1031,9 @@ func _holder(id: String, shape: String, edge: float, at: Vector2) -> Dictionary:
 	view.live = true
 	view.tilt = true
 	view.hush = 0.8
-	view.msaa = Viewport.MSAA_8X
+	## Its edges smoothed as every die's are (DiceView.SUPERSAMPLE: drawn at twice the size and
+	## scaled down; it asked for 8x MSAA before, the owner's call of November 5, until T1 of
+	## December 6, 2026 traded multisampling for supersampling on every small view).
 	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.add_child(view)
 	var made: Dictionary = {"holder": holder, "view": view, "id": id, "shape": shape, "edge": edge, "token": "", "px": 1.0, "big": false, "rest_scale": 1.0, "grown_scale": GROW}
@@ -1030,6 +1145,8 @@ func roll(event: Dictionary) -> void:
 	var index: int = int(event.get("roll_index", 0))
 	if index < 0 or index >= _holders.size():
 		return
+	## The throw shows a die its own way: the next `update` lays the tag out in full again.
+	_stale = true
 	if _rolling >= 0 and _rolling != index:
 		_shrink(_rolling)
 	_rolling = index
@@ -1073,6 +1190,7 @@ func roll(event: Dictionary) -> void:
 	_landing.tween_callback(_land.bind(event))
 
 func _land(event: Dictionary) -> void:
+	_stale = true
 	var roll: Dictionary = event.get("roll", {})
 	var move: Dictionary = Look.move_of(_foe, str(roll.get("move", "")))
 	if move.is_empty():
@@ -1139,6 +1257,7 @@ func _place_result() -> void:
 func settle() -> void:
 	## Its action is over: the grown die goes back into the tag, still showing what it landed
 	## on, and the pill over it goes.
+	_stale = true
 	if _rolling >= 0:
 		_shrink(_rolling)
 	_rolling = -1
@@ -1197,6 +1316,7 @@ func impact(move_name: String) -> void:
 
 func etched(changes: Array) -> void:
 	## A face re-etched, or a die grown: the solid it happened on hops in the new move's colour.
+	_stale = true
 	for change in changes:
 		var at: int = int(change.get("die", -1))
 		var view: DiceView = die_view(at)
@@ -1273,10 +1393,15 @@ func _relayout() -> void:
 	custom_minimum_size = panel.size
 	size = panel.size
 	_plate.position = Vector2.ZERO
+	## Drawn again only when what it is drawn from here has changed (a new size redraws it by
+	## itself): it was drawn again for every tag on every step.
+	var lean_now: float = _lean_px()
+	var flag_now: float = _flag_h()
+	if not is_equal_approx(_plate.lean, lean_now) or not is_equal_approx(_plate.flag_h, flag_now):
+		_plate.lean = lean_now
+		_plate.flag_h = flag_now
+		_plate.queue_redraw()
 	_plate.size = panel.size
-	_plate.lean = _lean_px()
-	_plate.flag_h = _flag_h()
-	_plate.queue_redraw()
 	_spots = _dice_spots(_holders.size())
 	if not _swapping():
 		_place_dice()
@@ -1295,6 +1420,10 @@ func _relayout() -> void:
 		## (F1), one row of them, what does not fit a "+N": the bar keeps no room under it.
 		var right_part: float = named - name_part
 		var across: float = maxf(DeepUi.pt(40), size.x - sides - name_part - right_part - head_gap)
+		## The chips were folded to the room they had before this was measured: with another
+		## room, the next `update` folds them again.
+		if _chips.max_rows != 1 or not is_equal_approx(_chips.room, across):
+			_stale = true
 		_chips.max_rows = 1
 		_chips.room = across
 		_chips.custom_minimum_size.x = across
@@ -1314,6 +1443,7 @@ func set_boss_width(wide: float) -> void:
 	if absf(wide - boss_width) < 1.0:
 		return
 	boss_width = wide
+	_stale = true
 	_relayout()
 
 func set_bar_only(on: bool) -> void:
@@ -1323,7 +1453,13 @@ func set_bar_only(on: bool) -> void:
 	if on == _bar_only:
 		return
 	_bar_only = on
+	if _finger_down and on:
+		## A finger is on the head going hidden: Godot drops that press, and its lift will not
+		## come here. The press is over, and no hold grows from it (December 5, 2026).
+		_finger_down = false
+		Tips.cancel_press(self)
 	_head.visible = not on
+	_stale = true
 	_style()
 	_relayout()
 
@@ -1381,6 +1517,7 @@ func fade(gone: Callable = Callable()) -> void:
 	## owner wants to see the bar run empty, so it waits on that (`_process`), FADE_WAIT at
 	## most, before the fade itself.
 	fading = true
+	_stale = true
 	_result.visible = false
 	_gone = gone
 	_fade_for = 0.0

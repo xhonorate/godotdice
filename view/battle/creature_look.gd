@@ -216,7 +216,7 @@ static func extras(foe: Dictionary) -> Array:
 	return out
 
 static func traits(foe: Dictionary) -> Array:
-	## What it always is (Sturdy, Acid Armour, Waterlogged): the chips' words, without what the
+	## What it always is (Sturdy, Acid Armor, Waterlogged): the chips' words, without what the
 	## fight pinned on it for a turn (that is a chip on its tag while it lasts).
 	var all: Dictionary = DeepCreatures.traits_for(foe) if foe.has("key") else {}
 	var pinned: Dictionary = foe.get("pinned", {}) if foe.get("pinned", null) is Dictionary else {}
@@ -257,7 +257,7 @@ static func dice_words(foe: Dictionary) -> String:
 
 ## The words in a move's text that say a rule of their own, and what each means: underlined,
 ## and their meaning comes up under the pointer (the review page's keywords, in the game's
-## own rules). Sturdy, Acid Armour, Steadfast and Waterlogged read the creature's own number.
+## own rules). Sturdy, Acid Armor, Steadfast and Waterlogged read the creature's own number.
 const KEYWORDS: Dictionary = {
 	"Marked": "Every hit of the next gem or move to land on you deals 25% more for each Mark; then the Marks are spent.",
 	"Poison": "Loses that much health at the end of the turn, then a stack less each turn. Block does not stop it.",
@@ -268,14 +268,14 @@ const KEYWORDS: Dictionary = {
 	"Scorched": "Block you gain is halved while it lasts. One less each turn.",
 	"Strength": "Every blow deals that much more. Lasts the fight.",
 	"Stunned": "Skips a turn: a stunned player's rail does not fire.",
-	"Drink": "It drinks a colour: gems of that colour do it no damage, and what they would give their owner (block, healing, Ward) goes to it.",
-	"Drinks": "It drinks a colour: gems of that colour do it no damage, and what they would give their owner (block, healing, Ward) goes to it.",
+	"Drink": "It drinks a color: gems of that color do it no damage, and what they would give their owner (block, healing, Ward) goes to it.",
+	"Drinks": "It drinks a color: gems of that color do it no damage, and what they would give their owner (block, healing, Ward) goes to it.",
 	"Break": "Takes a die out of your bowl. Broken for the fight, it is back as it was once the fight ends. Granite can't break.",
 	"Breaks": "Takes a die out of your bowl. Broken for the fight, it is back as it was once the fight ends. Granite can't break.",
 	"Resonance": "Builds as your gems fire from sockets of their color, and powers your Birthstone.",
-	"Acid Armour": "Whoever hits it takes Poison for it.",
+	"Acid Armor": "Whoever hits it takes Poison for it.",
 	"Sturdy": "No single hit takes more than a share of its health off it.",
-	"Steadfast": "Stun, Bound and Clouded last half as long on it, and it cannot be stunned two actions in a row.",
+	"Steadfast": "Stun, Bound, and Clouded last half as long on it, and it cannot be stunned two actions in a row.",
 	"Venomous": "Its damaging faces also lay Poison: a quarter of the damage, 5 at most.",
 	"Molten": "Its damaging faces also lay Burn: a quarter of the damage, 5 at most.",
 	"Wrathful": "Every blow it takes gives it Strength for the fight.",
@@ -306,7 +306,7 @@ static func meaning(word: String, foe: Dictionary = {}) -> String:
 			var share: int = DeepCreatures.trait_value(foe, "sturdy", 0)
 			if share > 0:
 				said = "No single hit takes more than %d%% of its health off it." % share
-		"Acid Armour":
+		"Acid Armor":
 			var acid: int = DeepCreatures.trait_value(foe, "acid_armour", 0)
 			if acid > 0:
 				said = "Whoever hits it takes %d Poison for every hit." % acid

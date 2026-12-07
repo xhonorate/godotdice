@@ -23,8 +23,8 @@ static func bar(home: Control, bar: HBoxContainer) -> void:
 	## Where the run came back from, on a field of the accent (coming home's color), where the
 	## tabs stand on any other day.
 	HomeParts.head(row, ("Salvaged from %s" if outcome == "fallen" else "Back from %s") % DeepContent.mine_name(str(last.get("mine", DeepContent.starter_mine()))), DeepUi.ACCENT, 20)
-	var words: String = {"fallen": "fell at depth %d", "conquered": "conquered it, depth %d"}.get(outcome, "rode the lift at depth %d") % int(last.get("depth", 0))
-	DeepUi.pill(row, {"fallen": "skull", "conquered": "crown"}.get(outcome, "lift"), words, DeepUi.BAD if outcome == "fallen" else DeepUi.GOOD, 12)
+	var words: String = HomeParts.ending_words(last)
+	DeepUi.pill(row, "flag" if HomeParts.gave_up(last) else {"fallen": "skull", "conquered": "crown"}.get(outcome, "lift"), words, DeepUi.BAD if outcome == "fallen" else DeepUi.GOOD, 12)
 	vault_mark(home, row, 12)
 	if not home.profile.get("tray", []).is_empty():
 		DeepUi.icon(row, "lock", 16, DeepUi.DIM, "The workshop opens once the haul is settled")

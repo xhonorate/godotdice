@@ -121,7 +121,7 @@ static func _open_seat(home: Control, index: int) -> Button:
 	seat.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	var opening: bool = home.status == "opening"
 	seat.disabled = opening
-	seat.tooltip_text = "Opening a Steam lobby..." if opening else ("An open seat. Press to invite a friend through Steam: your party opens on Steam as you do, and friends who accept come straight in." if home.invite_code.is_empty() else "An open seat. Press to invite a friend through Steam.")
+	seat.tooltip_text = "Opening a Steam lobby…" if opening else ("An open seat. Press to invite a friend through Steam: your party opens on Steam as you do, and friends who accept come straight in." if home.invite_code.is_empty() else "An open seat. Press to invite a friend through Steam.")
 	seat.pressed.connect(func() -> void:
 		DeepAudio.play("ui_open", {"volume": 0.7})
 		home.invite_requested.emit())

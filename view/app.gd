@@ -172,6 +172,9 @@ func _ready() -> void:
 			menu.open_settings(settings, _menu_context()))
 	home.player_name_requested.connect(_edit_player_name)
 	add_child(home)
+	## A window wider than 21:9 lays the screens in the middle of it, again as it changes.
+	_fit_wide()
+	get_viewport().size_changed.connect(_fit_wide)
 	## The run's screen: at once with no window (the suites read it straight away); in a window
 	## after the workshop's first frames (`_prewarm`), or the moment a run needs it.
 	if DisplayServer.get_name() == "headless":
@@ -220,6 +223,7 @@ func _ready() -> void:
 	_home_held -= 1
 	var checkpoint: Dictionary = saves.load_checkpoint()
 	if bool(checkpoint.get("ok", false)):
+		_cover_resume()
 		session.resume_run(checkpoint.run, checkpoint.lobby)
 		## The run is saved at a tunnel, a landing, the door of every room and the start of every
 		## turn of a fight (November 21, 2026), so say so: a fight picks up at the start of the
@@ -241,6 +245,57 @@ func _ready() -> void:
 func _in_descent() -> bool:
 	## The run's screen is made and on show.
 	return _descent != null and _descent.visible
+
+func _cover_resume() -> void:
+	## A saved run picked up as the game starts: the workshop stood for 10 to 16 seconds while
+	## the run's screen loaded ("Waiting for everyone to be ready.", a grey DESCEND), and a key
+	## pressed then reached the run once it was up (a 3 took the third spoils card; December 5,
+	## 2026). A plain cover stands over it until the run's screen is up, taking every key and press.
+	if DeepUi.headless():
+		return
+	var cover := ResumeCover.new()
+	cover.done = func() -> bool: return _in_descent() or not session.in_run()
+	add_child(cover)
+
+class ResumeCover extends Control:
+	## "Resuming your dig…" on the ink, over everything but the toasts, until `done` says the
+	## run's screen is up; then a moment more (what was pressed while the screen was being built
+	## arrives after it) as it fades. Every key and press meanwhile is spent here.
+	var done: Callable = Callable()
+	var _left: float = -1.0
+	var _born: int = 0
+
+	func _ready() -> void:
+		_born = Time.get_ticks_msec()
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		z_index = 95
+		var middle := CenterContainer.new()
+		middle.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		middle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(middle)
+		var row := DeepUi.hbox(middle, DeepUi.gap_px(14))
+		DeepUi.icon(row, "lift", DeepUi.glyph_px(30, 0), DeepUi.GOLD_HI).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var said := DeepUi.label(row, "Resuming your dig…", 30, DeepUi.PAPER)
+		said.add_theme_font_override("font", DeepUi.display_font())
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), DeepUi.INK)
+
+	func _input(event: InputEvent) -> void:
+		if event is InputEventKey or event is InputEventMouseButton or event is InputEventScreenTouch or event is InputEventJoypadButton:
+			get_viewport().set_input_as_handled()
+
+	func _process(delta: float) -> void:
+		if _left < 0.0:
+			## Up for at most a minute and a half, whatever happens.
+			if (done.is_valid() and bool(done.call())) or Time.get_ticks_msec() - _born > 90000:
+				_left = 0.35
+			return
+		_left -= delta
+		modulate.a = clampf(_left / 0.35, 0.0, 1.0)
+		if _left <= 0.0:
+			queue_free()
 
 func _start_run_load() -> void:
 	## Asks for the run's screen on a worker thread (once). Without a window it loads at once.
@@ -281,8 +336,22 @@ func _ensure_descent() -> void:
 	add_child(_descent)
 	if home != null and is_instance_valid(home):
 		move_child(_descent, home.get_index() + 1)
+	_fit_wide()
 	_descent.apply_quality()
 	_descent.apply_look()
+
+func _fit_wide() -> void:
+	## Past 21:9 the screens stop growing sideways and stand in the middle of the window (card
+	## E3, owner, December 6, 2026): the workshop and the run are laid in `DeepUi.page_width` of
+	## the canvas, and what is their backdrop (the app's ink here, the cave, the room, the bands)
+	## runs on under the sides (`DeepUi.bleed`). The phone's canvas is never capped.
+	var canvas: Vector2 = get_viewport_rect().size if is_inside_tree() else Vector2(1600, 900)
+	var side: float = 0.0 if DeepUi.phone else floor((canvas.x - DeepUi.page_width(canvas)) * 0.5)
+	for screen in [home, _descent]:
+		if screen != null and is_instance_valid(screen):
+			(screen as Control).offset_left = side
+			(screen as Control).offset_right = -side
+	DeepUi.set_wide_side(side)
 
 func _apply_run_settings() -> void:
 	## The settings kept on the mine's own scripts, once they are loaded: the camera's shake, the
@@ -838,7 +907,7 @@ func _take_home(results: Dictionary, player_id: String) -> Dictionary:
 	if not first_met.is_empty():
 		var names: Array = first_met.slice(0, 3).map(func(k: Variant) -> String: return str(DeepContent.creature(str(k)).get("name", k)))
 		var more: int = first_met.size() - names.size()
-		toast("New in the bestiary: %s%s" % [", ".join(names), " and %d more" % more if more > 0 else ""], HomeScreen.PIP_NEW, "book")
+		toast("New in the bestiary: %s" % DeepUi.series(names + (["%d more" % more] if more > 0 else [])), HomeScreen.PIP_NEW, "book")
 		## The bestiary opens on the first of them next time, not on whatever it was last left at
 		## (before a first run that is an unmet "???").
 		home._bestiary_pick = ""

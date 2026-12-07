@@ -33,6 +33,7 @@ func _run() -> void:
 	_chips()
 	await _ledger()
 	await _tags()
+	await _block_drops()
 	await _phases()
 	await _screen()
 	await _events()
@@ -158,7 +159,7 @@ func _chips() -> void:
 	var sparkle_chips: Array = EffectChips.for_run({"sparkle": 100})
 	check(sparkle_chips.size() == 1 and str(sparkle_chips[0].value) == "100/100" and str(sparkle_chips[0].text).contains("spends all 100") and str(sparkle_chips[0].text).contains("+%s luck" % str(snappedf(100.0 * DeepRules.SPARKLE_LUCK, 0.01))), "Sparkle chip explains its cap and complete next-find consumption")
 	var acid: Dictionary = EffectChips.trait_entry("acid_armour", 1)
-	check(str(acid.title) == "Acid Armour" and str(acid.text).contains("1 Poison"), "Acid Armour is a trait the ledger can say")
+	check(str(acid.title) == "Acid Armor" and str(acid.text).contains("1 Poison"), "Acid Armor is a trait the ledger can say")
 	## The turns bar is as wide as the capsule's flat top, never its faceted ends (November 5).
 	var poison: Dictionary = EffectChips.entry("poison", "drop", "3", true, "Poison", "Hurts.", DeepUi.POISON, 3)
 	var chip: EffectChips.Chip = EffectChips.Chip.new(poison, 13, true)
@@ -232,8 +233,8 @@ func _ledger() -> void:
 	await process_frame
 	check(panel.rows().has("Topple") and panel.rows().has("Summon"), "moves no face carries yet are listed, with when they come")
 	check(Look.traits(crown).any(func(c: Dictionary) -> bool: return str(c.title) == "Sturdy"), "the Crown's Sturdy is one of its traits")
-	check(Look.meaning("Sturdy", crown).contains("25%") and Look.meaning("Acid Armour", {"key": "SPORE_SLIME", "traits": {}}).contains("Poison"), "a keyword's meaning reads the creature's own number")
-	for word in ["Marked", "Poison", "Burn", "Curse", "Dulled", "Festering", "Strength", "Stunned", "Drink", "Breaks", "Acid Armour", "Sturdy", "Steadfast", "Waterlogged"]:
+	check(Look.meaning("Sturdy", crown).contains("25%") and Look.meaning("Acid Armor", {"key": "SPORE_SLIME", "traits": {}}).contains("Poison"), "a keyword's meaning reads the creature's own number")
+	for word in ["Marked", "Poison", "Burn", "Curse", "Dulled", "Festering", "Strength", "Stunned", "Drink", "Breaks", "Acid Armor", "Sturdy", "Steadfast", "Waterlogged"]:
 		check(not Look.meaning(word).is_empty(), "the keyword %s is explained on hover" % word)
 	var rtl := RichTextLabel.new()
 	viewport.add_child(rtl)
@@ -337,6 +338,31 @@ func _phone() -> void:
 	await process_frame
 	check(tag.is_bar_only() and not tag._head.visible and tag.size.y <= DeepUi.pt(12), "while the ledger reads the target its tag is its bar alone (%.0f)" % (tag.size.y / DeepUi.PT))
 	check(tag._has_point(Vector2(tag.size.x * 0.5, -DeepUi.pt(6))), "the bar still takes a finger's least")
+	## A finger targets on the lift of a tap, not on the press, and a hold only reads (December 5,
+	## 2026: the press shrank the new target under the finger, its lift was lost, and the press grew
+	## into a hold whose window took the next tap).
+	tag.set_bar_only(false)
+	var taps: Array = [0]
+	tag.pressed.connect(func() -> void: taps[0] += 1)
+	var down := InputEventMouseButton.new()
+	down.button_index = MOUSE_BUTTON_LEFT
+	down.pressed = true
+	down.position = tag.size * 0.5
+	var up: InputEventMouseButton = down.duplicate()
+	up.pressed = false
+	tag._on_input(down)
+	check(taps[0] == 0, "the phone's tag does not target on the finger's press")
+	tag._on_input(up)
+	check(taps[0] == 1, "the phone's tag targets on the lift of a tap")
+	tag._on_input(down)
+	tag.set_meta("tip_held", true)
+	tag._on_input(up)
+	check(taps[0] == 1, "a hold on the phone's tag only reads it: its lift does not target")
+	tag.set_meta("tip_held", false)
+	tag._on_input(down)
+	tag.set_bar_only(true)
+	tag._on_input(up)
+	check(taps[0] == 1 and not tag._finger_down, "a press whose head hides under the finger is over")
 	tag.free()
 	## A Warden's is the boss bar (F1): no pointer, no tag over its head.
 	var boss: Control = Tag.new()
@@ -384,6 +410,52 @@ func _phases() -> void:
 	check(tag.size.x >= tag._name.get_minimum_size().x + tag._phase.get_minimum_size().x + tag._pips.custom_minimum_size.x, "and the tag is wide enough for all of it")
 	check(str(tag._name.text) == str(drill.name) and str(tag._name.text) == "The Drill", "its name is never cut short, and reads as written (the Poster tag's name is not in capitals)")
 	tag.queue_free()
+
+func _block_drops() -> void:
+	## N3 (the owner, December 6, 2026): a blow that goes into a creature's Block says so in Block's
+	## blue where the damage number would have stood ("−14 Block"), beside the health's number when
+	## part of it got through, and the Block chips on the tag and the ledger flash as it drops.
+	var Screen: GDScript = load("res://view/battle/battle_screen.gd")
+	var all_in: Array = Screen.hit_numbers({"hp_loss": 0, "absorbed": 14})
+	check(all_in.size() == 1 and str(all_in[0].text) == "−14 Block" and bool(all_in[0].block) and not bool(all_in[0].get("beside", false)), "a blow Block took whole says −14 Block in the damage number's place: %s" % str(all_in))
+	var part: Array = Screen.hit_numbers({"hp_loss": 6, "absorbed": 14})
+	check(part.size() == 2 and str(part[0].text) == "−6" and not bool(part[0].block) and str(part[1].text) == "−14 Block" and bool(part[1].block) and bool(part[1].beside), "a blow that breaks through says what its health lost, and what Block took beside it: %s" % str(part))
+	check(int(all_in[0].get("size", 0)) == int(Screen.hit_numbers({"hp_loss": 14}).front().get("size", -1)), "Block's number alone is as big as the damage number would have been")
+	var plain: Array = Screen.hit_numbers({"hp_loss": 9})
+	check(plain.size() == 1 and str(plain[0].text) == "−9" and not bool(plain[0].block), "a blow with no Block in the way is its number alone: %s" % str(plain))
+	check(str(Screen.hit_numbers({"hp_loss": 0, "absorbed": 3, "mirrored": {}})[0].text) == "Mirrored", "a mirrored blow says so")
+	## The tag's chip: a drop is seen, a rise or the same number is not.
+	var f: Dictionary = fight(["CAVE_TICK", "MAGPIE"])
+	var tick: Dictionary = f.state.enemies[0]
+	var tag: Control = Tag.new()
+	viewport.add_child(tag)
+	tick.block = 20
+	tag.update(tick, f.state, true, 0)
+	check(tag.block_dropped == 0 and tag._block.visible, "a tag first shown with Block flashes nothing")
+	tick.block = 6
+	tag.update(tick, f.state, true, 0)
+	check(tag.block_dropped == 14 and tag._block.visible and str(tag._block_label.text) == "6", "Block dropping 20 to 6 is a drop of 14 on the tag, its chip saying 6 (%d)" % tag.block_dropped)
+	tick.block = 9
+	tag.update(tick, f.state, true, 0)
+	check(tag.block_dropped == 14, "Block growing is no drop")
+	tick.block = 0
+	tag.update(tick, f.state, true, 0)
+	check(tag.block_dropped == 9 and not tag._block.visible, "Block broken to nothing drops the rest and the chip goes at once (%d)" % tag.block_dropped)
+	tag.free()
+	## The ledger's chip, for the same creature only.
+	var panel: Control = Ledger.new()
+	viewport.add_child(panel)
+	tick.block = 12
+	panel.show_foe(tick, f.state, "target", "")
+	tick.block = 5
+	panel.show_foe(tick, f.state, "target", "")
+	check(panel.block_dropped == 7, "the ledger sees the same creature's Block drop 12 to 5 (%d)" % panel.block_dropped)
+	var magpie: Dictionary = f.state.enemies[1]
+	magpie.block = 0
+	panel.show_foe(magpie, f.state, "target", "")
+	check(panel.block_dropped == 7, "turning the ledger to another creature with less Block is no drop")
+	panel.free()
+	await process_frame
 
 func _tags() -> void:
 	var f: Dictionary = fight(["CAVE_TICK", "THE_HOLLOW_CROWN", "THE_DROWNED_CHOIR"])
@@ -486,7 +558,8 @@ func _tags() -> void:
 	## one to one here), and GROW times larger for the throw (November 5).
 	var rest_edge: float = float(tag._holders[0].edge)
 	var rest_view: Control = tag.die_view(0)
-	check(is_equal_approx(rest_view.size.x, roundf(rest_edge * Tag.FRAME)) and is_equal_approx(rest_view.scale.x * rest_view.size.x, rest_edge * Tag.FRAME) and rest_view.msaa == Viewport.MSAA_8X, "at rest the die is rendered at the size it is drawn, with 8x MSAA: %s at %.2f" % [str(rest_view.size), rest_view.scale.x])
+	## Smoothed by drawing it at twice the size, not by multisampling (T1, December 6, 2026).
+	check(is_equal_approx(rest_view.size.x, roundf(rest_edge * Tag.FRAME)) and is_equal_approx(rest_view.scale.x * rest_view.size.x, rest_edge * Tag.FRAME) and not "msaa" in rest_view and is_equal_approx(rest_view.SUPERSAMPLE, 2.0), "at rest the die is rendered at the size it is drawn, supersampled: %s at %.2f" % [str(rest_view.size), rest_view.scale.x])
 	check(is_equal_approx(rest_view.position.x + rest_view.pivot_offset.x, rest_edge) and is_equal_approx(rest_view.position.y + rest_view.pivot_offset.y, rest_edge * 0.5), "the die grows about its place's right edge, half way down")
 	tag.roll({"unit": str(tick.id), "die": tick.dice[0], "roll": roll, "roll_index": 0, "duration": 0.75})
 	check(tag.grown(0) and tag.rolling() == 0, "the thrown die grows on the tag")

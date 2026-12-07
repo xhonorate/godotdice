@@ -70,6 +70,8 @@ extends RefCounted
 ##   each_after(for the rest of this turn every gem after it gives its owner `gift`: block, spikes or poison)
 ##   on_block(for the rest of this turn every time its owner gains block, a hit on the target)
 ##   envenom(self: every hit past block applies that much Poison, for the fight)  strength(self)
+##   thorns(self: every hit a creature lands on its owner, blocked or not, gives that creature that much
+##     Poison; `until` "next_turn" takes it down as its owner's next turn opens, a Bramble's)
 ##   gather_poison(enemy: every other enemy's Poison moves onto it)  poison_tick(enemy: its Poison ticks)
 ##   grow_poison(enemy: its Poison grows by amount%)
 ##   fire_birthstone(the Birthstone fires now as well, at amount% of the Resonance so far)
@@ -214,7 +216,7 @@ const EFFECT_KINDS: Array = ["damage", "block", "heal", "gold", "poison", "stun"
 	"copy_hand", "grip_die", "lose_die", "hasten", "swap_gems",
 	"etch", "grow_faces", "pin_trait", "fog", "flee", "morph", "cling", "blank_next", "random_debuff", "lose_hp",
 	"regen_tick", "strength_guard", "poison_safe", "envenom_thorns", "gild_block", "carry_rerolls", "mortar", "graft_pairs", "restart_rail", "enrich_forever",
-	"arpeggio", "prize", "quilt", "second_act", "grow_dice", "fight_count"]
+	"arpeggio", "prize", "quilt", "second_act", "grow_dice", "fight_count", "thorns"]
 ## What a random debuff (a Hex) may draw: each a debuff that lands a stack at a time by itself.
 const RANDOM_DEBUFFS: Array = ["clouded", "die_steal", "dice_dread", "marked", "stun"]
 ## What an `of_target` amount may read off each target.
@@ -821,8 +823,8 @@ static func validate_effect(effect: Variant, where: String, hostile_side: String
 		errors.append(where + ": unknown pick " + str(effect.pick))
 	if kind == "each_after" and not str(effect.get("gift", "")) in EACH_AFTER_GIFTS:
 		errors.append(where + ": each_after gives one of " + ", ".join(EACH_AFTER_GIFTS))
-	if effect.has("overflow") and not str(effect.overflow) in ["block", "damage", "regeneration", "poison"]:
-		errors.append(where + ": overflow is block, damage, regeneration or poison")
+	if effect.has("overflow") and not str(effect.overflow) in ["block", "damage", "regeneration", "poison", "charged"]:
+		errors.append(where + ": overflow is block, damage, regeneration, poison or charged")
 	if effect.has("of_status") and not str(effect.of_status) in ["spikes", "poison", "ward"]:
 		errors.append(where + ": of_status reads spikes, poison or ward")
 	if effect.has("of_target") and not str(effect.of_target) in OF_TARGET:

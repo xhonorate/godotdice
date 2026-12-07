@@ -135,7 +135,7 @@ func _ready() -> void:
 	## An ink key on the gold head band (board tunnels_chart's "All mines"), its mark in gold.
 	DeepUi.ledger_button(_zoom, DeepUi.INK, DeepUi.LEDGER_LINE, 6)
 	Tips.attach(_zoom, func() -> Control: return Plates.words("This stretch" if zoomed else "All mines",
-		"Back to the stretch you are in, and the ways on from here." if zoomed else "Zoom out: every mine down the shaft, the way the party came and where it stands now.", "lantern" if zoomed else "map", DeepUi.ACCENT))
+		"Back to the stretch you are in, and the ways on from here." if zoomed else "Zoom out: every mine down the shaft, the way the party came, and where it stands now.", "lantern" if zoomed else "map", DeepUi.ACCENT))
 	_hall_hot = Control.new()
 	_hall_hot.name = "WardenHot"
 	_hall_hot.visible = false
@@ -273,7 +273,13 @@ func _warden_face(key: String) -> Texture2D:
 # --- layout -----------------------------------------------------------------------------------
 
 func _bottom() -> float:
-	return size.y - (FOOT if _lamp != null and _lamp.visible else (LEGEND_ROOM if _legend_shown() else 16.0))
+	return size.y - (FOOT if _lamp != null and _lamp.visible else ((LEGEND_ROOM + LEGEND_ROW * float(_legend_rows - 1)) if _legend_shown() else 16.0))
+
+## How many rows the legend took when it was last drawn (one, or two when its marks did not fit
+## one: the well and the vein went unnamed past the fourth, December 5, 2026).
+var _legend_rows: int = 1
+## The step from one row of the legend to the next.
+const LEGEND_ROW: float = 24.0
 
 func _legend_shown() -> bool:
 	## The legend stands at the foot of the stretch when the lamp's key does not, and on the phone
@@ -285,16 +291,35 @@ func _draw_legend(kinds: Array) -> void:
 	## a small tile and its word each, left to right, as many as the panel's width holds.
 	if not _legend_shown() or kinds.is_empty():
 		return
-	var y: float = size.y - EDGE - LEGEND_ROOM * 0.5
 	var font: Font = DeepUi.semibold_font()
 	var px: int = _text(12)
+	## Every mark drawn is named: what does not fit one row goes on a second (the panel's foot
+	## makes room for it on the next frame: `_bottom`).
+	var rows: int = 1
+	var probe_x: float = _left_at(size.y) + 16.0
+	for kind in kinds:
+		var probe_w: float = 18.0 + 6.0 + font.get_string_size(str(LEGEND_WORDS.get(kind, str(kind).capitalize())), HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+		if probe_x + probe_w > _right_at(size.y) - EDGE - 10.0 and probe_x > _left_at(size.y) + 16.0:
+			rows = 2
+			probe_x = _left_at(size.y) + 16.0
+		probe_x += probe_w + 14.0
+	if rows != _legend_rows:
+		_legend_rows = rows
+		_mark()
+	var row: int = 0
+	var y: float = size.y - EDGE - LEGEND_ROOM * 0.5 - LEGEND_ROW * float(_legend_rows - 1)
 	var x: float = _left_at(y) + 16.0
 	var right: float = _right_at(y) - EDGE - 10.0
 	for kind in kinds:
 		var said: String = str(LEGEND_WORDS.get(kind, str(kind).capitalize()))
 		var wide: float = 18.0 + 6.0 + font.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
 		if x + wide > right:
-			break
+			if row + 1 >= _legend_rows:
+				break
+			row += 1
+			y += LEGEND_ROW
+			x = _left_at(y) + 16.0
+			right = _right_at(y) - EDGE - 10.0
 		var tile := Vector2(x + 9.0, y)
 		var tone: Color = DeepUi.CHAMBER_colorS.get(kind, DeepUi.MUTED) if kind != "hidden" else UNSEEN
 		_canvas.draw_colored_polygon(_diamond(tile, 10.0), tone)
@@ -1237,6 +1262,8 @@ func _mine_bands() -> Array:
 			beaten = record.get("wardens", [])
 			boss = bool(record.get("boss", false))
 			deepest = int(record.get("deepest", bottom))
+			## Its place in a run that branches (DeepDescent.mine_record).
+			entry.slot = int(record.get("slot", 0))
 		entry.merge({"bottom": bottom, "landings": landings, "wardens": wardens, "beaten": beaten, "boss": boss, "deepest": deepest})
 		out.append(entry)
 	return out
@@ -1303,12 +1330,22 @@ func _paint_mines() -> void:
 		var name_y: float = rect.position.y + minf(22.0, rect.size.y * 0.45)
 		var tier: int = int(mine.get("tier", 0))
 		var numeral: String = "∞" if DeepContent.is_endless(key) else (str(NUMERALS[tier - 1]) if tier >= 1 and tier <= NUMERALS.size() else str(tier))
+		## A run that chooses its mines at forks numbers a mine by its place in this run, and only
+		## once it has been in it: the mines' own order (I to VI, all "AHEAD") read as a six-mine
+		## chain in a run of three (December 5, 2026).
+		var forking: bool = DeepDescent.branching(run) and not DeepContent.is_endless(key)
+		if forking:
+			var place: int = DeepDescent.run_slot(run) if state == "here" else (int(entry.get("slot", 0)) if state == "done" else 0)
+			numeral = str(NUMERALS[place - 1]) if place >= 1 and place <= NUMERALS.size() else ""
 		_canvas.draw_string(DeepUi.caps_font(), Vector2(numeral_x, name_y), numeral, HORIZONTAL_ALIGNMENT_LEFT, -1, _caps(11), Color(tone, faded))
 		var status: String = str(MINE_STATUS.get(state, ""))
 		if state == "here":
 			status = "HERE · DEPTH %d" % int(run.get("depth", 0))
 		elif state == "done" and not bool(entry.boss):
 			status = "LEFT"
+		elif state == "ahead" and forking:
+			## Not a mine the run will go through, but one a fork still to come may offer.
+			status = "A FORK MAY OFFER IT"
 		var status_w: float = DeepUi.caps_font().get_string_size(status, HORIZONTAL_ALIGNMENT_LEFT, -1, _caps(10)).x
 		_canvas.draw_string(DeepUi.text_face(name_size), Vector2(name_x, name_y), str(mine.get("name", key)), HORIZONTAL_ALIGNMENT_LEFT, maxf(40.0, rect.end.x - name_x - status_w - 22.0), name_size,
 			Color(DeepUi.PAPER if walked else DeepUi.MUTED, faded))
@@ -1348,6 +1385,8 @@ func _mine_words(entry: Dictionary) -> String:
 		"here":
 			return "%s: the party is at depth %d." % [name, int(run.get("depth", 0))]
 		"ahead":
+			if DeepDescent.branching(run) and not DeepContent.is_endless(str(entry.key)):
+				return "%s: one a fork below may offer. Beat this mine's final boss and choose it there." % name
 			return "%s: below this mine. Beat its final boss and push on to reach it." % name
 	return "%s: not on this run's way down." % name
 
@@ -1372,9 +1411,9 @@ func _kind_words(kind: String) -> String:
 		"vein": return "a pyrite vein to strike"
 		"motherlode": return "a motherlode: a vein with rich seams besides"
 		"oddity": return "an oddity"
-		"merchant": return "a merchant: buy stones, sell and appraise"
+		"merchant": return "a merchant: buy stones, sell, and appraise"
 		"smithy": return "a smithy: a die a size bigger or smaller"
-		"carver": return "a carver: raise, lower or etch a die face"
+		"carver": return "a carver: raise, lower, or etch a die face"
 		"hidden": return "a dark mouth: anything could be down there"
 		"well": return "a wishing well: throw something precious down it"
 		"vat": return "a vat: dip a die in a new material, or melt it plain"
@@ -1434,7 +1473,7 @@ func _draw_landing(map: Dictionary, positions: Dictionary, reachable: bool) -> v
 	var strip := Rect2(at + Vector2(half + 6.0, -tall * 0.5), Vector2(wide + 14.0, tall))
 	_canvas.draw_colored_polygon(_lean_box(strip, tall * DeepUi.LEAN_STRIP), Color(DeepUi.INK, fade))
 	_canvas.draw_string(font, Vector2(strip.position.x + 7.0, _baseline(font, at.y, px)), "LANDING", HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(tone, fade))
-	var words: String = "Depth %d: a landing with a lift. Rest, appraise or use the well, then go up or down." % landing
+	var words: String = "Depth %d: a landing with a lift. Rest, appraise, or use the well, then go up or down." % landing
 	if positions.has("hall_below"):
 		words += " The %s waits past it." % ("final boss" if DeepDescent.run_is_boss(run, landing) else "Warden")
 	var spot: Dictionary = {"at": at, "radius": 19.0, "text": words}

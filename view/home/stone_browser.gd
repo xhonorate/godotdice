@@ -95,8 +95,10 @@ static func toolbar_phone(home: Control, parent: Node, context: String, opts: Di
 	way.focus_mode = Control.FOCUS_NONE
 	DeepUi.quiet_look(way)
 	way.custom_minimum_size = Vector2(DeepUi.pt(30), DeepUi.pt(30))
-	var dots := DeepUi.hbox(row, int(DeepUi.pt(2)))
-	_dots(home, dots, context, s)
+	## Each dot a finger's least across, side by side (December 5, 2026: 17 points apiece, two
+	## apart, a finger had 19 points of a dot), as the bag's dots already were.
+	var dots := DeepUi.hbox(row, 0)
+	_dots(home, dots, context, s, DeepUi.pt(DeepUi.FINGER_LEAST))
 	if bool(opts.get("rarity", false)):
 		var rarity := DeepUi.button(row, "Any rarity" if str(s.rarity).is_empty() else str(s.rarity).capitalize(), Callable(), 11)
 		rarity.focus_mode = Control.FOCUS_NONE
@@ -532,7 +534,9 @@ class ColorDot extends Control:
 	func _has_point(point: Vector2) -> bool:
 		## A click counts well past the dot: 34 tall, and half the gap to each neighbour wide,
 		## so the dots share the whole strip between them. The dot is drawn as it always was.
-		var reach: Vector2 = REACH * _k() if not DeepUi.phone else Vector2(0.0 if size.x >= DeepUi.pt(DeepUi.FINGER_LEAST) else DeepUi.pt(3), maxf(0.0, (DeepUi.TOUCH - size.y) * 0.5))
+		## On the phone a finger's least across (28 points; it reached 3 points past a 17 point dot,
+		## about 23, December 5, 2026) and a finger's whole reach down.
+		var reach: Vector2 = REACH * _k() if not DeepUi.phone else Vector2(maxf(0.0, (DeepUi.pt(DeepUi.FINGER_LEAST) - size.x) * 0.5), maxf(0.0, (DeepUi.TOUCH - size.y) * 0.5))
 		return Rect2(-reach, size + reach * 2.0).has_point(point)
 	func _draw() -> void:
 		var centre: Vector2 = size * 0.5
@@ -740,13 +744,26 @@ static func table(home: Control, parent: Node, stones: Array, opts: Dictionary =
 		if not compact or last == "found":
 			_fixed(DeepUi.label(row, str(provenance.get("date", "–")), 12, DeepUi.DIM), 92 if compact else 84)
 		if not compact or last == "in":
+			## The column holds its width whoever wears the stone: as many faces as fit, and past
+			## that a count. Three or four faces in a row's box grew it and pushed every column
+			## before it to the left (December 5, 2026).
+			var room: float = 60.0 if compact else 76.0
 			var in_cell := DeepUi.hbox(row, 3)
-			in_cell.custom_minimum_size.x = 60 if compact else 76
+			in_cell.custom_minimum_size.x = room
 			in_cell.clip_contents = true
-			for character in wearing.get(skill, []):
-				var face := Roster.Portrait.new(str(character), Vector2(22, 22), false, false, false, Roster.worn_stone(home.profile, str(character)))
-				face.tooltip_text = "In %s's sockets" % DeepContent.character_title(str(character))
+			var wearers: Array = wearing.get(skill, [])
+			var fit: int = int(floor((room + 3.0) / 25.0))
+			var shown: int = wearers.size() if wearers.size() <= fit else fit - 1
+			for at in range(shown):
+				var character: String = str(wearers[at])
+				var face := Roster.Portrait.new(character, Vector2(22, 22), false, false, false, Roster.worn_stone(home.profile, character))
+				face.tooltip_text = "In %s's sockets" % DeepContent.character_title(character)
 				in_cell.add_child(face)
+			if shown < wearers.size():
+				var more := DeepUi.label(in_cell, "+%d" % (wearers.size() - shown), 12, DeepUi.MUTED)
+				more.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				more.mouse_filter = Control.MOUSE_FILTER_PASS
+				more.tooltip_text = "In the sockets of " + ", ".join(wearers.slice(shown).map(func(k: Variant) -> String: return DeepContent.character_title(str(k))))
 		var on_pick: Callable = opts.get("on_pick", Callable())
 		if on_pick.is_valid():
 			var picked_stone: Dictionary = stone

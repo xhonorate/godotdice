@@ -40,9 +40,18 @@ const DUD_INK := Color("9aa3b8")
 const MARK_SHADOW := Color(0.0, 0.0, 0.0, 0.5)
 
 @export var live := true
-## How the solid's edges are smoothed: set before the view joins the tree. A creature's die
-## on its tag is rendered at the size it is shown and asks for 8x (the owner, November 5).
-@export var msaa: Viewport.MSAA = Viewport.MSAA_4X
+## How the solid's edges are smoothed: drawn this many times larger each way and scaled down to
+## the view, not multisampled (T1, the owner, December 6, 2026). On Direct3D 12 a multisampled
+## view holds at least 4 MB a buffer however small it is: a die's view cost 14.5 MB with 4x MSAA
+## and 1.7 MB drawn at twice the size. Every small 3D view does the same (`supersample`).
+const SUPERSAMPLE: float = 2.0
+
+static func supersample(viewport: SubViewport) -> void:
+	## A small view's 3D drawn SUPERSAMPLE times larger and scaled down, with no multisampling:
+	## at exactly twice the size the bilinear scale down averages four samples a pixel.
+	viewport.msaa_3d = Viewport.MSAA_DISABLED
+	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	viewport.scaling_3d_scale = SUPERSAMPLE
 ## How loud its tumble is: another player's dice land more quietly than the reader's own.
 var hush: float = 1.0
 
@@ -175,6 +184,8 @@ func _ready() -> void:
 	## unconditionally is what made the inspector's die refuse to turn.
 	mouse_filter = Control.MOUSE_FILTER_STOP if interactive else Control.MOUSE_FILTER_IGNORE
 	clip_contents = false
+	## Whatever it was told before it had anything to show it with is told to it in full again.
+	_told_once = false
 	_glow = Control.new()
 	_glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -202,7 +213,7 @@ func _ready() -> void:
 	_viewport.transparent_bg = true
 	_viewport.own_world_3d = true
 	_viewport.disable_3d = false
-	_viewport.msaa_3d = msaa
+	supersample(_viewport)
 	container.add_child(_viewport)
 	_follow_visibility()
 	var camera := Camera3D.new()
@@ -357,7 +368,31 @@ func _steer_viewport(delta: float) -> void:
 	if _viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS:
 		_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
+## What `configure` was last told, as copies (December 5, 2026): a fight tells every die on the
+## dock and on the creatures' tags again with every step it plays, and each one used to read its
+## faces through, write its number again and render its solid for two more frames whether or not
+## anything about it had changed. The die and the roll are the fight's own dictionaries, changed
+## in place, so copies are what is compared.
+var _told_die: Dictionary = {}
+var _told_roll: Dictionary = {}
+var _told_once: bool = false
+
 func configure(new_die: Dictionary, new_roll: Dictionary, is_selected: bool, is_highlighted: bool, tint: Color) -> void:
+	if _told_once and not interactive and is_selected == selected and is_highlighted == highlighted and tint == accent \
+			and new_roll == _told_roll and new_die == _told_die:
+		## Told exactly what it shows already: the same solid on the same face, picked or not as it
+		## was. Only what the rest of this would still do is done: the number over a die that has
+		## stopped is fully written.
+		die = new_die
+		roll = new_roll
+		if is_instance_valid(_readout) and _readout.visible:
+			_readout.modulate.a = 1.0 if _spin_time > spin_seconds else 0.0
+		if _total != null and is_instance_valid(_total) and _total.visible:
+			_total.modulate.a = 1.0 if _spin_time > spin_seconds else 0.0
+		return
+	_told_once = true
+	_told_die = new_die.duplicate(true)
+	_told_roll = new_roll.duplicate(true)
 	die = new_die
 	roll = new_roll
 	selected = is_selected

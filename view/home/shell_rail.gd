@@ -110,7 +110,7 @@ static func build(home: Control, bar: Control, wide: bool, coming_home: bool) ->
 			var last: Dictionary = history.back() if not history.is_empty() else {}
 			var outcome: String = str(last.get("outcome", "extracted"))
 			own_line = ("Salvaged from %s" if outcome == "fallen" else "Back from %s") % DeepContent.mine_name(str(last.get("mine", DeepContent.starter_mine())))
-			own_line += "\n" + ({"fallen": "fell at depth %d", "conquered": "conquered it, depth %d"}.get(outcome, "rode the lift at depth %d") % int(last.get("depth", 0)))
+			own_line += "\n" + HomeParts.ending_words(last)
 			var holder := VBoxContainer.new()
 			holder.position = Vector2(12, 606)
 			holder.size = Vector2(100, 28)
@@ -132,7 +132,7 @@ static func _foot(home: Control, bar: Control, wide: bool) -> void:
 	var chip := Button.new()
 	chip.name = "PlayerName"
 	chip.text = player_name
-	chip.tooltip_text = "%s · Your profile, records and showcase" % player_name
+	chip.tooltip_text = "%s · Your profile, records, and showcase" % player_name
 	chip.clip_text = true
 	chip.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	chip.alignment = HORIZONTAL_ALIGNMENT_LEFT

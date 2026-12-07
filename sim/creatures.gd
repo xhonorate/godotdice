@@ -1100,7 +1100,7 @@ static func amount_words(expr: Variant) -> String:
 		return str({"rolled": "Rolled value", "value": "Matched value", "total": "Dice total", "high": "Highest value", "low": "Lowest value",
 			"swell": "Its swelling", "held_gems": "Gems it holds", "biggest_hit": "Hardest hit on it this turn", "party_heaviest_carat": "Heaviest gem's carats",
 			"party_best_turn": "The party's best turn", "party_richest": "Richest purse", "turns_acted": "Actions taken",
-			"living_players": "Players standing", "max_hp": "Its most health", "hp": "Its health", "strength": "Its Strength"}.get(str(expr.term), str(expr.term)))
+			"living_players": "Players standing", "max_hp": "Its max health", "hp": "Its health", "strength": "Its Strength"}.get(str(expr.term), str(expr.term)))
 	if expr.has("const"):
 		return str(int(expr.const ))
 	var args: Array = expr.get("args", [])
@@ -1190,7 +1190,7 @@ static func effect_words(effect: Dictionary) -> String:
 			return words
 		"heal":
 			if effect.get("amount", 0) is Dictionary and _share_of_purse(effect.amount):
-				return "Heals 1%% of its most health for every %s pyrite the richest player holds" % amount_words(effect.amount.args[1].args[1])
+				return "Heals 1%% of its max health for every %s pyrite the richest player holds" % amount_words(effect.amount.args[1].args[1])
 			return "Heal %s · %s" % [n, who] if str(effect.get("target", "self")) != "self" else "Heal %s" % n
 		"summon": return "%s joins the fight" % summoned if str(n) == "1" else "%s %ss join the fight" % [n, summoned]
 		"purge": return "Sheds %s%% of its poison" % n
@@ -1269,22 +1269,22 @@ static func effect_words(effect: Dictionary) -> String:
 		"clouded": return "Cloud a socket · all players" if str(effect.get("target", "heroes")) in ["hero", "heroes"] else "Clouded for %s actions · one random ability disabled" % n
 		"marked": return "%s Marked · next hit +25%% per stack" % n + ("" if str(effect.get("target", "heroes")) in ["hero", "heroes"] else " · " + who)
 		"dulled": return "%s Dulled · gems lose one Cut step per stack" % n
-		"ward": return "%s Ward · blocks debuff applications (max 99)" % n
+		"ward": return "%s Ward · prevents debuff applications" % n
 		"retain": return "Keeps all its block into its next turn" if bool(effect.get("keep_all", false)) else "Retain up to %s block at the next reset" % n
 		"copy_hand": return "Throws copies of the %s highest dice of whoever rolled the most, showing the same faces" % n
 		"grip_die": return "Holds your best die in its claw · it sits out every throw until this creature loses health · all players"
 		"lose_die": return "Loses a head · one die fewer"
 		"hasten": return "Its countdown comes %s %s sooner" % [n, "action" if str(n) == "1" else "actions"]
-		"swap_gems": return "Two neighbouring gems on your rail change places for the fight · all players"
+		"swap_gems": return "Two neighboring gems on your rail change places for the fight · all players"
 		"charged": return "%s Charged · starting Resonance next turn" % n
 		"regeneration": return "%s Regeneration · heal at turn end, then lose one stack" % n
-		"spikes": return "%s Spikes · retaliate once per attacking ability" % n
+		"spikes": return "%s Spikes · retaliates once per attack received" % n
 		"dice_dread": return "%s Dread · dice lose one tier per stack" % n if str(effect.get("target", "")) in ["", "enemy", "enemies", "self"] else "%s Dread · your dice roll a size smaller next turn · all players" % n
 		"dice_upgrade": return "Dice +%s tier · this fight" % n + (" (%s at most)" % str(effect.cap).to_lower() if effect.has("cap") else "")
 		"max_hp":
 			if effect.get("amount", 0) is Dictionary and _share_of_purse(effect.amount):
-				return "Grows by 1%% of its most health for every %s pyrite the richest player holds" % amount_words(effect.amount.args[1].args[1])
-			return "Gains %s most health, and that much health" % n
+				return "Grows by 1%% of its max health for every %s pyrite the richest player holds" % amount_words(effect.amount.args[1].args[1])
+			return "Gains %s max health, and that much health" % n
 		"cleanse": return "Sheds every affliction on it" if int(effect.get("amount", 0)) >= 99 else "Sheds %s afflictions" % n
 		"etch":
 			var how_many: String = "Every %s face" % str(effect.get("from", "")) if int(effect.get("count", 1)) == 0 else "One of its %s faces" % str(effect.get("from", ""))

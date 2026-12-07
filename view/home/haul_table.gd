@@ -77,6 +77,8 @@ var _busy: bool = false
 var _fast: bool = false
 var _instant: bool = false
 var _revealed: Dictionary = {}
+## The press opened only Geodes, so the bar says Cracking rather than Appraising (card N2).
+var _geodes_only: bool = false
 ## The keeps a player's choice pushed off, by the stone chosen: [[id, fate], ...].
 var _pushed: Dictionary = {}
 
@@ -409,6 +411,23 @@ func _fill_head() -> void:
 	if pages() > 1:
 		DeepUi.pager(_head, page, pages(), turn_page, 12 if DeepUi.phone else 13)
 
+func _fates_later() -> String:
+	## Why a read stone's pane shows no keep or sell yet: what is still to crack (December 5, 2026:
+	## the phone said nothing, and the desk only "once the rest are cracked").
+	var raw: int = stones.filter(func(s: Dictionary) -> bool: return not bool(s.get("appraised", false)) and not DeepStone.is_geode(s) and not rough.has(str(s.get("id", "")))).size()
+	var geodes: int = stones.filter(func(s: Dictionary) -> bool: return DeepStone.is_geode(s) and not rough.has(str(s.get("id", "")))).size()
+	## A raw stone is appraised and a Geode cracked: one word for appraising everywhere (card N2,
+	## owner, December 6, 2026), a Geode's own word kept for the rock it is.
+	var parts: Array = []
+	if raw > 0:
+		parts.append("appraise the raw stone" if raw == 1 else "appraise the %d raw stones" % raw)
+	if geodes > 0:
+		parts.append("crack the Geode" if geodes == 1 else "crack the %d Geodes" % geodes)
+	if parts.is_empty():
+		return "Its fate is set once the rest are appraised."
+	var said: String = " and ".join(parts)
+	return "%s first: then you choose what becomes of it." % (said.substr(0, 1).to_upper() + said.substr(1))
+
 func _head_counts() -> Array:
 	## What the grid's head counts: before the crack what there is to read, after it what is
 	## coming of it.
@@ -422,7 +441,7 @@ func _head_counts() -> Array:
 		if geodes > 0:
 			out.append(["geode", DeepUi.plural(geodes, "Geode"), DeepUi.ACCENT])
 		if read > 0:
-			out.append(["eye", "%d read in the mine" % read, DeepUi.INFO])
+			out.append(["eye", "%d appraised in the mine" % read, DeepUi.INFO])
 		return out
 	var counts: Dictionary = {}
 	for id in fates:
@@ -468,13 +487,13 @@ func _dress(card: Card) -> void:
 	elif rough.has(id):
 		card.set_rough(true, DeepStone.rough_value(stone))
 	elif bool(shown.get(id, {}).get("appraised", false)):
-		card.set_ribbon("eye", "Read in the mine", DeepUi.MUTED)
+		card.set_ribbon("eye", "Appraised in the mine", DeepUi.MUTED)
 
 func _verdict(stone: Dictionary) -> Array:
 	## [glyph, words, tone] a card's ribbon says of its stone.
 	var id: String = str(stone.get("id", ""))
 	if not bool(stone.get("appraised", false)):
-		return ["scales", "Not read", DeepUi.MUTED]
+		return ["scales", "Not appraised", DeepUi.MUTED]
 	if id == _best_id() and stones.size() > 1:
 		return ["crown", "Best of haul", DeepUi.ACCENT_HI]
 	var kept: Dictionary = DeepProfile.owned(profile(), str(stone.get("skill", "")))
@@ -575,7 +594,7 @@ func _pane_desk(stone: Dictionary) -> void:
 		var box := DeepUi.vbox(card, 8)
 		for entry in _head_counts():
 			DeepUi.stat(box, str(entry[0]), str(entry[1]), entry[2], 18)
-		DeepUi.wrap(box, "Point at a stone to read it here.", 16, DeepUi.MUTED)
+		DeepUi.wrap(box, "Point at a stone to see it here.", 16, DeepUi.MUTED)
 		return
 	var open: bool = bool(stone.get("appraised", false)) and (phase == "fates" or _revealed.has(focus) or bool(shown.get(focus, {}).get("appraised", false)))
 	var seen: Dictionary = stone if open else shown.get(focus, stone)
@@ -631,19 +650,19 @@ func _pane_desk(stone: Dictionary) -> void:
 			var carats: Array = odds.get("carat", [1, 1])
 			line = "%s. %d to %d ct inside; it cracks last, after the stones." % [Geode.geode_line(seen.geode), int(carats[0]), int(carats[1])]
 		else:
-			line = "Its skill, Cut and Clarity show once it is cracked."
+			line = "Its skill, Cut, and Clarity show once it is appraised."
 		DeepUi.wrap(box, line, 16, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_LEFT, 330.0)
 		var facts := DeepUi.hbox(box, 8)
-		DeepUi.pill(facts, "coin", "Fee %d" % DeepProfile.appraisal_fee(seen), DeepUi.GOLD_HI, 14, "What reading it costs")
-		DeepUi.pill(facts, "scales", "Rough +%d" % DeepStone.rough_value(seen), DeepUi.TRADE, 14, "What a buyer gives for it unread")
+		DeepUi.pill(facts, "coin", "Fee %d" % DeepProfile.appraisal_fee(seen), DeepUi.GOLD_HI, 14, _fee_words(geode))
+		DeepUi.pill(facts, "scales", "Rough +%d" % DeepStone.rough_value(seen), DeepUi.TRADE, 14, _rough_words(geode))
 		DeepUi.spacer(box, false)
 		if phase == "laid":
 			var marked: bool = rough.has(str(seen.id))
-			var words: String = ("Read it after all" if marked else ("Sell it unopened" if geode else "Sell it rough instead"))
+			var words: String = (_after_all(geode) if marked else ("Sell it unopened" if geode else "Sell it rough instead"))
 			var toggle := DeepUi.quiet_button(box, "loupe" if marked else "scales", words, toggle_rough.bind(str(seen.id)), false, 15)
 			toggle.name = "SellRough"
 			if not marked:
-				toggle.tooltip_text = "Leaves it out of Crack all: a buyer pays for its size and color, and you never learn what it was."
+				toggle.tooltip_text = _left_out()
 	## Under them: how it weighs against yours, and what happens to it.
 	if open and (phase == "fates" or not _rival(stone).is_empty()):
 		## What happens to it (its fates, two abreast), and under them the two stones' ranks a line
@@ -655,6 +674,8 @@ func _pane_desk(stone: Dictionary) -> void:
 			_pane = column
 			_pane_fates(stone)
 			_pane = keep
+		else:
+			DeepUi.wrap(column, _fates_later(), 15, DeepUi.GOLD_HI).add_theme_font_override("font", DeepUi.bold_font())
 		var rival: Dictionary = _rival(stone)
 		if not rival.is_empty():
 			var kept: bool = not DeepProfile.owned(profile(), str(stone.get("skill", ""))).is_empty()
@@ -670,7 +691,7 @@ func _pane_desk(stone: Dictionary) -> void:
 	elif open:
 		## Written straight on the stone's field: in the field's own ink, bold (MUTED on a red or a
 		## blue field could barely be read; verify-a, November 30, 2026).
-		var later := DeepUi.label(_pane, "Its fate is set once the rest are cracked.", 15, DeepUi.family(home.tone()).ink if home != null and home.has_method("tone") else DeepUi.MUTED)
+		var later := DeepUi.label(_pane, _fates_later(), 15, DeepUi.family(home.tone()).ink if home != null and home.has_method("tone") else DeepUi.MUTED)
 		later.add_theme_font_override("font", DeepUi.bold_font())
 
 static func _wrap_stat(stat: Control, width: float) -> void:
@@ -678,6 +699,44 @@ static func _wrap_stat(stat: Control, width: float) -> void:
 		if child is Label:
 			(child as Label).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			(child as Label).custom_minimum_size.x = width
+
+## A raw stone's words say appraise, a Geode's crack (card N2, December 6, 2026).
+static func _fee_words(geode: bool) -> String:
+	return "What cracking it costs" if geode else "What appraising it costs"
+
+static func _rough_words(geode: bool) -> String:
+	return "What a buyer gives for it unopened" if geode else "What a buyer gives for it unappraised"
+
+static func _after_all(geode: bool) -> String:
+	return "Crack it after all" if geode else "Appraise it after all"
+
+static func _verb(plan: Dictionary, stones_now: Array) -> String:
+	## The green key's word: "Appraise", or "Crack" when only Geodes wait to be opened.
+	var ids: Array = plan.get("crack", []) + plan.get("short", [])
+	for stone in stones_now:
+		if ids.has(str(stone.get("id", ""))) and not DeepStone.is_geode(stone):
+			return "Appraise"
+	return "Crack" if not ids.is_empty() else "Appraise"
+
+func _waiting_words(plan: Dictionary, phone: bool) -> String:
+	## The bar's count of what the green key opens: stones to appraise, Geodes to crack.
+	var ids: Array = plan.get("crack", []) + plan.get("short", [])
+	var geodes: int = stones.filter(func(s: Dictionary) -> bool: return ids.has(str(s.get("id", ""))) and DeepStone.is_geode(s)).size()
+	var raw: int = ids.size() - geodes
+	if phone:
+		if raw == 0 or geodes == 0:
+			return ("%d to crack" % geodes) if raw == 0 else "%d to appraise" % raw
+		return "%d to appraise, %d to crack" % [raw, geodes]
+	if raw == 0:
+		return "%s to crack, the fees paid together" % DeepUi.plural(geodes, "Geode")
+	if geodes == 0:
+		return "%s to appraise, the fees paid together" % DeepUi.plural(raw, "stone")
+	## Both: no room left on the bar for the fees' clause beside a short purse's line.
+	return "%s to appraise, %s to crack" % [DeepUi.plural(raw, "stone"), DeepUi.plural(geodes, "Geode")]
+
+func _left_out() -> String:
+	## A rough toggle's tooltip, naming the green key it leaves the stone out of.
+	return "Leaves it out of %s all: a buyer pays for its size and color, and you never learn what it was." % _verb(DeepProfile.crack_plan(profile(), stones, rough), stones)
 
 func _pane_raw(stone: Dictionary) -> void:
 	## A stone still in its rock: what can be seen of it, what reading it costs, and the way to
@@ -703,22 +762,22 @@ func _pane_raw(stone: Dictionary) -> void:
 	else:
 		## Only its first letter raised: capitalize() made every word a capital ("1 To 2 Carats", X13).
 		var span: String = str(DeepStone.size_class(int(stone.get("carat", 1))).range)
-		line = "%s. Its skill, Cut and Clarity show once it is cracked." % (span.substr(0, 1).to_upper() + span.substr(1))
+		line = "%s. Its skill, Cut, and Clarity show once it is appraised." % (span.substr(0, 1).to_upper() + span.substr(1))
 	DeepUi.wrap(_pane, line, 11 if phone else 14, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER, DeepUi.pt(200) if phone else 380.0)
 	var facts := DeepUi.hbox(_pane, int(DeepUi.pt(4)) if phone else 8)
 	facts.alignment = BoxContainer.ALIGNMENT_CENTER
 	var fee: int = DeepProfile.appraisal_fee(stone)
-	DeepUi.pill(facts, "coin", "Fee %d" % fee, DeepUi.ACCENT, 11 if phone else 13, "What reading it costs")
-	DeepUi.pill(facts, "scales", "Rough +%d" % DeepStone.rough_value(stone), DeepUi.TRADE, 11 if phone else 13, "What a buyer gives for it unread")
+	DeepUi.pill(facts, "coin", "Fee %d" % fee, DeepUi.ACCENT, 11 if phone else 13, _fee_words(geode))
+	DeepUi.pill(facts, "scales", "Rough +%d" % DeepStone.rough_value(stone), DeepUi.TRADE, 11 if phone else 13, _rough_words(geode))
 	DeepUi.spacer(_pane, false)
 	if phase == "laid":
 		var marked: bool = rough.has(str(stone.id))
-		var words: String = ("Read it after all" if marked else ("Sell it unopened" if geode else "Sell it rough instead"))
+		var words: String = (_after_all(geode) if marked else ("Sell it unopened" if geode else "Sell it rough instead"))
 		var toggle := DeepUi.icon_button(_pane, "loupe" if marked else "scales", words, toggle_rough.bind(str(stone.id)), 12 if phone else 14, DeepUi.INFO if marked else DeepUi.TRADE)
 		toggle.custom_minimum_size.y = DeepUi.pt(36) if phone else 44.0
 		toggle.size_flags_horizontal = Control.SIZE_FILL
 		if not marked:
-			toggle.tooltip_text = "Leaves it out of Crack all: a buyer pays for its size and color, and you never learn what it was."
+			toggle.tooltip_text = _left_out()
 	elif phase == "fates":
 		_pane_fates(stone)
 
@@ -770,8 +829,9 @@ func _pane_known(stone: Dictionary) -> void:
 	DeepUi.spacer(_pane, false)
 	if phase == "fates":
 		_pane_fates(stone)
-	elif not phone:
-		DeepUi.label(_pane, "Its fate is set once the rest are cracked.", 13, DeepUi.DIM, HORIZONTAL_ALIGNMENT_CENTER)
+	else:
+		## Said on both: the phone's pane showed no choices and no reason (December 5, 2026).
+		DeepUi.wrap(_pane, _fates_later(), 11 if phone else 13, DeepUi.GOLD_HI if phone else DeepUi.DIM, HORIZONTAL_ALIGNMENT_CENTER, DeepUi.pt(220) if phone else 0.0)
 
 func _rival(stone: Dictionary) -> Dictionary:
 	## What a stone is weighed against: the one of its skill kept, or else the finer of its skill
@@ -891,15 +951,16 @@ func _fill_bar() -> void:
 			var plan: Dictionary = DeepProfile.crack_plan(profile(), stones, rough)
 			var gold: int = int(profile().get("gold", 0))
 			var reading: int = plan.crack.size() + plan.short.size()
+			var verb: String = _verb(plan, stones)
 			if reading > 0:
-				DeepUi.stat(_bar, "loupe", ("%d to read" if phone else "%s to read and crack, the fees paid together") % ([reading] if phone else [DeepUi.plural(reading, "stone")]), DeepUi.MUTED, size)
+				DeepUi.stat(_bar, "loupe", _waiting_words(plan, phone), DeepUi.MUTED, size)
 			if not rough.is_empty():
 				DeepUi.pill(_bar, "scales", "%d to sell rough" % rough.size(), DeepUi.TRADE, size)
 			if not plan.short.is_empty():
 				DeepUi.stat(_bar, "coin", ("Short %d: the rest sell rough" if phone else "The purse covers %d of %d: the rest sell rough") % ([plan.short.size()] if phone else [plan.crack.size(), plan.crack.size() + plan.short.size()]), DeepUi.BAD, size)
 			DeepUi.spacer(_bar)
 			DeepUi.stat(_bar, "coin", ("%s" if phone else "Purse %s") % DeepUi.number(gold), DeepUi.MUTED, size, "Your purse")
-			var words: String = "Crack all" if plan.short.is_empty() else "Crack %d" % plan.crack.size()
+			var words: String = ("%s all" % verb) if plan.short.is_empty() else "%s %d" % [verb, plan.crack.size()]
 			if plan.crack.is_empty():
 				words = "Sell them rough" if not plan.short.is_empty() or not rough.is_empty() else "Go on"
 			var go: Button
@@ -916,12 +977,16 @@ func _fill_bar() -> void:
 				go.custom_minimum_size = Vector2(DeepUi.pt(120), DeepUi.pt(DeepUi.PHONE_PRIMARY_TALL)) if phone else Vector2(250, 48)
 			go.name = "CrackAll"
 			if not phone:
-				go.tooltip_text = "Reads every stone at once, the fees paid together (Space)"
+				go.tooltip_text = ("Cracks every Geode at once, the fees paid together (Space)" if verb == "Crack" else "Appraises every stone at once, the fees paid together (Space)")
 			if not _instant:
 				DeepUi.breathe(go, 0.85, 1.6)
 		"cracking":
-			var left: int = stones.filter(func(st: Dictionary) -> bool: return not _revealed.has(str(st.id)) and not rough.has(str(st.id))).size()
-			DeepUi.stat(_bar, "hammer", "Cracking · %d to go" % left if left > 0 else "Cracking…", DeepUi.PAPER, size)
+			## Only what this press opens: a stone appraised down the mine was never in it.
+			var waiting: Array = stones.filter(func(st: Dictionary) -> bool: return not _revealed.has(str(st.id)) and not rough.has(str(st.id)) and not bool(shown.get(str(st.id), {}).get("appraised", false)))
+			var left: int = waiting.size()
+			## Raw stones are appraised, Geodes cracked (they open last, after the stones; card N2).
+			var opening: String = "Cracking" if (left > 0 and waiting.all(func(st: Dictionary) -> bool: return recipes.has(str(st.id)))) or (left == 0 and _geodes_only) else "Appraising"
+			DeepUi.stat(_bar, "hammer", ("%s · %d to go" % [opening, left]) if left > 0 else opening + "…", DeepUi.PAPER, size)
 			DeepUi.spacer(_bar)
 			DeepUi.label(_bar, "Hold anywhere to run it fast" if phone else "Hold the mouse or Space to run it three times as fast", size, DeepUi.MUTED)
 		"fates":
@@ -1002,6 +1067,7 @@ func crack_all() -> void:
 	if _busy or phase != "laid":
 		return
 	var plan: Dictionary = DeepProfile.crack_plan(profile(), stones, rough)
+	_geodes_only = _verb(plan, stones) == "Crack"
 	for id in plan.short:
 		if not rough.has(str(id)):
 			rough.append(str(id))
@@ -1108,6 +1174,8 @@ func _finale(id: String) -> void:
 			page = at
 			_fill_grid()
 			card = _cards.get(id, null)
+	## The bar turns from Appraising to Cracking for the Geodes (card N2).
+	_fill_bar()
 	var layer: CanvasLayer = Geode.open(recipes.get(id, {}), stone, {"finale": true}, func() -> void: _finale_over.emit())
 	if layer != null:
 		await _finale_over
@@ -1615,7 +1683,7 @@ func _report_gold(parent: Control, width: float) -> void:
 		var turned: String = "Commission" if phone else "%s, to a commission" % DeepUi.skill_name(entry.stone)
 		lines.append(["flag", turned, "+%s" % DeepUi.number(int(entry.paid)), DeepUi.PAPER])
 	if int(report.get("fees", 0)) > 0:
-		lines.append(["coin", "Reading fees", "−%s" % DeepUi.number(int(report.fees)), DeepUi.BAD])
+		lines.append(["coin", "Appraisal fees", "−%s" % DeepUi.number(int(report.fees)), DeepUi.BAD])
 	for entry in lines:
 		var row := DeepUi.hbox(box, int(DeepUi.pt(3)) if phone else 8)
 		if not phone:

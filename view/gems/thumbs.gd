@@ -1,7 +1,7 @@
 extends Node
 ## Stones and dice photographed once and shown as pictures.
 ##
-## A live stone is a SubViewport with its own world, four lights, glow and MSAA, and a page
+## A live stone is a SubViewport with its own world, four lights, glow and supersampling, and a page
 ## of fifty of them was the heaviest thing the game drew: every rebuild of the vault or a
 ## landing's haul made fifty new 3D scenes. Here a small pool of offscreen views takes each
 ## distinct stone or die in turn, renders it once, and hands back a texture keyed by exactly
@@ -207,6 +207,10 @@ func _viewport_of(view: Control) -> SubViewport:
 	return view.get("_viewport") as SubViewport
 
 func _idle(station: Dictionary) -> void:
+	## (A station used to give up its multisampling after a few idle seconds, December 5, 2026: on
+	## Direct3D 12 the five held 60 MB between them. The stations are a GemView and a DiceView like
+	## any other, drawn at twice the size and not multisampled since T1 of December 6, so their
+	## photographs look as the live views do and an idle one holds a couple of MB at most.)
 	station.busy = false
 	var viewport := _viewport_of(station.view)
 	if viewport != null:
@@ -265,6 +269,11 @@ func _mint(key: String, image: Image) -> void:
 	var path: String = disk_path(key) if not _disk.is_empty() else ""
 	var task: int = WorkerThreadPool.add_task(func() -> void:
 		if not path.is_empty():
+			## Another build of the game started meanwhile empties this folder (`_open_disk`
+			## tidies every folder but its own): made again, or every save printed an engine
+			## error for the rest of the session (seen December 5, 2026).
+			if not DirAccess.dir_exists_absolute(path.get_base_dir()):
+				DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 			image.save_png(path)
 		image.generate_mipmaps())
 	_minting.append({"task": task, "image": image, "key": key})

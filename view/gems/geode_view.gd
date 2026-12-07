@@ -173,7 +173,11 @@ func _build() -> void:
 	_viewport = SubViewport.new()
 	_viewport.transparent_bg = true
 	_viewport.own_world_3d = true
-	_viewport.msaa_3d = Viewport.MSAA_4X
+	## Drawn at twice the size and scaled down, not multisampled, as a stone is (T1, December 6,
+	## 2026): a multisampled view holds 4 MB a buffer on Direct3D 12 however small it is.
+	_viewport.msaa_3d = Viewport.MSAA_DISABLED
+	_viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	_viewport.scaling_3d_scale = 2.0
 	_viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 	_viewport.use_debanding = true
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE

@@ -1391,6 +1391,8 @@ static func resolve_gem(state: Dictionary, unit: Dictionary, socket: int, opts: 
 		var pooled: int = DeepRules.sat_add(DeepRules.sat_mul(gain, 100 - clampi(damp, 0, 100)), int(unit.get("damp_carry", 0)))
 		gain = pooled / 100
 		unit.damp_carry = pooled % 100
+	## What the rail stood at as this gem read it, before its own ring (a Flawless Afterglow's cap).
+	var opened_on: int = int(unit.get("resonance", 0))
 	unit.resonance = DeepRules.sat_add(int(unit.get("resonance", 0)), gain)
 	## The Strength every blow of this gem will carry, as it fires, for the count to show.
 	var strength: int = maxi(0, int(unit.get("statuses", {}).get("strength", 0)))
@@ -1400,7 +1402,7 @@ static func resolve_gem(state: Dictionary, unit: Dictionary, socket: int, opts: 
 	## Who is throwing, and in what color: a creature that drinks a color, holds the
 	## gem that hit it hardest or answers whoever hurt it most reads these off every blow.
 	unit.firing_colors = ev.get("colors", []).duplicate()
-	unit.firing_stone = {"stone_id": str(stone.get("id", "")), "socket": socket, "note_kills": bool(ev.get("flawless", {}).get("note_kills", false))}
+	unit.firing_stone = {"stone_id": str(stone.get("id", "")), "socket": socket, "note_kills": bool(ev.get("flawless", {}).get("note_kills", false)), "reads": opened_on}
 	unit.firing_hit = 0
 	## What a Chainmail or a Contagion earlier this turn hands over for this gem: taken now,
 	## so the one that sets it up is not paid for itself.
@@ -4152,6 +4154,12 @@ static func _apply_one(state: Dictionary, source: Dictionary, target: Dictionary
 						out.overflow = _apply_one(state, source, target, "regeneration", spill, {}, rng, reactions)
 					"poison":
 						out.overflow_hits = _apply(state, source, {"kind": "poison", "amount": spill, "target": "enemy", "repeat": 1}, rng, "", reactions)
+					"charged":
+						## A Flawless Afterglow: healing nobody needed starts the next rail higher,
+						## though never by more than the Resonance its gem read.
+						var kept: int = mini(spill, maxi(0, int(source.get("firing_stone", {}).get("reads", source.get("resonance", 0)))))
+						if kept > 0:
+							out.overflow = _apply_one(state, source, target, "charged", kept, {}, rng, reactions)
 					_:
 						out.overflow_hits = _apply(state, source, {"kind": "damage", "amount": spill, "target": "enemy", "repeat": 1}, rng, "", reactions)
 				if bool(effect.get("flawless_overflow", false)):
@@ -4169,7 +4177,7 @@ static func _apply_one(state: Dictionary, source: Dictionary, target: Dictionary
 				## A creature dropping pyrite: it lands in the player's fight earnings.
 				target.gold = DeepRules.sat_add(int(target.get("gold", 0)), amount)
 				out.gold_after = target.gold
-		"poison", "stun", "curse", "charged", "marked", "regeneration", "spikes", "dulled", "lifeline", "festering", "scorched", "burn", "strength", "envenom":
+		"poison", "stun", "curse", "charged", "marked", "regeneration", "spikes", "dulled", "lifeline", "festering", "scorched", "burn", "strength", "envenom", "thorns":
 			## Lodestone stores no more than the Resonance there is to store.
 			if kind == "charged" and bool(effect.get("resonance_cap", false)):
 				amount = mini(amount, maxi(0, int(source.get("resonance", 0))))
@@ -4315,6 +4323,11 @@ static func _apply_one(state: Dictionary, source: Dictionary, target: Dictionary
 					if int(target.statuses.get("clouded", 0)) <= 0:
 						target.clouded_move = rng.randi_range(0, moves.size() - 1)
 					target.statuses.clouded = int(target.statuses.get("clouded", 0)) + amount
+					## The tally counts a clouding like any other debuff a player puts on a creature
+					## (a run of Mist read "Debuffs applied 0" on its summary; December 5, 2026).
+					if str(source.get("side", "")) == "player":
+						tally_kind(source, "debuffs", "clouded", amount)
+						gem_tally(source, "debuffs", amount)
 					out.clouded_move = int(target.clouded_move)
 					out.clouded_after = int(target.statuses.clouded)
 					if not bool(target.get("acting", false)):
@@ -5742,6 +5755,11 @@ static func _damage(state: Dictionary, source: Dictionary, target: Dictionary, a
 	var acid: int = DeepCreatures.trait_value(target, "acid_armour", 0) if is_enemy_target else 0
 	if not reactive and not pure and amount > 0 and acid > 0 and str(source.get("side", "")) == "player" and int(source.get("hp", 0)) > 0:
 		out.acid = _apply_one(state, target, source, "poison", acid, {}, rng, reactions)
+	## A Bramble's Thorns, a delver's Acid Armour: every hit a creature lands on its owner, blocked
+	## or not, leaves that much Poison on the creature.
+	var thorns: int = int(target.get("statuses", {}).get("thorns", 0)) if str(target.get("side", "")) == "player" else 0
+	if not reactive and not pure and amount > 0 and thorns > 0 and str(source.get("side", "")) == "enemy" and int(source.get("hp", 0)) > 0:
+		out.thorns = _apply_one(state, target, source, "poison", thorns, {}, rng, reactions)
 	## Jagged (W4, November 13, 2026): every blow it takes costs whoever threw it health, so a
 	## rail of many small hits pays for each of them. Health lost, as Backlash is: no block
 	## stops it (so no Riposte block either), and it never takes the last point.

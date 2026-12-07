@@ -55,6 +55,7 @@ func _init() -> void:
 	await _void_views(app)
 	await _worn_run(app)
 	await _die_plates()
+	await _very_wide(app)
 	print("Fit: %d assertions, %d failures" % [checks, failures.size()])
 	for failure in failures:
 		printerr("FAIL: " + str(failure))
@@ -1104,8 +1105,8 @@ func _run(app: Control) -> void:
 	descent.show_state(run)
 	await _fits(screen, "what a stake did")
 	descent._hold = {}
-	## A won fight's spoils (review cards R1 and R4): three cards in one row along the bottom,
-	## Skip in the corner; an elite's, a read stone first.
+	## A won fight's spoils (review cards R1 and R4): three cards in one row along the bottom;
+	## an elite's, a read stone first.
 	for elite in [false, true]:
 		var won: Dictionary = run.duplicate(true)
 		won.phase = "tunnels"
@@ -1114,20 +1115,36 @@ func _run(app: Control) -> void:
 		descent.show_state(won)
 		await _fits(screen, "the spoils of %s" % ("an elite" if elite else "a fight"))
 		var spoils_row: Node = descent._page_holder.find_child("SpoilsRow", true, false)
-		## The poster's spoils (November 27, 2026): three headed cards, Skip in the corner until
-		## one is chosen, then the green Onward in its place and the chosen card taken.
 		check(spoils_row != null and spoils_row.get_children().filter(func(c: Node) -> bool: return c is DeepUi.HeadedCard).size() == 3, "the spoils lay out three cards in one row")
-		check(descent._way_out_key != null and is_instance_valid(descent._way_out_key) and str(descent._way_out_key.get_meta("way_out", "")) == "Skip", "and Skip in the corner")
+		## Review card E2 (December 6, 2026): no Skip in the corner and no "or skip" in the line; a
+		## card must be taken, and a pyrite card is always one of them.
+		check((descent._way_out_key == null or not is_instance_valid(descent._way_out_key)) and DeepDescent.spoils_of(won, app.session.local_id).get("cards", []).any(func(c: Dictionary) -> bool: return str(c.get("kind", "")) == "ore"),
+			"no way past the spoils in the corner, and a pyrite card among them")
+		check(not descent._cross_sub.text.to_lower().contains("skip"), "the line says nothing of skipping: %s" % descent._cross_sub.text)
 		descent._spoils_choose(0)
 		await _fits(screen, "the spoils of %s, a card chosen" % ("an elite" if elite else "a fight"))
 		var chosen: Array = spoils_row.get_children().filter(func(c: Node) -> bool: return c is DeepUi.HeadedCard).map(func(c: Node) -> String: return str(c.state))
 		## Mobile pass R1/R2 (December 3, 2026): the chosen card's own foot is the commit (Take it,
-		## the main action) and the corner keeps Skip.
+		## the main action).
 		var take: Variant = descent._main_button
-		check(chosen == ["taken", "passed", "passed"] and str(descent._way_out_key.get_meta("way_out", "")) == "Skip" and take is Button and is_instance_valid(take) and str((take as Button).name) == "FootTake",
-			"a chosen card is taken, the others passed, its foot's Take it is the main action and Skip keeps the corner: %s" % str(chosen))
-		descent._spoils_choose(0)
-		check(str(descent._way_out_key.get_meta("way_out", "")) == "Skip" and descent._main_button == null, "put back, nothing is the main action and Skip is in the corner")
+		## Chosen, not taken, until its Take it is pressed (December 5, 2026).
+		check(chosen == ["chosen", "passed", "passed"] and take is Button and is_instance_valid(take) and str((take as Button).name) == "FootTake",
+			"a chosen card is chosen (not yet taken), the others passed, its foot's Take it is the main action: %s" % str(chosen))
+		## A press on another card moves the choice; a second press on the chosen one takes it (E2).
+		descent._spoils_choose(1)
+		chosen = spoils_row.get_children().filter(func(c: Node) -> bool: return c is DeepUi.HeadedCard).map(func(c: Node) -> String: return str(c.state))
+		check(chosen == ["passed", "chosen", "passed"], "a press on another card moves the choice there: %s" % str(chosen))
+		var sent: Array = []
+		var grab: Callable = func(c: Dictionary) -> void: sent.append(c)
+		descent.command.disconnect(app._descent_command)
+		descent.command.connect(grab)
+		descent._spoils_choose(1)
+		descent.command.disconnect(grab)
+		descent.command.connect(app._descent_command)
+		check(sent.size() == 1 and str(sent[0].get("kind", "")) == "spoils" and int(sent[0].get("pick", -1)) == 1, "a second press on the chosen card takes it: %s" % str(sent))
+		descent._spoils_choose(2)
+		descent._spoils_put_back()
+		check(descent._main_button == null and descent._spoils_pick == -1, "put back, nothing is chosen and nothing is the main action")
 	## The Warden's hoard (review card R2): read stones as cards along the bottom, the opal raw.
 	var hall: Dictionary = run.duplicate(true)
 	hall.depth = 8
@@ -1456,6 +1473,7 @@ func _deep_pages(app: Control, descent: Control, run: Dictionary) -> void:
 			await _above_dock(descent, "a %s start's %s" % [mine_key, named])
 		state.grubstake.offers[me_id] = hand
 		descent._stake_choosing = ""
+	await _quarry_deep_cards(descent, run, me_id)
 	for room in [["smithy", "SMITHY", {"pattern": "split"}, false], ["carver", "CARVER", {"etching": "golden"}, false], ["smithy", "SMITHY", {"pattern": "split"}, true]]:
 		var at_room: Dictionary = run.duplicate(true)
 		at_room.phase = "chamber"
@@ -1478,6 +1496,41 @@ func _deep_pages(app: Control, descent: Control, run: Dictionary) -> void:
 			descent._ask.close()
 		descent._oddity_step = ""
 	descent.show_state(run)
+
+func _quarry_deep_cards(descent: Control, run: Dictionary, me_id: String) -> void:
+	## December 7, 2026: the deep cards the Quarry deals (a Bag of Dice and a Smith's Voucher as
+	## kit stakes, One Material behind a cost), on the Grubstake and on their own pages.
+	var state: Dictionary = run.duplicate(true)
+	state.phase = "grubstake"
+	state.erase("deep_start")
+	state.erase("daily")
+	var unit: Dictionary = DeepDescent.player(state, me_id)
+	unit.stake = ""
+	unit.temps = []
+	unit.erase("dice_offers")
+	unit.erase("twin")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 71
+	var hand: Array = [DeepBoons._make_offer(state, unit, "kit", ["BAG_OF_DICE"], rng), DeepBoons._make_offer(state, unit, "kit", ["SMITHS_VOUCHER"], rng),
+		DeepBoons._make_offer(state, unit, "terms", ["COST_CHIPPED", "ONE_MATERIAL"], rng)]
+	DeepBoons._number(hand)
+	state.grubstake = {"offers": {me_id: hand}, "chosen": {}}
+	descent._stake_choosing = ""
+	descent.show_state(state)
+	await _fits(screen, "the Quarry's Grubstake with its deep cards")
+	await _above_dock(descent, "the Quarry's Grubstake with its deep cards")
+	check(descent._page_holder.find_child("DeepRibbon", true, false) == null, "the Quarry's deep cards wear no Deep ribbon")
+	descent._stake_choosing = "stake0"
+	descent.show_state(state)
+	descent._bag_trade("bag", 0, "hand", 0)
+	await _fits(screen, "the Quarry's Bag of Dice, one die traded")
+	await _above_dock(descent, "the Quarry's Bag of Dice")
+	descent._stake_choosing = "stake2"
+	descent.show_state(state)
+	await _fits(screen, "the Quarry's One Material, behind a cost")
+	await _above_dock(descent, "the Quarry's One Material")
+	check(descent._page_holder.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.visible and l.text.contains("Chipped")), "One Material's page says what the terms cost")
+	descent._stake_choosing = ""
 
 func _in_room(descent: Node, what: String) -> void:
 	## A room's cards stand inside the room (over the dock's top) and clear of the room's name
@@ -1583,6 +1636,71 @@ func _die_plates() -> void:
 		check(plate.find_children("*", "Label", true, false).any(func(l: Label) -> bool: return l.text == "ROLLED"), "a rolled %s's plate says what it rolled" % shape.to_lower())
 		plate.free()
 	holder.free()
+
+func _very_wide(app: Control) -> void:
+	## Card E3 (owner, December 6, 2026): a 32:9 window (a 3200 x 900 canvas) lays the workshop
+	## and the run in the middle 21:9 of it (2100 across), the backdrop running on under the
+	## sides, and the fight's rail stays beside its dice.
+	var wide := Vector2i(3200, 900)
+	var page := Rect2(Vector2(550, 0), Vector2(2100, 900))
+	screen.size = wide
+	await process_frame
+	await process_frame
+	check(is_equal_approx(DeepUi.wide_side, 550.0), "a 32:9 window leaves 550 at each side of a 21:9 page (got %s)" % str(DeepUi.wide_side))
+	check(app.home.get_global_rect().is_equal_approx(page), "the workshop stands in the middle 21:9 of a 32:9 window (got %s)" % _rect(app.home.get_global_rect()))
+	check(app.descent.get_global_rect().is_equal_approx(page), "the run's screen stands there too (got %s)" % _rect(app.descent.get_global_rect()))
+	## The Descend page keeps to the page, its cave field on to the window's right edge.
+	app.descent.visible = false
+	app.home.visible = true
+	app.home.open("descend")
+	await process_frame
+	await process_frame
+	var found: Array = []
+	_scan(app.home, page, found)
+	check(found.is_empty(), "the Descend page in a 32:9 window keeps to the page: %s" % "; ".join(found.slice(0, 4)))
+	var cave: Rect2 = (app.home._cave as Control).get_global_rect()
+	check(cave.end.x >= float(wide.x) - 0.5, "the Descend page's field runs on to the window's right edge (got %s)" % _rect(cave))
+	## A fight: what is laid out keeps to the page, the room fills the window, and the dock's spare
+	## goes before the rail and after the dice, never between them.
+	app._depart(9001)
+	await process_frame
+	## The run's screen shown again, as the game shows it for a run (hidden above to look at the
+	## workshop; headless, the departure leaves it as it was): a hidden screen's containers do
+	## not lay out what they hold, and the dock would keep its 16:9 width.
+	app.home.visible = false
+	app.descent.visible = true
+	var guard: int = 0
+	while guard < 400 and not (DeepDescent.in_battle(app.session.run) and str(DeepDescent.battle(app.session.run).phase) == "planning"):
+		guard += 1
+		_advance(app)
+	check(DeepDescent.in_battle(app.session.run), "the run in a 32:9 window reaches a fight")
+	if DeepDescent.in_battle(app.session.run):
+		var descent: Control = app.descent
+		descent.show_state(app.session.run)
+		## The dock shares out its spare as it sorts (`_spare_after_dice`), a pass or two after
+		## the page was laid: a few frames, as a window would have drawn by then.
+		for i in range(8):
+			await process_frame
+		found = []
+		_scan(descent, page, found)
+		check(found.is_empty(), "a fight in a 32:9 window keeps to the page: %s" % "; ".join(found.slice(0, 4)))
+		var room: Rect2 = (descent._stage as Control).get_global_rect()
+		check(room.position.x <= 0.5 and room.end.x >= float(wide.x) - 0.5, "the room fills the 32:9 window (got %s)" % _rect(room))
+		var battle: Control = descent._battle
+		## The reader's own page (`_rail_box` reads whichever page was last laid, a party mate's too).
+		var rail: Rect2 = (battle._local_page.rail_box as Control).get_global_rect()
+		var tray: Rect2 = (battle._local_page.tray_box as Control).get_global_rect()
+		var slab: Rect2 = (battle._local_page.block as Control).get_global_rect()
+		var lock: Rect2 = (battle._lock_button as Control).get_global_rect()
+		var between: float = tray.position.x - rail.end.x
+		check(between < BattleScreen.ResonanceMeter.WIDTH + 120.0, "the fight's rail stays beside its dice in a 32:9 window (%d between them)" % int(between))
+		var before: float = rail.position.x - slab.end.x
+		var after: float = page.end.x - lock.end.x
+		check(before > 100.0 and after > 100.0 and absf(before - after) < 120.0, "and what the dock has to spare goes before the rail and after the dice alike (%d and %d)" % [int(before), int(after)])
+	screen.size = CANVAS
+	await process_frame
+	await process_frame
+	check(is_zero_approx(DeepUi.wide_side) and app.home.get_global_rect().size == Vector2(CANVAS), "back at 16:9 the page takes the whole window again")
 
 func _points(node: Node, found: Array) -> void:
 	## A faceted box too short for its corners closes each end to a point, and the point cuts

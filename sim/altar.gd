@@ -30,7 +30,7 @@ static func refusal(stone: Dictionary, unit: Dictionary = {}) -> String:
 	if stone.is_empty():
 		return "there is no such stone"
 	if not bool(stone.get("appraised", false)):
-		return "a stone still in its rock has to be read first"
+		return "a stone still in its rock has to be appraised first"
 	if DeepStone.is_birthstone(stone):
 		return "a Birthstone is never given up"
 	if bool(stone.get("temporary", false)):

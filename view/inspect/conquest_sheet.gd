@@ -9,7 +9,7 @@
 ## the pick (teal), given up by it (grey, a lock), passed by (grey, stamped) or still to come
 ## (faded). The places past the choice in hand stand back, so the eye goes to what is chosen now.
 ## On the right, the title (only CONQUERED is cut), one quiet line of what the kill opened, and
-## the mine chosen: its words, its numbers once, the gems first found there, its creatures with
+## the mine chosen: its words, its numbers once, the gems found there, its creatures with
 ## the boss last. A mine further down the route, pointed at, is read there instead.
 ##
 ## `view` is drawn from the run and the lapidary's profile (`view_of`); `pick` is the mine the
@@ -41,6 +41,13 @@ const FUTURE_FADE: float = 0.55
 ## Each middle mine said in a few words, on its plate.
 const TAGS: Dictionary = {"SEEPS": "Flooded · drags your dice down", "GLASS_VEINS": "Crystal · punishes straights",
 	"WARRENS": "Fungus · healing is scarce", "FURNACE": "Burning · hits through block", "GEODE": "Gold-lined · steals pyrite"}
+## What each middle mine's gems are known for, on the line over them (the gem map, owner,
+## December 7, 2026), so a player learns where to go for a strategy.
+const KNOWN_FOR: Dictionary = {"SEEPS": "Low dice and wearing down", "GLASS_VEINS": "Straights and Resonance",
+	"WARRENS": "Poison and growth", "FURNACE": "Block that hits back and big dice", "GEODE": "Pyrite, gambles and one huge hit"}
+## The order a mine's gems are laid out in, so its spread of colors reads at a glance.
+const COLOR_ORDER: Array = ["RED", "BLUE", "GREEN", "VIOLET", "GOLD", "WHITE"]
+const RARITY_ORDER: Array = ["COMMON", "UNCOMMON", "RARE", "LEGENDARY"]
 ## The desk: the map's area and the page's.
 const MAP_SIZE := Vector2(760, 872)
 const PAGE_WIDTH: float = 790.0
@@ -164,9 +171,14 @@ static func view_of(run: Dictionary, profile: Dictionary, item: Dictionary = {},
 			var shaped: Dictionary = DeepDescent.mine_of(_state_at(run, str(key), been.map(func(k: Variant) -> Dictionary: return {"mine": str(k)})))
 			var band: Dictionary = DeepForge.carat_band(shaped, 1)
 			shapes[str(key)] = {"depth": 0, "cap": int(band.get("cap", 0)), "soft": int(band.get("soft", 0)), "wardens": [], "slot": DeepDescent.run_mines() + 1}
+	## Each place's cap as this run meets it, lifted by its Hazard tier the way the mine's own is
+	## (a day's dig pays its tier in gold instead), so "up from" compares like with like.
 	var caps: Dictionary = {}
+	var lifted_by: int = tier if run.get("daily", {}).is_empty() else 0
 	for slot in range(1, DeepDescent.run_mines() + 2):
-		caps[slot] = int(DeepDescent.slot_tuning(slot).get("carat", {}).get("cap", 0))
+		var tuning: Dictionary = DeepDescent.slot_tuning(slot)
+		var cap: int = int(tuning.get("carat", {}).get("cap", 0))
+		caps[slot] = mini(cap + DeepForge.hazard_carats(tuning, lifted_by), DeepStone.carat_max()) if cap > 0 else 0
 	var beaten: Array = DeepProfile.bosses_beaten(profile) if not profile.is_empty() else [mine_key]
 	if not beaten.has(mine_key):
 		beaten.append(mine_key)
@@ -932,7 +944,7 @@ static func title(parent: Control, view: Dictionary, size: int) -> Control:
 
 static func below(page: VBoxContainer, view: Dictionary) -> void:
 	## The mine the party would dig into, or one further down pointed at: its name and words, its
-	## numbers (said once, here), the gems first found in it, its creatures with the boss last.
+	## numbers (said once, here), the gems found in it, its creatures with the boss last.
 	## The Rift's: the gems this run has not found, its creatures and its Wardens.
 	DeepUi.clear(page)
 	page.add_theme_constant_override("separation", 0)
@@ -990,12 +1002,20 @@ static func below(page: VBoxContainer, view: Dictionary) -> void:
 	facts.name = "Numbers"
 	facts.custom_minimum_size.x = width
 	DeepUi.gap(page, DeepUi.pt(4) if phone else 10.0)
-	var skills: Array = view.get("unseen", []).slice(0, RIFT_GEMS) if endless else mine.get("batch", [])
+	var skills: Array = view.get("unseen", []).slice(0, RIFT_GEMS) if endless else by_color(mine.get("batch", []))
 	if not phone:
-		var gems_head := DeepUi.section(page, "", ("Every gem can turn up · from the mines you passed by" if endless else "First found here · %s" % DeepUi.plural(skills.size(), "gem")), DeepUi.ACCENT, 13)
+		var gems_head := DeepUi.section(page, "", gems_line(key, skills.size()), DeepUi.ACCENT, 13)
 		gems_head.name = "GemsHead"
 		DeepUi.label(gems_head, "Hover a stone to read it", 13, DeepUi.MUTED)
 		DeepUi.gap(page, 6)
+	else:
+		## The phone keeps its stones alone, under the same line.
+		var said := DeepUi.label(page, gems_line(key, skills.size()), 11, DeepUi.ACCENT)
+		said.name = "GemsHead"
+		said.add_theme_font_override("font", DeepUi.bold_font())
+		said.custom_minimum_size.x = width
+		said.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		DeepUi.gap(page, DeepUi.pt(2))
 	_gem_grid(page, skills, width)
 	DeepUi.gap(page, DeepUi.pt(3) if phone else 8.0)
 	if not phone:
@@ -1007,6 +1027,27 @@ static func below(page: VBoxContainer, view: Dictionary) -> void:
 		c_head.name = "CreaturesHead"
 		DeepUi.gap(page, 4)
 	_creatures(page, key, view, width)
+
+static func gems_line(key: String, count: int) -> String:
+	## "Found here · 12 gems · Poison and growth": the line over a mine's gems.
+	if DeepContent.is_endless(key):
+		return "Every gem can turn up · from the mines you passed by"
+	var line: String = "Found here · %s" % DeepUi.plural(count, "gem")
+	if KNOWN_FOR.has(key):
+		line += " · " + str(KNOWN_FOR[key])
+	return line
+
+static func by_color(skills: Array) -> Array:
+	## A mine's gems Red, Blue, Green, Violet, Gold, White, each color's commonest first.
+	var ranked: Array = []
+	for index in skills.size():
+		var def: Dictionary = DeepContent.skill(str(skills[index]))
+		var color: int = COLOR_ORDER.find(str(def.get("color", "")))
+		var rarity: int = RARITY_ORDER.find(str(def.get("rarity", "")))
+		var rank: int = (color if color >= 0 else COLOR_ORDER.size()) * 1000 + (rarity if rarity >= 0 else RARITY_ORDER.size()) * 100 + index
+		ranked.append([rank, skills[index]])
+	ranked.sort_custom(func(a: Array, b: Array) -> bool: return int(a[0]) < int(b[0]))
+	return ranked.map(func(pair: Array) -> Variant: return pair[1])
 
 static func numbers_line(view: Dictionary, key: String) -> String:
 	## "22 depths · Wardens at 8 and 16 · stones up to 11 ct (up from 7) · ×3.4 tougher, ×1.5 harder
@@ -1061,7 +1102,7 @@ static func _gem_tip(skill_key: String) -> Control:
 	return box
 
 static func _gem_grid(page: VBoxContainer, skills: Array, width: float) -> void:
-	## The gems first found there, as their stones, six to a row. On the desk each has its name
+	## The gems found there, as their stones, six to a row. On the desk each has its name
 	## and rarity under it; on the phone the stone alone, a hold reading it.
 	var phone: bool = DeepUi.phone
 	var columns: int = 6

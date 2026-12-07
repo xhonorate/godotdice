@@ -12,7 +12,7 @@ const HomeParts = preload("res://view/home/home_parts.gd")
 const Tips = preload("res://view/ui/tips.gd")
 const Plates = preload("res://view/ui/plates.gd")
 
-const TABS: Array = [["case", "gem", "Cut and read"], ["geodes", "geode", "Geodes"], ["commissions", "flag", "Commissions"], ["bench", "hammer", "The bench"]]
+const TABS: Array = [["case", "gem", "Cut and appraised"], ["geodes", "geode", "Geodes"], ["commissions", "flag", "Commissions"], ["bench", "hammer", "The bench"]]
 
 static func build(home: Control, content: VBoxContainer) -> void:
 	if not bool(home.profile.get("daily", {}).get("market_seen", false)) and home.profile.get("daily", null) is Dictionary:

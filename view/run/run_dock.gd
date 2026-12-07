@@ -230,8 +230,11 @@ func _ready() -> void:
 			_key = ""
 			show_run.call_deferred(run))
 	_dock = PanelContainer.new()
-	## The fight's own plate: an ink bar from edge to edge, a paper sliver along its top.
-	_dock.add_theme_stylebox_override("panel", BattleScreen.dock_bar())
+	## The fight's own plate: an ink bar from edge to edge, a paper sliver along its top, running
+	## on under the sides of a window wider than 21:9 (card E3, December 6, 2026).
+	var bar: StyleBoxFlat = BattleScreen.dock_bar()
+	DeepUi.bleed_box(bar)
+	_dock.add_theme_stylebox_override("panel", bar)
 	_dock.mouse_filter = Control.MOUSE_FILTER_STOP
 	_dock.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	## On the phone the dock is a bar from edge to edge along the foot, as the fight's is.
@@ -835,7 +838,10 @@ func _build_dock(unit: Dictionary) -> void:
 	left.alignment = BoxContainer.ALIGNMENT_BEGIN
 	## The socket cards, standing the dock's height as in a fight.
 	var rail_row := DeepUi.hbox(left, int(DeepUi.pt(2)) if tight and DeepUi.phone else (4 if tight else int(BattleScreen.RAIL_GAP)))
-	rail_row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	## On the desk the rail keeps to its column's right end and the dice to theirs' left, as the
+	## fight's dock lays them (card E3, December 6, 2026: what a wide dock has to spare goes before
+	## the rail and after the dice, never between them).
+	rail_row.alignment = BoxContainer.ALIGNMENT_BEGIN if DeepUi.phone else BoxContainer.ALIGNMENT_END
 	rail_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	rail_row.custom_minimum_size.y = BattleScreen.RING_TOP + BattleScreen.SOCKET_EDGE + 2.0 + BattleScreen.NAME_ROW + BattleScreen.TRIGGER_ROW + BattleScreen.CARD_FOOT
 	## Where the fight's Resonance meter stands on the phone (under the rail): empty, so the rail
@@ -885,13 +891,18 @@ func _build_dock(unit: Dictionary) -> void:
 	## Where Resonance's plate stands in a fight, between the rail and the tray: nothing here (the
 	## rail keeps to the left and the dice to the right in both docks, so both stand where they
 	## do in a fight without it).
-	DeepUi.gap(columns, 0.0).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	## On the desk it is as wide as the plate, so the rail and the dice stand where the fight's do
+	## now that both keep together in the middle (card E3).
+	var plate_room := DeepUi.gap(columns, 0.0 if DeepUi.phone else BattleScreen.ResonanceMeter.WIDTH)
+	plate_room.custom_minimum_size.y = 0.0
 	## Your five dice.
 	## Spaced as the fight's own column is (its rows overlap a little on the desk), so the dock
 	## stands exactly as tall and the dice exactly where they stand in a fight.
 	var middle := DeepUi.vbox(BattleScreen.tray_column(columns), 0 if DeepUi.phone else -6)
 	middle.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	middle.alignment = BoxContainer.ALIGNMENT_CENTER
+	if not DeepUi.phone:
+		BattleScreen._spare_after_dice(columns, left, middle)
 	## The fight's line over the dice and its buttons under them, as empty rows of the same
 	## height, so the dice stand where they stand in a fight.
 	DeepUi.gap(middle, BattleScreen.OVER_ROW).mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1787,7 +1798,7 @@ func _fill_pane(pane: VBoxContainer, unit: Dictionary) -> void:
 	if appraised:
 		DeepUi.effect_text(pane, DeepStone.text(stone), 12, DeepUi.PAPER, false, words_wide)
 	elif not DeepStone.is_geode(stone):
-		DeepUi.wrap(pane, "Raw: a merchant reads it for pyrite, a landing for free.", 11, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, words_wide)
+		DeepUi.wrap(pane, "Raw: a merchant appraises it for pyrite, a landing for free.", 11, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, words_wide)
 	else:
 		DeepUi.wrap(pane, "Nothing down here can open it. Carry it up.", 11, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, words_wide)
 	var buttons := HFlowContainer.new()
@@ -1796,15 +1807,22 @@ func _fill_pane(pane: VBoxContainer, unit: Dictionary) -> void:
 	pane.add_child(buttons)
 	var id: String = str(stone.get("id", ""))
 	if appraised and editable():
-		## Set: into the first socket that takes it; every socket that does lights up meanwhile.
+		## Set: into the first socket that takes it; every socket that does lights up meanwhile. A
+		## gem goes to an empty socket that shows its color first, and says " · unlit" where the
+		## only one free will not light it (December 5, 2026, the quick-set's own rule: the run
+		## screen's `_set_socket`). No color gate: any socket takes any gem.
 		var rail: Array = unit.get("rail", [])
+		var quick: GDScript = load("res://view/run/descent_screen.gd")
 		var into: int = -1
-		for index in range(rail.size()):
-			if into < 0 and (rail[index] == null or DeepStone.is_slotless(stone)) and DeepDescent.socket_refusal(unit, stone, index).is_empty():
-				into = index
+		if DeepStone.is_slotless(stone):
+			for index in range(rail.size()):
+				if into < 0 and DeepDescent.socket_refusal(unit, stone, index).is_empty():
+					into = index
+		else:
+			into = quick._set_socket(unit, stone)
 		if into >= 0:
 			var target: int = into
-			var set_button := DeepUi.primary(buttons, "descend", "Ride socket %d" % (target + 1) if DeepStone.is_slotless(stone) else "Set in socket %d" % (target + 1), func() -> void:
+			var set_button := DeepUi.primary(buttons, "descend", "Ride socket %d" % (target + 1) if DeepStone.is_slotless(stone) else quick._set_words(unit, stone, target), func() -> void:
 				_send({"kind": "socket", "stone_id": id, "index": target}, "dice_lock"), 13)
 			set_button.name = "Set"
 		elif not rail.is_empty() and not DeepStone.is_slotless(stone):
@@ -1826,7 +1844,8 @@ func _fill_pane(pane: VBoxContainer, unit: Dictionary) -> void:
 				if not reason.is_empty():
 					DeepUi.wrap(pane, "Can't be set: %s." % reason, 11, DeepUi.BAD, HORIZONTAL_ALIGNMENT_LEFT, PANE_WIDTH - 10.0)
 	if DeepDescent.at_stall(run) and not DeepStone.is_geode(stone) and not DeepStone.known_fragile(stone) and not bool(me().get("downed", false)):
-		var sell := DeepUi.price_button(buttons, "Sell", DeepStone.sell_value(stone), func() -> void: _send({"kind": "sell", "stone_id": id}, "sell"))
+		## A stall pays pyrite: its price wears the pyrite nugget, not the gold coin (December 5, 2026).
+		var sell := DeepUi.price_button(buttons, "Sell", DeepStone.sell_value(stone), func() -> void: _send({"kind": "sell", "stone_id": id}, "sell"), true, "ore")
 		sell.name = "Sell"
 		DeepUi.set_text_size(sell, 13)
 		sell.custom_minimum_size.y = DeepUi.pt(DeepUi.FINGER_LEAST) if DeepUi.phone else 36.0
