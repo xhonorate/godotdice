@@ -1393,6 +1393,9 @@ func hush_shrine(hushed: bool) -> void:
 	## fades out and its light sinks: left burning, the flat glyph showed through the page as a
 	## grey shape behind its words.
 	var here: Node3D = business()
+	## A room of stations (CardProps: the Gemcutter) puts its signposts away instead.
+	if here != null and here is CardProps:
+		here.names_hushed = hushed
 	if _headless or here == null or not here.has_meta("mark"):
 		return
 	if bool(here.get_meta("hushed", false)) == hushed:

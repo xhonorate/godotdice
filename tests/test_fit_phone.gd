@@ -512,6 +512,30 @@ func _run(app: Control) -> void:
 		_way_out_clear(descent, "the %s's card" % str(key))
 		_in_room(descent, "the %s's card" % str(key))
 		await _asks_fit(descent, room, str(key))
+	## The Gemcutter's better work (December 7, 2026): a voucher holder's cards, a lucky room's,
+	## and the better loupe with three raw stones on the ask sheet.
+	for lucky in [false, true]:
+		var cutter: Dictionary = app.session.run.duplicate(true)
+		cutter.phase = "chamber"
+		cutter.chamber = {"kind": "gemcutter", "oddity": "GEMCUTTER", "results": {}, "depth": 2, "settled": false, "vouchered": [] if lucky else [app.session.local_id], "lucky": lucky, "offer": {}}
+		var holder: Dictionary = DeepDescent.player(cutter, app.session.local_id)
+		holder.vouchers = 2
+		holder.oddity_choice = ""
+		holder.downed = false
+		descent._oddity_step = ""
+		descent.show_state(cutter)
+		await _fits(screen, "a lucky gemcutter" if lucky else "a voucher holder's gemcutter")
+		_way_out_clear(descent, "a gemcutter's better work")
+		if not lucky:
+			for index in range(3):
+				holder.haul.append(DeepStone.make("STRIKE", 4 + index, 2, 3, [], {}, "fit_raw_%d" % index))
+			descent._oddity_step = "appraise"
+			descent.show_state(cutter)
+			for index in range(3):
+				descent._ask.take("stone", "fit_raw_%d" % index)
+			await _fits(screen, "the gemcutter's better loupe with three stones")
+			descent._ask.close()
+		descent._oddity_step = ""
 	await _stall_fits(app, descent)
 	descent.show_state(app.session.run)
 	var seen: Dictionary = {}
@@ -647,6 +671,17 @@ func _run(app: Control) -> void:
 		"the grubstake result's Set key stands in Onward's row, over the dock (%s; Onward %s; hold %s)" % [str(setter.get_global_rect()) if setter != null else "no Set key",
 			str((descent._main_button as Control).get_parent()) if descent._main_button != null else "none", str(descent._hold.get("kind", ""))])
 	descent._hold = {}
+	## Max HP that lasts the run (December 7, 2026): the well's Deep water, with the health mark
+	## on its banner and both gains under it, and a Rest Stop's meal.
+	descent._hold_page("well", {"message": "100 pyrite goes down into the dark. Deep water wells up and every wound closes: 22 HP back, and 10 more max HP until the run ends.",
+		"well": {"rung": 11, "worth": 100, "tier": 3, "name": "Deep water", "kind": "heal", "ore": 0, "healed": 22, "max_hp": 10, "spent": 100}, "made": [], "room": "oddity"})
+	descent.show_state(won)
+	await _fits(screen, "the well's Deep water")
+	descent._hold_page("oddity", {"oddity": "FIELD_MEDIC", "room": "rest_stop", "result": {"choice": "meal", "message": "You eat well. 5 more max HP until the run ends.",
+		"made": [], "lost": [], "changed": [], "dice": [], "max_hp": 5}})
+	descent.show_state(won)
+	await _fits(screen, "a rest stop's meal")
+	descent._hold = {}
 	## The in-run Oven (review card F5, round 4): the ladder alone with Continue, then what the
 	## stone does now at its new grade, each inside the room. The heaviest reading: a firing that
 	## froze a Grain and a Void into a gem.
@@ -655,7 +690,7 @@ func _run(app: Control) -> void:
 	fired.clarity = DeepContent.clear_index() - 2
 	fired.inclusions = ["GRAIN", "VOID"]
 	fired.inclusions_revealed = true
-	descent._hold_page("oddity", {"oddity": "ANNEALING_OVEN", "room": "oddity", "result": {"choice": "reroll",
+	descent._hold_page("oddity", {"oddity": "GEMCUTTER", "room": "gemcutter", "result": {"choice": "fire",
 		"message": "The Clarity goes from Clear to Etched. Inside it now: Grain, Void.", "made": [], "lost": [], "changed": [fired], "dice": [],
 		"verdict": {"field": "clarity", "was": was_clarity, "now": int(fired.clarity), "better": 1}}})
 	descent.show_state(won)

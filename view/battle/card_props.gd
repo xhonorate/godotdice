@@ -1,7 +1,8 @@
 extends Node3D
 ## The furniture of a card room, standing where a plinth and a floating mark used to: the
 ## Smithy's forge, anvil and rack of files, the Carver's bench under its lamp, the Rest Stop's
-## bench, cold stove and supply box, the Annealing Oven and the Cutter's Wheel. A flat white
+## bench, cold stove and supply box, and the Gemcutter's wheel, oven and loupe bench (the
+## Cutter's Wheel's and the Annealing Oven's, from when each was an oddity card). A flat white
 ## glyph hung over a column read as a room nobody had finished; the well, the stall and the
 ## landing all had the real thing. A card with no furniture of its own keeps the plinth
 ## (MineStage.shrine), and every card keeps its mark on the medallion over its name.
@@ -18,14 +19,14 @@ const DiceIcons = preload("res://view/dice/dice_icons.gd")
 const RoomLook = preload("res://view/battle/room_look.gd")
 const DiceStyle = preload("res://view/dice/dice_style.gd")
 
-## The cards with furniture of their own: the three rooms that are cards, which come up far
-## more often than any one oddity does, and two oddities that are a machine in the rock.
-const FURNISHED: Array = ["SMITHY", "CARVER", "FIELD_MEDIC", "ANNEALING_OVEN", "CUTTERS_WHEEL"]
+## The cards with furniture of their own: the rooms that are cards, which come up far more
+## often than any one oddity does.
+const FURNISHED: Array = ["SMITHY", "CARVER", "FIELD_MEDIC", "GEMCUTTER"]
 ## How much bigger than life each room's furniture stands. A room of one piece stands it
 ## bigger, to fill the same part of the room as three.
-const SCALE: Dictionary = {"SMITHY": 1.75, "CARVER": 2.15, "FIELD_MEDIC": 1.75, "ANNEALING_OVEN": 1.75, "CUTTERS_WHEEL": 1.8}
+const SCALE: Dictionary = {"SMITHY": 1.75, "CARVER": 2.15, "FIELD_MEDIC": 1.75, "GEMCUTTER": 1.6}
 ## How far either side of the middle each one reaches at life size, so the party walks round it.
-const HALF_WIDTH: Dictionary = {"SMITHY": 2.7, "CARVER": 1.3, "FIELD_MEDIC": 2.45, "ANNEALING_OVEN": 1.8, "CUTTERS_WHEEL": 1.85}
+const HALF_WIDTH: Dictionary = {"SMITHY": 2.7, "CARVER": 1.3, "FIELD_MEDIC": 2.45, "GEMCUTTER": 3.1}
 
 ## A box's six faces as corner indices (x fastest, then y, then z) and the side each faces.
 const BOX_FACES: Array = [[0, 1, 3, 2, Vector3(0, 0, -1)], [4, 6, 7, 5, Vector3(0, 0, 1)], [0, 4, 5, 1, Vector3(0, -1, 0)],
@@ -51,6 +52,18 @@ var _flickers: Array = []
 ## Parts that turn: {node, axis, speed}.
 var _spinners: Array = []
 var _clock: float = 0.0
+## A room whose pieces of work each have a station of their own (the Gemcutter's wheel, oven
+## and bench, December 7, 2026: clicked the way a landing's fire and bench are). By the id of
+## the choice each does: where it stands (`parts`, a node at its foot in this node's own
+## space), the box it fills for the pointer (`reach`: {half, offset}), its signpost and its lamp.
+var parts: Dictionary = {}
+var reach: Dictionary = {}
+var _labels: Dictionary = {}
+var _lamps: Dictionary = {}
+var _hover: String = ""
+var _shut: Array = []
+## While a page stands over the room, the signposts are put away.
+var names_hushed: bool = false
 
 static func furnished(key: String) -> bool:
 	return FURNISHED.has(key)
@@ -73,8 +86,7 @@ func build(key: String, seed_value: int, tone: Color, ground: Callable = Callabl
 		"SMITHY": _build_smithy(tone)
 		"CARVER": _build_carver(tone)
 		"FIELD_MEDIC": _build_rest_stop(tone)
-		"ANNEALING_OVEN": _build_oven(tone)
-		"CUTTERS_WHEEL": _build_wheel(tone)
+		"GEMCUTTER": _build_gemcutter(tone)
 	_commit(body)
 
 func _commit(into: Node3D) -> void:
@@ -95,6 +107,71 @@ func _process(delta: float) -> void:
 		light.light_energy = float(entry.energy) * (1.0 + float(entry.depth) * flicker)
 	for entry in _spinners:
 		(entry.node as Node3D).rotate_object_local(entry.axis, float(entry.speed) * delta)
+	for key in _lamps:
+		var lamp: OmniLight3D = _lamps[key]
+		var lit: bool = key == _hover and not _shut.has(key)
+		lamp.light_energy = move_toward(lamp.light_energy, 2.6 if lit else (0.2 if _shut.has(key) else 0.8), delta * 10.0)
+	for key in _labels:
+		## A Facet tag (MineStage): whole while the room is clear, lifted and lit when pointed at.
+		var spot: Node3D = _labels[key]
+		spot.set_meta("alpha", move_toward(float(spot.get_meta("alpha", 0.0)), 0.0 if names_hushed else 1.0, delta * 6.0))
+		spot.set_meta("hot", key == _hover and not _shut.has(key))
+
+# --- a room of stations ----------------------------------------------------------------------------
+
+func has_stations() -> bool:
+	return not parts.is_empty()
+
+func set_hover(key: String) -> void:
+	_hover = key
+
+func set_shut(keys: Array) -> void:
+	## The stations with nothing for this player: their tags grey and their lamps go low. The
+	## screen says why when one is clicked.
+	_shut = keys
+	for key in _labels:
+		(_labels[key] as Node3D).set_meta("shut", keys.has(key))
+
+func name_station(key: String, text: String, mark: String = "") -> void:
+	## A station's word and mark, as its card wears them now (a voucher's better work renames
+	## the oven's and changes its mark). One line: the cards under the room say "Upgraded",
+	## and a second line here stood over the voucher's pill.
+	var spot: Variant = _labels.get(key, null)
+	if spot is Node3D:
+		spot.set_meta("text", text)
+		if not mark.is_empty():
+			spot.set_meta("mark", mark)
+
+func _station(key: String, at: Vector3, half: Vector3, text: String, mark: String, tone: Color) -> void:
+	## One piece of work's place in the room, at `at` in the body's units with `half` its box
+	## there: a node at its foot for the pointer, a lamp that comes up when it is pointed at,
+	## and (on the desk; the phone's cards under the room are its keys) its signpost overhead.
+	var anchor := Node3D.new()
+	anchor.position = _scaled(Vector3(at.x, _floor(at), at.z))
+	add_child(anchor)
+	parts[key] = anchor
+	reach[key] = {"half": half * _scale, "offset": Vector3(0.0, half.y * _scale, 0.0)}
+	var lamp := OmniLight3D.new()
+	lamp.light_color = Color("fff0d8").lerp(tone, 0.35)
+	lamp.light_energy = 0.8
+	lamp.omni_range = 3.4
+	lamp.shadow_enabled = false
+	lamp.position = Vector3(0.0, half.y * _scale * 1.1, half.z * _scale + 0.7)
+	anchor.add_child(lamp)
+	_lamps[key] = lamp
+	if DeepUi.phone:
+		return
+	var spot := Node3D.new()
+	spot.position = Vector3(0.0, half.y * 2.0 * _scale + 0.5, 0.0)
+	spot.set_meta("text", text)
+	spot.set_meta("tone", tone)
+	spot.set_meta("mark", mark)
+	spot.set_meta("font_size", 24)
+	spot.set_meta("point", "down")
+	spot.set_meta("alpha", 0.0)
+	spot.add_to_group("stage_name")
+	anchor.add_child(spot)
+	_labels[key] = spot
 
 # --- the rooms -------------------------------------------------------------------------------------
 
@@ -123,20 +200,23 @@ func _build_rest_stop(tone: Color) -> void:
 	_supply_box(Vector3(1.6, 0.0, 0.35))
 	_work_light(tone, Vector3(0.0, 0.6, 0.1), 0.2)
 
-func _build_oven(tone: Color) -> void:
-	## A brick oven with a domed top, its mouth glowing low and a gauge over it; split wood
-	## stacked at its side and a tray of stones cooling on a stand.
-	_oven(Vector3(-0.25, 0.0, -0.2))
-	_woodpile(Vector3(-1.45, 0.0, 0.3))
-	_cooling_stand(Vector3(1.3, 0.0, 0.35))
-	_work_light(tone, Vector3(0.0, 0.9, 0.0), 0.2, 1.8)
-
-func _build_wheel(tone: Color) -> void:
-	## The wheel turning on its frame with a stone laid against it, and a small table beside it
-	## with stones on their sticks and stones already cut.
-	_grindstone(Vector3(0.35, 0.0, -0.1))
-	_cut_table(Vector3(-1.3, 0.0, 0.25))
-	_work_light(tone, Vector3(0.0, 0.9, 0.0), 0.2, 1.7)
+func _build_gemcutter(tone: Color) -> void:
+	## Three pieces of work, each at a station of its own across the room: the wheel turning on
+	## its frame at the left with a stone laid against it, the brick oven at the back in the
+	## middle with its mouth glowing and wood stacked beside it, and the loupe's bench at the
+	## right under its lamp. Spread out, so none stands behind another and each can be pointed at.
+	var wheel := Vector3(-2.25, 0.0, 0.3)
+	var oven := Vector3(0.0, 0.0, -0.55)
+	var bench := Vector3(2.2, 0.0, 0.35)
+	_grindstone(wheel)
+	_oven(oven)
+	_woodpile(oven + Vector3(-1.2, 0.0, 0.55))
+	_cooling_stand(oven + Vector3(1.2, 0.0, 0.6))
+	_loupe_bench(bench)
+	_station("recut", wheel + Vector3(0.15, 0.0, 0.0), Vector3(0.95, 0.82, 0.4), "Recut", "cut", tone)
+	_station("fire", oven, Vector3(0.85, 0.72, 0.75), "Fire", "clarity", tone)
+	_station("appraise", bench, Vector3(0.7, 0.72, 0.4), "Appraise", "loupe", tone)
+	_work_light(tone, Vector3(0.0, 0.9, 0.0), 0.2, 1.6)
 
 # --- the smithy's pieces ---------------------------------------------------------------------------
 
@@ -498,24 +578,47 @@ func _grindstone(at: Vector3) -> void:
 	_commit(wheel)
 	_spinners.append({"node": wheel, "axis": Vector3.BACK, "speed": -1.1})
 
-func _cut_table(at: Vector3) -> void:
-	## A small table beside it: the peg the sticks stand in while their cement sets, and the
-	## stones already cut laid out by a rough one still waiting.
+# --- the loupe's bench -----------------------------------------------------------------------------
+
+func _loupe_bench(at: Vector3) -> void:
+	## A work table like the one at a landing: a lamp on a crook, a lens on its stand tilted
+	## toward the party, a rough stone waiting under it, and a tray of more beside it.
 	var foot: float = _floor(at)
-	var base := Transform3D(Basis(Vector3.UP, 0.25), Vector3(at.x, foot, at.z))
-	var top: float = 0.8
-	_box("wood", base, Vector3(0.0, top - 0.04, 0.0), Vector3(0.95, 0.08, 0.7), WOOD_LIGHT.darkened(0.05), 0.008)
+	var base := Transform3D(Basis(Vector3.UP, -0.22), Vector3(at.x, foot, at.z))
+	var top: float = 0.84
+	_box("wood", base, Vector3(0.0, top - 0.04, 0.0), Vector3(1.25, 0.08, 0.66), WOOD_LIGHT.darkened(0.05), 0.008)
 	for corner in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
-		_box("wood", base, Vector3(corner.x * 0.4, (top - 0.08) * 0.5, corner.y * 0.28), Vector3(0.08, top - 0.08, 0.08), WOOD, 0.006)
-	_box("wood", base, Vector3(-0.2, top + 0.1, -0.16), Vector3(0.26, 0.2, 0.16), WOOD, 0.006)
-	var tones: Array = [Color("f2b0c8"), Color("b0c8ff"), Color("ffd890")]
-	for index in range(3):
-		var stick_top := Vector3(-0.3 + 0.1 * float(index), top + 0.42 + 0.04 * float(index % 2), -0.1)
-		_rod("wood", base, Vector3(-0.29 + 0.09 * float(index), top + 0.18, -0.16), stick_top, 0.024, WOOD_LIGHT)
-		_lump("gem", base, stick_top + Vector3(0.0, 0.03, 0.0), 0.04, tones[index], Vector3(0.9, 1.0, 0.9))
-	_lump("gem", base, Vector3(0.14, top + 0.04, 0.14), 0.055, Color("c9a0f0"), Vector3(1.0, 0.8, 1.0))
-	_lump("gem", base, Vector3(0.28, top + 0.035, 0.0), 0.045, Color("9fd0ec"), Vector3(1.0, 0.8, 1.0))
-	_lump("stone", base, Vector3(0.26, top + 0.06, 0.2), 0.08, Color("6a625a"), Vector3(1.0, 0.8, 1.0))
+		_box("wood", base, Vector3(corner.x * 0.54, (top - 0.08) * 0.5, corner.y * 0.26), Vector3(0.08, top - 0.08, 0.08), WOOD, 0.006)
+	_box("wood", base, Vector3(0.0, 0.2, -0.26), Vector3(1.08, 0.05, 0.05), WOOD_DARK)
+	## The lamp at the back left, its arm bent over the middle of the table.
+	var lamp := base * Transform3D(Basis(), Vector3(-0.44, top, -0.2))
+	_frustum("iron", lamp, 8, 0.11, 0.09, 0.04, IRON, 0.0, true, false)
+	_box("iron", lamp, Vector3(0.0, 0.25, 0.0), Vector3(0.035, 0.46, 0.035), IRON.lightened(0.1))
+	var elbow := lamp * Transform3D(Basis(Vector3.BACK, -1.15), Vector3(0.0, 0.46, 0.0))
+	_box("iron", elbow, Vector3(0.0, 0.18, 0.0), Vector3(0.03, 0.38, 0.03), IRON.lightened(0.1))
+	var shade := Transform3D(Basis(Vector3.BACK, 0.3), elbow * Vector3(0.0, 0.36, 0.0))
+	_frustum("steel", shade * Transform3D(Basis(), Vector3(0.0, -0.17, 0.0)), 10, 0.17, 0.06, 0.17, Color("c9a26b"), 0.0, true, false)
+	_lump("bulb", shade, Vector3(0.0, -0.14, 0.0), 0.05, Color("fff1d0"))
+	var bulb := OmniLight3D.new()
+	bulb.light_color = Color("fff0d0")
+	bulb.light_energy = 1.5
+	bulb.omni_range = 2.8
+	bulb.shadow_enabled = false
+	bulb.position = _scaled(shade * Vector3(0.0, -0.3, 0.12))
+	add_child(bulb)
+	_flickers.append({"light": bulb, "energy": 1.5, "speed": 0.3, "depth": 0.04})
+	## The lens: a brass rim round pale glass, on a stand, tilted to face the party.
+	var stand := base * Transform3D(Basis(), Vector3(0.1, top, -0.1))
+	_frustum("steel", stand, 8, 0.07, 0.05, 0.03, Color("c9a26b"), 0.0, true, false)
+	_box("steel", stand, Vector3(0.0, 0.14, 0.0), Vector3(0.025, 0.26, 0.025), Color("c9a26b"))
+	var glass := stand * Transform3D(Basis(Vector3.RIGHT, PI * 0.5 - 0.45), Vector3(0.0, 0.36, 0.02))
+	_frustum("steel", glass, 12, 0.15, 0.15, 0.03, Color("c9a26b"), 0.0, true, true, Color("cfeaff"))
+	## The stone under it, and the tray of the ones still to be read.
+	_lump("stone", base, Vector3(0.1, top + 0.055, 0.14), 0.075, Color("8d8479"), Vector3(1.0, 0.8, 1.0))
+	_box("wood", base, Vector3(0.42, top + 0.02, 0.06), Vector3(0.3, 0.04, 0.26), WOOD_DARK, 0.004)
+	_lump("stone", base, Vector3(0.36, top + 0.085, 0.02), 0.06, Color("7a7268"), Vector3(1.0, 0.8, 1.0))
+	_lump("stone", base, Vector3(0.48, top + 0.08, 0.1), 0.055, Color("968c80"), Vector3(1.0, 0.8, 1.0))
+	_lump("gem", base, Vector3(-0.2, top + 0.04, 0.2), 0.045, Color("9fd0ec"), Vector3(1.0, 0.8, 1.0))
 
 # --- light -----------------------------------------------------------------------------------------
 

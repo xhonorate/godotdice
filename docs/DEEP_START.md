@@ -88,7 +88,7 @@ now carry charges (section 3).
 | `ONE_MATERIAL` | `["pick"]` | `picks`: 3 material keys (`"material"`), never the one every die shares | Every die you carry takes one material: pick of 3. |
 | `HEIRLOOM_POLISH` | `[]` | `carats`: k, `cut`: 1 | Stones you brought gain 1 carat / 3 carats / 6 carats and a Cut step this run. |
 | `DEEP_PURSE` | `[]` | `ore`: 60k; `stones`: 2 + floor(k/2) raw stones | 60 pyrite and 2 raw stones / 180 and 3 / 360 and 5 … from the mines above. |
-| `SMITHS_VOUCHER` | `[]` | `rooms`: k | 1 voucher / 3 vouchers / 6 vouchers for better upgrades at the smithy or carver. |
+| `SMITHS_VOUCHER` | `[]` | `rooms`: k | 1 voucher / 3 vouchers / 6 vouchers: better work at a smithy, carver, or gemcutter. |
 
 The stones in a Bag of Gems or a Deep Purse come from the skipped mines' own pools, at each
 mine's bottom depth.
@@ -208,7 +208,7 @@ Unchanged fields: `unit`, `offer`, `boons`, `message`, `made`, `dice`, `changed`
 | `material` | One Material |
 | `vouchers` | Smith's Voucher: how many the player now holds |
 
-## 5. The smithy and the carver: vouchers and lucky benches
+## 5. The smithy, the carver and the gemcutter: vouchers and lucky benches
 
 ### When a player is shown the better work
 
@@ -217,11 +217,12 @@ stands in:
 
 - **`"luck"`**: a lucky bench, for the whole party, free.
 - **`"voucher"`**: this player spent a Smith's Voucher on this visit.
-- **`""`**: the plain work. Every room that is not a smithy or a carver answers `""`.
+- **`""`**: the plain work. Every room that is not a smithy, a carver or a gemcutter
+  (`DeepDescent.BENCH_ROOMS`; the gemcutter since December 7, 2026, docs/GEMCUTTER.md) answers `""`.
 
 Lucky benches:
 
-- Entering a smithy or carver has a `bench_upgrade_chance` chance (content constant, 0.05)
+- Entering a smithy, carver or gemcutter has a `bench_upgrade_chance` chance (content constant, 0.05)
   that the room is lucky (`state.chamber.lucky = true`).
 - The roll comes from a stream named for the run's seed, the mine, the floor, the room kind and
   the room id (`DeepDescent.bench_lucky`). The same room is always as lucky; a reload or
@@ -301,7 +302,7 @@ shaft head varies more. The hand is still a stone, a kit and terms.
 | card | slot | what it holds at the Quarry | words |
 |---|---|---|---|
 | Bag of Dice | kit | 2 dice (2 + k at k = 0), each straying from one of yours by the Quarry's `start_dice_offer` (the Seeps' numbers: steps 30 / 1 / 0, variation 15) | Swap any of your dice around with 2 random ones drawn from the bag. |
-| Smith's Voucher | kit | 1 voucher (`per_mine` × max(1, k)) | 1 voucher for better upgrades at the smithy or carver. |
+| Smith's Voucher | kit | 1 voucher (`per_mine` × max(1, k)) | 1 voucher: better work at a smithy, carver, or gemcutter. |
 | One Material | reward | 3 materials, never the one every die shares | Every die you carry takes one material: pick of 3. |
 
 Left out: Bag of Gems (at the Quarry it is Pick of Three again, and stones from deeper mines

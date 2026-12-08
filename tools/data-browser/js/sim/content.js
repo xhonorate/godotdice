@@ -17,7 +17,7 @@ export function socketColors(socket) {
 }
 export const RARITIES = ['COMMON', 'UNCOMMON', 'RARE', 'LEGENDARY', 'MYTHIC', 'TRANSCENDENT'];
 export const INCLUSION_CLASSES = ['PINPOINT', 'LENS', 'FEATHER', 'FRACTURE', 'STAR'];
-export const CHAMBER_KINDS = ['fight', 'elite', 'vein', 'oddity', 'merchant', 'smithy', 'carver', 'vat', 'well'];
+export const CHAMBER_KINDS = ['fight', 'elite', 'vein', 'oddity', 'merchant', 'smithy', 'carver', 'vat', 'well', 'altar', 'rest_stop', 'gemcutter'];
 export const GIMMICKS = ['', 'steal_high_die', 'block_from_high', 'reflect_zero_resonance', 'cloud_socket', 'split_on_big_hit',
 	'steal_gold', 'gift_rerolls', 'poison_immune', 'bury_socket', 'mirror_last_gem', 'roll_for_you', 'regrow'];
 // What a creature is, as well as what it rolls for: the traits it carries into every fight

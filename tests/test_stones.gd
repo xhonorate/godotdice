@@ -463,7 +463,7 @@ func _test_oddities() -> void:
 	_test_clarity_push(rng, ctx)
 	var shrine: Dictionary = DeepOddities.apply({"kind": "shrine"}, player, {"pattern": "pair"}, rng, ctx)
 	check(shrine.ok and player.run_mods.shrine == "pair", "the shrine remembers a pattern")
-	check(DeepOddities.validate(DeepContent.oddity("CUTTERS_WHEEL")).is_empty(), "the wheel validates")
+	check(DeepOddities.validate(DeepContent.oddity("GEMCUTTER")).is_empty(), "the gemcutter's card validates")
 	check(not DeepOddities.validate({"name": "x", "choices": [ {"id": "a", "action": {"kind": "explode"}}, {"id": "b", "action": {"kind": "none"}}]}).is_empty(), "an unknown action is refused")
 
 func _test_geode_offer(player: Dictionary, rng: RandomNumberGenerator, mine: Dictionary, ctx: Dictionary) -> void:
@@ -603,11 +603,15 @@ func _test_well(rng: RandomNumberGenerator, ctx: Dictionary) -> void:
 	check(poor < 60, "ten pyrite comes back as nothing under one time in thirty (%d of 2000)" % poor)
 	check(something > 1600, "and usually as a stone or more pyrite than went in (%d of 2000)" % something)
 	check(rich_top > 300, "a thousand of it reaches the top of the ladder often (%d of 2000)" % rich_top)
-	## At full health the heal rung is never drawn (X4, November 13, 2026); wounded, it is.
-	var heal_rung: int = -1
-	for index in range(DeepOddities.WELL_PRIZES.size()):
-		if str(DeepOddities.WELL_PRIZES[index].kind) == "heal":
-			heal_rung = index
+	## A heal that gave nothing else was never drawn at full health (X4, November 13, 2026). The
+	## ladder's two waters now leave max HP behind (December 7, 2026), so both are drawn whoever
+	## throws: Warm water (+5) where "A full heal" stood, Deep water (+10) over "A good gem".
+	var names: Array = DeepOddities.WELL_PRIZES.map(func(e: Dictionary) -> String: return str(e.name))
+	var heal_rung: int = names.find("Warm water")
+	var deep_rung: int = names.find("Deep water")
+	check(heal_rung >= 0 and int(DeepOddities.WELL_PRIZES[heal_rung].max_hp) == 5 and deep_rung == names.find("A good gem") + 1 and deep_rung == names.find("Two hundred and fifty pyrite") - 1
+		and int(DeepOddities.WELL_PRIZES[deep_rung].max_hp) == 10, "Warm water gives 5 max HP, and Deep water 10 from between a good gem and 250 pyrite")
+	check(DeepOddities.WELL_PRIZES.filter(func(e: Dictionary) -> bool: return str(e.kind) == "heal").all(func(e: Dictionary) -> bool: return int(e.get("max_hp", 0)) > 0), "every water on the ladder leaves max HP behind")
 	var healed_full: int = 0
 	var healed_hurt: int = 0
 	for _i in range(3000):
@@ -615,7 +619,7 @@ func _test_well(rng: RandomNumberGenerator, ctx: Dictionary) -> void:
 			healed_full += 1
 		if DeepOddities.well_rung(rng, 120.0, true) == heal_rung:
 			healed_hurt += 1
-	check(heal_rung >= 0 and healed_full == 0 and healed_hurt > 0, "the well never draws its heal at full health, and does when wounded (%d, %d of 3000)" % [healed_full, healed_hurt])
+	check(healed_full > 0 and healed_hurt > 0, "the well draws Warm water at full health and wounded alike (%d, %d of 3000)" % [healed_full, healed_hurt])
 	## The weights came out into `well_odds` for the sheet's preview (review card N8, December 6,
 	## 2026): the draws are the ones the old inline weights made, seed for seed.
 	var differ: int = 0
@@ -635,7 +639,7 @@ func _test_well(rng: RandomNumberGenerator, ctx: Dictionary) -> void:
 					var old: Array = []
 					for index in range(DeepOddities.WELL_PRIZES.size()):
 						var off: float = float(index) - centre
-						var dead: bool = not wounded and str(DeepOddities.WELL_PRIZES[index].get("kind", "")) == "heal"
+						var dead: bool = not wounded and str(DeepOddities.WELL_PRIZES[index].get("kind", "")) == "heal" and int(DeepOddities.WELL_PRIZES[index].get("max_hp", 0)) <= 0
 						old.append(0.0 if dead else exp(-(off * off) / (2.0 * spread * spread)))
 					drawn += 1
 					if DeepOddities.well_rung(a, worth, wounded) != maxi(0, DeepRng.weighted_index(b, old)):
@@ -647,8 +651,8 @@ func _test_well(rng: RandomNumberGenerator, ctx: Dictionary) -> void:
 	for weight in odds:
 		total += float(weight)
 	check(likely.size() == 3 and float(likely[0].share) >= float(likely[1].share) and float(likely[1].share) >= float(likely[2].share)
-		and is_equal_approx(float(likely[0].share), float(odds[int(likely[0].rung)]) / total) and not likely.any(func(e: Dictionary) -> bool: return int(e.rung) == heal_rung),
-		"the preview names the likeliest prizes from the same odds, never the heal for someone whole (%s)" % str(likely.map(func(e: Dictionary) -> String: return str(e.name))))
+		and is_equal_approx(float(likely[0].share), float(odds[int(likely[0].rung)]) / total) and float(odds[heal_rung]) > 0.0,
+		"the preview names the likeliest prizes from the same odds, Warm water among them for someone whole (%s)" % str(likely.map(func(e: Dictionary) -> String: return str(e.name))))
 	## A read stone is worth three times what the same stone in its rock is worth.
 	var raw: Dictionary = stone("STRIKE", 10, 3, 3)
 	var known: Dictionary = read(stone("STRIKE", 10, 3, 3))
@@ -669,7 +673,15 @@ func _test_well(rng: RandomNumberGenerator, ctx: Dictionary) -> void:
 				if bool(entry.get("opal", false)):
 					check(DeepStone.is_opal(p.haul[0]), "and an opal rung gives an opal")
 			"heal":
-				check(int(p.hp) == 40 and p.haul.is_empty() and int(p.ore) == 0, "the heal rung closes every wound")
+				var more: int = int(entry.get("max_hp", 0))
+				check(int(p.max_hp) == 40 + more and int(p.hp) == 40 + more and p.haul.is_empty() and int(p.ore) == 0 and int(prize.healed) == 35 and int(prize.max_hp) == more,
+					"%s closes every wound and leaves %d max HP" % [str(entry.name), more])
+				var told: Dictionary = DeepOddities.well_summary(rung, 100.0, prize, 100)
+				check(int(told.max_hp) == more and DeepOddities.well_headline(told) == str(entry.name) and str(prize.message).contains("%d more max HP until the run ends" % more),
+					"and says so by its own name: %s" % str(prize.message))
+				var whole: Dictionary = {"haul": [], "rail": [], "ore": 0, "hp": 40, "max_hp": 40}
+				var dry: Dictionary = DeepOddities.well_prize(rng, rung, whole, ctx.mine, int(ctx.depth), "r1")
+				check(int(whole.max_hp) == 40 + more and int(whole.hp) == 40 + more and int(dry.healed) == 0, "with no wounds to close it still leaves the max HP")
 			"gem":
 				check(p.haul.size() == 1 and bool(p.haul[0].appraised), "a gem rung gives one already read")
 			"perfect":

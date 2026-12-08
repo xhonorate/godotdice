@@ -52,7 +52,7 @@ const SHRINE_WORDS: Dictionary = {"pair": ["Pair", "Gems that need two dice alik
 ## The mark for one piece of work, by the action it takes. See `choice_glyph`.
 const CHOICE_GLYPHS: Dictionary = {"none": "next", "reroll_cut": "cut", "reroll_clarity": "clarity", "push_clarity": "flame", "remove_inclusion": "clean_drop",
 	"fuse": "flame", "geode_buy": "geode", "etch": "spark", "pattern": "die", "material": "drop", "reset": "flame", "trade_up": "scales", "shrine": "star",
-	"idol": "eye", "echo_stone": "copy", "collector_sell": "coins", "collector_buy": "purse", "heal": "heart", "ore": "coins", "appraise": "loupe",
+	"idol": "eye", "echo_stone": "copy", "collector_sell": "coins", "collector_buy": "purse", "heal": "heart", "max_hp": "heart_plus", "ore": "coins", "appraise": "loupe",
 	"acid_appraise": "flask", "tumble": "reroll", "upsize": "rise", "downsize": "fall", "temper": "rise", "raise_face": "rise", "lower_face": "fall",
 	"pry": "pick", "chips": "gem", "wishing_well": "gem", "hollow": "widening_spiral", "polish": "buff_wheel", "chisel": "chisel"}
 
@@ -1038,8 +1038,9 @@ func _show_oddity() -> void:
 	if key == "WISHING_WELL":
 		_screen._stage.well()
 	else:
-		_screen._stage.shrine(str(_screen.ODDITY_GLYPHS.get(key, "question")), tone, key)
+		var set: Node3D = _screen._stage.shrine(str(_screen.ODDITY_GLYPHS.get(key, "question")), tone, key)
 		_screen._stage.hush_shrine((_screen._ask != null and _screen._ask.is_open()) or _screen._shrine_covered)
+		_stations(set, key)
 	_screen._crossroads.visible = true
 	_screen._set_cross_mark(str(_screen.ODDITY_GLYPHS.get(key, "question")), tone)
 	_screen._cross_title.text = str(oddity.get("name", "Something odd"))
@@ -1055,10 +1056,88 @@ func _show_oddity() -> void:
 		"voucher":
 			var left: int = int(_screen.me().get("vouchers", 0))
 			var said: String = "Smith's Voucher: better work here · %s" % ("%d more after this" % left if left > 0 else "your last one")
-			DeepUi.pill(_screen._cross_hint, "spark", said, _screen.DEEP_TONE, 13, "One is spent on every smithy or carver you walk into, whether or not you take the work.").name = "BenchHint"
+			DeepUi.pill(_screen._cross_hint, "spark", said, _screen.DEEP_TONE, 13, "One is spent on every smithy, carver, or gemcutter you walk into, whether or not you take the work.").name = "BenchHint"
 		"luck":
 			DeepUi.pill(_screen._cross_hint, "spark", "A good day at the bench: better work here, free", _screen.DEEP_TONE, 13, "Now and then a bench is in fine form: everyone gets the better work, no voucher spent.").name = "BenchHint"
 	_page_oddity(_bottom_page(), false)
+
+func _stations(set: Node3D, key: String) -> void:
+	## A room of stations (the Gemcutter's wheel, oven and loupe bench; owner, December 7,
+	## 2026): each piece of work's place in the room is pointed at and clicked the way a
+	## landing's fire and bench are, and does what a press on its card under the room does.
+	## One with nothing for this player is grey, and says why when it is clicked. The phone
+	## hangs no signposts (its cards are its keys), but a tap on the thing itself still counts.
+	if set == null or not is_instance_valid(set) or not set.has_method("has_stations") or not set.has_stations():
+		return
+	var unit: Dictionary = _screen.me()
+	var open: bool = str(unit.get("oddity_choice", "")).is_empty() and not bool(unit.get("downed", false))
+	## The better work is named on a signpost once its cards have turned (`_reveal_bench`).
+	var turned: bool = _screen._headless or str(_screen._bench_revealed.get(_bench_key(), "")) == "done"
+	var shut: Array = []
+	for choice in DeepDescent.room_choices(_screen.run, _screen.local_id):
+		var id: String = str(choice.get("id", ""))
+		if not set.parts.has(id):
+			continue
+		var better: bool = is_improved(choice) and turned
+		set.name_station(id, _station_word(choice, key, better), choice_glyph(choice, key))
+		if not open or not station_shut(choice, unit).is_empty():
+			shut.append(id)
+		var pick: String = "work:" + id
+		if not _screen._stage.has_pick(pick):
+			var held: Dictionary = set.reach[id]
+			_screen._stage.add_pick(pick, set.parts[id], held.half, {"offset": held.offset,
+				"hover": func(on: bool) -> void:
+					if is_instance_valid(set):
+						set.set_hover(id if on else "")})
+		_screen._stage.enable_pick(pick, open)
+	set.set_shut(shut)
+
+func _station_word(choice: Dictionary, key: String, better: bool) -> String:
+	## What a station's signpost says: the work in a word or two ("Recut", "Fire", "Appraise"),
+	## or the better work's own name where it has one ("Push the heat").
+	if better:
+		var named: String = plain_words(str(choice.get("label", "")))
+		if named.split(" ").size() <= 3:
+			return named
+	for plain in DeepContent.oddity(key).get("choices", []):
+		if str(plain.get("id", "")) == str(choice.get("id", "")):
+			return str(plain.get("label", "")).split(" ")[0]
+	return str(choice.get("label", "")).split(" ")[0]
+
+func station_shut(choice: Dictionary, unit: Dictionary) -> String:
+	## Why a piece of work has nothing for this player, or "": what greys its card and its
+	## station, in the card's own words.
+	var needs: String = str(choice.get("needs", ""))
+	if needs != "" and _picker_empty(needs, unit, choice.get("action", {})):
+		return "You have nothing this could be done to."
+	return ""
+
+func press_station(id: String) -> void:
+	## A click (or a tap) on a station: the same as a press on that work's card.
+	var unit: Dictionary = _screen.me()
+	if str(_screen.run.get("phase", "")) != "chamber" or not _screen._hold.is_empty() or not str(unit.get("oddity_choice", "")).is_empty() or bool(unit.get("downed", false)):
+		return
+	if _screen._ask != null and _screen._ask.is_open():
+		return
+	## An upgraded bench's cards have not turned yet: the work waits for them, as its cards do.
+	if str(_screen._bench_revealed.get(_bench_key(), "")) == "pending":
+		return
+	var key: String = str(_screen.run.chamber.get("oddity", ""))
+	for choice in DeepDescent.room_choices(_screen.run, _screen.local_id):
+		if str(choice.get("id", "")) != id:
+			continue
+		var why: String = station_shut(choice, unit)
+		if not why.is_empty():
+			DeepAudio.play("ui_back", {"volume": 0.6})
+			_screen.toast(why, DeepUi.MUTED, choice_glyph(choice, key), 3.6)
+			return
+		DeepAudio.play("ui_tap", {"volume": 0.7})
+		if str(choice.get("needs", "")).is_empty() and not is_improved(choice):
+			_screen.command.emit({"kind": "oddity", "choice": id, "payload": {}})
+			return
+		_screen._oddity_step = id
+		_screen.show_state(_screen.run)
+		return
 
 func _bottom_page() -> VBoxContainer:
 	## A page along the bottom of the room, above the dock, leaving the room above it clear.
@@ -1277,6 +1356,9 @@ func _page_oddity_result(content: VBoxContainer) -> void:
 		_tumble_stamp(content, tumbled)
 	if result.has("well"):
 		_well_stamp(content, result.well, result.get("made", []))
+	## A Rest Stop's meal: what it left behind, large, as the well's waters say theirs.
+	if int(result.get("max_hp", 0)) > 0:
+		DeepUi.stat(content, "heart_plus", "+%d max HP" % int(result.max_hp), DeepUi.GOOD, 22).alignment = BoxContainer.ALIGNMENT_CENTER
 	if stepped and not reading_step:
 		## The phone's first step: only the work, and the way on to what came of it.
 		var more: Button = _screen._main(DeepUi.go_button(content, "next", "Continue", func() -> void:
@@ -1773,9 +1855,13 @@ func _ask_spec(choice: Dictionary, unit: Dictionary, tone: Color, room_key: Stri
 		"raw_stones":
 			var raw: Array = _screen._loose(unit).filter(func(s: Dictionary) -> bool: return not bool(s.get("appraised", false)))
 			var most: int = maxi(1, int(action.get("most", 3)))
-			spec.slots = [{"key": "stone_ids", "kind": "stone", "label": "Up to %s" % DeepUi.plural(most, "raw stone"), "items": raw, "refusals": refuse.call(raw), "most": most, "hp": int(action.get("hp", 6))}]
+			## The Acid Bath's racks cost health a stone; a Gemcutter's better loupe reads three free.
+			var acid: bool = str(action.get("kind", "")) == "acid_appraise"
+			spec.slots = [{"key": "stone_ids", "kind": "stone", "label": "Up to %s" % DeepUi.plural(most, "raw stone"), "items": raw, "refusals": refuse.call(raw), "most": most, "hp": int(action.get("hp", 6)) if acid else 0,
+				"counted": "in the racks" if acid else "under the loupe"}]
 			## The racks are shut at a price the asker's health cannot pay (`DeepOddities.hp_refusal`).
-			spec.hp_have = int(unit.get("hp", 0))
+			if acid:
+				spec.hp_have = int(unit.get("hp", 0))
 		"inclusion":
 			var carriers: Array = stones.filter(func(s: Dictionary) -> bool: return not s.get("inclusions", []).is_empty() and (bool(s.get("appraised", false)) or bool(s.get("inclusions_revealed", false))))
 			spec.slots = [{"key": "stone_id", "kind": "stone", "label": "Which stone?", "items": carriers, "refusals": refuse.call(carriers)}]
@@ -2130,7 +2216,9 @@ func _page_well(content: VBoxContainer) -> void:
 	## tiny one, and "A hundred pyrite" after a throw of 157 read as a win.
 	## The phone's headline and answer are held to its screen: a stone's full name at the loudest
 	## rung ran wide, and the answer under it tall (November 10, 2026). Both wrap.
-	var banner: PanelContainer = _screen._head_plate(head, "heart" if kind == "heal" else ("ore" if kind == "ore" else "drop"), tone, DeepOddities.well_headline(well, made),
+	## The two waters that leave more health behind wear the health mark (December 7, 2026).
+	var more_hp: int = int(well.get("max_hp", 0))
+	var banner: PanelContainer = _screen._head_plate(head, ("heart_plus" if more_hp > 0 else "heart") if kind == "heal" else ("ore" if kind == "ore" else "drop"), tone, DeepOddities.well_headline(well, made),
 		(22 + 2 * tier) if DeepUi.phone else 34 + 6 * tier, 64.0 + 8.0 * tier)
 	## Its diamond is where the sparks fly from as it answers.
 	var medal: Control = banner.get_meta("mark", banner)
@@ -2152,7 +2240,14 @@ func _page_well(content: VBoxContainer) -> void:
 		content.add_child(card)
 		_screen._reward_row(DeepUi.vbox(card, 10), rewards, suspense + 0.45)
 	elif kind == "heal":
-		DeepUi.stat(content, "heart", "+%d health" % int(well.get("healed", 0)), DeepUi.GOOD, 22).alignment = BoxContainer.ALIGNMENT_CENTER
+		## "+22 health · +5 max HP": the wounds closed, then what stays for the run. With no
+		## wounds to close, the max HP alone.
+		var gains: Array = []
+		if int(well.get("healed", 0)) > 0 or more_hp <= 0:
+			gains.append("+%d health" % int(well.get("healed", 0)))
+		if more_hp > 0:
+			gains.append("+%d max HP" % more_hp)
+		DeepUi.stat(content, "heart_plus" if more_hp > 0 else "heart", " · ".join(gains), DeepUi.GOOD, 22).alignment = BoxContainer.ALIGNMENT_CENTER
 	var go: Button = _screen._main(DeepUi.go_button(content, "check" if not made.is_empty() else "descend", "Take it" if not made.is_empty() else "Onward", _screen._release))
 	go.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	go.custom_minimum_size.x = 240

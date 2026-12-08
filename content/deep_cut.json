@@ -88,6 +88,7 @@
     },
     "ore_per_fight": 20,
     "elite_stone_luck": 3,
+    "elite_max_hp": [4, 6, 8, 10],
     "spoils_pyrite_pct": 150,
     "spoils_pity": 2,
     "spoils_temper": 2,
@@ -7855,7 +7856,7 @@
       "name": "Smith's Voucher",
       "group": "deep",
       "quarry": "kit",
-      "text": "{rooms#voucher} for better upgrades at the smithy or carver.",
+      "text": "{rooms#voucher}: better work at a smithy, carver, or gemcutter.",
       "effects": [{ "kind": "vouchers", "per_mine": 1 }]
     }
   },
@@ -13277,7 +13278,8 @@
         "carver": 6,
         "well": 5,
         "altar": 2.0,
-        "rest_stop": 3
+        "rest_stop": 3,
+        "gemcutter": 3
       },
       "motherlode_pct": 3,
       "bands": [
@@ -13390,7 +13392,8 @@
         "carver": 6,
         "well": 5,
         "altar": 2.0,
-        "rest_stop": 3
+        "rest_stop": 3,
+        "gemcutter": 3
       },
       "motherlode_pct": 3,
       "bands": [
@@ -13485,7 +13488,8 @@
         "carver": 6,
         "well": 4,
         "altar": 2.0,
-        "rest_stop": 3
+        "rest_stop": 3,
+        "gemcutter": 3
       },
       "motherlode_pct": 3,
       "bands": [
@@ -13580,7 +13584,8 @@
         "carver": 5,
         "well": 4,
         "altar": 2.0,
-        "rest_stop": 3
+        "rest_stop": 3,
+        "gemcutter": 3
       },
       "motherlode_pct": 3,
       "bands": [
@@ -13678,7 +13683,8 @@
         "carver": 5,
         "well": 4,
         "altar": 2.0,
-        "rest_stop": 3
+        "rest_stop": 3,
+        "gemcutter": 3
       },
       "motherlode_pct": 3,
       "bands": [
@@ -13776,7 +13782,8 @@
         "carver": 5,
         "well": 3,
         "altar": 2.0,
-        "rest_stop": 3
+        "rest_stop": 3,
+        "gemcutter": 3
       },
       "motherlode_pct": 3,
       "bands": [
@@ -13875,7 +13882,8 @@
         "carver": 4,
         "well": 3,
         "altar": 2.0,
-        "rest_stop": 3
+        "rest_stop": 3,
+        "gemcutter": 3
       },
       "motherlode_pct": 3,
       "bands": [
@@ -13914,25 +13922,63 @@
     }
   },
   "oddities": {
-    "CUTTERS_WHEEL": {
-      "name": "The Cutter's Wheel",
-      "text": "An old cutting wheel. Hold a stone against it to recut it from scratch.",
+    "GEMCUTTER": {
+      "name": "The Gemcutter",
+      "room": "gemcutter",
+      "text": "A cutting wheel, a brick oven, and a loupe on a worn bench. Gems can be recut, fired, or appraised here.",
       "choices": [
         {
           "id": "recut",
-          "label": "Cut a stone again",
+          "label": "Recut a stone",
           "needs": "stone",
           "text": "Rerolls its Cut. Could get better or worse. 4% chance it shatters.",
           "action": {
             "kind": "reroll_cut",
             "shatter": 4,
             "bonus": 8
+          },
+          "improved": {
+            "label": "Recut a stone **for the better**",
+            "text": "Rerolls its Cut. It **always comes out better**, and it **cannot shatter**.",
+            "needs": "stone",
+            "action": { "kind": "reroll_cut", "shatter": 0, "bonus": 8, "better": true }
+          }
+        },
+        {
+          "id": "fire",
+          "label": "Fire a stone",
+          "needs": "stone",
+          "text": "Rerolls its Clarity and what is frozen inside. 4% chance it cracks.",
+          "action": {
+            "kind": "reroll_clarity",
+            "shatter": 4,
+            "bonus": 8
+          },
+          "improved": {
+            "label": "**Push the heat**",
+            "text": "Moves Clarity **one step further from Clear**: Clear and Pristine toward Flawless, Etched toward Intricate. It **cannot crack**.",
+            "needs": "stone",
+            "action": { "kind": "push_clarity", "shatter": 0, "steps": 1 }
+          }
+        },
+        {
+          "id": "appraise",
+          "label": "Appraise a stone",
+          "text": "Appraise one raw stone for free.",
+          "needs": "raw_stone",
+          "action": {
+            "kind": "appraise"
+          },
+          "improved": {
+            "label": "Appraise **up to three** stones",
+            "text": "Appraise **up to three** raw stones for free.",
+            "needs": "raw_stones",
+            "action": { "kind": "appraise", "most": 3 }
           }
         },
         {
           "id": "pass",
           "label": "Leave it",
-          "text": "Walk on.",
           "action": {
             "kind": "none"
           }
@@ -14179,8 +14225,8 @@
           "text": "Gain {ore} pyrite.",
           "action": {
             "kind": "ore",
-            "base": 6,
-            "per_depth": 1
+            "base": 25,
+            "per_depth": 2
           }
         }
       ]
@@ -14188,7 +14234,7 @@
     "FIELD_MEDIC": {
       "name": "Rest Stop",
       "room": "rest_stop",
-      "text": "A nook in the wall with a bench, a stove, and a polishing cloth someone left behind.",
+      "text": "A nook in the wall with a bench, a stove, and a pot someone left behind.",
       "choices": [
         {
           "id": "heal",
@@ -14200,13 +14246,12 @@
           }
         },
         {
-          "id": "polish",
-          "label": "Polish a gem",
-          "text": "One gem in a socket gains 1 carat until the run ends.",
-          "needs": "rail_gem",
+          "id": "meal",
+          "label": "Cook a meal",
+          "text": "Gain 5 max HP until the run ends.",
           "action": {
-            "kind": "polish",
-            "carats": 1
+            "kind": "max_hp",
+            "amount": 5
           }
         }
       ]
@@ -14406,41 +14451,6 @@
           "needs": "die",
           "action": {
             "kind": "reset"
-          }
-        },
-        {
-          "id": "pass",
-          "label": "Leave it",
-          "action": {
-            "kind": "none"
-          }
-        }
-      ]
-    },
-    "ANNEALING_OVEN": {
-      "name": "The Annealing Oven",
-      "text": "A brick oven on a slow burn. Heating a stone here can change its Clarity.",
-      "choices": [
-        {
-          "id": "reroll",
-          "label": "Fire a stone",
-          "needs": "stone",
-          "text": "Rerolls its Clarity and what is frozen inside. 4% chance it cracks.",
-          "action": {
-            "kind": "reroll_clarity",
-            "shatter": 4,
-            "bonus": 8
-          }
-        },
-        {
-          "id": "push",
-          "label": "Push the heat",
-          "needs": "stone",
-          "text": "Moves Clarity further from Clear: Pristine toward Flawless, Etched toward Intricate. 8% chance it cracks.",
-          "action": {
-            "kind": "push_clarity",
-            "shatter": 8,
-            "steps": 1
           }
         },
         {

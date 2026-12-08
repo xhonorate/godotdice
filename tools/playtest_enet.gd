@@ -193,7 +193,7 @@ func _next_command() -> Dictionary:
 		"tunnels":
 			if not down and str(unit.get("vote", "")).is_empty():
 				var offer: Dictionary = run.offers[0]
-				var wanted := ["vein", "merchant", "oddity", "carver", "smithy", "landing"] if run_seed % 2 == 0 else ["fight", "elite", "landing"]
+				var wanted := ["vein", "merchant", "oddity", "carver", "smithy", "gemcutter", "landing"] if run_seed % 2 == 0 else ["fight", "elite", "landing"]
 				for candidate in run.offers:
 					if str(candidate.kind) in wanted:
 						offer = candidate

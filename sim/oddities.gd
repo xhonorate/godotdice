@@ -14,7 +14,7 @@ extends RefCounted
 const ACTIONS: Array = ["none", "reroll_cut", "reroll_clarity", "push_clarity", "remove_inclusion", "fuse", "geode_buy", "etch", "pattern", "material", "reset",
 	"trade_up", "shrine", "idol", "echo_stone", "collector_sell", "collector_buy", "heal", "ore",
 	"appraise", "acid_appraise", "tumble", "upsize", "downsize", "temper", "raise_face", "lower_face", "pry", "chips", "wishing_well", "hollow",
-	"polish", "chisel"]
+	"polish", "chisel", "max_hp"]
 ## The carver's chisel (review card M3): the chance in a hundred that it breaks on each cut,
 ## first cut first, when the card does not say. Past the list's end it always breaks.
 const CHISEL_BREAKS: Array = [30, 40, 50, 60, 100]
@@ -202,6 +202,10 @@ static func work_refusal(action: Dictionary, item: Dictionary, player: Dictionar
 				var was: int = int(item.get("clarity", DeepContent.clear_index()))
 				if DeepForge.stepped_clarity(was, maxi(1, int(action.get("steps", 1)))) == was:
 					return "it is as far from Clear as the ladder goes"
+			## A recut that only ever comes out better (the Gemcutter's better work) has nothing
+			## to give a stone already cut as well as stones are.
+			if str(action.get("kind", "")) == "reroll_cut" and bool(action.get("better", false)) and int(item.get("cut", 0)) >= DeepContent.cuts().size() - 1:
+				return "its Cut is already as good as they come"
 			return ""
 		"wishing_well", "trade_up", "echo_stone":
 			## These take a stone as it is: rough or read, it makes no difference to them.
@@ -361,6 +365,11 @@ static func apply(action: Dictionary, player: Dictionary, payload: Dictionary, r
 				return _refuse("choose one of your stones")
 			if not bool(stone.get("appraised", false)):
 				return _refuse("a raw stone has no cut to speak of yet")
+			## The Gemcutter's better work (`better`): the draw is from the rungs above the one
+			## the stone came in on, so a stone with none above it is turned away.
+			var truer: bool = bool(action.get("better", false))
+			if truer and int(stone.get("cut", 0)) >= DeepContent.cuts().size() - 1:
+				return _refuse("that stone's Cut is already as good as they come")
 			if DeepRng.chance(rng, float(action.get("shatter", 4))):
 				remove_stone(player, str(stone.id))
 				out.lost.append(str(stone.id))
@@ -368,7 +377,7 @@ static func apply(action: Dictionary, player: Dictionary, payload: Dictionary, r
 				out.message = "The stone shatters on the wheel."
 			else:
 				var was: int = int(stone.get("cut", 0))
-				var now: int = DeepForge.reroll_cut(rng, stone, mine, depth, int(action.get("bonus", 0)))
+				var now: int = DeepForge.recut_better(rng, stone, mine, depth, int(action.get("bonus", 0))) if truer else DeepForge.reroll_cut(rng, stone, mine, depth, int(action.get("bonus", 0)))
 				out.changed.append(stone.duplicate(true))
 				out.verdict = {"field": "cut", "was": was, "now": now, "better": signi(now - was)}
 				out.message = "The Cut goes from %s to %s." % [DeepContent.cut_name(was), DeepContent.cut_name(now)]
@@ -712,14 +721,47 @@ static func apply(action: Dictionary, player: Dictionary, payload: Dictionary, r
 			out.bought = true
 			out.message = "You buy it for %d pyrite: %s." % [price, DeepStone.name(bought)]
 		"appraise":
-			var stone: Dictionary = find_stone(player, str(payload.get("stone_id", "")))
-			if stone.is_empty() or bool(stone.get("appraised", false)):
+			## One raw stone under the loupe, or as many as the work allows (`most`: the
+			## Gemcutter's better work reads three, handed over as `stone_ids`).
+			var most: int = maxi(1, int(action.get("most", 1)))
+			var ids: Array = (payload.get("stone_ids", []) as Array).duplicate() if payload.get("stone_ids", []) is Array else []
+			if ids.is_empty() and not str(payload.get("stone_id", "")).is_empty():
+				ids = [str(payload.stone_id)]
+			if ids.is_empty():
 				return _refuse("choose a raw stone")
-			stone.appraised = true
-			stone.inclusions_revealed = true
-			last_in_bag(player, stone)
-			out.changed.append(stone.duplicate(true))
-			out.message = "Through the loupe, it's a %s." % DeepStone.name(stone)
+			if ids.size() > most:
+				return _refuse("the loupe is yours for one stone" if most == 1 else "the loupe is yours for %d stones" % most)
+			## Every stone is checked before any is read, so a refused handful reads nothing.
+			var raws: Array = []
+			var seen: Array = []
+			for raw_id in ids:
+				var stone: Dictionary = find_stone(player, str(raw_id))
+				if stone.is_empty() or bool(stone.get("appraised", false)) or seen.has(str(raw_id)):
+					return _refuse("choose a raw stone")
+				seen.append(str(raw_id))
+				raws.append(stone)
+			var names: Array = []
+			for stone in raws:
+				stone.appraised = true
+				stone.inclusions_revealed = true
+				last_in_bag(player, stone)
+				out.changed.append(stone.duplicate(true))
+				names.append(DeepStone.name(stone))
+			if raws.size() == 1:
+				out.message = "Through the loupe, it's a %s." % str(names[0])
+			else:
+				## More than one read at a sitting: the screen reads each out in its turn, as it
+				## does the Acid Bath's racks (`revealed`).
+				out.revealed = out.changed.duplicate(true)
+				out.message = "Through the loupe: %s." % _series(names)
+		"max_hp":
+			## A meal at a Rest Stop's stove (December 7, 2026): more health for the rest of the
+			## run, and as much health back, the way Hardy and Iron Constitution give theirs.
+			var more: int = maxi(1, int(action.get("amount", 5)))
+			player.max_hp = int(player.get("max_hp", 0)) + more
+			player.hp = mini(int(player.get("hp", 0)) + more, int(player.max_hp))
+			out.max_hp = more
+			out.message = "You eat well. %d more max HP until the run ends." % more
 		"tumble":
 			## The drum keeps the stone's size, cut, clarity and whatever is frozen inside it,
 			## and turns out another skill of the same color. A socketed stone never comes out
@@ -1299,10 +1341,11 @@ const WELL_PRIZES: Array = [
 	{"kind": "gem", "bonus": -3, "tier": 1, "name": "A lesser gem"},
 	{"kind": "raw", "bonus": 0, "tier": 2, "name": "A fair stone"},
 	{"kind": "ore", "amount": 100, "tier": 2, "name": "A hundred pyrite"},
-	{"kind": "heal", "tier": 2, "name": "A full heal"},
+	{"kind": "heal", "max_hp": 5, "tier": 2, "name": "Warm water"},
 	{"kind": "gem", "bonus": 1, "tier": 2, "name": "A fair gem"},
 	{"kind": "raw", "bonus": 3, "tier": 2, "name": "A good stone"},
 	{"kind": "gem", "bonus": 4, "tier": 3, "name": "A good gem"},
+	{"kind": "heal", "max_hp": 10, "tier": 3, "name": "Deep water"},
 	{"kind": "ore", "amount": 250, "tier": 3, "name": "Two hundred and fifty pyrite"},
 	{"kind": "raw", "bonus": 7, "tier": 3, "name": "A great stone"},
 	{"kind": "raw", "bonus": 0, "opal": true, "tier": 3, "name": "An opal in its rock"},
@@ -1325,8 +1368,10 @@ static func well_rung(rng: RandomNumberGenerator, worth: float, wounded: bool = 
 	## "Nothing" (a pittance centres between a poor stone and fifty pyrite, and lands on
 	## Nothing about once in a hundred), and it climbs fastest for the first coins thrown in,
 	## so a modest offering is a real chance; a thousand is a broad reach across the top.
-	## At full health (`wounded` false) the heal rung is not drawn at all: warm water over no
-	## wounds was a dead result (X4, November 13, 2026).
+	## At full health (`wounded` false) a heal rung that gives nothing else is not drawn at all:
+	## warm water over no wounds was a dead result (X4, November 13, 2026). Both of the ladder's
+	## waters now leave more health behind them (`max_hp`, December 7, 2026), so both are drawn
+	## whoever throws.
 	return maxi(0, DeepRng.weighted_index(rng, well_odds(worth, wounded)))
 
 static func well_odds(worth: float, wounded: bool = true) -> Array:
@@ -1340,7 +1385,7 @@ static func well_odds(worth: float, wounded: bool = true) -> Array:
 	var weights: Array = []
 	for index in range(WELL_PRIZES.size()):
 		var off: float = float(index) - centre
-		var dead: bool = not wounded and str(WELL_PRIZES[index].get("kind", "")) == "heal"
+		var dead: bool = not wounded and str(WELL_PRIZES[index].get("kind", "")) == "heal" and int(WELL_PRIZES[index].get("max_hp", 0)) <= 0
 		weights.append(0.0 if dead else exp(-(off * off) / (2.0 * spread * spread)))
 	return weights
 
@@ -1360,10 +1405,11 @@ static func well_likely(worth: float, wounded: bool = true, count: int = 3) -> A
 
 static func well_prize(rng: RandomNumberGenerator, rung: int, player: Dictionary, mine: Dictionary, depth: int, run: String) -> Dictionary:
 	## The rung made real: pyrite into the purse, a stone into the haul, or every wound
-	## closed. Returns {made: [stones], tier, name, message}.
+	## closed (and, with the ladder's two waters, more health for the rest of the run).
+	## Returns {made: [stones], tier, name, message}.
 	var entry: Dictionary = WELL_PRIZES[clampi(rung, 0, WELL_PRIZES.size() - 1)]
 	var out: Dictionary = {"made": [], "tier": int(entry.get("tier", 0)), "name": str(entry.get("name", "")), "message": "",
-		"kind": str(entry.get("kind", "none")), "ore": 0, "healed": 0}
+		"kind": str(entry.get("kind", "none")), "ore": 0, "healed": 0, "max_hp": 0}
 	var where: Dictionary = {"run": run, "source": "well"}
 	match str(entry.get("kind", "none")):
 		"none":
@@ -1374,11 +1420,20 @@ static func well_prize(rng: RandomNumberGenerator, rung: int, player: Dictionary
 			out.ore = amount
 			out.message = "%d pyrite comes back up." % amount if amount > 1 else "One pyrite comes back up."
 		"heal":
-			## The water that comes back up is warm, and every wound it touches closes.
+			## The water that comes back up is warm, and every wound it touches closes. Warm
+			## water and Deep water leave more health behind as well (`max_hp`, until the run
+			## ends): the wounds are counted first, so "HP back" is what was really healed.
 			var healed: int = maxi(0, int(player.get("max_hp", 0)) - int(player.get("hp", 0)))
-			player.hp = maxi(int(player.get("hp", 0)), int(player.get("max_hp", 0)))
+			var more: int = maxi(0, int(entry.get("max_hp", 0)))
+			player.max_hp = int(player.get("max_hp", 0)) + more
+			player.hp = maxi(int(player.get("hp", 0)), int(player.max_hp))
 			out.healed = healed
-			out.message = "Warm water wells up and every wound closes: %d HP back." % healed if healed > 0 else "Warm water wells up, but you have no wounds for it to close."
+			out.max_hp = more
+			var water: String = str(entry.get("name", "Warm water"))
+			if more > 0:
+				out.message = ("%s wells up and every wound closes: %d HP back, and %d more max HP until the run ends." % [water, healed, more]) if healed > 0 else "%s wells up: %d more max HP until the run ends." % [water, more]
+			else:
+				out.message = "Warm water wells up and every wound closes: %d HP back." % healed if healed > 0 else "Warm water wells up, but you have no wounds for it to close."
 		"raw":
 			var pool: Array = DeepForge.opal_pool() if bool(entry.get("opal", false)) else []
 			var stone: Dictionary = DeepForge.roll_stone(rng, mine, depth, int(entry.get("bonus", 0)), where, "", pool)
@@ -1414,7 +1469,8 @@ static func well_summary(rung: int, worth: float, prize: Dictionary, spent: int 
 	## what came back up in pyrite or health as well as in words. `spent` is the pyrite thrown
 	## in, 0 when a stone went down instead.
 	return {"rung": rung, "worth": int(round(worth)), "tier": int(prize.get("tier", 0)), "name": str(prize.get("name", "")),
-		"kind": str(prize.get("kind", "none")), "ore": int(prize.get("ore", 0)), "healed": int(prize.get("healed", 0)), "spent": maxi(0, spent)}
+		"kind": str(prize.get("kind", "none")), "ore": int(prize.get("ore", 0)), "healed": int(prize.get("healed", 0)),
+		"max_hp": int(prize.get("max_hp", 0)), "spent": maxi(0, spent)}
 
 static func well_headline(well: Dictionary, made: Array = []) -> String:
 	## The well's answer in a few words, judged against what went down it rather than read off
@@ -1434,6 +1490,9 @@ static func well_headline(well: Dictionary, made: Array = []) -> String:
 				return "More than %s" % thrown
 			return "Your pyrite back" if spent > 0 else "Its worth in pyrite"
 		"heal":
+			## The waters that leave more health behind are named for themselves (`max_hp`).
+			if int(well.get("max_hp", 0)) > 0:
+				return str(well.get("name", "Warm water"))
 			return "Every wound closed" if int(well.get("healed", 0)) > 0 else "Warm water, and no wounds"
 		"raw", "gem", "perfect":
 			for stone in made:
@@ -1479,6 +1538,12 @@ static func last_in_bag(player: Dictionary, stone: Dictionary) -> void:
 		var moved: Variant = haul[at]
 		haul.remove_at(at)
 		haul.append(moved)
+
+static func _series(words: Array) -> String:
+	## A list in words with the serial comma, as `DeepUi.series` writes one for the screens.
+	if words.size() <= 2:
+		return " and ".join(words)
+	return "%s, and %s" % [", ".join(words.slice(0, words.size() - 1)), str(words.back())]
 
 static func a_or_an(words: String) -> String:
 	## "a Spall", "an Ember".

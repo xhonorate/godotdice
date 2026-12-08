@@ -1097,9 +1097,19 @@ func _run(app: Control) -> void:
 		else:
 			worked_result.changed = [worked]
 			worked_result.verdict = {"field": "cut", "was": 0, "now": 4, "better": 1}
-		descent._hold_page("oddity", {"oddity": "CUTTERS_WHEEL", "room": "oddity", "result": worked_result})
+		descent._hold_page("oddity", {"oddity": "GEMCUTTER", "room": "gemcutter", "result": worked_result})
 		descent.show_state(run)
-		await _fits(screen, "a stone %s at an oddity" % ("broken" if broke else "recut"))
+		await _fits(screen, "a stone %s at a gemcutter" % ("broken" if broke else "recut"))
+	## Max HP that lasts the run (December 7, 2026): the well's Deep water, with the health mark
+	## on its banner and both gains under it, and a Rest Stop's meal.
+	descent._hold_page("well", {"message": "100 pyrite goes down into the dark. Deep water wells up and every wound closes: 22 HP back, and 10 more max HP until the run ends.",
+		"well": {"rung": 11, "worth": 100, "tier": 3, "name": "Deep water", "kind": "heal", "ore": 0, "healed": 22, "max_hp": 10, "spent": 100}, "made": [], "room": "oddity"})
+	descent.show_state(run)
+	await _fits(screen, "the well's Deep water")
+	descent._hold_page("oddity", {"oddity": "FIELD_MEDIC", "room": "rest_stop", "result": {"choice": "meal", "message": "You eat well. 5 more max HP until the run ends.",
+		"made": [], "lost": [], "changed": [], "dice": [], "max_hp": 5}})
+	descent.show_state(run)
+	await _fits(screen, "a rest stop's meal")
 	descent._hold_page("stake", {"result": {"boons": ["COST_CHIPPED", "REWARD_CARATS"], "message": "Strike is now judged Rough. Strike weighs 9 carats now.",
 		"made": me.haul.slice(0, 2), "dice": me.dice.slice(0, 2), "changed": me.haul.slice(2, 3)}})
 	descent.show_state(run)
@@ -1117,9 +1127,11 @@ func _run(app: Control) -> void:
 		var spoils_row: Node = descent._page_holder.find_child("SpoilsRow", true, false)
 		check(spoils_row != null and spoils_row.get_children().filter(func(c: Node) -> bool: return c is DeepUi.HeadedCard).size() == 3, "the spoils lay out three cards in one row")
 		## Review card E2 (December 6, 2026): no Skip in the corner and no "or skip" in the line; a
-		## card must be taken, and a pyrite card is always one of them.
-		check((descent._way_out_key == null or not is_instance_valid(descent._way_out_key)) and DeepDescent.spoils_of(won, app.session.local_id).get("cards", []).any(func(c: Dictionary) -> bool: return str(c.get("kind", "")) == "ore"),
-			"no way past the spoils in the corner, and a pyrite card among them")
+		## card must be taken, and one that anybody can take is always among them: more pyrite, or
+		## at an elite's more health (December 7, 2026).
+		var sure: String = "max_hp" if elite else "ore"
+		check((descent._way_out_key == null or not is_instance_valid(descent._way_out_key)) and DeepDescent.spoils_of(won, app.session.local_id).get("cards", []).any(func(c: Dictionary) -> bool: return str(c.get("kind", "")) == sure),
+			"no way past the spoils in the corner, and a %s card among them" % ("More health" if elite else "pyrite"))
 		check(not descent._cross_sub.text.to_lower().contains("skip"), "the line says nothing of skipping: %s" % descent._cross_sub.text)
 		descent._spoils_choose(0)
 		await _fits(screen, "the spoils of %s, a card chosen" % ("an elite" if elite else "a fight"))
@@ -1474,7 +1486,8 @@ func _deep_pages(app: Control, descent: Control, run: Dictionary) -> void:
 		state.grubstake.offers[me_id] = hand
 		descent._stake_choosing = ""
 	await _quarry_deep_cards(descent, run, me_id)
-	for room in [["smithy", "SMITHY", {"pattern": "split"}, false], ["carver", "CARVER", {"etching": "golden"}, false], ["smithy", "SMITHY", {"pattern": "split"}, true]]:
+	for room in [["smithy", "SMITHY", {"pattern": "split"}, false], ["carver", "CARVER", {"etching": "golden"}, false], ["smithy", "SMITHY", {"pattern": "split"}, true],
+			["gemcutter", "GEMCUTTER", {}, false], ["gemcutter", "GEMCUTTER", {}, true]]:
 		var at_room: Dictionary = run.duplicate(true)
 		at_room.phase = "chamber"
 		## The last is a lucky smithy (round 5): better work for everyone, nobody's voucher.
@@ -1493,6 +1506,16 @@ func _deep_pages(app: Control, descent: Control, run: Dictionary) -> void:
 			descent.show_state(at_room)
 			descent._ask.take("die", "fit_d20")
 			await _fits(screen, "the carver's steel chisel on a d20")
+			descent._ask.close()
+		if str(room[0]) == "gemcutter" and not bool(room[3]):
+			## The better loupe (December 7, 2026): three raw stones on the ask sheet at once.
+			for index in range(3):
+				holder.haul.append(DeepStone.make("STRIKE", 4 + index, 2, 3, [], {}, "fit_raw_%d" % index))
+			descent._oddity_step = "appraise"
+			descent.show_state(at_room)
+			for index in range(3):
+				descent._ask.take("stone", "fit_raw_%d" % index)
+			await _fits(screen, "the gemcutter's better loupe with three stones")
 			descent._ask.close()
 		descent._oddity_step = ""
 	descent.show_state(run)

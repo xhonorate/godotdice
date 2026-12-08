@@ -43,6 +43,7 @@ func _init() -> void:
 	_test_tally()
 	_test_spoils_and_chart()
 	_test_rooms_nov13()
+	_test_gemcutter_and_health()
 	_test_unready()
 	print("Descent/profile: %d assertions, %d failures" % [checks, failures.size()])
 	for failure in failures:
@@ -1841,7 +1842,7 @@ func _test_deep_start_round5() -> void:
 	var reordered: Dictionary = DeepBoons.apply(brun, ba, bag, {"hand": order_only}, brng)
 	check(reordered.ok and ba.dice.map(func(d: Dictionary) -> String: return str(d.id)) == order_only and str(reordered.message) == "You set your dice in a new order.", "the player's own dice in a new order is a hand too")
 	## Smith's Voucher's words.
-	check(DeepBoons._make_deep_offer(brun, ba, "SMITHS_VOUCHER", DeepRng.streams(910).boons, 3).texts == ["3 vouchers for better upgrades at the smithy or carver."], "the voucher's words")
+	check(DeepBoons._make_deep_offer(brun, ba, "SMITHS_VOUCHER", DeepRng.streams(910).boons, 3).texts == ["3 vouchers: better work at a smithy, carver, or gemcutter."], "the voucher's words")
 	## A lucky bench: one smithy or carver in twenty is better for the whole party, free, drawn
 	## from the run's seed and the room so it is never drawn again.
 	var lucky_run: Dictionary = DeepDescent.new_run(deep_cfg(911, "SEEPS"))
@@ -1945,7 +1946,7 @@ func _test_quarry_deep_cards() -> void:
 	check(swapped.ok and str(u.dice[0].id) == first_id and str(u.dice[0].shape) == str(bag.picks[1].shape) and str(u.dice[0].get("pattern", "")) == str(bag.picks[1].get("pattern", "")),
 		"a bag die swapped in takes the first die's place and id: %s" % str(swapped.get("error", "")))
 	var voucher: Dictionary = DeepBoons._make_offer(run, u, "kit", ["SMITHS_VOUCHER"], rng, 0)
-	check(int(voucher.rooms) == 1 and str(voucher.texts[0]) == "1 voucher for better upgrades at the smithy or carver.", "a Quarry Smith's Voucher holds one: %s" % str(voucher.texts))
+	check(int(voucher.rooms) == 1 and str(voucher.texts[0]) == "1 voucher: better work at a smithy, carver, or gemcutter.", "a Quarry Smith's Voucher holds one: %s" % str(voucher.texts))
 	check(DeepBoons.apply(run, u, voucher, {}, rng).ok and int(u.vouchers) == 1, "taken, the player holds one voucher")
 	var material: Dictionary = DeepBoons._make_offer(run, u, "terms", ["COST_HP", "ONE_MATERIAL"], rng, 0)
 	check(material.needs == ["pick"] and str(material.pick_kind) == "material" and material.picks.size() == 3 and material.names == ["Thinner Blood", "One Material"]
@@ -2979,18 +2980,29 @@ func _test_rooms_nov13() -> void:
 	var cleave: Array = home.filter(func(st: Dictionary) -> bool: return str(st.id) == "found_cleave")
 	check(cleave.size() == 1 and int(cleave[0].carat) == 5 and not cleave[0].has("polished") and int(found.carat) == 6, "a polished find goes home at its own weight")
 	check(DeepStone.unpolish(cleave[0].duplicate()).get("carat", 0) == 5, "and taking it off twice takes nothing more")
-	## The rest stop: Rest, or Polish a gem (B1).
+	## The rest stop: Rest, or Cook a meal for max HP that lasts the run (owner, December 7,
+	## 2026: the meal came in and Polish a gem went out). The cloth's work is still in the rules
+	## for a run saved with a polished stone, and no card offers it.
 	var camp: Dictionary = DeepDescent.new_run(config(1314, false))
 	camp.phase = "tunnels"
 	enter_room(camp, "rest_stop")
 	var ids: Array = DeepContent.oddity(str(camp.chamber.oddity)).choices.map(func(c: Dictionary) -> String: return str(c.id))
-	check(ids == ["heal", "polish"], "a rest stop offers Rest or Polish a gem (%s)" % str(ids))
+	check(ids == ["heal", "meal"], "a rest stop offers Rest or Cook a meal (%s)" % str(ids))
 	var ca: Dictionary = DeepDescent.player(camp, "a")
 	var guard: Dictionary = ca.rail[1]
 	var guard_carat: int = int(guard.carat)
-	var shone: Dictionary = cmd(camp, "a", "oddity", {"choice": "polish", "payload": {"stone_id": str(guard.id)}})
-	check(shone.ok and int(guard.carat) == guard_carat + 1 and DeepStone.polished(guard) == 1 and int(shone.event.polished.socket) == 1, "the cloth puts a carat on a set gem: %s" % str(shone.get("error", "")))
-	check(not cmd(camp, "b", "oddity", {"choice": "polish", "payload": {"stone_id": "nothing"}}).ok, "and only on one of yours")
+	check(not cmd(camp, "a", "oddity", {"choice": "polish", "payload": {"stone_id": str(guard.id)}}).ok and int(guard.carat) == guard_carat, "the rest stop polishes nothing any more")
+	var shone: Dictionary = DeepOddities.apply({"kind": "polish", "carats": 1}, ca, {"stone_id": str(guard.id)}, DeepRng.streams(1314).oddities, {"mine": DeepDescent.mine_of(camp), "depth": 1})
+	check(shone.ok and int(guard.carat) == guard_carat + 1 and DeepStone.polished(guard) == 1 and int(shone.polished.socket) == 1, "the cloth's own work still puts a carat on a set gem: %s" % str(shone.get("error", "")))
+	ca.hp = int(ca.max_hp) - 20
+	var hp_was: int = int(ca.hp)
+	var most_was: int = int(ca.max_hp)
+	var fed: Dictionary = cmd(camp, "a", "oddity", {"choice": "meal", "payload": {}})
+	check(fed.ok and int(ca.max_hp) == most_was + 5 and int(ca.hp) == hp_was + 5 and int(fed.event.get("max_hp", 0)) == 5, "a meal gives 5 max HP and as much health: %s" % str(fed.get("error", "")))
+	var cb: Dictionary = DeepDescent.player(camp, "b")
+	var whole: int = int(cb.max_hp)
+	cb.hp = whole
+	check(cmd(camp, "b", "oddity", {"choice": "meal", "payload": {}}).ok and int(cb.max_hp) == whole + 5 and int(cb.hp) == whole + 5, "and at full health too")
 	## The plain chisel: always one cut, never more than five; walking away puts it down.
 	var broke_at: Dictionary = {}
 	for seed_value in range(60):
@@ -3120,3 +3132,145 @@ func _test_unready() -> void:
 	DeepDescent.player(resumed, "a").vote = str(resumed.offers[0].id)
 	DeepDescent.forget_votes(resumed)
 	check(resumed.players.all(func(p: Dictionary) -> bool: return str(p.get("vote", "")).is_empty()), "forget_votes: a checkpoint's votes are not carried into the run picked up again")
+
+func _test_gemcutter_and_health() -> void:
+	## The Gemcutter (owner, December 7, 2026): a room on the chart where gems are worked. It
+	## took the Cutter's Wheel's and the Annealing Oven's work off the oddity deck.
+	var cards: Dictionary = DeepContent.section("oddities")
+	check(DeepDescent.CARD_ROOMS.has("gemcutter") and DeepDescent.room_card("gemcutter") == "GEMCUTTER" and DeepOddities.validate(DeepContent.oddity("GEMCUTTER")).is_empty(),
+		"the gemcutter is a room with a card of its own")
+	check(not cards.has("CUTTERS_WHEEL") and not cards.has("ANNEALING_OVEN") and not DeepDescent.oddity_pool(DeepDescent.new_run(config(5100, true))).has("GEMCUTTER"),
+		"the Wheel and the Oven have left the deck, and chance never draws the room's card")
+	for key in DeepContent.mines_in_order():
+		check(float(DeepContent.mine(str(key)).get("chambers", {}).get("gemcutter", 0)) > 0.0, "%s charts gemcutters" % str(key))
+	## A plain room and a lucky one, asked as the room will stand once entered (a floor deeper).
+	var probe: Dictionary = DeepDescent.new_run(config(5100, true))
+	probe.depth = int(probe.depth) + 1
+	var plain_room: String = ""
+	var lucky_room: String = ""
+	for n in range(600):
+		if DeepDescent.bench_lucky(probe, "gemcutter", "g%d" % n):
+			if lucky_room.is_empty():
+				lucky_room = "g%d" % n
+		elif plain_room.is_empty():
+			plain_room = "g%d" % n
+	check(not plain_room.is_empty() and not lucky_room.is_empty(), "a gemcutter is lucky now and then, as a smithy is")
+	## The plain work: a recut, a firing, one raw stone read. One piece of work each.
+	var run: Dictionary = DeepDescent.new_run(config(5100, true))
+	run.phase = "tunnels"
+	enter_room(run, "gemcutter", plain_room)
+	var a: Dictionary = DeepDescent.player(run, "a")
+	var b: Dictionary = DeepDescent.player(run, "b")
+	var shown: Array = DeepDescent.room_choices(run, "a")
+	check(str(run.chamber.oddity) == "GEMCUTTER" and not bool(run.chamber.lucky) and run.used_oddities.is_empty(), "a gemcutter holds its own card and uses up no oddity")
+	check(shown.map(func(c: Dictionary) -> String: return str(c.id)) == ["recut", "fire", "appraise", "pass"] and not shown.any(func(c: Dictionary) -> bool: return bool(c.get("improved", false))),
+		"its plain work: recut, fire, appraise, or leave it")
+	a.haul.append(stone("BULWARK", 6, 2, 3, "loose_bulwark"))
+	var recut: Dictionary = cmd(run, "a", "oddity", {"choice": "recut", "payload": {"stone_id": "loose_bulwark"}})
+	var after: Dictionary = DeepOddities.find_stone(a, "loose_bulwark")
+	check(recut.ok and (recut.event.has("broke") or int(after.get("cut", 2)) != 2), "the wheel draws the Cut again, never the one it went in with: %s" % str(recut.get("error", "")))
+	check(not cmd(run, "a", "oddity", {"choice": "fire", "payload": {"stone_id": str(a.rail[0].id)}}).ok, "one piece of work each")
+	b.haul.append(DeepStone.make("STRIKE", 4, 2, 3, [], {}, "raw_one"))
+	b.haul.append(DeepStone.make("GUARD", 4, 2, 3, [], {}, "raw_two"))
+	check(not cmd(run, "b", "oddity", {"choice": "appraise", "payload": {"stone_ids": ["raw_one", "raw_two"]}}).ok and not bool(DeepOddities.find_stone(b, "raw_one").get("appraised", false)),
+		"the plain loupe reads one stone, not two")
+	var read_one: Dictionary = cmd(run, "b", "oddity", {"choice": "appraise", "payload": {"stone_id": "raw_one"}})
+	check(read_one.ok and bool(DeepOddities.find_stone(b, "raw_one").appraised) and not bool(DeepOddities.find_stone(b, "raw_two").get("appraised", false)) and str(run.phase) == "tunnels",
+		"and reads it; once everyone has chosen the tunnels open")
+	## A Smith's Voucher is spent here as at a smithy, for the better work.
+	var vrun: Dictionary = DeepDescent.new_run(config(5100, true))
+	var va: Dictionary = DeepDescent.player(vrun, "a")
+	va.vouchers = 1
+	vrun.phase = "tunnels"
+	enter_room(vrun, "gemcutter", plain_room)
+	var better: Array = DeepDescent.room_choices(vrun, "a")
+	check(vrun.chamber.vouchered == ["a"] and int(va.vouchers) == 0 and DeepDescent.bench_upgrade(vrun, "a") == "voucher" and DeepDescent.bench_upgrade(vrun, "b") == "",
+		"a gemcutter spends a voucher for its holder alone")
+	check(bool(better[0].get("improved", false)) and bool(better[0].action.get("better", false)) and int(better[0].action.shatter) == 0
+		and str(better[1].action.kind) == "push_clarity" and int(better[1].action.shatter) == 0 and int(better[2].action.most) == 3 and str(better[2].needs) == "raw_stones"
+		and not bool(DeepDescent.room_choices(vrun, "b")[0].get("improved", false)), "the better work: a sure recut, the heat pushed with no crack, three stones read")
+	var rng: RandomNumberGenerator = DeepRng.streams(5101).oddities
+	var ctx: Dictionary = {"mine": DeepDescent.mine_of(vrun), "depth": 3, "run": "r1"}
+	var truer: bool = true
+	for trial in range(160):
+		var was: int = trial % 4
+		var p: Dictionary = {"haul": [stone("GUARD", 5, was, 3, "g")], "rail": []}
+		var r: Dictionary = DeepOddities.apply(better[0].action, p, {"stone_id": "g"}, rng, ctx)
+		truer = truer and r.ok and p.haul.size() == 1 and int(p.haul[0].cut) > was and int(r.verdict.better) == 1
+	check(truer, "the better recut always comes out better and never shatters")
+	var perfect: Dictionary = stone("GUARD", 5, DeepContent.cuts().size() - 1, 3, "g")
+	check(not DeepOddities.apply(better[0].action, {"haul": [perfect], "rail": []}, {"stone_id": "g"}, rng, ctx).ok and not DeepOddities.work_refusal(better[0].action, perfect).is_empty()
+		and DeepOddities.work_refusal(shown[0].action, perfect).is_empty(), "a stone already cut as well as they come is turned away from it, and not from the plain wheel")
+	var pushed: bool = true
+	for trial in range(60):
+		var p: Dictionary = {"haul": [stone("GUARD", 5, 2, 3 + trial % 2, "g")], "rail": []}
+		var r: Dictionary = DeepOddities.apply(better[1].action, p, {"stone_id": "g"}, rng, ctx)
+		pushed = pushed and r.ok and p.haul.size() == 1 and int(p.haul[0].clarity) == 4 + trial % 2
+	check(pushed, "the better firing pushes Clear to Pristine and Pristine to Flawless, and never cracks")
+	for index in range(4):
+		va.haul.append(DeepStone.make("STRIKE", 3 + index, 2, 3, [], {}, "raw_%d" % index))
+	check(not cmd(vrun, "a", "oddity", {"choice": "appraise", "payload": {"stone_ids": ["raw_0", "raw_1", "raw_2", "raw_3"]}}).ok and not bool(DeepOddities.find_stone(va, "raw_0").get("appraised", false)),
+		"the better loupe reads three, not four, and a refused handful reads nothing")
+	var three: Dictionary = cmd(vrun, "a", "oddity", {"choice": "appraise", "payload": {"stone_ids": ["raw_0", "raw_1", "raw_2"]}})
+	check(three.ok and three.event.get("revealed", []).size() == 3 and ["raw_0", "raw_1", "raw_2"].all(func(id: String) -> bool: return bool(DeepOddities.find_stone(va, id).appraised))
+		and not bool(DeepOddities.find_stone(va, "raw_3").get("appraised", false)), "three raw stones are read at one sitting: %s" % str(three.get("error", "")))
+	## A lucky room gives the better work to the whole party and spends nobody's voucher.
+	var lrun: Dictionary = DeepDescent.new_run(config(5100, true))
+	var la: Dictionary = DeepDescent.player(lrun, "a")
+	la.vouchers = 1
+	lrun.phase = "tunnels"
+	enter_room(lrun, "gemcutter", lucky_room)
+	check(bool(lrun.chamber.lucky) and lrun.chamber.vouchered.is_empty() and int(la.vouchers) == 1 and DeepDescent.bench_upgrade(lrun, "b") == "luck"
+		and bool(DeepDescent.room_choices(lrun, "b")[1].get("improved", false)), "a lucky gemcutter does its better work for everyone, free")
+	## On the chart: never two on a floor, and a mine that goes long without one is given one.
+	var charted: int = 0
+	var one_a_floor: bool = true
+	for seed_value in range(40):
+		var chart: Dictionary = DeepDescent.new_run(config(5200 + seed_value, true))
+		var landings: Array = chart.schedule.landings
+		var seen: int = 0
+		for index in range(landings.size()):
+			var map: Dictionary = chart.map
+			for row in map.rows:
+				var here: int = row.filter(func(id: Variant) -> bool: return str(map.nodes[str(id)].kind) == "gemcutter").size()
+				one_a_floor = one_a_floor and here <= 1
+				seen += here
+			if index >= landings.size() - 1:
+				break
+			chart.depth = int(map.to)
+			var streams: Dictionary = DeepDescent.streams_of(chart)
+			DeepDescent._chart(chart, streams)
+			chart.rng = DeepRng.save(streams)
+		if seen > 0:
+			charted += 1
+	check(one_a_floor, "at most one gemcutter a floor")
+	check(charted >= 38, "nearly every Quarry charts a gemcutter somewhere (%d of 40)" % charted)
+	## An elite's spoils: more health for the run in the pyrite card's place, by the mine's place.
+	var elite: Dictionary = DeepDescent.new_run(config(5300, true))
+	elite.depth = 4
+	_won_fight(elite, true)
+	var spoils: Array = DeepDescent.spoils_of(elite, "a").cards
+	check(spoils.size() == 3 and str(spoils[2].kind) == "max_hp" and int(spoils[2].max_hp) == 4 and not spoils.any(func(c: Dictionary) -> bool: return str(c.kind) == "ore"),
+		"an elite's last card is 4 max HP in the Quarry, in the pyrite card's place: %s" % str(spoils.map(func(c: Dictionary) -> String: return str(c.kind))))
+	var ea: Dictionary = DeepDescent.player(elite, "a")
+	ea.hp = int(ea.max_hp) - 10
+	var hp_was: int = int(ea.hp)
+	var most_was: int = int(ea.max_hp)
+	var took: Dictionary = cmd(elite, "a", "spoils", {"pick": 2})
+	check(took.ok and int(ea.max_hp) == most_was + 4 and int(ea.hp) == hp_was + 4 and int(took.event.get("max_hp", 0)) == 4, "taking it raises max HP and heals as much")
+	var by_place: Array = []
+	for place in range(1, 6):
+		var placed: Dictionary = elite.duplicate(true)
+		placed.slot_from = place - 1
+		placed.mines_done = []
+		by_place.append(DeepDescent.elite_max_hp(placed))
+	check(by_place == [4, 6, 8, 10, 10], "4, 6, 8, and 10 in the Rift and past it: %s" % str(by_place))
+	## A run saved in the old Wheel's room finds only the way on, and can take it.
+	var stale: Dictionary = DeepDescent.new_run(config(5400, true))
+	stale.phase = "chamber"
+	stale.chamber = {"kind": "oddity", "oddity": "CUTTERS_WHEEL", "depth": 1, "settled": false, "results": {}, "offer": {}, "tries": {}}
+	check(DeepDescent.room_choices(stale, "a").map(func(c: Dictionary) -> String: return str(c.id)) == ["pass"] and cmd(stale, "a", "oddity", {"choice": "pass"}).ok
+		and cmd(stale, "b", "oddity", {"choice": "pass"}).ok and str(stale.phase) == "tunnels", "a room whose card has left the pack holds only the way on")
+	## The Dead Man's Kit's brass pays about what a fight does (owner, December 7, 2026).
+	var brass: Dictionary = DeepContent.oddity("LOUPE_CABINET").choices[1]
+	check(DeepOddities.choice_text(brass, 5) == "Gain 35 pyrite." and DeepOddities.ore_amount(brass.action, 12) == 49, "the Kit's brass: 25 pyrite and 2 a floor")

@@ -7,7 +7,7 @@ extends RefCounted
 ## shape of a run:
 ##
 ##   grubstake (each player takes one stake from the workshop) ─▶
-##   tunnels ─pick─▶ chamber (fight | elite | vein | oddity | merchant | smithy | carver | motherlode) ─▶ tunnels …
+##   tunnels ─pick─▶ chamber (fight | elite | vein | oddity | merchant | smithy | carver | gemcutter | motherlode) ─▶ tunnels …
 ##   every LANDING_EVERY depths: landing (a respite each: rest, appraise or the well; then up or down)
 ##   at warden depths the landing's gate is a warden fight; the hoard follows a win
 ##   the mine's last floor is its final boss: after the hoard, the lift or on into the next mine
@@ -50,8 +50,21 @@ const MERCHANT_DICE: int = 1
 ## changes what a die is made of, is an oddity card drawn like any other. Whole dice are bought
 ## at a merchant, and only swapped size for size.
 const DICE_ROOMS: Array = ["smithy", "carver"]
+## Where gems are worked (December 7, 2026): a gemcutter recuts a stone, fires it, or reads raw
+## ones. It took the Cutter's Wheel's and the Annealing Oven's work off the oddity deck, where a
+## run often met neither. It is on the chart at random like a smithy, about half as often
+## (each mine's `chambers` weight), and a mine that has charted none for a while puts one on
+## its next stretch (`_chart`, `GEMCUTTER_GAP`).
+const GEM_ROOMS: Array = ["gemcutter"]
+## The rooms whose card has better work to give (a choice's `improved`): a lucky room gives it
+## to the whole party, a Smith's Voucher to whoever spends one (`bench_upgrade`).
+const BENCH_ROOMS: Array = ["smithy", "carver", "gemcutter"]
 ## Every room that holds one fixed card of its own rather than one drawn at random.
-const CARD_ROOMS: Array = ["smithy", "carver", "well", "rest_stop"]
+const CARD_ROOMS: Array = ["smithy", "carver", "well", "rest_stop", "gemcutter"]
+## The floors a mine may go without a gemcutter on its chart before the next stretch is given
+## one. The top of a mine counts as half the gap already gone, so a mine with none by its
+## eighth floor has one in the stretch under that landing.
+const GEMCUTTER_GAP: int = 16
 ## The oddity cards a day of Midas keeps out of the draw, along with its smithies and carvers.
 const DICE_CARDS: Array = ["VAT"]
 const RESPITES: Array = ["rest", "appraise", "wish"]
@@ -940,7 +953,7 @@ static func mine_of(state: Dictionary) -> Dictionary:
 		mine.read_on_find = true
 	if has_mod(state, "MOTHERLODE"):
 		mine.motherlode_pct = float(mine.get("motherlode_pct", 3)) * 6.0
-	var chambers: Dictionary = mine.get("chambers", {"fight": 48, "elite": 12, "vein": 18, "oddity": 19, "merchant": 8, "smithy": 6, "carver": 6, "well": 5, "rest_stop": 3}).duplicate()
+	var chambers: Dictionary = mine.get("chambers", {"fight": 48, "elite": 12, "vein": 18, "oddity": 19, "merchant": 8, "smithy": 6, "carver": 6, "well": 5, "rest_stop": 3, "gemcutter": 3}).duplicate()
 	## Big Game doubles the elites and Prowlers adds half again; together they add up.
 	var elites: float = 1.0 + float(mod_count(state, "BIG_GAME")) + float(DeepContent.hazard_param("PROWLERS", "elite_mult", 0.5)) * float(mod_count(state, "PROWLERS"))
 	if elites != 1.0:
@@ -1154,7 +1167,7 @@ static func _unique_rails(state: Dictionary) -> void:
 const MAP_WIDEST: int = 4
 const LANTERN_REACH: int = 2
 const GLINTS: Dictionary = {"fight": "hostile", "elite": "hostile", "warden": "hostile", "vein": "glittering", "motherlode": "glittering", "oddity": "strange",
-	"merchant": "strange", "smithy": "strange", "carver": "strange", "vat": "strange", "well": "strange", "altar": "strange", "rest_stop": "strange"}
+	"merchant": "strange", "smithy": "strange", "carver": "strange", "vat": "strange", "well": "strange", "altar": "strange", "rest_stop": "strange", "gemcutter": "strange"}
 
 static func _offer_tunnels(state: Dictionary, streams: Dictionary) -> void:
 	state.phase = "tunnels"
@@ -1189,7 +1202,7 @@ static func _chart(state: Dictionary, streams: Dictionary) -> void:
 	while not run_is_landing(state, to):
 		to += 1
 	var mine: Dictionary = mine_of(state)
-	var weights: Dictionary = mine.get("chambers", {"fight": 48, "elite": 12, "vein": 18, "oddity": 19, "merchant": 8, "smithy": 6, "carver": 6, "well": 5, "rest_stop": 3})
+	var weights: Dictionary = mine.get("chambers", {"fight": 48, "elite": 12, "vein": 18, "oddity": 19, "merchant": 8, "smithy": 6, "carver": 6, "well": 5, "rest_stop": 3, "gemcutter": 3})
 	var rng: RandomNumberGenerator = streams.tunnels
 	var nodes: Dictionary = {}
 	var rows: Array = []
@@ -1271,6 +1284,26 @@ static func _chart(state: Dictionary, streams: Dictionary) -> void:
 		var last: Array = rows[open_rows - 1].filter(func(id: Variant) -> bool: return str(nodes[str(id)].kind) in ["fight", "vein"])
 		if not last.is_empty():
 			nodes[str(DeepRng.pick(rng, last))].kind = str(DeepRng.pick(rng, DICE_ROOMS))
+	## Nor a mine with nowhere to work gems. A gemcutter is charted at random like a smithy, and
+	## rarer; where a mine has shown none for `GEMCUTTER_GAP` floors (half that at its top), the
+	## stretch trades a fight or a vein for one, on its last depth where it can and the nearest
+	## depth above where it cannot. Every way from the landing reaches a stretch's last depth.
+	var cut_key: String = "%s|%d" % [str(state.get("mine", "")), run_slot(state)]
+	var cut_seen: Dictionary = state.get("gemcutters", {})
+	var cut_last: int = int(cut_seen.get("depth", -GEMCUTTER_GAP / 2)) if str(cut_seen.get("mine", "")) == cut_key else -GEMCUTTER_GAP / 2
+	var cutters: Array = nodes.values().filter(func(n: Dictionary) -> bool: return str(n.kind) in GEM_ROOMS)
+	if cutters.is_empty() and from > 0 and from - cut_last >= GEMCUTTER_GAP and float(weights.get("gemcutter", 0)) > 0.0:
+		for r in range(open_rows - 1, -1, -1):
+			var spare: Array = rows[r].filter(func(id: Variant) -> bool: return str(nodes[str(id)].kind) in ["fight", "vein"])
+			if spare.is_empty():
+				continue
+			var turned: Dictionary = nodes[str(DeepRng.pick(rng, spare))]
+			turned.kind = str(GEM_ROOMS[0])
+			cutters = [turned]
+			break
+	for node in cutters:
+		cut_last = maxi(cut_last, int(node.depth))
+	state.gemcutters = {"mine": cut_key, "depth": cut_last}
 	if altar_lights and not rows.is_empty() and not nodes.values().any(func(n: Dictionary) -> bool: return str(n.kind) == "altar"):
 		var middle: Array = rows[rows.size() / 2].filter(func(id: Variant) -> bool: return str(nodes[str(id)].kind) in ["fight", "vein", "oddity"])
 		if not middle.is_empty():
@@ -1311,7 +1344,7 @@ static func _first_fights(nodes: Dictionary, rows: Array, rng: RandomNumberGener
 	var fighting := func(id: Variant) -> bool: return str(nodes[str(id)].kind) in ["fight", "elite"]
 	var kept := func(id: Variant) -> bool:
 		var kind: String = str(nodes[str(id)].kind)
-		return kind in ["merchant", "altar"] or kind in DICE_ROOMS
+		return kind in ["merchant", "altar"] or kind in DICE_ROOMS or kind in GEM_ROOMS
 	for _pass in range(3):
 		var changed: bool = false
 		for start in rows[0]:
@@ -1514,7 +1547,7 @@ static func _enter(state: Dictionary, offer: Dictionary, streams: Dictionary) ->
 			_open_stall(state, streams)
 		"altar":
 			_open_altar(state)
-		"oddity", "smithy", "carver", "well", "rest_stop":
+		"oddity", "smithy", "carver", "well", "rest_stop", "gemcutter":
 			var key: String = room_card(kind)
 			var laid: Dictionary = {}
 			if kind == "oddity":
@@ -1557,8 +1590,9 @@ static func _enter(state: Dictionary, offer: Dictionary, streams: Dictionary) ->
 			## Voucher (a deep start's card): every player still standing who holds one spends it
 			## on this visit, whether or not they take any work, and is shown the room's better
 			## work (`room_choices`). Who did is on the chamber (`vouchered`). A lucky room spends
-			## nobody's voucher. See `bench_upgrade`.
-			if kind in DICE_ROOMS:
+			## nobody's voucher. See `bench_upgrade`. A gemcutter is lucky, and takes a voucher,
+			## the same way (owner, December 7, 2026).
+			if kind in BENCH_ROOMS:
 				state.chamber.lucky = bench_lucky(state, kind, str(offer.get("id", "")))
 				var vouchered: Array = []
 				if not bool(state.chamber.lucky):
@@ -2051,12 +2085,29 @@ static func _offer_spoils(state: Dictionary, unit: Dictionary, streams: Dictiona
 			cards.append(card)
 	## A share of the fight's base pay (`base`), never of the pyrite gems and dice made in it.
 	var extra: int = int(ceil(float(maxi(0, paid if base < 0 else base)) * float(DeepContent.constant("spoils_pyrite_pct", 150)) / 100.0 / 5.0)) * 5
-	cards.append({"kind": "ore", "ore": maxi(5, extra)})
+	## An elite's last card is more health for the rest of the run in place of more pyrite
+	## (December 7, 2026): health spent on the harder fight buys health that stays.
+	var more: int = elite_max_hp(state) if elite else 0
+	if more > 0:
+		cards.append({"kind": "max_hp", "max_hp": more})
+	else:
+		cards.append({"kind": "ore", "ore": maxi(5, extra)})
 	var offer: Dictionary = {"cards": cards, "elite": elite, "paid": paid, "dropped": dropped}
 	if not state.has("spoils"):
 		state.spoils = {}
 	state.spoils[str(unit.id)] = offer
 	return offer.duplicate(true)
+
+static func elite_max_hp(state: Dictionary) -> int:
+	## The max HP an elite's spoils offer where the party stands (`elite_max_hp`, a number for
+	## each place in the run: 4, 6, 8, and 10 in the Rift). The last number stands for every
+	## place past the list; 0 (or no list) puts the pyrite card back.
+	var by_place: Variant = DeepContent.constant("elite_max_hp", [])
+	if not by_place is Array:
+		return maxi(0, int(by_place)) if (by_place is int or by_place is float) else 0
+	if by_place.is_empty():
+		return 0
+	return maxi(0, int(by_place[clampi(run_slot(state) - 1, 0, by_place.size() - 1)]))
 
 static func spoils_pool(state: Dictionary, unit: Dictionary) -> Array:
 	## The skills an elite's stone may be: the mine's, of a color the player has set on the rail
@@ -2284,6 +2335,12 @@ static func _take_spoils(state: Dictionary, unit: Dictionary, pick: int) -> Dict
 				unit.ore = int(unit.get("ore", 0)) + ore
 				unit.stats.ore = int(unit.stats.get("ore", 0)) + ore
 				fields.ore = ore
+			"max_hp":
+				## More health until the run ends, and as much health back with it.
+				var more: int = maxi(0, int(card.get("max_hp", 0)))
+				unit.max_hp = int(unit.get("max_hp", 0)) + more
+				unit.hp = mini(int(unit.get("hp", 0)) + more, int(unit.max_hp))
+				fields.max_hp = more
 	_close_spoils(state, unit, stone_taken)
 	return {"ok": true, "event": _event(state, "spoils_taken", fields)}
 
@@ -2524,7 +2581,7 @@ static func room_card(kind: String) -> String:
 	return ""
 
 static func bench_lucky(state: Dictionary, kind: String, room: String) -> bool:
-	## Whether this smithy or carver is a lucky one: drawn from a stream of its own, named for
+	## Whether this smithy, carver or gemcutter is a lucky one: drawn from a stream of its own, named for
 	## the run's seed, the mine, the floor and the room, so the same room is always as lucky
 	## whoever asks, a reload or a rejoin never draws it again, and no other stream moves.
 	var name: String = "bench:%s:%d:%s:%s" % [str(state.get("mine", "")), int(state.get("depth", 0)), kind, room]
@@ -2534,9 +2591,9 @@ static func bench_lucky(state: Dictionary, kind: String, room: String) -> bool:
 static func bench_upgrade(state: Dictionary, unit_id: String) -> String:
 	## Why this player is shown the better work in the room they stand in: "luck" (a lucky
 	## bench, the whole party), "voucher" (they spent a Smith's Voucher on this visit), or ""
-	## (the plain work, and every room that is not a smithy or a carver).
+	## (the plain work, and every room that is not one of `BENCH_ROOMS`).
 	var chamber: Dictionary = state.get("chamber", {})
-	if not str(chamber.get("kind", "")) in DICE_ROOMS:
+	if not str(chamber.get("kind", "")) in BENCH_ROOMS:
 		return ""
 	if bool(chamber.get("lucky", false)):
 		return "luck"
@@ -2557,6 +2614,10 @@ static func room_choices(state: Dictionary, unit_id: String) -> Array:
 		return []
 	var better: bool = not bench_upgrade(state, unit_id).is_empty()
 	var out: Array = []
+	## A run saved in the room of a card that has since left the pack (the Cutter's Wheel and
+	## the Annealing Oven, December 7, 2026) finds the room bare: there is only the way on.
+	if DeepContent.oddity(key).get("choices", []).is_empty():
+		return [{"id": "pass", "label": "Leave it", "text": "Whatever stood here is gone.", "action": {"kind": "none"}}]
 	for choice in DeepContent.oddity(key).get("choices", []):
 		var shown: Dictionary = choice.duplicate(true)
 		## The plain choice is shown without its better version riding on it.
@@ -2634,7 +2695,7 @@ static func _choose_oddity(state: Dictionary, unit: Dictionary, choice_id: Strin
 		event.improved = true
 		event.upgrade = bench_upgrade(state, str(unit.id))
 		state.chamber.results[unit.id].improved = true
-	for extra in ["verdict", "well", "revealed", "hp_lost", "bought", "broke", "dice_lost", "voided", "tumbled", "faces", "picks", "chisel", "polished"]:
+	for extra in ["verdict", "well", "revealed", "hp_lost", "bought", "broke", "dice_lost", "voided", "tumbled", "faces", "picks", "chisel", "polished", "max_hp"]:
 		if result.has(extra):
 			event[extra] = result[extra]
 			state.chamber.results[unit.id][extra] = result[extra]

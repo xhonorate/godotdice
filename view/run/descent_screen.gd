@@ -40,16 +40,17 @@ signal menu_requested
 
 const KIND_WORDS: Dictionary = {"fight": "A fight", "elite": "Something big", "vein": "A vein", "oddity": "Something odd",
 	"motherlode": "A motherlode", "merchant": "A merchant", "smithy": "A smithy", "carver": "A carver's bench", "landing": "The landing",
-	"hidden": "A dark mouth", "well": "A wishing well", "vat": "A vat", "altar": "An altar", "rest_stop": "A rest stop", "warden": "The Warden's hall"}
+	"hidden": "A dark mouth", "well": "A wishing well", "vat": "A vat", "altar": "An altar", "rest_stop": "A rest stop", "warden": "The Warden's hall",
+	"gemcutter": "A gemcutter"}
 ## What a way's tag calls the room behind it (the boards' signposts: short, with its article).
 const TAG_WORDS: Dictionary = {"fight": "A fight", "elite": "A hard fight", "vein": "A vein", "oddity": "An oddity",
 	"motherlode": "A motherlode", "merchant": "A merchant", "smithy": "A smithy", "carver": "A carver", "landing": "The landing",
-	"hidden": "Unknown", "well": "A well", "vat": "A vat", "altar": "An altar", "rest_stop": "A rest", "warden": "The Warden"}
+	"hidden": "Unknown", "well": "A well", "vat": "A vat", "altar": "An altar", "rest_stop": "A rest", "warden": "The Warden", "gemcutter": "A gemcutter"}
 ## How many of the bag's stones the scales name at once: the chip is a panel, not a page.
 const SCALES_LISTED := 10
 
 const KIND_TEXT: Dictionary = {"fight": "Pays pyrite, then spoils: pick one of three cards (often an appraised stone, a die's work, more pyrite).",
-	"elite": "An elite fight. Its spoils always hold an appraised stone, a grade better, of a color on your rail.",
+	"elite": "An elite fight. Its spoils always hold an appraised stone, a grade better, of a color on your rail, and a card that raises your max HP.",
 	"vein": "A wall of glinting rock. Strike it for stones and pyrite.",
 	"oddity": "Usually a gamble with your stones or dice.",
 	"motherlode": "A vein with rich seams besides: stones with real luck in them, all but loose, for anyone's pick.",
@@ -62,7 +63,8 @@ const KIND_TEXT: Dictionary = {"fight": "Pays pyrite, then spoils: pick one of t
 	"hidden": "Too dark to see. Anything could be down there.",
 	"vat": "A sunken vat of molten material: dip a die and it comes out made of something else, or melt it back to plain numbers.",
 	"altar": "An altar of old stone with a star cut into it and five sockets round the star. Give it five gems and see what it gives back.",
-	"rest_stop": "A nook with a bench and a polishing cloth: rest to heal, or polish a gem on your rail for the rest of the run."}
+	"rest_stop": "A nook with a bench and a stove: rest to heal, or cook a meal for more max HP until the run ends.",
+	"gemcutter": "A wheel, an oven, and a loupe's bench: recut a stone, fire it, or appraise a raw one."}
 ## How wide the chart is where it lies over the left of the room.
 const MAP_WIDTH := 400.0
 ## How much larger the phone draws the chart (`_map`), which draws itself in canvas pixels.
@@ -1591,8 +1593,10 @@ func handle(event: Dictionary) -> void:
 			## The Smithy's hammer (plain or upgraded) comes down on the die in the dock.
 			if str(event.get("unit", "")) == local_id and _oddity_action(str(event.get("choice", ""))) == "upsize":
 				_hammer_dock_die(event.get("dice", []))
-			## The cabinet's one good lens reads a stone the way any other appraisal does.
-			if str(event.get("unit", "")) == local_id and _oddity_action(str(event.get("choice", ""))) == "appraise" and not event.get("changed", []).is_empty():
+			## The cabinet's one good lens reads a stone the way any other appraisal does. Several
+			## read at one sitting (a Gemcutter's better work) come out one after another, below.
+			var loupe: bool = str(event.get("unit", "")) == local_id and _oddity_action(str(event.get("choice", ""))) == "appraise"
+			if loupe and not event.get("changed", []).is_empty() and event.get("revealed", []).is_empty():
 				_appraisal(event.changed[0])
 			## The Hollow takes its die and gives the gem back Void, over the room, before any page.
 			if str(event.get("unit", "")) == local_id and event.get("voided", null) is Dictionary:
@@ -1607,7 +1611,10 @@ func handle(event: Dictionary) -> void:
 				_well_hold(str(event.get("message", "")), event.get("well", {}), event.get("made", []), "oddity")
 			## The acid takes the rock off several at once, and each is read out in its turn.
 			if str(event.get("unit", "")) == local_id and not event.get("revealed", []).is_empty():
-				_acid_reveal(event.revealed.duplicate(true), 0)
+				if loupe:
+					_acid_reveal(event.revealed.duplicate(true), 0, "Under the loupe", "%d of %d under the loupe")
+				else:
+					_acid_reveal(event.revealed.duplicate(true), 0)
 			if str(event.get("unit", "")) == local_id and bool(event.get("again", false)) and event.get("chisel", null) is Dictionary:
 				## A chisel's cut that held: a tap on the die where the dock shows it. The sheet
 				## comes back up with the new face and the chisel's wear (`_ask_spec`).
@@ -1631,7 +1638,7 @@ func handle(event: Dictionary) -> void:
 				## What a Wheel or an Oven did, so the page plays it out on the ladder rather than
 				## only saying it (it was dropped here, and the result showed at once). A chisel's
 				## last cut and a rest stop's polish are shown on the dock as well.
-				for extra in ["verdict", "broke", "faces", "chisel", "polished", "voided"]:
+				for extra in ["verdict", "broke", "faces", "chisel", "polished", "voided", "max_hp"]:
 					if event.has(extra):
 						mine_result[extra] = event[extra]
 				if event.get("chisel", null) is Dictionary:
@@ -1856,9 +1863,10 @@ func _tell_restless() -> void:
 	DeepAudio.play("ui_toggle", {"volume": 0.8})
 	_run_dock.flash_sockets.call_deferred(sockets)
 
-func _acid_reveal(stones: Array, at: int) -> void:
+func _acid_reveal(stones: Array, at: int, title: String = "Out of the acid", counted: String = "%d of %d out of the racks") -> void:
 	## Out of the racks one at a time. Each stone gets the whole ceremony, and the last one
-	## hands the room back rather than opening another.
+	## hands the room back rather than opening another. A Gemcutter's better loupe reads its
+	## three the same way, under its own words (`title`, `counted`).
 	if at < 0 or at >= stones.size():
 		return
 	var last: bool = at + 1 >= stones.size()
@@ -1867,10 +1875,10 @@ func _acid_reveal(stones: Array, at: int) -> void:
 	raw.inclusions_revealed = false
 	var action: Dictionary = {"label": "Onward" if last else "Next stone", "glyph": "check" if last else "next",
 		"tone": DeepUi.ACCENT, "primary": true, "dismiss": true,
-		"caption": "%d of %d out of the racks" % [at + 1, stones.size()]}
+		"caption": counted % [at + 1, stones.size()]}
 	if not last:
-		action["call"] = func() -> void: _acid_reveal(stones, at + 1)
-	_belongs_here(Appraisal.open(raw, {"actions": [action], "title": "Out of the acid"}))
+		action["call"] = func() -> void: _acid_reveal(stones, at + 1, title, counted)
+	_belongs_here(Appraisal.open(raw, {"actions": [action], "title": title}))
 
 func _hollow_rite(event: Dictionary) -> void:
 	## The die out of the tray and down the hole, the gem off the rail, over it and back onto
@@ -3021,6 +3029,11 @@ func _press_pick(id: String) -> void:
 				_altar_offer()
 			elif parts.size() > 1:
 				_altar_take(int(parts[1]))
+		"work":
+			## A station of a card room (the Gemcutter's wheel, oven and bench): the same as a
+			## press on that piece of work's card.
+			if parts.size() > 1:
+				_rooms().press_station(parts[1])
 		"hall":
 			var shut_why: String = _station_shut(parts[1])
 			if not shut_why.is_empty():
@@ -7380,6 +7393,11 @@ func _spoils_card(row: HBoxContainer, card: Dictionary, index: int, offer: Dicti
 			## 5, 2026: "Dip in Ruby: Your d10" with two d10s did not say which).
 			kicker = _which_die(card.get("die", {}))
 			title = str(said[0]) if work != "material" else "Dip in %s" % DeepDice.material_name(str(card.get("material", "")))
+		"max_hp":
+			## An elite's More health (December 7, 2026), in the place its More pyrite stood.
+			tone = DeepUi.GOOD
+			kicker = "Health"
+			title = "More health"
 	var choose := _spoils_choose.bind(index)
 	## The phone's three cards leave the row room to step aside for the corner key (inside the
 	## safe edge).
@@ -7455,6 +7473,18 @@ func _spoils_card(row: HBoxContainer, card: Dictionary, index: int, offer: Dicti
 			## bag dice come home), so "For good: it comes home with you" was not so (November 20, 2026).
 			if not phone:
 				DeepUi.label(body, "For the rest of this run.", 15, DeepUi.MUTED).add_theme_font_override("font", DeepUi.semibold_font())
+		"max_hp":
+			## The health mark and the gain, large, as the pyrite card's nugget and sum stand.
+			var more: int = int(card.get("max_hp", 0))
+			var heart := DeepUi.icon(show, "heart_plus", DeepUi.pt(30) if phone else 86.0, DeepUi.GOOD)
+			heart.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			var gain := DeepUi.label(show, "+%d" % more, 30 if phone else 84, MORE_HEALTH_INK)
+			gain.add_theme_font_override("font", DeepUi.display_font())
+			DeepUi.name_look(gain, 30 if phone else 84, MORE_HEALTH_SHADOW)
+			gain.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			DeepUi.wrap(body, ("Gain %d max HP." % more) + (" For the rest of this run." if phone else ""), 12 if phone else 16, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_LEFT, words_width).add_theme_font_override("font", DeepUi.semibold_font())
+			if not phone:
+				DeepUi.label(body, "For the rest of this run.", 15, DeepUi.MUTED).add_theme_font_override("font", DeepUi.semibold_font())
 		_:
 			var ore: int = int(card.get("ore", 0))
 			var nugget := DeepUi.icon(show, "ore", DeepUi.pt(30) if phone else 86.0, DeepUi.GOLD)
@@ -7525,6 +7555,11 @@ func _spoils_stone(box: Control, show: HBoxContainer, body: VBoxContainer, stone
 		Plates.footer(plate)
 		return plate, {"tone": tone, "keep": true})
 	_close_look_on_right(box, func() -> void: Inspector.stone(stone))
+
+## The More health card's gain: a pale green over a hard dark-green shadow, as the pyrite
+## card's sum is gold over gold.
+const MORE_HEALTH_INK := Color("a8f5d2")
+const MORE_HEALTH_SHADOW := Color("1f6b4c")
 
 class Pool extends Control:
 	## The dotted pool a card's reward stands on (the board's `.qfs-pool`): halftone dots in an
@@ -7597,6 +7632,9 @@ func _spoils_taken(event: Dictionary) -> void:
 		"ore":
 			DeepAudio.play("ore", {"volume": 0.8})
 			toast("+%d pyrite" % int(event.get("ore", 0)), DeepUi.ORE, "ore")
+		"max_hp":
+			DeepAudio.play("heal", {"volume": 0.8})
+			toast("+%d max HP until the run ends" % int(event.get("max_hp", 0)), DeepUi.GOOD, "heart_plus")
 
 func _spoils_die_words(card: Dictionary, after: Dictionary, face: int) -> String:
 	## What a die card changed, and on which die: "Your d8's 1 is now a 3.", "Your second d6 is

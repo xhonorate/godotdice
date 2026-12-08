@@ -173,6 +173,20 @@ static func reroll_cut(rng: RandomNumberGenerator, stone: Dictionary, mine: Dict
 	stone.cut = roll_cut(rng, luck(mine, depth, bonus), int(stone.get("cut", -1)))
 	return int(stone.cut)
 
+static func recut_better(rng: RandomNumberGenerator, stone: Dictionary, mine: Dictionary, depth: int, bonus: float = 0.0) -> int:
+	## The one exception to the rule above (owner, December 7, 2026): the Gemcutter's better
+	## work, which only a Smith's Voucher or a lucky room gives, draws from the rungs above the
+	## one the stone came in on, on the same table. A stone already cut as well as stones are
+	## is left exactly as it was (the room turns it away before it gets here).
+	var was: int = int(stone.get("cut", 0))
+	var weights: Array = cut_weights(luck(mine, depth, bonus))
+	for index in range(mini(was + 1, weights.size())):
+		weights[index] = 0.0
+	var drawn: int = DeepRng.weighted_index(rng, weights)
+	if drawn > was:
+		stone.cut = drawn
+	return int(stone.cut)
+
 static func reroll_clarity(rng: RandomNumberGenerator, stone: Dictionary, mine: Dictionary, depth: int, bonus: float = 0.0) -> Dictionary:
 	## The same for Clarity, and because clarity is what a stone carries frozen inside it,
 	## whatever is in there is drawn again too. Returns {clarity, inclusions, was, had}.

@@ -5,7 +5,7 @@ const Homecoming = preload("res://view/home/homecoming.gd")
 ##   godot --path . --script tools/screenshot.gd -- <target> out.png [seed]
 ## Targets: home (map) | map_party | map_deep | map_hazard | bench | roster_sockets | vault | appraise | ledger |
 ##          grubstake | grubstake_pick | grubstake_result |
-##          tunnels | vein | vein_done | oddity | smithy | carver | well |
+##          tunnels | vein | vein_done | oddity | smithy | carver | well | rest_stop | gemcutter |
 ##          landing | landing_well | landing_bench | merchant | lift | run_bench | run_bench_dice | battle | battle_fx | battle_status | spoils |
 ##          over | inspect_stone | inspect_die | inspect_opal | vault_opals | inspect_flaw | vault_flaws | inspect_creature | menu | menu_settings | menu_soundtrack |
 ##          abandon | map_lit | chart |

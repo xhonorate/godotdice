@@ -722,7 +722,7 @@ func _multi_slot(parent: Control, slot: Dictionary, tone: Color) -> void:
 			return data is Dictionary and str(data.get("kind", "")) == kind and eligible(kind).has(str(data.get(wanted, ""))),
 			func(_at: Vector2, data: Variant) -> void: take(kind, str(data.get(wanted, ""))))
 	var cost: int = int(slot.get("hp", 0))
-	var words: String = "%d in the racks" % held.size() + (" · %d health" % (held.size() * cost) if cost > 0 else "")
+	var words: String = "%d %s" % [held.size(), str(slot.get("counted", "in the racks"))] + (" · %d health" % (held.size() * cost) if cost > 0 else "")
 	DeepUi.label(column, words, 12, DeepUi.BAD if held.size() > 0 and cost > 0 else DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 
 func _extras(tone: Color) -> void:

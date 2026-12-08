@@ -13,8 +13,11 @@ const PARTY_COLORS = ['#f0c95a', '#c9a43e', '#a38434', '#7d652a'];
 // A port of Descent._chart (sim/descent.gd): charts one stretch, landing to landing, as a
 // lattice of chambers two mouths wide at the top and a mouth wider each depth. Distributions
 // match the game's; sample order doesn't, since this draws from the browser's own seeded rng.
-const CARD_ROOMS = ['smithy', 'carver', 'well'];
+const CARD_ROOMS = ['smithy', 'carver', 'well', 'rest_stop', 'gemcutter'];
 const DICE_ROOMS = ['smithy', 'carver'];
+// A mine that has charted no gemcutter for this many floors (half that at its top) gives its
+// next stretch one (Descent.GEMCUTTER_GAP).
+const GEMCUTTER_GAP = 16;
 const MAP_WIDEST = 4;
 
 // A port of Descent.plan_shaft (sim/descent.gd): every landing wanders a floor either way
@@ -55,8 +58,8 @@ function runIsWarden(schedule, depth, mine) {
 	return listed.includes(depth);
 }
 
-function chartStretch(mine, from, to, rng, schedule) {
-	const weights = mine.chambers || { fight: 48, elite: 12, vein: 18, oddity: 14, merchant: 8, smithy: 6, carver: 6, well: 5 };
+function chartStretch(mine, from, to, rng, schedule, seen = { cutter: -GEMCUTTER_GAP / 2 }) {
+	const weights = mine.chambers || { fight: 48, elite: 12, vein: 18, oddity: 14, merchant: 8, smithy: 6, carver: 6, well: 5, rest_stop: 3, gemcutter: 3 };
 	const nodes = {};
 	const rows = [];
 	let width = 2;
@@ -93,6 +96,20 @@ function chartStretch(mine, from, to, rng, schedule) {
 		const last = rows[rows.length - 1].filter((id) => ['fight', 'vein'].includes(nodes[id].kind));
 		if (last.length) nodes[rng.pick(last)].kind = rng.pick(DICE_ROOMS);
 	}
+	// Nor a mine with nowhere to work gems: none charted for GEMCUTTER_GAP floors, and the
+	// stretch trades a fight or a vein for a gemcutter, on its last depth where it can.
+	let cutters = Object.values(nodes).filter((n) => n.kind === 'gemcutter');
+	if (!cutters.length && from > 0 && from - seen.cutter >= GEMCUTTER_GAP && Number(weights.gemcutter || 0) > 0) {
+		for (let r = rows.length - 1; r >= 0; r--) {
+			const spare = rows[r].filter((id) => ['fight', 'vein'].includes(nodes[id].kind));
+			if (!spare.length) continue;
+			const turned = nodes[rng.pick(spare)];
+			turned.kind = 'gemcutter';
+			cutters = [turned];
+			break;
+		}
+	}
+	for (const node of cutters) seen.cutter = Math.max(seen.cutter, node.depth);
 	for (let r = 0; r < rows.length - 1; r++) {
 		const above = rows[r], below = rows[r + 1];
 		const m = above.length, n = below.length;
@@ -116,11 +133,12 @@ function chartStretch(mine, from, to, rng, schedule) {
 function buildShaft(mine, maxDepth, rng) {
 	const schedule = planShaft(rng, mine);
 	const stretches = [];
+	const seen = { cutter: -GEMCUTTER_GAP / 2 };
 	let from = 0;
 	while (from < maxDepth) {
 		let to = from + 1;
 		while (!runIsLanding(schedule, to)) to += 1;
-		stretches.push(chartStretch(mine, from, to, rng, schedule));
+		stretches.push(chartStretch(mine, from, to, rng, schedule, seen));
 		from = to;
 	}
 	return stretches;
@@ -143,13 +161,15 @@ function findNode(stretches, id) {
 
 // What an unlit chamber gives away in-game (Descent.glint): the party can tell a mouth is
 // hostile, glittering or strange before they've charted it, or dark if it hides even that.
-const GLINTS = { fight: 'hostile', elite: 'hostile', warden: 'hostile', vein: 'glittering', motherlode: 'glittering', oddity: 'strange', merchant: 'strange', smithy: 'strange', carver: 'strange', well: 'strange' };
+const GLINTS = { fight: 'hostile', elite: 'hostile', warden: 'hostile', vein: 'glittering', motherlode: 'glittering', oddity: 'strange', merchant: 'strange', smithy: 'strange', carver: 'strange', well: 'strange', altar: 'strange', rest_stop: 'strange', gemcutter: 'strange' };
 const CHAMBER_TEXT = {
 	fight: 'A fight. Pays ore on a win.', elite: 'An elite fight: a tougher band, double ore, +4 luck on any stone drop.',
 	warden: 'The Warden hall at the foot of this stretch: a boss fight guarding the landing, a hoard of three raw stones (the last an opal) on a win.',
 	vein: 'A vein: dig for ore, or gamble it for a raw stone.', motherlode: 'A motherlode: a vein with three to five rich seams besides, a fine stone all but loose in each, for anyone\'s pick.',
 	oddity: 'An oddity: a one-off event or choice.', merchant: 'A merchant: sells 3 appraised stones, buys scales at half worth.',
-	smithy: 'A smithy: work a die.', carver: 'A carver: work a stone.', well: 'A wishing well.', landing: 'A landing: fire, workbench, wheel, lift.',
+	smithy: 'A smithy: work a die.', carver: 'A carver: work a die\'s faces.', well: 'A wishing well: its two waters leave max HP for the run.', landing: 'A landing: fire, workbench, well, lift.',
+	altar: 'An altar: five gems given up for one.', rest_stop: 'A rest stop: heal, or cook a meal for 5 max HP until the run ends.',
+	gemcutter: 'A gemcutter: recut a stone, fire it, or appraise a raw one. A Smith\'s Voucher or a lucky room does better work.',
 };
 const CHAMBER_ICONS = {
 	fight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20 20 4M14 4h6v6M4 20l3-3"/></svg>',
@@ -163,6 +183,9 @@ const CHAMBER_ICONS = {
 	carver: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 19 16 8l3 3L8 22Z"/><path d="M16 8l3-3 2 2-3 3"/></svg>',
 	well: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3c3 4 5 7 5 10a5 5 0 1 1-10 0c0-3 2-6 5-10Z"/></svg>',
 	landing: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h16M6 20V9l6-5 6 5v11"/><path d="M10 20v-6h4v6"/></svg>',
+	altar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 20h14M7 20v-8h10v8M5 12h14M12 4l1.5 3 3 .5-2.2 2 .5 3L12 11l-2.8 1.5.5-3-2.2-2 3-.5Z"/></svg>',
+	rest_stop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20s-7-4.5-7-9.5A4 4 0 0 1 12 8a4 4 0 0 1 7 2.5C19 15.5 12 20 12 20Z"/></svg>',
+	gemcutter: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12 8 8h6l4 4-7 9Z"/><path d="M4 12h14"/><circle cx="17" cy="7" r="4"/><circle cx="17" cy="7" r="1"/></svg>',
 };
 const iconFor = (n) => CHAMBER_ICONS[n.kind === 'landing' && n.warden ? 'warden' : n.kind] || CHAMBER_ICONS.fight;
 const colorFor = (n) => n.kind === 'landing' ? (n.warden ? 'var(--accent)' : 'var(--surface-3)') : CHAMBER_COLORS[n.kind] || '#888';
@@ -233,7 +256,7 @@ export default {
 		const chamberRows = [[1, 'Depth 1 (no elite, no merchant)'], [2, 'Depth 2 (no elite)'], [3, 'Depth 3 and below']].map(([d, label]) => { const t = Forge.chamberTable(mine, d); const total = Object.values(t).reduce((a, b) => a + b, 0) || 1; return { label, segments: Object.entries(t).map(([k, w]) => ({ label: C.title(k), value: w / total, color: CHAMBER_COLORS[k] || '#888' })) }; });
 		g.append(card('What a mouth leads to', h('div', { class: 'col' }, chamberRows.map((r) => h('div', { class: 'col', style: { gap: '4px' } }, h('span', { class: 'small text-2' }, r.label), stacked({ segments: r.segments, legend: false }))),
 			h('div', { class: 'legend' }, Object.entries(Forge.chamberTable(mine, 3)).map(([k, w]) => h('span', { class: 'legend-item' }, h('i', { class: 'dot', style: { background: CHAMBER_COLORS[k] } }), `${C.title(k)} ${w}`))),
-			note(`Weights before the once-a-depth rule: an elite, an oddity, a merchant, a smithy, a carver or a well drawn on a depth is removed from the table for the rest of that depth's mouths. A vein is a motherlode ${mine.motherlode_pct ?? 3}% of the time.`, 'plain')), { meta: 'per-draw chamber weights' }));
+			note(`Weights before the once-a-depth rule: an elite, an oddity, a merchant, a smithy, a carver, a well, a rest stop or a gemcutter drawn on a depth is removed from the table for the rest of that depth's mouths. A vein is a motherlode ${mine.motherlode_pct ?? 3}% of the time.`, 'plain')), { meta: 'per-draw chamber weights' }));
 		const kinds = [['fight', 'a fight'], ['elite', 'an elite'], ['warden', 'a Warden']];
 		g.append(card('Ore paid for a won fight', lines({ series: kinds.map(([k, label], i) => ({ key: k, label, color: ['#c0463c', '#8b2f2a', '#e2b23a'][i], points: depths.map((d) => ({ x: d, y: Forge.fightOre(d, k) })) })), width: 480, height: 190, xFormat: (d) => String(d), format: (v) => fmt(v, 0), markers: false }), { meta: `${C.constant('ore_per_fight', 6)} + depth, ×2 elite, ×3 Warden, before Gold gems` }));
 		const g2 = h('div', { class: 'grid grid-3' });

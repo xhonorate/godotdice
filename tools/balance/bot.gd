@@ -1748,7 +1748,10 @@ func vote(unit: Dictionary) -> void:
 	var worth_of: Dictionary = {"landing": 1000.0, "motherlode": 85.0, "vein": 60.0 if health > 0.5 else 30.0,
 		"elite": 70.0 if health >= 0.75 else (25.0 if health >= 0.5 else 2.0),
 		"merchant": 58.0 if int(unit.ore) >= 60 or raw > 0 else 30.0, "fight": 45.0 if health >= 0.4 else 15.0,
-		"rest_stop": 90.0 if health < 0.6 else 25.0, "oddity": 35.0, "well": 12.0, "smithy": 14.0, "carver": 14.0, "altar": 10.0, "vat": 12.0}
+		"rest_stop": 90.0 if health < 0.6 else 40.0, "oddity": 35.0, "well": 12.0, "smithy": 14.0, "carver": 14.0, "altar": 10.0, "vat": 12.0,
+		## A gemcutter is worth the walk for a stone to read, a badly cut gem to put back on the
+		## wheel, or a voucher's sure work (`cutter_work`); otherwise it is a room with nothing in it.
+		"gemcutter": 52.0 if not cutter_work(unit, int(unit.get("vouchers", 0)) > 0).is_empty() else 8.0}
 	var best: Dictionary = {}
 	var best_worth: float = -1.0
 	var nodes: Dictionary = state.get("map", {}).get("nodes", {})
@@ -1783,8 +1786,9 @@ func take_spoils(unit: Dictionary) -> void:
 	var cards: Array = DeepDescent.spoils_of(state, PID).get("cards", [])
 	var pick: int = -1
 	var best: float = 0.012
+	## An elite's sure card is more health for the run in the pyrite's place (December 7, 2026).
 	for index in range(cards.size()):
-		if str(cards[index].get("kind", "")) == "ore" and pick < 0:
+		if str(cards[index].get("kind", "")) in ["ore", "max_hp"] and pick < 0:
 			pick = index
 	for index in range(cards.size()):
 		var card: Dictionary = cards[index]
@@ -1887,6 +1891,25 @@ func shop(unit: Dictionary) -> void:
 	if not act("leave"):
 		act("abandon")
 
+func cutter_work(unit: Dictionary, better: bool) -> Array:
+	## What the bot would do at a gemcutter, [choice, payload], or [] for nothing: the sure
+	## things only. With the better work, the heaviest set gem not yet cut as well as they come
+	## (it always comes out better and cannot break). On the plain wheel, a set gem cut Poor,
+	## which can only come off better (and breaks one time in twenty-five). Else a raw stone read.
+	var set_gems: Array = unit.rail.filter(func(s: Variant) -> bool: return s is Dictionary and bool(s.get("appraised", false)) and not DeepStone.is_birthstone(s) and not DeepStone.knot_held(unit, s))
+	set_gems.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.carat) > int(b.carat))
+	var top: int = DeepContent.cuts().size() - 1
+	for gem in set_gems:
+		if (better and int(gem.get("cut", 0)) < top) or (not better and int(gem.get("cut", 0)) == 0):
+			return ["recut", {"stone_id": str(gem.id)}]
+	var raw: Array = raw_stones(unit)
+	if raw.is_empty():
+		return []
+	if better:
+		raw.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.get("carat", 0)) > int(b.get("carat", 0)))
+		return ["appraise", {"stone_ids": raw.slice(0, 3).map(func(s: Dictionary) -> String: return str(s.id))}]
+	return ["appraise", {"stone_id": str(best_raw(raw).id)}]
+
 func best_raw(raw: Array) -> Dictionary:
 	## The raw stone to read first: an opal out of a hoard, else the biggest.
 	var best: Dictionary = raw[0]
@@ -1909,11 +1932,15 @@ func card(unit: Dictionary) -> void:
 	var wanted: Array = []
 	match key:
 		"FIELD_MEDIC":
-			var set_gems: Array = unit.rail.filter(func(s: Variant) -> bool: return s is Dictionary and DeepDescent.polish_refusal(unit, s).is_empty())
-			if health >= 0.85 and not set_gems.is_empty():
-				set_gems.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.carat) > int(b.carat))
-				wanted.append(["polish", {"stone_id": str(set_gems[0].id)}])
+			## A meal's 5 max HP (and 5 health) lasts the run; a rest is a quarter of the bar once.
+			if health >= 0.75:
+				wanted.append(["meal", {}])
 			wanted.append(["heal", {}])
+			wanted.append(["meal", {}])
+		"GEMCUTTER":
+			var work: Array = cutter_work(unit, choices.any(func(c: Dictionary) -> bool: return bool(c.get("improved", false))))
+			if not work.is_empty():
+				wanted.append(work)
 		"LOUPE_CABINET":
 			if not raw.is_empty():
 				wanted.append(["look", {"stone_id": str(best_raw(raw).id)}])
@@ -1925,6 +1952,8 @@ func card(unit: Dictionary) -> void:
 				wanted.append(["dissolve", {"stone_ids": raw.slice(0, 3).map(func(s: Dictionary) -> String: return str(s.id))}])
 	for want in wanted:
 		if act("oddity", {"choice": str(want[0]), "payload": want[1]}):
+			## What it took at which card, counted on the run's row ("took_gemcutter_recut").
+			bump(row, "took_%s_%s" % [key.to_lower(), str(want[0])])
 			bench_mark = ""
 			return
 	for choice in choices:

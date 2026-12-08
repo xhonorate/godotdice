@@ -139,7 +139,7 @@ func advance(state: Dictionary) -> void:
 			if try_socket(state):
 				return
 			var offers: Array = state.offers.duplicate()
-			var weights: Dictionary = {"landing": 100, "motherlode": 80, "vein": 60, "merchant": 35, "oddity": 45, "smithy": 40, "carver": 40, "vat": 40, "fight": 20, "elite": 5}
+			var weights: Dictionary = {"landing": 100, "motherlode": 80, "vein": 60, "merchant": 35, "oddity": 45, "smithy": 40, "carver": 40, "vat": 40, "gemcutter": 40, "fight": 20, "elite": 5}
 			if str(active.mode) == "traversal":
 				weights = {"landing": 100, "fight": 90, "elite": 85, "vein": 60}
 			offers.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(weights.get(str(a.kind), 30)) > int(weights.get(str(b.kind), 30)))

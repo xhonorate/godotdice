@@ -495,7 +495,7 @@ export function creatureDamageBonus(def, depth) {
 
 // Chamber weights at a depth, after the depth rules: no elite through depth 2, no merchant at depth 1.
 export function chamberTable(mine, depth) {
-	const weights = { ...(mine.chambers || { fight: 48, elite: 12, vein: 18, oddity: 14, merchant: 8, smithy: 6, carver: 6, well: 5 }) };
+	const weights = { ...(mine.chambers || { fight: 48, elite: 12, vein: 18, oddity: 14, merchant: 8, smithy: 6, carver: 6, well: 5, rest_stop: 3, gemcutter: 3 }) };
 	if (depth <= 2) delete weights.elite;
 	if (depth <= 1) delete weights.merchant;
 	return weights;

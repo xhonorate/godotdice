@@ -1995,8 +1995,41 @@ static func _emblem_shapes(glyph: String) -> Array:
 
 ## The marks the interface itself is drawn with: the things a player carries, the places a
 ## run goes, and the verbs on its buttons. Same rules as the emblems: bold, no hairlines.
+static func _saw_blade(centre: Vector2, outer: float, inner: float, teeth: int, turn: float = 0.0) -> PackedVector2Array:
+	## A circular saw's blade: each tooth rises slowly and drops sheer, so it reads as a blade
+	## that bites one way and not as a cog.
+	var built := PackedVector2Array()
+	var step := TAU / float(teeth)
+	for index in teeth:
+		var from := turn + step * float(index)
+		built.append(centre + Vector2(cos(from), sin(from)) * inner)
+		built.append(centre + Vector2(cos(from + step * 0.78), sin(from + step * 0.78)) * outer)
+		built.append(centre + Vector2(cos(from + step * 0.94), sin(from + step * 0.94)) * inner)
+	return built
+
 static func _ui_shapes(glyph: String) -> Array:
 	match glyph:
+		"gem_saw":
+			# The Gemcutter's room (owner's pick, December 7, 2026): a toothed blade biting into
+			# the shoulder of a stone. The `gem` mark moved down and left, a gap cut round the
+			# blade before the blade is laid in it. An interface mark, not a skill's.
+			var blade := Vector2(0.70, 0.31)
+			var stone: Array = _moved(_shapes("gem"), Vector2(0.38, 0.63) - Vector2(0.5, 0.53) * 0.76, 0.76)
+			stone.append({"op": "sub", "circle": [blade.x, blade.y, 0.345]})
+			stone.append({"op": "add", "poly": _saw_blade(blade, 0.305, 0.215, 9, 0.2)})
+			stone.append({"op": "add", "circle": [blade.x, blade.y, 0.22]})
+			stone.append({"op": "sub", "circle": [blade.x, blade.y, 0.078]})
+			return _fitted(stone)
+		"heart_plus":
+			# More health that stays (December 7, 2026): a heart with a plus at its shoulder, a
+			# gap cut round the plus. It heads an elite's More health card, the Rest Stop's meal
+			# and the well's two waters. None of the game's other hearts is reused for it.
+			var plus := Vector2(0.80, 0.20)
+			return _fitted([ {"op": "add", "poly": _heart(Vector2(0.44, 0.58), 0.42)},
+				{"op": "sub", "poly": _rect(plus.x - 0.235, plus.y - 0.105, plus.x + 0.235, plus.y + 0.105)},
+				{"op": "sub", "poly": _rect(plus.x - 0.105, plus.y - 0.235, plus.x + 0.105, plus.y + 0.235)},
+				{"op": "add", "poly": _rect(plus.x - 0.18, plus.y - 0.05, plus.x + 0.18, plus.y + 0.05)},
+				{"op": "add", "poly": _rect(plus.x - 0.05, plus.y - 0.18, plus.x + 0.05, plus.y + 0.18)}])
 		"buff_wheel":
 			# A stall's polishing wheel (review card R3): the wheel on its axle, its spokes, and
 			# a glint thrown off its rim. An interface mark, not a skill's: the Polish gem has

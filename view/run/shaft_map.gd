@@ -611,7 +611,7 @@ const EDGE: float = 6.0
 const LEGEND_ROOM: float = 36.0
 const LEGEND_WORDS: Dictionary = {"fight": "Fight", "elite": "Hard fight", "oddity": "Oddity", "rest_stop": "Rest", "vein": "Vein",
 	"motherlode": "Motherlode", "merchant": "Merchant", "smithy": "Smithy", "carver": "Carver", "well": "Well", "vat": "Vat",
-	"altar": "Altar", "landing": "Landing", "warden": "Warden", "hidden": "Unknown"}
+	"altar": "Altar", "landing": "Landing", "warden": "Warden", "hidden": "Unknown", "gemcutter": "Gemcutter"}
 ## The mine's tint along the panel's top, in pixels.
 const TOP_BAR: float = 5.0
 ## The chart's slate for a chamber not seen yet, and the dim ways.
@@ -1407,7 +1407,7 @@ func _draw_mines_live() -> void:
 func _kind_words(kind: String) -> String:
 	match kind:
 		"fight": return "a fight"
-		"elite": return "an elite: a harder fight, a better stone"
+		"elite": return "an elite: a harder fight, a better stone or more max HP"
 		"vein": return "a pyrite vein to strike"
 		"motherlode": return "a motherlode: a vein with rich seams besides"
 		"oddity": return "an oddity"
@@ -1418,7 +1418,8 @@ func _kind_words(kind: String) -> String:
 		"well": return "a wishing well: throw something precious down it"
 		"vat": return "a vat: dip a die in a new material, or melt it plain"
 		"altar": return "an altar: five gems given up for one"
-		"rest_stop": return "a rest stop: heal, or polish a gem for the run"
+		"rest_stop": return "a rest stop: heal, or cook a meal for more max HP"
+		"gemcutter": return "a gemcutter: recut, fire, or appraise a stone"
 		"landing": return "a landing"
 	return kind
 

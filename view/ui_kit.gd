@@ -127,17 +127,17 @@ const KEYWORD_HINTS: Dictionary = {
 ## An oddity wears the swirl; the question mark is a dark mouth's alone.
 const CHAMBER_GLYPHS: Dictionary = {"fight": "sword", "elite": "skull", "vein": "pick", "oddity": "swirl", "motherlode": "gem",
 	"merchant": "purse", "smithy": "anvil", "carver": "face", "landing": "lift", "warden": "crown", "vug": "pick", "hidden": "arch",
-	"well": "drop", "vat": "flask", "altar": "altar", "rest_stop": "heart"}
+	"well": "drop", "vat": "flask", "altar": "altar", "rest_stop": "heart", "gemcutter": "gem_saw"}
 const CHAMBER_colorS: Dictionary = {"fight": Color("ff8a70"), "elite": Color("ff5f7a"), "vein": Color("ffc56a"), "oddity": Color("b58cff"),
 	"motherlode": Color("ffe07a"), "merchant": Color("5fd4c8"), "smithy": Color("8fb8ff"), "carver": Color("f2a0d0"), "landing": Color("7fd1a8"),
 	"warden": Color("ff4d5e"), "vug": Color("ffc56a"), "hidden": Color("8792a6"), "well": Color("6fd8e8"), "vat": Color("b9e769"), "altar": Color("d7a6ff"),
-	"rest_stop": Color("8fe388")}
+	"rest_stop": Color("8fe388"), "gemcutter": Color("ffa64d")}
 ## Each oddity card's own mark: the face of its room, and what its room on the chart wears
 ## once the party has been in. A card that is a room of its own wears that room's mark.
-const ODDITY_GLYPHS: Dictionary = {"CUTTERS_WHEEL": "cut", "ACID_BATH": "dissolving_rock", "CRUCIBLE": "bolted_gem", "GEODE": "geode",
+const ODDITY_GLYPHS: Dictionary = {"GEMCUTTER": "gem_saw", "ACID_BATH": "dissolving_rock", "CRUCIBLE": "bolted_gem", "GEODE": "geode",
 	"OLD_PROSPECTOR": "pick_lantern", "SHRINE": "shrine_gate", "IDOL": "squat_idol", "ECHO_CHAMBER": "rough_copy", "COLLECTOR": "cushioned_gem",
 	"LOUPE_CABINET": "loupe", "FIELD_MEDIC": "heart", "TUMBLER": "reroll", "SEAM": "gem_cavity", "SMITHY": "anvil", "CARVER": "face",
-	"ANNEALING_OVEN": "thermometer", "WISHING_WELL": "drop", "VAT": "flask", "HOLLOW": "void_gem"}
+	"WISHING_WELL": "drop", "VAT": "flask", "HOLLOW": "void_gem"}
 
 static var _display: Font = null
 static var _caps: Font = null

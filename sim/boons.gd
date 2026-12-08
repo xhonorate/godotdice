@@ -496,7 +496,7 @@ static func _make_deep_offer(state: Dictionary, unit: Dictionary, key: String, r
 	##   one_material picks: three material keys, none the one every die already shares
 	##   heirloom     carats: k, cut: 1 (every stone brought from the vault, for the run)
 	##   deep_purse   ore: 60 x k, stones: 2 + floor(k/2) raw stones from the skipped mines
-	##   vouchers     rooms: k (the next k smithies or carvers visited do better work)
+	##   vouchers     rooms: k (the next k smithies, carvers or gemcutters visited do better work)
 	var def: Dictionary = DeepContent.boon(key)
 	var needs: String = str(def.get("needs", ""))
 	var out: Dictionary = {"id": "", "kind": "deep", "boons": [key], "needs": [] if needs.is_empty() else [needs], "picks": [], "pick_kind": "",
@@ -1047,7 +1047,7 @@ static func _effect(state: Dictionary, unit: Dictionary, effect: Dictionary, cho
 		"vouchers":
 			unit.vouchers = int(unit.get("vouchers", 0)) + int(chosen.get("rooms", 0))
 			out.vouchers = int(unit.vouchers)
-			return "The next %s you visit will do better work." % ("smithy or carver" if int(chosen.get("rooms", 0)) == 1 else "%d smithies or carvers" % int(chosen.get("rooms", 0)))
+			return "The next %s you visit will do better work." % ("smithy, carver, or gemcutter" if int(chosen.get("rooms", 0)) == 1 else "%d smithies, carvers, or gemcutters" % int(chosen.get("rooms", 0)))
 		"max_hp_pct":
 			return _max_hp(unit, amount)
 		"hp_pct":
