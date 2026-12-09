@@ -1,7 +1,7 @@
 extends SceneTree
 ## Coming home (November 13, 2026; docs/GOLD.md "Coming home"): the haul's fates suggested,
 ## held to what can happen and carried out; the reading fee as one total; Void never forming
-## outside a run; and the table itself played through headless, from the crack to the report.
+## outside a run; and the table itself played through headless, from the crack to the workshop.
 
 const HaulTable = preload("res://view/home/haul_table.gd")
 const Homecoming = preload("res://view/home/homecoming.gd")
@@ -34,13 +34,14 @@ func check(condition: bool, message: String) -> void:
 func _profile() -> Dictionary:
 	var profile: Dictionary = DeepProfile.new_profile("Haul")
 	profile.gold = 1000
+	DeepEconomy.roll_day(profile, "2026-12-07")
 	## No commissions unless a test sets one.
 	for commission in DeepEconomy.open_commissions(profile):
 		commission.done = true
 	return profile
 
 func _read(skill: String, carat: int, cut: int, clarity: int, id: String) -> Dictionary:
-	var stone: Dictionary = DeepStone.make(skill, carat, cut, clarity, [], {"source": "vein", "mine": "QUARRY"}, id)
+	var stone: Dictionary = DeepStone.make(skill, carat, cut, clarity, [], {"run": "r_haul", "source": "vein", "mine": "QUARRY"}, id)
 	stone.appraised = true
 	stone.inclusions_revealed = true
 	return stone
@@ -58,17 +59,18 @@ func _test_suggest() -> void:
 	check(str(fates.get("worse", "")) == "sell", "a worse one is sold")
 	check(str(fates.get("fresh", "")) == "vault" and str(fates.get("fresh_low", "")) == "sell", "the finest of a new skill goes into the vault, another of it is sold")
 	check(str(fates.get("raw", "")) == "rough", "a stone nobody read is sold rough")
-	## A commission takes what the vault does not want.
+	## A commission changes no fate: there is nothing to hand over (December 7, 2026).
 	var wanted_profile: Dictionary = _profile()
-	var commissions: Array = DeepEconomy.open_commissions(wanted_profile)
+	var commissions: Array = wanted_profile.daily.get("commissions", [])
 	if not commissions.is_empty():
 		commissions[0].done = false
 		commissions[0].skill = "STRIKE"
 		commissions[0].need = {"kind": "pure", "value": 0}
 		commissions[0].reward = 500
 		var wanted: Dictionary = DeepProfile.suggest_fates(wanted_profile, [better, worse])
-		check(str(wanted.get("better", "")) == "replace" and str(wanted.get("worse", "")) == "turnin", "a commission takes the stone not kept: %s" % wanted)
-		check(DeepProfile.fates_for(wanted_profile, worse, [better, worse]).has("turnin"), "and Turn in is offered on it")
+		check(str(wanted.get("better", "")) == "replace" and str(wanted.get("worse", "")) == "sell", "a stone a commission wants is still kept or sold: %s" % wanted)
+		check(not DeepProfile.fates_for(wanted_profile, worse, [better, worse]).has("turnin"), "and there is no Turn in")
+		check(str(DeepProfile.normalize_fates(wanted_profile, [better, worse], {"better": "replace", "worse": "turnin"}).worse) == "sell", "an older save's Turn in is a sale")
 
 func _test_normalize() -> void:
 	var profile: Dictionary = _profile()
@@ -133,10 +135,10 @@ func _test_settle() -> void:
 	check(str(profile.get("brought", {}).get("run", "")) == "r1", "the best find is remembered for the party")
 	check(done.kept.any(func(e: Dictionary) -> bool: return bool(e.fresh) and str(e.stone.skill) == "EMBER"), "a new skill is marked fresh in the report")
 	check(int(done.worth) == DeepStone.value(better) + DeepStone.value(fresh) + int(done.gold), "the haul's worth is the stones kept at their worth and the gold the rest were paid: %d" % int(done.worth))
-	## A commission pays more than the stone's worth: the report's worth counts what it paid, so
-	## the gold card's lines add up to its total and the header says the same (November 16, 2026).
+	## A commission pays on top of the stone's own fate: sold, the haul is worth the sale and the
+	## commission; and its gold is counted in the summary's total (November 16, December 7, 2026).
 	var commissioned: Dictionary = _profile()
-	var open: Array = DeepEconomy.open_commissions(commissioned)
+	var open: Array = commissioned.daily.get("commissions", [])
 	if not open.is_empty():
 		open[0].done = false
 		open[0].skill = "STRIKE"
@@ -144,9 +146,19 @@ func _test_settle() -> void:
 		open[0].reward = 500
 		var low: Dictionary = _read("STRIKE", 1, 0, 3, "low")
 		commissioned.tray = [low]
-		var turned: Dictionary = DeepProfile.settle_tray(commissioned, {"low": "turnin"})
-		var fee: int = int(turned.turned[0].paid) if not turned.turned.is_empty() else -1
-		check(fee > DeepStone.value(low) and int(turned.worth) == fee, "a commissioned stone counts in the haul's worth at its fee (%d), not its own worth (%d): %d" % [fee, DeepStone.value(low), int(turned.worth)])
+		var before: int = int(commissioned.gold)
+		var paid: Dictionary = DeepProfile.settle_tray(commissioned, {"low": "sell"})
+		var fee: int = int(paid.commissions[0].paid) if not paid.commissions.is_empty() else -1
+		check(fee == 500 and int(commissioned.gold) == before + 500 + DeepStone.value(low) and int(paid.worth) == fee + DeepStone.value(low), "a commission is paid as well as the sale (%d, worth %d)" % [fee, int(paid.worth)])
+		## A stone bought at the Market, or a contract's, never fills one.
+		var shop: Dictionary = _profile()
+		shop.daily.commissions[0].done = false
+		shop.daily.commissions[0].skill = "STRIKE"
+		shop.daily.commissions[0].need = {}
+		var bought: Dictionary = DeepStone.make("STRIKE", 5, 2, 3, [], {"source": "geode", "mine": "QUARRY"}, "bought")
+		bought.appraised = true
+		shop.tray = [bought]
+		check(DeepProfile.settle_tray(shop, {"bought": "replace"}).commissions.is_empty(), "a stone from the Market fills no commission")
 
 func _test_records() -> void:
 	var profile: Dictionary = _profile()
@@ -191,8 +203,8 @@ func _test_unvoid() -> void:
 	check(true, "no Geode's stone is fragile")
 
 func _test_table() -> void:
-	## The table played headless: laid out, cracked in one press, its fates set and changed,
-	## settled in one more, the report, and the workshop.
+	## The table played headless: laid out, cracked in one press, its fates set and changed, its
+	## summary, and settled on the way into the workshop.
 	var app: Control = load("res://view/app.gd").new()
 	DeepSaveStore.override_directory = "user://haul_test"
 	var scratch := DeepSaveStore.new()
@@ -215,6 +227,9 @@ func _test_table() -> void:
 	tray.append(DeepEconomy.roll_run_geode(rng, "QUARRY", {"run": "t"}, "tgeo"))
 	tray.append(_read("STRIKE", 1, 0, 3, "weak_strike"))
 	profile.tray = tray
+	## One commission the weak Strike fills: flagged on its card and the bar, paid on the way in.
+	if not profile.daily.get("commissions", []).is_empty():
+		profile.daily.commissions[0] = {"id": "c_test", "skill": "STRIKE", "need": {}, "reward": 77, "done": false}
 	profile.history.append({"run_id": "t", "mine": "QUARRY", "outcome": "extracted", "depth": 9})
 	profile.homecoming = true
 	app._profile_changed()
@@ -239,8 +254,11 @@ func _test_table() -> void:
 	check(profile.tray.all(func(s: Dictionary) -> bool: return bool(s.get("appraised", false))), "and reads every stone, the Geode cracked")
 	check(str(table.phase) == "fates" and table.fates.size() == profile.tray.size(), "every stone wears a fate")
 	check(table.fates.get("weak_strike", "") == "sell", "the worse of a kept skill is set to be sold")
+	check(app.home.find_child("CommissionChip", true, false) != null and int(table.call("_claim_paid", "weak_strike")) == 77, "a stone that fills a commission is counted on the bar")
 	## Changing a fate: a click on another of the pane's buttons, or a number key.
 	table.focus_on("weak_strike")
+	table.turn_page(table.order.find("weak_strike") / per_page)
+	check(app.home.find_child("CommissionLine", true, false) != null and table.get("_cards").has("weak_strike") and (table.get("_cards").weak_strike as Node).find_child("CommissionFlag", true, false) != null, "its pane names the commission and its card wears the gold flag")
 	var suggested: Dictionary = table.fates.duplicate()
 	table.set_fate("weak_strike", "replace")
 	check(str(table.fates.weak_strike) == "replace", "a fate can be changed")
@@ -249,24 +267,22 @@ func _test_table() -> void:
 	table.set_fate("weak_strike", "sell")
 	check(table.fates == suggested, "putting it back gives back what it pushed off")
 	check(app.home.find_child("CostlyWarning", true, false) == null, "and the warning goes")
-	var count: int = profile.tray.size()
-	var settle: Node = app.home.find_child("Settle", true, false)
-	check(settle is Button, "Settle the haul is on the bar")
-	(settle as Button).pressed.emit()
-	await process_frame
-	check(profile.tray.is_empty(), "one press settles the whole haul")
-	check(str(table.phase) == "report" and app.home.find_child("ReportTitle", true, false) != null, "and the report follows")
-	check(int(table.report.get("stones", 0)) == count and int(table.report.get("fees", 0)) == int(plan.fee), "the report counts the stones and the fees")
-	check(bool(profile.get("homecoming", false)), "the workshop still waits on the report")
-	## A redraw keeps the report up (the table is kept between draws).
-	app.home._render()
-	await process_frame
-	check(app.home.find_child("ReportTitle", true, false) != null, "a redraw keeps the report up")
+	## The panel shows the haul's summary until a stone is pressed (option HA, December 7, 2026).
+	table.focus_on("weak_strike")
+	check(str(table.focus) == "", "pressing the stone shown again gives the panel back to the summary")
+	check(app.home.find_child("SummaryTitle", true, false) != null and app.home.find_child("SummaryVault", true, false) != null, "the summary says the haul is in and how the vault fills")
+	table.focus_on("weak_strike")
+	check(app.home.find_child("BackToHaul", true, false) != null, "with a stone on the panel, The haul leads back")
+	table.focus_on("")
 	var go: Node = app.home.find_child("IntoWorkshop", true, false)
-	check(go is Button, "Into the workshop is on the report")
+	check(go is Button and app.home.find_child("Settle", true, false) == null, "Into the workshop is the one green key: there is no Settle press")
+	var gold_then: int = int(profile.gold)
 	(go as Button).pressed.emit()
 	await process_frame
-	check(not bool(profile.get("homecoming", false)) and app.home.tab == "descend" and not profile.has("haul") and not profile.has("haul_report"), "and opens the workshop")
+	await process_frame
+	check(profile.tray.is_empty(), "one press settles the whole haul")
+	check(profile.daily.commissions.any(func(c: Dictionary) -> bool: return str(c.id) == "c_test" and bool(c.done)) and int(profile.gold) >= gold_then + 77, "and pays the commission")
+	check(not bool(profile.get("homecoming", false)) and app.home.tab == "descend" and not profile.has("haul") and not profile.has("haul_report"), "and opens the workshop: no report page")
 	## The vault's Unappraised view uses the same table, without the hold.
 	profile.tray = [DeepStone.make("CLEAVE", 6, 2, 3, [], {"source": "vein", "mine": "QUARRY"}, "later")]
 	app.home._vault_view = "unappraised"

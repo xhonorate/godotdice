@@ -1,6 +1,6 @@
 extends SceneTree
 ## The workshop review (the owner's marks of December 2, 2026, artifact db `menu1`): the
-## Trade-up's slots stay in their panel, the Wheel and the Oven open on a stone, the Daily dig
+## machines open on a stone (the Flux on one it can still grow), the Daily dig
 ## carries its medal bar, places' marks are a gold count or a paper dot, the selected Descend
 ## row carries no arrow, the party is one chip (Steam only, no party menu), leaning labels that
 ## clip keep room for their lean, and the workshop loads without the fight's screen. Desk and phone.
@@ -64,14 +64,20 @@ func _desk() -> void:
 	var home: Control = home_for(profile())
 	await process_frame
 	await process_frame
-	## B1: the Trade-up's slots and its words stay inside the color panel.
-	home._market_view = "contract"
+	## The Flux (December 8, 2026, in the Trade-up's place) opens on a stone it can take: never
+	## one already 24 carats.
+	var light: String = ""
+	for stone in home.profile.vault.values():
+		stone.carat = DeepStone.carat_max()
+		if not DeepStone.is_birthstone(stone) and not DeepContent.is_transcendent(str(stone.skill)):
+			light = str(stone.skill)
+	home.profile.vault[light].carat = 6
+	home._rework_pick = ""
+	home._rework_done = {}
+	home._market_view = "flux"
 	home.open("market", true)
 	await process_frame
-	await process_frame
-	var bench: Control = home.find_child("ContractBench", true, false)
-	var panel_box: Rect2 = home._panel_box
-	check(bench != null and bench.get_combined_minimum_size().x <= panel_box.size.x + 0.5, "the Trade-up's bench fits its panel (%s in %s)" % [str(bench.get_combined_minimum_size() if bench != null else Vector2.ZERO), str(panel_box.size)])
+	check(home._rework_pick == light, "the Flux opens on the one stone it can still grow (%s, wanted %s)" % [home._rework_pick, light])
 	## U6: the Wheel and the Oven open on a stone.
 	home._rework_pick = ""
 	home._rework_done = {}

@@ -1,8 +1,16 @@
 extends Node3D
-## A vein: six boulders of the rock strewn across the floor of the room, each with one place
-## to put a pick in it. Each shows what it gives away: a bright one sparkles hard and has
-## gold crystal breaking through, a glint shows a little blue, dull rock shows almost
-## nothing. A struck boulder is a hole with its finder's color lit inside it.
+## A vein: six boulders of the rock lying on the floor of the room, each with one place to
+## put a pick in it. Each shows what it gives away: a bright one sparkles hard and has gold
+## crystal breaking through, a glint shows a little blue, dull rock shows almost nothing. A
+## struck boulder is a hole with its finder's color lit inside it.
+##
+## The six lie in three uneven heaps (SPOTS; the owner's pick of December 8, 2026, "Uneven
+## heaps"): on the left a big rock with two smaller ones at its feet, one rock on its own near
+## the party, and on the right a big rock with a small one beside it. Big rock behind and
+## small rock in front is the whole of it: the eye looks over the near rocks to the seams of
+## the far ones, the floor reads full, and nothing mirrors anything. Low mounds of dark scree
+## (MOUNDS) fill the gaps without being rock to strike. Until then the six lay singly across
+## the floor, no two near each other, and read as scattered about rather than fallen.
 ##
 ## A motherlode has the six and a few rich seams besides, laid out again for the room (LODE):
 ## the six a cluster through the middle, the rich seams round about them, and every rock set
@@ -13,30 +21,56 @@ extends Node3D
 ##
 ## It used to be one flat wall of rock standing where a fight would, six spots in a grid on
 ## it. A wall that appears in the middle of a room reads as a backdrop rolled in rather than
-## as the place the party is standing; six loose blocks lying about the floor read as a mine.
+## as the place the party is standing; blocks of rock lying about the floor read as a mine.
 ##
-## Stands at the arena in room space. The middle is left clear, so the way up to the mouths
-## runs between them. Knows nothing of the rules: it is told what each boulder looks like,
-## which are taken and by whom, and when one is struck.
+## Stands at the arena in room space. Nobody walks round it: a spent vein sinks into the
+## floor before the party goes on. Knows nothing of the rules: it is told what each boulder
+## looks like, which are taken and by whom, and when one is struck.
 
 const Lowpoly = preload("res://view/battle/lowpoly.gd")
 const RoomLook = preload("res://view/battle/room_look.gd")
 
 const WIDTH := 11.0
 const HEIGHT := 3.0
-## Where each boulder lies and how big it is, left to right across the room. No two are the
-## same size: a row of matching lumps is a grid again. Laid out against the view from where
-## the party stands (VIEW) so that no boulder stands in front of another one's seam: each
-## back boulder is seen past the edge of the near ones, or over their tops.
+## Where each boulder lies and how big it is: the left heap (a small rock, the big one
+## behind it, a middling one at its other foot), the loner, then the right pair (the big one,
+## and a small one at its front left). No two are the same size. Laid out against the view
+## from where the party stands (VIEW): a front rock may stand before a big one's foot, never
+## before its seam. A lie's `bed` and `aim` are as LODE's below: the front rocks are sunk a
+## little deeper, and the two big ones carry their seams high, over the rocks at their feet.
+## Fitted to the desk and the phone both: the big rocks stand deep, where the phone's
+## "Put the pick down" key does not reach, and the front ones lie left of it.
 const SPOTS: Array = [
-	{"at": Vector3(-5.4, 0.0, -0.6), "size": 1.45},
-	{"at": Vector3(-2.5, 0.0, 2.2), "size": 0.9},
-	{"at": Vector3(-1.8, 0.0, -2.8), "size": 1.2},
-	{"at": Vector3(0.9, 0.0, -2.9), "size": 1.0},
-	{"at": Vector3(2.4, 0.0, 1.7), "size": 1.3},
-	{"at": Vector3(5.8, 0.0, 0.4), "size": 0.86}]
-## Fewer spots than six: these of the six, set out across the middle of the room.
-const FEW: Dictionary = {1: [3], 2: [1, 4], 3: [1, 3, 4], 4: [0, 1, 3, 4], 5: [0, 1, 2, 3, 4]}
+	{"at": Vector3(-6.6, 0.0, 0.4), "size": 0.95, "bed": 0.52},
+	{"at": Vector3(-4.6, 0.0, -3.0), "size": 1.85, "aim": 0.8},
+	{"at": Vector3(-1.9, 0.0, 0.9), "size": 1.1, "bed": 0.55},
+	{"at": Vector3(0.7, 0.0, 2.2), "size": 0.9, "bed": 0.52},
+	{"at": Vector3(4.8, 0.0, -1.6), "size": 1.4, "aim": 0.78},
+	{"at": Vector3(3.0, 0.0, 1.4), "size": 0.8, "bed": 0.5}]
+## Fewer spots than six: these of the six. One is the loner; two are the big rocks; three are
+## the big rocks and the loner between them; four are each big rock and a small one at its
+## foot; five are everything but the left heap's outer rock.
+const FEW: Dictionary = {1: [3], 2: [1, 4], 3: [1, 3, 4], 4: [1, 2, 4, 5], 5: [1, 2, 3, 4, 5]}
+## How the blocks and the smaller rock about them are cut, so the six read as six at a
+## glance: a block less knocked about and leaning less than a loose boulder, one small
+## shoulder leaning on it, and a dozen chips on the floor. (It was 0.5 and 0.22, two
+## shoulders of twice the size and sixteen bigger chips: at that a block was anything from
+## 1.8 to 2.7 sizes wide, and the shoulders were the size of the small rocks.)
+const JITTER := 0.34
+const TILT := 0.14
+const SHOULDERS: int = 1
+const SHOULDER := 0.45
+const CHIPS: int = 12
+const CHIP := 0.9
+## A plain vein's mounds: low scree in the gaps between the heaps ({at, size, n} a mound, `n`
+## the pieces in it). Small, flat, dark, with no seam in it and no sparkle, so it fills the
+## floor without reading as a rock to strike. One behind the middle, one in the left foreground.
+const MOUNDS: Array = [
+	{"at": Vector3(1.2, 0.0, -3.2), "size": 1.0, "n": 8},
+	{"at": Vector3(-3.6, 0.0, 3.4), "size": 0.6, "n": 6}]
+## A mound's pieces are this much of a boulder's height, and this far toward the dark rock.
+const MOUND_FLAT := 0.5
+const MOUND_DARK := 0.9
 ## A motherlode's rocks: the six first, then its five rich seams, of which it has as many as
 ## the rock does. Three rows: small blocks in front, the six's middle pair and the rich
 ## seams' flanks across the middle, and the biggest at the back, where the eye looks down
@@ -60,9 +94,17 @@ const LODE: Array = [
 ## Where the party stands to look at the vein, in this node's space (the stage's home, seen
 ## from where the vein is set down in the room).
 const VIEW := Vector3(0.0, 2.1, 10.5)
-const TONES: Dictionary = {"rich": Color("fff1a6"), "bright": Color("ffcf5a"), "glint": Color("8fd0ff"), "dull": Color("a09080")}
-const SPARKS: Dictionary = {"rich": 14, "bright": 9, "glint": 5, "dull": 2}
-const CRYSTALS: Dictionary = {"rich": 5, "bright": 3, "glint": 2, "dull": 0}
+const TONES: Dictionary = {"rich": Color("fff1a6"), "bright": Color("ffcf5a"), "glint": Color("8fd0ff"), "dull": Color("a09080"), "key": Color("9a7bff")}
+const SPARKS: Dictionary = {"rich": 14, "bright": 9, "glint": 5, "dull": 2, "key": 3}
+const CRYSTALS: Dictionary = {"rich": 5, "bright": 3, "glint": 2, "dull": 0, "key": 0}
+## The key rock (docs/RUN_SHAPE.md "Keystones and laws", the owner's KT4): dull rock that
+## breathes a void glow, a swell and a fade this many seconds long with so many seconds of
+## plain rock between. The gold and blue glows breathe too, slower and softer (KT_ALL), so the
+## violet one does not stand out by being the only one that moves.
+const KEY_SWELL := 1.1
+const KEY_REST := Vector2(4.0, 6.0)
+const BREATH := Vector2(5.5, 8.0)
+const BREATH_LOW := 0.55
 
 var hazard: bool = false
 ## Whether the smaller rock is laid: a search for a layout of the blocks can do without it.
@@ -88,6 +130,8 @@ func build(biome: Dictionary, spots: Array, seed_value: int, is_hazard: bool, gr
 	## spots decides: the search for LODE uses it.
 	hazard = is_hazard
 	_ground = ground
+	## A plain vein, laid as SPOTS has it (or the few of them): it has its mounds.
+	var plain: bool = layout.is_empty() and spots.size() <= SPOTS.size()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	_noise.seed = seed_value
@@ -127,6 +171,8 @@ func build(biome: Dictionary, spots: Array, seed_value: int, is_hazard: bool, gr
 	if rubble:
 		_shoulders(rock, dark, rng)
 		_foot(biome, rng)
+		if plain:
+			_mounds(rock, dark, rng)
 	## A work lamp hung over the scatter, so the rock can be read; a motherlode's reaches
 	## the seams out by the walls.
 	var lamp := OmniLight3D.new()
@@ -141,6 +187,35 @@ func build(biome: Dictionary, spots: Array, seed_value: int, is_hazard: bool, gr
 	for index in range(_layout.size()):
 		var spot: Dictionary = spots[index] if index < spots.size() else {"glint": "dull"}
 		_spots.append(_nodule(index, str(spot.get("glint", "dull")), rng))
+
+func _mounds(rock: Color, dark: Color, rng: RandomNumberGenerator) -> void:
+	## The low scree in the gaps (MOUNDS): a handful of small flat dark pieces to a mound,
+	## scattered in an oval about its place. Off the line to every seam, like the chips, and
+	## counted with the smaller rock, so `seam_clear` reckons with it.
+	for mound in MOUNDS:
+		var size: float = float(mound.size)
+		for _piece in range(int(mound.n)):
+			var piece := MeshInstance3D.new()
+			piece.mesh = Lowpoly.rock(rng, rock.lerp(dark, MOUND_DARK), 0.3, Vector3(1.0, MOUND_FLAT, 1.0))
+			piece.material_override = _rock
+			var small: float = size * rng.randf_range(0.22, 0.5)
+			piece.scale = Vector3.ONE * small
+			piece.rotation = Vector3(rng.randf_range(-0.2, 0.2), rng.randf() * TAU, rng.randf_range(-0.2, 0.2))
+			var lying := func() -> Vector3:
+				var angle: float = rng.randf() * TAU
+				var out: float = size * sqrt(rng.randf())
+				var at: Vector3 = Vector3(mound.at) + Vector3(cos(angle) * out, 0.0, sin(angle) * out * 0.7)
+				return at + Vector3(0.0, _floor_at(at) + small * 0.2, 0.0)
+			if _settle(piece, 6, lying):
+				piece.set_meta("mound", true)
+				add_child(piece)
+				_rubble.append(piece)
+			else:
+				piece.free()
+
+func mounds() -> Array:
+	## The pieces of the mounds that were laid (a plain vein's; a motherlode has none).
+	return _rubble.filter(func(piece: Node) -> bool: return is_instance_valid(piece) and piece.has_meta("mound"))
 
 func layout() -> Array:
 	## Where the rocks lie, each {at, size} in this node's space, in the order of the spots.
@@ -165,10 +240,10 @@ func _rest(lie: Dictionary) -> Vector3:
 func _block(rng: RandomNumberGenerator, rock: Color, dark: Color, size: float) -> MeshInstance3D:
 	## One block of rock, its own shape and size and turned its own way, not yet put anywhere.
 	var block := MeshInstance3D.new()
-	block.mesh = Lowpoly.rock(rng, rock.lerp(dark, rng.randf_range(0.0, 0.3)), 0.5, Vector3(1.0, 0.82, 0.95))
+	block.mesh = Lowpoly.rock(rng, rock.lerp(dark, rng.randf_range(0.0, 0.3)), JITTER, Vector3(1.0, 0.82, 0.95))
 	block.material_override = _rock
 	block.scale = Vector3.ONE * size
-	block.rotation = Vector3(rng.randf_range(-0.22, 0.22), rng.randf() * TAU, rng.randf_range(-0.22, 0.22))
+	block.rotation = Vector3(rng.randf_range(-TILT, TILT), rng.randf() * TAU, rng.randf_range(-TILT, TILT))
 	return block
 
 func _bed(block: MeshInstance3D, lie: Dictionary) -> void:
@@ -253,16 +328,16 @@ func _settle(piece: MeshInstance3D, tries: int, place: Callable) -> bool:
 	return false
 
 func _shoulders(rock: Color, dark: Color, rng: RandomNumberGenerator) -> void:
-	## A shoulder of smaller rock or two leaning on each block, so no block is a lone egg on
-	## the floor. Behind it or to its sides, never in front where the seam is, and never on
+	## A shoulder of smaller rock leaning on each block, so no block is a lone egg on the
+	## floor, and small enough that it is never taken for one of the rocks to strike. Behind it or to its sides, never in front where the seam is, and never on
 	## the line to anybody's seam: drawn again until it is off them all, or left out.
 	for lie in _layout:
 		var size: float = float(lie.size)
-		for _lean in range(2):
+		for _lean in range(SHOULDERS):
 			var shoulder := MeshInstance3D.new()
 			shoulder.mesh = Lowpoly.rock(rng, rock.lerp(dark, 0.35), 0.46, Vector3(1.0, 0.7, 1.0))
 			shoulder.material_override = _rock
-			var small: float = size * rng.randf_range(0.34, 0.52)
+			var small: float = size * rng.randf_range(0.34, 0.52) * SHOULDER
 			shoulder.scale = Vector3.ONE * small
 			shoulder.rotation = Vector3(rng.randf(), rng.randf() * TAU, rng.randf())
 			var lean := func() -> Vector3:
@@ -278,8 +353,8 @@ func _shoulders(rock: Color, dark: Color, rng: RandomNumberGenerator) -> void:
 func _foot(biome: Dictionary, rng: RandomNumberGenerator) -> void:
 	## Chips and splinters lying between the blocks, so they read as rock that came down
 	## rather than props set out on the floor. Off the line to every seam, like the shoulders.
-	for i in range(16 if not _layout.is_empty() else 0):
-		var scale: float = rng.randf_range(0.14, 0.34)
+	for i in range(CHIPS if not _layout.is_empty() else 0):
+		var scale: float = rng.randf_range(0.14, 0.34) * CHIP
 		var chip := MeshInstance3D.new()
 		chip.mesh = Lowpoly.rock(rng, Color(biome.rock).lightened(0.06), 0.42, Vector3(1.0, 0.7, 1.0))
 		chip.material_override = _rock
@@ -365,13 +440,25 @@ func _nodule(index: int, glint: String, rng: RandomNumberGenerator) -> Dictionar
 		sparks.append({"node": spark, "phase": rng.randf() * TAU, "rate": rng.randf_range(1.5, 3.5)})
 	var light := OmniLight3D.new()
 	light.light_color = tone
-	light.light_energy = 1.5 if rich else (0.9 if glint == "bright" else (0.45 if glint == "glint" else 0.0))
-	light.omni_range = 2.6 if rich else 1.8
+	light.light_energy = 1.5 if rich else (0.9 if glint == "bright" else (0.45 if glint == "glint" else (1.5 if glint == "key" else 0.0)))
+	light.omni_range = 2.6 if rich or glint == "key" else 1.8
 	light.position = Vector3(0, 0, 0.6)
 	light.shadow_enabled = false
 	holder.add_child(light)
+	## The key rock's glow hangs in the air round it as the rich rocks' does, in the Rift's violet.
+	var halo: Sprite3D = null
+	if glint == "key":
+		halo = Sprite3D.new()
+		halo.texture = DeepUi.glow_texture()
+		halo.shaded = false
+		halo.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		halo.pixel_size = 2.3 * fit / 64.0
+		halo.modulate = Color(tone, 0.0)
+		halo.position = Vector3(0, 0.05, 0.34)
+		holder.add_child(halo)
 	return {"holder": holder, "lump": lump, "crystals": crystals, "sparks": sparks, "light": light, "glint": glint, "base": light.light_energy,
-		"hover": false, "open": true, "taken": false, "hole": null}
+		"hover": false, "open": true, "taken": false, "hole": null, "halo": halo, "cracked": false, "key": null,
+		"breath": rng.randf() * TAU, "period": rng.randf_range(BREATH.x, BREATH.y), "began": -100.0, "next": 1.4, "rest": rng.randf_range(KEY_REST.x, KEY_REST.y)}
 
 func spot_node(index: int) -> Node3D:
 	return _spots[index].holder if index >= 0 and index < _spots.size() else null
@@ -410,9 +497,11 @@ func hollow(index: int, finder: Color) -> void:
 		return
 	var spot: Dictionary = _spots[index]
 	spot.taken = true
-	for part in [spot.lump] + spot.crystals:
-		if is_instance_valid(part):
+	for part in [spot.lump, spot.get("key", null), spot.get("halo", null), spot.get("hole", null)] + spot.crystals:
+		if part != null and is_instance_valid(part):
 			part.queue_free()
+	spot.halo = null
+	spot.key = null
 	for spark in spot.sparks:
 		if is_instance_valid(spark.node):
 			spark.node.queue_free()
@@ -442,6 +531,63 @@ func hollow(index: int, finder: Color) -> void:
 	spot.base = 0.15
 	spot.glint = "taken"
 
+func key_spot() -> int:
+	## Which rock is the key rock, or -1.
+	for i in range(_spots.size()):
+		if str(_spots[i].glint) == "key":
+			return i
+	return -1
+
+func glow_now(index: int) -> void:
+	## The key rock's glow, begun this moment (a screenshot's handle on it).
+	if index >= 0 and index < _spots.size():
+		_spots[index].began = _clock
+		_spots[index].next = _clock + float(_spots[index].rest)
+
+func is_cracked(index: int) -> bool:
+	return index >= 0 and index < _spots.size() and bool(_spots[index].get("cracked", false))
+
+func crack(index: int, stone: Texture2D) -> void:
+	## The key rock cracked open (its first swing): the lump is gone, and the keystone stands in
+	## the dark of the rock, lit from then on. `stone` is its drawing (view/run/keystone_marks.gd).
+	if index < 0 or index >= _spots.size() or bool(_spots[index].taken) or bool(_spots[index].get("cracked", false)):
+		return
+	var spot: Dictionary = _spots[index]
+	spot.cracked = true
+	for part in [spot.lump] + spot.crystals:
+		if is_instance_valid(part):
+			part.queue_free()
+	var holder: Node3D = spot.holder
+	var fit: float = clampf(float(_lie(index).size) / 0.86, 0.6, 1.0)
+	var hole := MeshInstance3D.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = index * 31 + 11
+	hole.mesh = Lowpoly.rock(rng, Color("0c0a09"), 0.25, Vector3(1.0, 0.9, 0.35))
+	var dark := StandardMaterial3D.new()
+	dark.vertex_color_use_as_albedo = true
+	dark.vertex_color_is_srgb = true
+	dark.roughness = 1.0
+	dark.emission_enabled = true
+	dark.emission = Color(TONES.key).lerp(Color("14101f"), 0.6)
+	dark.emission_energy_multiplier = 0.12
+	hole.material_override = dark
+	hole.scale = Vector3.ONE * 0.5 * fit
+	hole.position = Vector3(0, 0, -0.1)
+	holder.add_child(hole)
+	spot.hole = hole
+	if stone != null:
+		## Turned to where the party stands and leaning, as a thing wedged in rock lies.
+		var key := Sprite3D.new()
+		key.texture = stone
+		key.shaded = false
+		key.pixel_size = 1.0 * fit / float(maxi(1, stone.get_width()))
+		key.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		key.position = Vector3(0, 0.04, 0.2)
+		holder.add_child(key)
+		var toward: Vector3 = (VIEW - (holder.position + key.position)).normalized()
+		key.basis = Basis.looking_at(-toward, Vector3.UP).rotated(toward, -0.42)
+		spot.key = key
+
 func strike(index: int, fx: Node3D, heavy: bool) -> Vector3:
 	## The pick goes in: the rock bursts, the lump is gone. Returns where the find comes out,
 	## in world space.
@@ -469,7 +615,35 @@ func _process(delta: float) -> void:
 		var holder: Node3D = spot.holder
 		holder.scale = holder.scale.lerp(Vector3.ONE * (1.0 + 0.12 * hover), clampf(delta * 10.0, 0.0, 1.0))
 		var light: OmniLight3D = spot.light
-		light.light_energy = float(spot.base) * lit * (1.0 + 0.8 * hover) * (0.85 + 0.15 * sin(_clock * 2.0))
+		var glint: String = str(spot.glint)
+		## How far through its breath each glow is: the key rock a swell and a fade and then plain
+		## rock for a few seconds (lit steadily once it has cracked); the gold and the blue a slow
+		## rise and fall that never goes out; dull rock and a spent hole as they were.
+		var breath: float = 0.85 + 0.15 * sin(_clock * 2.0)
+		var height: float = 1.0
+		if glint == "key":
+			if bool(spot.cracked):
+				breath = 0.78 + 0.22 * sin(_clock * 2.4)
+				height = 0.5
+			else:
+				if _clock >= float(spot.next):
+					spot.began = _clock
+					spot.next = _clock + KEY_SWELL + float(spot.rest)
+				var through: float = (_clock - float(spot.began)) / KEY_SWELL
+				breath = pow(sin(PI * through), 2.0) if through >= 0.0 and through <= 1.0 else 0.0
+				height = breath
+		elif glint in ["rich", "bright", "glint"]:
+			breath = BREATH_LOW + (1.0 - BREATH_LOW) * (0.5 + 0.5 * sin(_clock * TAU / float(spot.period) + float(spot.breath)))
+		light.light_energy = float(spot.base) * lit * (1.0 + 0.8 * hover) * breath
+		var halo: Variant = spot.get("halo", null)
+		if halo != null and is_instance_valid(halo):
+			(halo as Sprite3D).modulate.a = 0.5 * breath * lit * (1.0 + 0.3 * hover)
 		for spark in spot.sparks:
 			var twinkle: float = maxf(0.0, sin(_clock * float(spark.rate) + float(spark.phase)))
-			(spark.node as Sprite3D).modulate.a = twinkle * lit * (0.55 if str(spot.glint) == "dull" else 1.0) * (1.0 + hover * 0.5)
+			var shown: float = twinkle * lit * (0.55 if glint == "dull" else 1.0) * (1.0 + hover * 0.5)
+			if glint == "key":
+				## A few pale glints, at the glow's height only.
+				shown = (0.35 + 0.65 * twinkle) * lit * height * height
+			elif glint != "dull" and glint != "taken":
+				shown *= 0.5 + 0.5 * breath
+			(spark.node as Sprite3D).modulate.a = shown

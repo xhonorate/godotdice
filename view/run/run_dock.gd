@@ -1892,6 +1892,26 @@ func _stone_tile(parent: Node, stone: Dictionary, edge: float = GEM_TILE) -> voi
 		var mark := DeepUi.icon(tile, "chest", 14, DeepUi.MUTED)
 		mark.position = Vector2(edge - 18.0, 4)
 		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	## A read stone that fills one of the workshop's commissions wears the gold flag and its sum,
+	## so the run is known to have paid before the lift (QX_MINE, December 7, 2026).
+	var wanted: Dictionary = DeepEconomy.commission_for(_home_profile(), stone) if appraised and not DeepStone.is_geode(stone) else {}
+	if not wanted.is_empty():
+		var flag := PanelContainer.new()
+		flag.name = "CommissionFlag"
+		var style := DeepUi.poster_box(DeepUi.GOLD_HI, Color(0, 0, 0, 0), 0.0, 3.0, 0.0)
+		style.content_margin_left = DeepUi.pt(2) if DeepUi.phone else 4.0
+		style.content_margin_right = DeepUi.pt(3) if DeepUi.phone else 5.0
+		style.content_margin_top = 0.0
+		style.content_margin_bottom = 0.0
+		flag.add_theme_stylebox_override("panel", style)
+		flag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var line := DeepUi.hbox(flag, 2)
+		DeepUi.icon(line, "flag", DeepUi.glyph_px(10) if DeepUi.phone else 11.0, DeepUi.INK)
+		var sum := DeepUi.label(line, str(DeepEconomy.payout(wanted)), 11, DeepUi.INK)
+		sum.add_theme_font_override("font", DeepUi.bold_font())
+		tile.add_child(flag)
+		flag.size = flag.get_combined_minimum_size()
+		flag.position = Vector2(2, 2)
 	## Pointed at: the reading plate opens on it and the sockets that take it light.
 	var unit: Dictionary = me()
 	tile.mouse_entered.connect(func() -> void:
@@ -1915,7 +1935,10 @@ func _stone_tile(parent: Node, stone: Dictionary, edge: float = GEM_TILE) -> voi
 		_pane_left_soon())
 	Tips.attach(tile, func() -> Control:
 		if appraised and not DeepStone.is_geode(stone):
-			return _refused(Plates.gem(stone, {}, [], {}, [], {}), "stone", id)
+			var plate: Control = _refused(Plates.gem(stone, {}, [], {}, [], {}), "stone", id)
+			if not wanted.is_empty() and plate is Container:
+				DeepUi.stat(plate, "flag", "Fills a commission at home: +%d gold" % DeepEconomy.payout(wanted), DeepUi.GOLD_HI, 12)
+			return plate
 		if DeepStone.is_geode(stone):
 			return Plates.words(DeepStone.raw_name(stone), "Sealed: only the workshop can crack it.", "geode", Color("c8a8ff"))
 		return _refused(Plates.words(DeepStone.raw_name(stone), "%s, %s. Appraise it at a stall or a landing before it can be set." % [DeepStone.size_name(int(stone.get("carat", 1))), str(DeepContent.color(DeepStone.color(stone)).get("name", "")).to_lower()], "raw", DeepUi.color(DeepStone.color(stone))), "stone", id), {"tone": tone})
@@ -1923,6 +1946,17 @@ func _stone_tile(parent: Node, stone: Dictionary, edge: float = GEM_TILE) -> voi
 	var data: Dictionary = {"kind": "stone", "stone_id": id, "from_socket": - 1, "appraised": appraised} if editable() and not DeepStone.is_geode(stone) else {}
 	_wire(tile, data, func() -> Control: return Thumbs.GemThumb.new(stone, 60), Callable(), Callable())
 	_inspectable(tile, func() -> void: Inspector.stone(stone))
+
+func _home_profile() -> Dictionary:
+	## The workshop's profile (the app's), for the commissions a stone in the bag would fill; {}
+	## when nothing above the dock holds one.
+	var node: Node = get_parent()
+	while node != null:
+		var profile: Variant = node.get("profile")
+		if profile is Dictionary:
+			return profile
+		node = node.get_parent()
+	return {}
 
 # --- wiring --------------------------------------------------------------------------------------
 

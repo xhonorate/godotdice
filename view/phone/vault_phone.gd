@@ -234,8 +234,8 @@ static func _card(home: Control, holder: Control) -> void:
 	if not where.is_empty():
 		VaultPage._wrap_words(DeepUi.stat(inside, "map", where, DeepUi.MUTED, 11), inner - DeepUi.pt(20))
 	VaultPage._wearers(home, inside, skill, 11)
-	## Wheel, Oven and the star over Socket it, the green one, the panel's width at its foot: four
-	## keys abreast did not fit the panel at a finger's size.
+	## Wheel, Oven, Flux and the star over Socket it, the green one, the panel's width at its
+	## foot: five keys abreast did not fit the panel at a finger's size.
 	var keys := DeepUi.hbox(column, int(DeepUi.pt(6)))
 	var actions := DeepUi.hbox(column, int(DeepUi.pt(6)))
 	var current: String = str(home.profile.get("current_character", DeepContent.starter_character()))
@@ -247,17 +247,17 @@ static func _card(home: Control, holder: Control) -> void:
 	## On an ink plate, as the desk's: a green stone's field would swallow it.
 	home.ink_under_go(actions)
 	actions = keys
-	for entry in [["cut", "cut", "Wheel"], ["clarity", "flame", "Oven"]]:
+	for entry in VaultPage.MACHINE_KEYS:
 		var kind: String = str(entry[0])
 		var b := DeepUi.quiet_button(actions, str(entry[1]), str(entry[2]), func() -> void:
 			home._rework_pick = skill
-			home._market_view = "wheel" if kind == "cut" else "oven"
+			home._market_view = str(DeepEconomy.MACHINE_VIEWS[kind])
 			home.open("market", true), true, 12)
 		b.name = "Vault" + str(entry[2])
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var refusal: String = DeepEconomy.rework_refusal(home.profile, skill, kind)
 		b.disabled = not refusal.is_empty() and not refusal.begins_with("That costs")
-		b.tooltip_text = refusal if b.disabled else ("Recut it on the Wheel" if kind == "cut" else "Fire it in the Oven")
+		b.tooltip_text = refusal if b.disabled else {"cut": "Recut it on the Wheel", "clarity": "Fire it in the Oven", "carat": "Grow it in the Flux, or it shatters"}.get(kind, "")
 		Tips.attach(b, func() -> Control: return load("res://view/ui/plates.gd").words(str(entry[2]), b.tooltip_text))
 	var star := VaultPage._favorite_star(home, actions, skill)
 	var face := DeepUi.poster_box(DeepUi.INK, Color(0, 0, 0, 0), 0.0, 5.0, 0.0)

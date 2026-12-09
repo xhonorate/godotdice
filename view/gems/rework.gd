@@ -6,7 +6,11 @@ extends Control
 ## rung, a chime for a better one, and a shower of the grade's color and a jackpot for the top
 ## of the ladder. A stone that does not survive shakes the ladder and flies apart in shards.
 ## A tap or a click on it skips straight to the landing.
-## Used by the Market's Wheel and Oven, and wherever down the mine a Cut or a Clarity changes.
+## Used by the Market's Wheel, Oven and Flux, and wherever down the mine a Cut or a Clarity
+## changes. The Flux's ladder is a run of carats round the stone's weight (December 8, 2026):
+## the weights under it lit, the three it can climb to plain, and the ones past its reach dim,
+## so the row is filled (eight rungs on the desk, six on the phone). It only ever climbs, or the
+## stone shatters; the stone glows violet as it works.
 
 const Thumbs = preload("res://view/gems/thumbs.gd")
 const Shatter = preload("res://view/gems/shatter.gd")
@@ -19,6 +23,15 @@ const BEAT_SECONDS: float = 0.42
 
 var stone: Dictionary
 var kind: String = "cut"
+## How many carats the Flux's ladder shows (owner, December 8, 2026: "show more than just the
+## range that it can actually hit, to better fill the space").
+const FLUX_RUNGS_DESK: int = 8
+const FLUX_RUNGS_PHONE: int = 6
+## How far the Flux can carry a stone in one go: the most `flux_growth` names.
+const FLUX_REACH: int = 3
+
+## The Flux's ladder starts below the stone's own weight: a rung's index is its carat less this.
+var _offset: int = 0
 var _rungs: Array = []
 var _lit: int = -1
 var _was: int = -1
@@ -48,7 +61,8 @@ func _init(new_stone: Dictionary, which: String, edge: float = 120.0, beside: bo
 	## throws sparks and shatters there.
 	stone = new_stone
 	kind = which
-	_was = int(stone.get(kind, 0))
+	_offset = int(flux_window(int(stone.get("carat", 1)))[0]) if kind == "carat" else 0
+	_was = int(stone.get(kind, 0)) - _offset
 	_lit = _was
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	var outer: BoxContainer = HBoxContainer.new() if beside else VBoxContainer.new()
@@ -98,22 +112,27 @@ func _init(new_stone: Dictionary, which: String, edge: float = 120.0, beside: bo
 	_ladder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(_ladder)
 	var names: Array = _names()
+	var carats: bool = kind == "carat"
 	for index in range(names.size()):
-		var rung := Rung.new(str(names[index].get("name", index)), index == _was, index)
+		var rung := Rung.new(str(names[index].get("name", index)), index == _was, index, carats)
+		## The Flux's rungs past what one go can reach stand dim: there to fill the row and show
+		## the climb, never a place it lands.
+		rung.dim = carats and index > _was + FLUX_REACH
 		_ladder.add_child(rung)
 		_rungs.append(rung)
 	_line = DeepUi.label(column, "", 18, DeepUi.ACCENT_HI, HORIZONTAL_ALIGNMENT_CENTER)
 	_line.add_theme_font_override("font", DeepUi.display_font())
 	## The rung it lands on is said as a Facet name: leaning, over a hard ink shadow.
 	DeepUi.name_look(_line, 18, DeepUi.INK)
+	var rung_edge: Vector2 = Rung.edge(carats)
 	if apart:
-		custom_minimum_size = Vector2((Rung.edge().x + 6.0) * names.size(), Rung.edge().y + float(DeepUi.readable(18)) + 14.0)
+		custom_minimum_size = Vector2((rung_edge.x + 6.0) * names.size(), rung_edge.y + float(DeepUi.readable(18)) + 14.0)
 	elif beside:
-		custom_minimum_size = Vector2(edge + 12.0 + (Rung.edge().x + 6.0) * names.size(), maxf(edge, Rung.edge().y + float(DeepUi.readable(18)) + 16.0))
+		custom_minimum_size = Vector2(edge + 12.0 + (rung_edge.x + 6.0) * names.size(), maxf(edge, rung_edge.y + float(DeepUi.readable(18)) + 16.0))
 	elif DeepUi.phone:
-		custom_minimum_size = Vector2(maxf(edge, (Rung.edge().x + 6.0) * names.size()), edge + Rung.edge().y + float(DeepUi.readable(18)) + 30.0)
+		custom_minimum_size = Vector2(maxf(edge, (rung_edge.x + 6.0) * names.size()), edge + rung_edge.y + float(DeepUi.readable(18)) + 30.0)
 	else:
-		custom_minimum_size = Vector2(maxf(edge, (Rung.edge().x + 6.0) * names.size()), edge + 90.0)
+		custom_minimum_size = Vector2(maxf(edge, (rung_edge.x + 6.0) * names.size()), edge + 90.0)
 	_light(_was)
 
 func holder() -> Control:
@@ -128,18 +147,34 @@ func _centre() -> Vector2:
 		return _holder.get_global_rect().get_center() - get_global_rect().position
 	return _holder.position + _holder.size * 0.5
 
+static func flux_window(carat: int) -> Array:
+	## The first and last carat the Flux's ladder shows for a stone of this weight: two under it
+	## where there is room, the three it can reach, and on to fill the row, never past 24.
+	var count: int = FLUX_RUNGS_PHONE if DeepUi.phone else FLUX_RUNGS_DESK
+	var top: int = DeepStone.carat_max()
+	var first: int = clampi(carat - 2, 1, maxi(1, top - count + 1))
+	return [first, mini(top, first + count - 1)]
+
 func _names() -> Array:
+	if kind == "carat":
+		var out: Array = []
+		var window: Array = flux_window(int(stone.get("carat", 1)))
+		for carat in range(int(window[0]), int(window[1]) + 1):
+			out.append({"name": "%d ct" % carat})
+		return out
 	return DeepContent.cuts() if kind == "cut" else DeepContent.clarities()
 
 func _light(index: int) -> void:
 	_lit = index
 	for i in range(_rungs.size()):
-		_rungs[i].lit = i <= index if kind == "cut" else i == index
+		_rungs[i].lit = i <= index if kind in ["cut", "carat"] else i == index
 		_rungs[i].queue_redraw()
 
 func quality(rung: int) -> float:
 	## How good a rung is, 0 to 1: a Cut by how high it stands; a Clarity by how far it sits
 	## from Clear on its own side, so Flawless and Intricate are both the top.
+	if kind == "carat":
+		return clampf(float(rung + _offset - 1) / float(maxi(1, DeepStone.carat_max() - 1)), 0.0, 1.0)
 	var count: int = _names().size()
 	if kind == "cut":
 		return float(rung) / float(maxi(1, count - 1))
@@ -148,7 +183,9 @@ func quality(rung: int) -> float:
 	return clampf(float(absi(rung - clear)) / float(reach), 0.0, 1.0)
 
 func play(now: int, broke: bool) -> void:
-	## The work, the beat, the landing. Tap or click to skip to the landing.
+	## The work, the beat, the landing. Tap or click to skip to the landing. `now` is the Cut or
+	## Clarity rung it lands on, or the Flux's new carat.
+	now -= _offset
 	_now = now
 	_broke = broke
 	if DeepUi.headless() or not is_inside_tree():
@@ -162,6 +199,8 @@ func play(now: int, broke: bool) -> void:
 	var oven: bool = kind == "clarity"
 	if oven:
 		DeepAudio.play("flame", {"volume": 0.75})
+	elif kind == "carat":
+		DeepAudio.play("infinity", {"volume": 0.55})
 	else:
 		DeepAudio.play("loupe_spin", {"volume": 0.7})
 	var t := create_tween()
@@ -177,7 +216,8 @@ func play(now: int, broke: bool) -> void:
 		reel.tween_callback(func() -> void:
 			if _done:
 				return
-			_light(randi_range(0, _rungs.size() - 1))
+			## The Flux's reel only runs over the weights it can reach.
+			_light(randi_range(_was, mini(_rungs.size() - 1, _was + FLUX_REACH)) if kind == "carat" else randi_range(0, _rungs.size() - 1))
 			DeepAudio.play("ui_tap", {"volume": 0.3, "gap": 0.0}))
 		reel.tween_interval(gap)
 		if i % 2 == 1:
@@ -204,6 +244,11 @@ func _set_heat(value: float) -> void:
 	var h: float = clampf(value, 0.0, 1.0)
 	if kind == "clarity":
 		_picture.modulate = Color(1.0 + 0.45 * h, 1.0 + 0.05 * h - 0.25 * h * (1.0 - h) * 2.0, 1.0 - 0.35 * h, 1.0)
+	elif kind == "carat":
+		## The Flux swells the stone a little as it works, in a violet light.
+		_picture.modulate = Color(1.0 + 0.2 * h, 1.0 + 0.05 * h, 1.0 + 0.4 * h, 1.0)
+		_picture.pivot_offset = _picture.size * 0.5
+		_picture.scale = Vector2.ONE * (1.0 + 0.12 * h)
 	else:
 		_picture.modulate = Color(1.0 + 0.25 * h, 1.0 + 0.25 * h, 1.0 + 0.3 * h, 1.0)
 	_heat_glow.queue_redraw()
@@ -226,7 +271,11 @@ func _draw_heat() -> void:
 	var texture: Texture2D = DeepUi.glow_texture()
 	if _heat > 0.001:
 		var h: float = clampf(_heat, 0.0, 1.12)
-		var tone: Color = Color("c8341c").lerp(Color("ff9a3c"), clampf(h * 1.4, 0.0, 1.0)).lerp(Color("fff1c8"), clampf((h - 0.6) * 2.0, 0.0, 1.0)) if kind == "clarity" else Color("bcd6ff").lerp(Color("fff4dc"), h)
+		var tone: Color = Color("bcd6ff").lerp(Color("fff4dc"), h)
+		if kind == "clarity":
+			tone = Color("c8341c").lerp(Color("ff9a3c"), clampf(h * 1.4, 0.0, 1.0)).lerp(Color("fff1c8"), clampf((h - 0.6) * 2.0, 0.0, 1.0))
+		elif kind == "carat":
+			tone = Color("7a5cff").lerp(Color("e6dcff"), clampf(h, 0.0, 1.0))
 		var reach: float = edge * (0.9 + 0.55 * h)
 		_heat_glow.draw_texture_rect(texture, Rect2(centre - Vector2.ONE * reach, Vector2.ONE * reach * 2.0), false, Color(tone, 0.75 * minf(h, 1.0)))
 	if _flash > 0.001:
@@ -248,9 +297,10 @@ func skip(now: int, broke: bool) -> void:
 	_land(now, broke)
 
 func settle(now: int, broke: bool) -> void:
-	## Shown already landed, as it was the first time, without making a sound of it again.
+	## Shown already landed, as it was the first time, without making a sound of it again. `now`
+	## as `play` takes it.
 	_quiet = true
-	_land(now, broke)
+	_land(now - _offset, broke)
 
 func _cool() -> void:
 	## The heat goes out of the stone and the flash fades, after the landing.
@@ -279,6 +329,7 @@ func _land(now: int, broke: bool) -> void:
 	if broke:
 		_light(-1)
 		_picture.visible = false
+		_picture.scale = Vector2.ONE
 		_set_heat(0.0)
 		var shards := Shatter.new(stone, _holder.custom_minimum_size.x, 0.0, not _quiet)
 		shards.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -296,7 +347,7 @@ func _land(now: int, broke: bool) -> void:
 	var gain: float = quality(now) - quality(_was)
 	var top: bool = quality(now) >= 0.999
 	var arrow: String = "▲" if gain > 0.001 else ("▼" if gain < -0.001 else "◆")
-	_line.text = "%s: %s → %s %s" % ["Cut" if kind == "cut" else "Clarity", str(names[_was].get("name", "")), str(names[now].get("name", "")), arrow]
+	_line.text = "%s: %s → %s %s" % [{"cut": "Cut", "clarity": "Clarity", "carat": "Carat"}.get(kind, "Cut"), str(names[_was].get("name", "")), str(names[clampi(now, 0, names.size() - 1)].get("name", "")), arrow]
 	var tone: Color = DeepUi.GOOD if gain > 0.001 else (DeepUi.BAD if gain < -0.001 else DeepUi.MUTED)
 	_line.add_theme_color_override("font_color", tone)
 	if _quiet:
@@ -354,7 +405,7 @@ func _flourish(gain: float, top: bool) -> void:
 
 func _with(rung: int) -> Dictionary:
 	var copy: Dictionary = stone.duplicate(true)
-	copy[kind] = rung
+	copy[kind] = rung + _offset
 	copy.appraised = true
 	return copy
 
@@ -365,21 +416,25 @@ class Rung extends Control:
 	var words: String
 	var was: bool
 	var lit: bool = false
+	## A Flux rung past what one go can reach: drawn faint, its name dim.
+	var dim: bool = false
 	static func font_size() -> int:
 		return DeepUi.readable(11) if DeepUi.phone else DeepUi.readable(12)
-	static func edge() -> Vector2:
-		## A rung's size: on the phone in points, so its name reads at the text floor.
+	static func edge(carats: bool = false) -> Vector2:
+		## A rung's size: on the phone in points, so its name reads at the text floor. The Flux's
+		## carat rungs are as wide as "24 ct", narrower than a Cut's or a Clarity's, so eight fit.
 		var font: Font = DeepUi.body_font()
 		var widest: float = 0.0
-		for entry in DeepContent.cuts() + DeepContent.clarities():
+		var names: Array = [{"name": "%d ct" % DeepStone.carat_max()}] if carats else DeepContent.cuts() + DeepContent.clarities()
+		for entry in names:
 			widest = maxf(widest, font.get_string_size(str(entry.get("name", "")), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size()).x)
 		if DeepUi.phone:
-			return Vector2(maxf(DeepUi.pt(42), widest + DeepUi.pt(2)), DeepUi.pt(10) + font.get_height(font_size()) + DeepUi.pt(1))
-		return Vector2(maxf(64.0, widest + 6.0), maxf(30.0, 15.0 + font.get_height(font_size())))
-	func _init(text: String, start: bool, _index: int = 0) -> void:
+			return Vector2(maxf(DeepUi.pt(34 if carats else 42), widest + DeepUi.pt(2)), DeepUi.pt(10) + font.get_height(font_size()) + DeepUi.pt(1))
+		return Vector2(maxf(54.0 if carats else 64.0, widest + 6.0), maxf(30.0, 15.0 + font.get_height(font_size())))
+	func _init(text: String, start: bool, _index: int = 0, carats: bool = false) -> void:
 		words = text
 		was = start
-		custom_minimum_size = edge()
+		custom_minimum_size = edge(carats)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 	func _draw() -> void:
 		var bar := Rect2(Vector2(4, 2), Vector2(size.x - 8, 8))
@@ -395,7 +450,7 @@ class Rung extends Control:
 			for point in quad:
 				cast.append(point + Vector2(3, 3))
 			draw_colored_polygon(cast, DeepUi.GOLD_SHADOW)
-		draw_colored_polygon(quad, DeepUi.GOLD_HI if lit else DeepUi.SLATE_HI)
+		draw_colored_polygon(quad, DeepUi.GOLD_HI if lit else (Color(DeepUi.SLATE_HI, 0.4) if dim and not lit else DeepUi.SLATE_HI))
 		if was:
 			var foot: float = bar.end.y + 2.0
 			var tick: float = minf(bar.size.x * 0.4, 22.0)
@@ -406,4 +461,4 @@ class Rung extends Control:
 		var width: float = font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 		## Under the bar, a little clear of the marker round the rung it started on.
 		var baseline: float = bar.end.y + (DeepUi.pt(3) if DeepUi.phone else 5.0) + font.get_ascent(font_size)
-		draw_string(font, Vector2((size.x - width) * 0.5, baseline), words, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, DeepUi.ACCENT_HI if lit else DeepUi.MUTED)
+		draw_string(font, Vector2((size.x - width) * 0.5, baseline), words, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, DeepUi.ACCENT_HI if lit else (DeepUi.DIM if dim else DeepUi.MUTED))

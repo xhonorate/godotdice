@@ -1018,7 +1018,7 @@ function methodTab(body, ctx) {
 			field('Dummies', segmented([[1, '1'], [2, '2'], [3, '3']], s.dummies, setS('dummies', 1, 4))),
 			field('Each throws', h('span', { class: 'row tight' }, ...s.dummyDice.map((d, i) => select(dieOptions, d, (v) => { const dice = s.dummyDice.slice(); dice[i] = v; state.settings = { ...state.settings, dummyDice: dice }; keep(); ctx.rerender(); }, { class: 'select small', style: 'width:70px' })))),
 			field('Dummy health', segmented([[30, '30'], [60, '60'], [120, '120'], [0, 'Endless']], s.dummyHp, setS('dummyHp', 0, 10000)), 'With health, overkill is wasted, poison dies with its creature and a kill saves the blows it would have thrown. Endless counts everything a gem does, but lets poison and House Money’s pot run away'),
-			field('Dummy block', numberInput(s.guard, setS('guard', 0, 99), { style: 'width:70px' }), 'Block each dummy raises as it acts (Shatter needs some to break)')),
+			field('Dummy block', numberInput(s.guard, setS('guard', 0, 99), { style: 'width:70px' }), 'Block each dummy raises as it acts (Fissure needs some to break)')),
 		h('div', { class: 'row' }, field('Stone', h('span', { class: 'small text-2' }, `${s.carat} carats · ${cutNames()[s.cut]} · ${C.title(s.clarity)}`)),
 			field('Carat', numberInput(s.carat, setS('carat', 1, 24), { style: 'width:70px' })), field('Cut', select(cutNames().map((n, i) => [i, n]), s.cut, setS('cut', 0, 4), { style: 'width:100px' })),
 			field('Pyrite carried', numberInput(s.pyrite, setS('pyrite', 0, 999), { style: 'width:80px' }), 'What Wager, Stake, Gilded Armor and House Money read'),

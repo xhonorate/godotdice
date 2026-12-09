@@ -2433,6 +2433,8 @@ func _frame_route(tone: Color, fanfare: Dictionary) -> void:
 	warn.name = "Warning"
 	DeepUi.icon(warn, "skull", DeepUi.glyph_px(11) if phone else 16.0, DeepUi.BAD).size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var won: bool = bool(view.get("won", false))
+	## A sealed Rift (a keystone short) is no way down to be warned about.
+	warn.visible = not bool(view.get("sealed", false))
 	DeepUi.label(warn, ("The run is won. Fall in the Rift and you lose the bag you carry." if won else "You carry your bag with you. Fall and risk losing everything."), 11 if phone else 15, DeepUi.BAD.lightened(0.2))
 	if phone:
 		warn.size_flags_horizontal = Control.SIZE_SHRINK_END

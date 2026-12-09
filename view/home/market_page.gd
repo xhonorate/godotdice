@@ -4,9 +4,9 @@ extends RefCounted
 ## the left, two tickets beside it turning between today's and the week's, and the green Crack it
 ## under both; the working area at the right holds the day's turn-over and Restock, the case of
 ## three cut and read stones as cards headed in their gem's color, and under it the bench (the
-## Wheel, the Oven and the trade-up contract, each once a day) and the commissions, in one tabbed
-## box. The Wheel, the Oven and the contract each open a page of their own; Escape or the way back
-## returns to the counter.
+## Wheel, the Oven and the Flux, each once a day) and the commissions (three Wanted cards), in one
+## tabbed box. The Wheel, the Oven and the Flux each open a page of their own; Escape or the way
+## back returns to the counter.
 
 const HomeParts = preload("res://view/home/home_parts.gd")
 const StoneBrowser = preload("res://view/home/stone_browser.gd")
@@ -24,10 +24,6 @@ const VaultPage = preload("res://view/home/vault_page.gd")
 
 ## How many vault stones the Wheel's and the Oven's picker shows a page: three rows.
 const PICK_PAGE: int = 33
-## How many stones the contract bench's picker shows a page: four rows of five.
-const CONTRACT_PAGE: int = 20
-## The size of a place on the contract bench.
-const CONTRACT_SLOT := Vector2(150, 176)
 ## How tall the lamp over each stone in the case was (the phone's case still reads it).
 const CASE_LAMP: float = 190.0
 ## How large the stone on the Wheel and in the Oven is drawn; a heavy one hangs well past it,
@@ -54,21 +50,70 @@ static func build(home: Control, content: VBoxContainer) -> void:
 		home.profile.daily.market_seen = true
 		home.call_deferred("touch")
 	match home._market_view:
-		"wheel", "oven":
-			_rework_page(home, content, "cut" if home._market_view == "wheel" else "clarity")
-		"contract":
-			_contract_page(home, content)
+		"wheel", "oven", "flux":
+			_rework_page(home, content, machine_of(home._market_view))
 		_:
 			_counter(home, content)
 
+static func machine_of(view: String) -> String:
+	## What a machine's page works: the Wheel a stone's Cut, the Oven its Clarity, the Flux its carat.
+	return {"wheel": "cut", "oven": "clarity", "flux": "carat"}.get(view, "cut")
+
+static func machine(kind: String) -> Dictionary:
+	## A machine's words: its name, where a stone is while it works, its mark, its key's verb, and
+	## what the work does.
+	match kind:
+		"clarity":
+			return {"title": "The Oven", "on": "In the oven", "in": "in the oven", "out": "out of the oven", "glyph": "flame", "verb": "Fire %s", "field": "Clarity",
+				"work": "Its Clarity always moves, and what is frozen inside is drawn again."}
+		"carat":
+			return {"title": "The Flux", "on": "In the flux", "in": "in the flux", "out": "out of the flux", "glyph": "carat", "verb": "Grow %s", "field": "Carat",
+				"work": "It gains a carat, now and then two or three, or it shatters: the heavier it is, the likelier. Never past 24."}
+	return {"title": "The Wheel", "on": "On the wheel", "in": "on the wheel", "out": "off the wheel", "glyph": "cut", "verb": "Recut %s", "field": "Cut",
+		"work": "Its Cut always moves, up or down. Nothing else changes."}
+
+static func risk_short(stone: Dictionary, kind: String) -> String:
+	## "1 in 25 shatter" on the Wheel and in the Oven; the Flux's, which grows with the stone's
+	## weight, as a share: "26% shatter".
+	if kind == "carat":
+		return "%d%% shatter" % roundi(DeepEconomy.flux_break_pct(int(stone.get("carat", 1))))
+	return "1 in %d shatter" % roundi(100.0 / maxf(0.01, DeepEconomy.rework_break_pct()))
+
+static func risk_line(stone: Dictionary, kind: String) -> String:
+	## The risk as a sentence: "1 in 25 stones shatter on the wheel."; the Flux's for this stone,
+	## or (none picked) from its lightest to its heaviest.
+	var words: Dictionary = machine(kind)
+	if kind == "carat":
+		if stone.is_empty():
+			return "From %d%% at 1 carat to %d%% at 23 it shatters %s." % [roundi(DeepEconomy.flux_break_pct(1)), roundi(DeepEconomy.flux_break_pct(23)), words["in"]]
+		return "At %d carats, %d%% shatter %s." % [int(stone.get("carat", 1)), roundi(DeepEconomy.flux_break_pct(int(stone.get("carat", 1)))), words["in"]]
+	return "1 in %d stones shatter %s." % [roundi(100.0 / maxf(0.01, DeepEconomy.rework_break_pct())), words["in"]]
+
+static func _rung_label(kind: String, rung: int) -> String:
+	match kind:
+		"carat":
+			return "%d ct" % rung
+		"clarity":
+			return str(DeepContent.clarities()[rung].get("name", ""))
+	return str(DeepContent.cuts()[rung].get("name", ""))
+
+static func _rung_tone(kind: String, rung: int, from: int = 0) -> Color:
+	match kind:
+		"carat":
+			return DeepUi.ACCENT.lerp(DeepUi.GOOD, clampf(float(rung - from) / 3.0, 0.0, 1.0))
+		"clarity":
+			return _clarity_tone(rung)
+	return _cut_tone(rung)
+
 static func place_status(home: Control) -> Dictionary:
-	## The Market's line on the menu and the rail: commissions ready to collect, else what it
-	## sells; its badge the commissions ready, else a dot until it has been looked at today.
+	## The Market's line on the menu and the rail: a stone waiting in the haul that fills a
+	## commission, else what it sells; its badge those stones, else a dot until it has been looked
+	## at today. A stone in the vault never counts (card N7, December 6, 2026).
 	var ready: int = DeepEconomy.ready_count(home.profile)
 	if ready > 0:
-		return {"line": "%s ready to collect" % DeepUi.plural(ready, "commission"), "badge": ready}
+		return {"line": "%s in your haul" % DeepUi.plural(ready, "commission stone"), "badge": ready}
 	var unseen: bool = not bool(home.profile.get("daily", {}).get("market_seen", false))
-	return {"line": "Geodes · Wheel · Oven", "badge": -1 if unseen else 0}
+	return {"line": "Geodes · Wheel · Oven · Flux", "badge": -1 if unseen else 0}
 
 static func _head(home: Control, content: VBoxContainer, title: String, back: bool) -> HBoxContainer:
 	var head := DeepUi.hbox(content, 12)
@@ -182,7 +227,7 @@ static func restock_words(done: bool) -> String:
 	## Wheel and the Oven, and to another Geode of the day). Desk and phone.
 	if done:
 		return "The market can be restocked once a day. It turns over by itself at midnight UTC."
-	return "Once a day: a new Geode of the day, a new case of cut stones, and the Wheel and the Oven open again if today's go is spent. The week's Geode, the contract bench, and the commissions stay."
+	return "A new case, a new Geode, and three new commissions. The Wheel and the Oven open again.\nOnce a day. The market turns over by itself at midnight UTC."
 
 static func _favorite_in(home: Control, skills: Array) -> bool:
 	var favorites: Array = DeepProfile.favorites(home.profile)
@@ -902,12 +947,10 @@ static func _lower_tabs(home: Control, lower: HBoxContainer) -> void:
 		b.icon = null
 		b.name = "Box_" + key
 		b.custom_minimum_size.y = 46
-		b.tooltip_text = "The Wheel, the Oven, and the trade-up contract" if key == "bench" else "Today's commissions: a stone wanted, and what it pays"
+		b.tooltip_text = "The Wheel, the Oven, and the Flux" if key == "bench" else "Today's commissions: a stone wanted, and what bringing one home pays"
 	var said: String = "Once a day each."
 	if open == "commissions":
-		var price: int = DeepEconomy.reroll_price(home.profile)
-		var filled: int = int(home.profile.get("records", {}).get("commissions", 0))
-		said = "%s filled · " % DeepUi.plural(filled, "commission") + ("A swap is free once a day, then %d gold and more." % int(DeepContent.constant("commission_reroll_gold", 10)) if price == 0 else "The next swap costs %d gold." % price)
+		said = commissions_line(home)
 	var line := DeepUi.wrap(lower, said, 15, DeepUi.MUTED)
 	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -965,18 +1008,17 @@ static func _row_name(row: Node, text: String, width: float, tone: Color = DeepU
 	return named
 
 static func _bench_rows(home: Control, box: VBoxContainer) -> void:
-	## The Wheel, the Oven and the trade-up contract, a row each: what each does, whether today's
-	## go is spent, and Open.
+	## The Wheel, the Oven and the Flux, a row each: what each does, whether today's go is spent,
+	## and Open. (The Flux took the trade-up contract's row, December 8, 2026.)
 	var services: Array = [["wheel", "cut", "The Wheel", "New Cut · 1 in %d shatter", "Recut a vault stone's Cut. It always changes, up or down, and 1 in %d stones shatter on the wheel."],
 		["oven", "flame", "The Oven", "New Clarity · 1 in %d shatter", "Refire a vault stone's Clarity. It, and what is frozen inside, always changes, and 1 in %d stones shatter in the oven."],
-		["contract", "contract", "Trade-up contract", "Five stones in, one finer out", "Five stones of one grade go in; one of the next grade comes out."]]
+		["flux", "carat", "The Flux", "More carat · %d-%d%% shatter" % [roundi(DeepEconomy.flux_break_pct(1)), roundi(DeepEconomy.flux_break_pct(DeepStone.carat_max() - 1))], "Grow a vault stone's weight: it gains a carat, now and then two or three, or it shatters. The heavier it is, the likelier it shatters."]]
 	var odds_in: int = roundi(100.0 / maxf(0.01, DeepEconomy.rework_break_pct()))
 	for entry in services:
 		var view: String = str(entry[0])
-		var used: bool = DeepEconomy.contract_signed_today(home.profile) if view == "contract" else DeepEconomy.rework_used(home.profile, "cut" if view == "wheel" else "clarity")
-		## The Wheel and the Oven open again with a restock (K8, November 16, 2026); the contract
-		## waits for tomorrow.
-		var reopens: bool = used and view != "contract" and not DeepEconomy.restocked_today(home.profile)
+		var used: bool = DeepEconomy.rework_used(home.profile, machine_of(view))
+		## Each opens again with a restock (K8, November 16, 2026).
+		var reopens: bool = used and not DeepEconomy.restocked_today(home.profile)
 		var tip: String = str(entry[4]) % odds_in if str(entry[4]).contains("%d") else str(entry[4])
 		if reopens:
 			tip += " Today's go is spent: restocking the market opens it again."
@@ -1001,115 +1043,158 @@ static func _bench_rows(home: Control, box: VBoxContainer) -> void:
 		DeepUi.icon(go, "next", 16 if not DeepUi.phone else DeepUi.pt(11), DeepUi.PAPER if not used else DeepUi.DIM)
 	home.enter(box, 0.14)
 
+static func commissions_line(home: Control) -> String:
+	## The line beside the Commissions tab (and over the phone's cards): how one is paid, how many
+	## have been, and when new ones come (owner, December 7, 2026: no swap of one's own; the
+	## restock is the way to new ones).
+	var filled: int = int(home.profile.get("records", {}).get("commissions", 0))
+	return "Paid when the stone comes home · %d done · New ones with every restock." % filled
+
 static func _commission_rows(home: Control, box: VBoxContainer) -> void:
+	## The day's commissions as Wanted cards (the owner's pick, Q2, December 7, 2026): three
+	## notices side by side, headed in the wanted gem's color like the case's cards, each saying
+	## what to bring home, what it pays, and whether one already waits in the haul.
 	var list: Array = home.profile.get("daily", {}).get("commissions", [])
 	if list.is_empty():
 		var b := _row_button(box, "", Callable())
-		DeepUi.label(b.get_node("Row"), "No commissions today: new ones come with the day's turn-over.", 15, DeepUi.DIM)
+		DeepUi.label(b.get_node("Row"), "No commissions yet: they ask for gems of the mines you have opened.", 15 if not DeepUi.phone else 11, DeepUi.DIM)
+		home.enter(box, 0.14)
+		return
+	## The read stones waiting on the tray, and which commission each would fill.
+	var waiting: Array = home.profile.get("tray", []).filter(func(s: Dictionary) -> bool: return bool(s.get("appraised", false)))
+	var claims: Dictionary = DeepEconomy.haul_commissions(home.profile, waiting)
+	var by_commission: Dictionary = {}
+	for stone in waiting:
+		var claim: Dictionary = claims.get(str(stone.get("id", "")), {})
+		if not claim.is_empty():
+			by_commission[str(claim.get("id", ""))] = stone
+	var row := DeepUi.hbox(box, int(DeepUi.pt(8)) if DeepUi.phone else 14)
+	row.name = "CommissionCards"
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var index: int = 0
 	for commission in list:
-		_commission_row(home, box, commission)
-	home.enter(box, 0.14)
+		var card: Control = _commission_card(home, row, commission, by_commission.get(str(commission.get("id", "")), {}))
+		home.enter(card, 0.1 + 0.05 * index)
+		index += 1
 
-static func _commission_row(home: Control, box: VBoxContainer, commission: Dictionary) -> void:
-	## A commission as a row: the skill's mark and name, what it pays, what it asks, and the way to
-	## fill it (on your tray, turn in yours, asked twice) or Paid; the swap at its end.
+static func found_from(skill: String) -> String:
+	## Where a wanted gem turns up: the mine whose batch it is in, and any mine a run goes on to
+	## after it (docs/RUN_SHAPE.md: a mine's gems join the run when the party enters it).
+	var home_mine: String = str(DeepForge.batch_owners().get(skill, ""))
+	if home_mine.is_empty():
+		return "any mine"
+	var named: String = DeepContent.mine_name(home_mine)
+	if named.begins_with("The "):
+		named = "the " + named.substr(4)
+	return "%s and after" % named
+
+static func _commission_card(home: Control, row: Control, commission: Dictionary, waiting: Dictionary) -> Control:
+	## One Wanted card: the gem's name on its color, a tag (WANTED, IN YOUR HAUL, DONE), its mark
+	## and what it asks, and at its foot the gold, the way to the stone waiting in the haul, or
+	## PAID stamped across it.
 	var skill_key: String = str(commission.get("skill", ""))
 	var skill: Dictionary = DeepContent.skill(skill_key)
-	var hue: Color = DeepUi.color(str(skill.get("color", "WHITE")))
+	var color: String = str(skill.get("color", "WHITE"))
 	var done: bool = bool(commission.get("done", false))
-	var on_tray: Array = home.profile.get("tray", []).filter(func(s: Dictionary) -> bool: return DeepEconomy.meets(commission, s))
-	var kept: Dictionary = DeepEconomy.vault_fill(home.profile, commission)
+	var ready: bool = not done and not waiting.is_empty()
 	var phone: bool = DeepUi.phone
-	var b := _row_button(box, str(skill.get("text", "")), Callable())
-	b.name = "Commission"
-	var row: HBoxContainer = b.get_node("Row")
-	var known: bool = home.profile.get("vault", {}).has(skill_key) or home.profile.get("seen", []).has(skill_key)
-	var emblem := DeepUi.icon(row, GemIcons.emblem(skill_key), DeepUi.pt(26) if phone else 40.0, Color(hue, (0.95 if known else 0.5) * (1.0 if not done else 0.5)), str(skill.get("text", "")))
-	emblem.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var named := _row_name(row, str(skill.get("name", skill_key)), DeepUi.pt(86) if phone else 128.0, DeepUi.PAPER if not done else DeepUi.MUTED)
-	named.mouse_filter = Control.MOUSE_FILTER_PASS
-	named.tooltip_text = str(skill.get("name", skill_key)) + (" · one of your favorites" if DeepProfile.favorites(home.profile).has(skill_key) else "")
+	var reward: int = DeepEconomy.payout(commission)
+	var card := DeepUi.headed_card(row, color, "", str(skill.get("name", skill_key)))
+	card.name = "Commission"
+	## A shorter head than the case's: three cards stand in the lower box's height.
+	card.name_most = 24 if phone else 26
+	card.name_least = 20
+	card.name_label.custom_minimum_size.y = ceilf(DeepUi.display_font().get_height(DeepUi.readable(card.name_most)))
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	card.custom_minimum_size.x = 1.0
+	card.tooltip_text = str(skill.get("name", skill_key)) + ": " + VaultPage._plain(str(skill.get("text", ""))) + "
+Paid when one comes home from a mine. The one in your vault does not count."
+	## Held on the phone, the card's plate says what the gem does.
+	Tips.hold(card, Callable())
+	var tag := PanelContainer.new()
+	var tag_style := DeepUi.poster_box(DeepUi.INK, Color(0, 0, 0, 0), 0.0, 3.0, 0.0)
+	tag_style.content_margin_left = 7
+	tag_style.content_margin_right = 7
+	tag.add_theme_stylebox_override("panel", tag_style)
+	tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	card.head_row.add_child(tag)
+	var tag_word := DeepUi.label(tag, "DONE" if done else ("IN YOUR HAUL" if ready else "WANTED"), 12 if not phone else 11, DeepUi.MUTED if done else (DeepUi.GO_HI if ready else DeepUi.GOLD_HI))
+	tag_word.add_theme_font_override("font", DeepUi.bold_font())
+	tag_word.name = "CommissionTag"
 	if DeepProfile.favorites(home.profile).has(skill_key):
-		DeepUi.icon(row, "star", DeepUi.pt(12) if phone else 16.0, DeepUi.GOLD_HI, "One of your favorites").size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var pays := DeepUi.stat(row, "coin", "%d+" % int(commission.get("reward", 0)) if not done else "Paid %d" % int(commission.get("paid", 0)), DeepUi.GOLD_HI if not done else DeepUi.GO_HI, 18 if not phone else 12,
-		"Pays %d gold, or a quarter more than the stone would sell for if it is finer than that." % int(commission.get("reward", 0)) if not done else "Filled today")
-	pays.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	pays.mouse_filter = Control.MOUSE_FILTER_PASS
-	for part in pays.get_children():
-		if part is Label:
-			(part as Label).add_theme_font_override("font", DeepUi.bold_font())
+		DeepUi.icon(card.head_row, "star", 16 if not phone else DeepUi.pt(11), DeepUi.family(color).ink, "One of your favorites")
+	var body: VBoxContainer = card.body
+	var line := DeepUi.hbox(body, int(DeepUi.pt(8)) if phone else 12)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var hue: Color = DeepUi.color(color) if color != "WHITE" else DeepUi.PAPER
+	var mark := DeepUi.icon(line, GemIcons.emblem(skill_key), DeepUi.pt(28) if phone else 40.0, hue.lightened(0.1))
+	mark.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var words := DeepUi.vbox(line, 2)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var need: String = DeepEconomy.need_text(commission.get("need", {}))
 	## Only the first letter goes up: capitalize() would title-case it into "Keen Cut Or Better".
-	## What it asks, and under it, when nothing the player has meets it, how one is filled: the
-	## row has no press of its own and said nothing of where its stone comes from (December 5,
-	## 2026).
-	var asks_box := DeepUi.vbox(row, 0)
-	asks_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	asks_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	asks_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var asks := DeepUi.label(asks_box, "Any %s" % str(skill.get("name", skill_key)) if need.is_empty() else need.left(1).to_upper() + need.substr(1), 15 if not phone else 11, DeepUi.MUTED)
-	asks.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	asks.clip_text = true
-	asks.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	asks.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if not done and on_tray.is_empty() and kept.is_empty():
-		var short: bool = not DeepProfile.owned(home.profile, skill_key).is_empty()
-		var how := DeepUi.label(asks_box, "Yours falls short: bring a finer one home" if short else "Bring one home, then hand it over from the haul", 13 if not phone else 11, DeepUi.DIM)
-		how.name = "CommissionHow"
-		how.clip_text = true
-		how.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		how.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.tooltip_text = how.text + "\n" + b.tooltip_text
-	## Held on the phone, the row's card says what the skill does (and how to fill it).
-	Tips.hold(b, Callable())
+	var asks := DeepUi.wrap(words, "Any %s" % str(skill.get("name", skill_key)) if need.is_empty() else need.left(1).to_upper() + need.substr(1), 16 if not phone else 12, DeepUi.PAPER)
+	asks.add_theme_font_override("font", DeepUi.bold_font())
+	asks.name = "CommissionAsks"
+	var how: String = "Brought home today"
+	if ready:
+		how = "Your %s waiting in the haul fills it." % DeepUi.skill_name(waiting)
+	elif not done:
+		how = "A new find · %s" % found_from(skill_key)
+	var said := DeepUi.wrap(words, how, 13 if not phone else 11, DeepUi.MUTED)
+	said.name = "CommissionHow"
+	said.max_lines_visible = 2
+	said.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	DeepUi.spacer(body, false)
 	if done:
-		DeepUi.icon(row, "check", DeepUi.pt(14) if phone else 20.0, DeepUi.GO_HI, "Filled today").size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		return
-	var id: String = str(commission.get("id", ""))
-	if not on_tray.is_empty():
-		var go := _gold_button(row, "next", "On your tray", "+%d" % DeepEconomy.payout(commission, on_tray[0]), func() -> void:
-			home._appraise_pick = str(on_tray[0].id)
+		## Paid: stamped, and dimmed until a restock or the day brings new ones.
+		line.modulate = Color(1, 1, 1, 0.4)
+		card.set_state("taken")
+		card.set_stamp("Paid %d" % int(commission.get("paid", reward)))
+		card.set_foot("New at restock", "reroll")
+		## Its words never widen the card past its two neighbors.
+		card._foot_word.clip_text = true
+		card._foot_word.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		card._foot_word.custom_minimum_size.x = 1.0
+		card.tooltip_text = "Filled today. New ones come with the next restock, or at midnight UTC.
+" + card.tooltip_text
+		return card
+	if ready:
+		var go := DeepUi.primary(body, "next", "Open the haul", func() -> void:
+			home._appraise_pick = str(waiting.get("id", ""))
 			home._vault_view = "unappraised"
-			home.open("vault", true), DeepUi.GO_HI)
-		go.tooltip_text = "Your %s on the tray meets it. Turn it in from the tray." % DeepUi.skill_name(on_tray[0])
-	elif not kept.is_empty():
-		var sure: bool = home._commission_sure == id
-		if sure:
-			## The vault keeps one stone a skill, so the one handed over is always the player's
-			## only copy: the ask says so where the row says what it wants (December 5, 2026).
-			asks.text = "Your only %s: it leaves your collection" % DeepUi.skill_name(kept)
-			asks.add_theme_color_override("font_color", DeepUi.CORAL)
-			asks.tooltip_text = asks.text
-			asks.mouse_filter = Control.MOUSE_FILTER_PASS
-			## Read whole, on three lines in the desk's narrow column if it must, not cut short.
-			asks.clip_text = false
-			asks.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			asks.max_lines_visible = 3
-			if not phone:
-				DeepUi.set_text_size(asks, 13)
-			asks.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		var hand := _gold_button(row, "next", "Sure? Give it up" if sure else "Turn in yours", "+%d" % DeepEconomy.payout(commission, kept), func() -> void:
-			if not sure:
-				home._commission_sure = id
-				DeepAudio.play("ui_deny", {"volume": 0.5})
-				if not home.redraw(["market_commissions"]):
-					home._render()
-				return
-			if bool(DeepEconomy.turn_in_vault(home.profile, id).get("ok", false)):
-				home._commission_sure = ""
-				DeepAudio.play("sell")
-				## The stone left the vault: the case's "yours" beside it may be gone too.
-				home.changed(["market_case", "market_commissions"]), DeepUi.DANGER if sure else DeepUi.GO_HI)
-		hand.tooltip_text = "The %s in your vault meets it. Handing it over takes it out of the vault and every loadout." % DeepUi.skill_name(kept)
-	var price: int = DeepEconomy.reroll_price(home.profile)
-	var gold: int = int(home.profile.get("gold", 0))
-	var reroll := _gold_button(row, "reroll", "Free" if price == 0 else "", "" if price == 0 else str(price), func() -> void:
-		if bool(DeepEconomy.reroll(home.profile, id).get("ok", false)):
-			DeepAudio.play("ui_confirm", {"volume": 0.7})
-			home.changed(["market_commissions"]), DeepUi.MUTED)
-	reroll.name = "Swap"
-	reroll.disabled = gold < price
-	reroll.tooltip_text = ("Swap it for another skill · %s" % ("free once a day" if price == 0 else "%d gold" % price)) if not reroll.disabled else "You have %d gold. A swap costs %d." % [gold, price]
+			home.open("vault", true), 12 if phone else 15)
+		DeepUi.priced(go, "+%d" % reward)
+		go.name = "CommissionHaul"
+		go.size_flags_horizontal = Control.SIZE_FILL
+		go.custom_minimum_size.y = DeepUi.pt(DeepUi.FINGER_LEAST) if phone else 38.0
+		go.tooltip_text = "It is paid when the haul is settled, whether you keep the stone or sell it."
+		return card
+	## The gold, the whole width of the card's foot.
+	var foot := PanelContainer.new()
+	var foot_style := DeepUi.poster_box(DeepUi.SLATE, Color(0, 0, 0, 0), 0.0, 5.0, 0.0)
+	foot_style.content_margin_left = DeepUi.gap_px(12)
+	foot_style.content_margin_right = DeepUi.gap_px(12)
+	foot.add_theme_stylebox_override("panel", foot_style)
+	foot.custom_minimum_size.y = DeepUi.pt(DeepUi.FINGER_LEAST) if phone else 36.0
+	foot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	body.add_child(foot)
+	var pays := DeepUi.hbox(foot, 7)
+	pays.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	DeepUi.icon(pays, "coin", DeepUi.pt(14) if phone else 20.0, DeepUi.GOLD_HI).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var sum := DeepUi.label(pays, str(reward), 14 if phone else 20, DeepUi.GOLD_HI)
+	sum.add_theme_font_override("font", DeepUi.bold_font())
+	sum.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sum.name = "CommissionGold"
+	var gold_word := DeepUi.label(pays, "gold", 11 if phone else 13, DeepUi.MUTED)
+	gold_word.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	foot.tooltip_text = "Paid when one comes home in a haul, whether you keep the stone or sell it."
+	foot.mouse_filter = Control.MOUSE_FILTER_PASS
+	return card
 
 static func _gold_button(parent: Node, glyph: String, words: String, gold: String, callback: Callable, tint: Color, stone: Dictionary = {}) -> Button:
 	## A small ink key in a row whose sum is read as gold: its mark (or the stone it hands over),
@@ -1214,16 +1299,16 @@ static func _bench(home: Control, parent: Node) -> void:
 	_bench_rows(home, box)
 
 static func _commissions(home: Control, holder: Control) -> void:
+	## The phone's Commissions tab: the line, and the three Wanted cards filling the page.
 	var box := DeepUi.vbox(holder, int(DeepUi.pt(6)))
-	var price: int = DeepEconomy.reroll_price(home.profile)
-	var filled: int = int(home.profile.get("records", {}).get("commissions", 0))
-	DeepUi.wrap(box, "%s filled · " % DeepUi.plural(filled, "commission") + ("A swap is free once a day, then %d gold and more." % int(DeepContent.constant("commission_reroll_gold", 10)) if price == 0 else "The next swap costs %d gold." % price), 11, DeepUi.MUTED)
+	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	DeepUi.wrap(box, commissions_line(home), 11, DeepUi.MUTED)
 	_commission_rows(home, box)
 
-# --- the Wheel and the Oven ---------------------------------------------------------------------------
+# --- the Wheel, the Oven and the Flux -----------------------------------------------------------------
 
 static func _rework_page(home: Control, content: VBoxContainer, kind: String) -> void:
-	var wheel: bool = kind == "cut"
+	var words: Dictionary = machine(kind)
 	_open_on_a_stone(home, kind)
 	## On the desk the page moves into the shell's two areas (November 27, 2026): the stone on the
 	## wheel and its ladder, odds and button on the panel, in the stone's own color, under a title
@@ -1244,7 +1329,7 @@ static func _rework_page(home: Control, content: VBoxContainer, kind: String) ->
 		work_column.name = "ReworkPicker"
 		work_column.position = (phone_areas.work_box as Rect2).position
 		work_column.size = (phone_areas.work_box as Rect2).size
-		head = _head(home, work_column, "The Wheel" if wheel else "The Oven", true)
+		head = _head(home, work_column, str(words.title), true)
 		picker_into = work_column
 		var panel_column := DeepUi.vbox(phone_areas.panel, 0)
 		panel_column.name = "ReworkSide"
@@ -1266,7 +1351,7 @@ static func _rework_page(home: Control, content: VBoxContainer, kind: String) ->
 		side_column.position = (areas.panel_box as Rect2).position
 		side_column.size = (areas.panel_box as Rect2).size
 		head = DeepUi.hbox(side_column, 12)
-		DeepUi.title_strip(head, "The Wheel" if wheel else "The Oven", 32).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		DeepUi.title_strip(head, str(words.title), 32).size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		side_into = side_column
 		var pick_column := DeepUi.vbox(areas.work, 0)
 		pick_column.name = "ReworkPicker"
@@ -1279,7 +1364,7 @@ static func _rework_page(home: Control, content: VBoxContainer, kind: String) ->
 		## The day's go is spent; a restock at the counter opens it again (K8, November 16, 2026).
 		var reopens: bool = not DeepEconomy.restocked_today(home.profile)
 		var spent := DeepUi.pill(head, "check", "Used today", DeepUi.MUTED, 12,
-			("Today's go at the %s is spent. Restocking the market at the counter opens it again today." if reopens else "Today's go at the %s is spent. It opens again tomorrow.") % ("Wheel" if wheel else "Oven"))
+			("Today's go at the %s is spent. Restocking the market at the counter opens it again today." if reopens else "Today's go at the %s is spent. It opens again tomorrow.") % DeepEconomy.machine_name(kind))
 		spent.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var picker := HomeParts.pan(picker_into, HomeParts.page_tone("market"), int(DeepUi.pt(8)) if DeepUi.phone else 12)
 	picker.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1373,7 +1458,7 @@ static func _rework_page(home: Control, content: VBoxContainer, kind: String) ->
 		home.enter(side, 0.1)
 		return
 	if stone.is_empty():
-		DeepUi.section(side_box, "cut" if wheel else "flame", "On the wheel" if wheel else "In the oven")
+		DeepUi.section(side_box, str(words.glyph), str(words.on))
 		DeepUi.spacer(side_box, false)
 		DeepUi.label(side_box, "Choose a stone from your vault.", 15, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 		## What the work is, before anything is chosen: what changes, what it costs, the risk.
@@ -1381,9 +1466,9 @@ static func _rework_page(home: Control, content: VBoxContainer, kind: String) ->
 		terms.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		DeepUi.gap(terms, 6)
 		var share: float = float(DeepContent.constant("rework_price_mult", 0.5))
-		for line in [["cut" if wheel else "flame", "Its Cut always moves, up or down. Nothing else changes." if wheel else "Its Clarity always moves, and what is frozen inside is drawn again.", DeepUi.PAPER],
+		for line in [[str(words.glyph), str(words.work), DeepUi.PAPER],
 				["coin", "Costs %s the stone's worth, %d gold at the least." % ["half" if is_equal_approx(share, 0.5) else "%d%% of" % roundi(share * 100.0), int(DeepContent.constant("rework_gold_min", 25))], DeepUi.ACCENT],
-				["split_shield", "1 in %d stones shatter %s." % [roundi(100.0 / maxf(0.01, DeepEconomy.rework_break_pct())), "on the wheel" if wheel else "in the oven"], DeepUi.BAD],
+				["split_shield", risk_line({}, kind), DeepUi.BAD],
 				["calendar", "Once a day, and again after a restock.", DeepUi.MUTED]]:
 			_wrap_stat(DeepUi.stat(terms, str(line[0]), str(line[1]), line[2], 12 if DeepUi.phone else 13), DeepUi.pt(250))
 		DeepUi.spacer(side_box, false)
@@ -1413,32 +1498,23 @@ static func _rework_page(home: Control, content: VBoxContainer, kind: String) ->
 		if picture is Control:
 			(picture as Control).call("configure", stone)
 		_rework_result(side_box, done.before, stone, kind)
-	var odds_in: int = roundi(100.0 / maxf(0.01, DeepEconomy.rework_break_pct()))
 	if DeepUi.phone:
 		## The odds at the column's foot, the risk on their heading's line.
 		DeepUi.spacer(side_box, false)
 		var odds_head := DeepUi.hbox(side_box, int(DeepUi.pt(6)))
 		DeepUi.section(odds_head, "scales", "Could come out as", DeepUi.MUTED, 12).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		DeepUi.stat(odds_head, "split_shield", "1 in %d shatter" % odds_in, DeepUi.BAD, 11)
+		DeepUi.stat(odds_head, "split_shield", risk_short(stone, kind), DeepUi.BAD, 11)
 	else:
 		DeepUi.section(side_box, "scales", "What it could come out as", DeepUi.MUTED, 12)
-	var names: Array = DeepContent.cuts() if wheel else DeepContent.clarities()
-	var parts: Array = []
-	for entry in DeepEconomy.rework_odds(stone, kind):
-		if str(entry[0]) == "break":
-			parts.append({"label": "Shatters", "share": float(entry[1]), "color": DeepUi.BAD})
-		else:
-			var rung: int = int(entry[0])
-			parts.append({"label": str(names[rung].get("name", "")), "share": float(entry[1]), "color": _cut_tone(rung) if wheel else _clarity_tone(rung)})
-	HomeParts.odds_bar(side_box, parts)
+	HomeParts.odds_bar(side_box, _odds_parts(stone, kind))
 	if not DeepUi.phone:
-		var risk := DeepUi.stat(side_box, "split_shield", "1 in %d stones shatter %s." % [odds_in, "on the wheel" if wheel else "in the oven"], DeepUi.BAD, 13)
+		var risk := DeepUi.stat(side_box, "split_shield", risk_line(stone, kind), DeepUi.BAD, 13)
 		risk.alignment = BoxContainer.ALIGNMENT_CENTER
 	var refusal: String = DeepEconomy.rework_refusal(home.profile, home._rework_pick, kind)
 	var price: int = DeepEconomy.rework_price(stone)
 	## The button, reached from inside its own press, so it can go dark while the wheel turns.
 	var pressed: Array = []
-	var go := DeepUi.go_button(side_foot if side_foot != null else side_box, "cut" if wheel else "flame", ("Recut %s" if wheel else "Fire %s") % DeepUi.skill_name(stone), func() -> void:
+	var go := DeepUi.go_button(side_foot if side_foot != null else side_box, str(words.glyph), str(words.verb) % DeepUi.skill_name(stone), func() -> void:
 		var skill: String = home._rework_pick
 		## The stone as it goes in, and where its tile stands: the rework changes it in place.
 		var before: Dictionary = DeepProfile.owned(home.profile, skill).duplicate(true)
@@ -1495,19 +1571,18 @@ static func _tell_if_cut_short(home: Control, reveal: Control, before: Dictionar
 		if landed[0] or not is_instance_valid(home):
 			return
 		var named: String = DeepUi.skill_name(before)
-		var wheel: bool = kind == "cut"
+		var words: Dictionary = machine(kind)
 		if bool(result.get("broke", false)):
-			home.tell("%s shattered %s" % [named, "on the wheel" if wheel else "in the oven"], DeepUi.BAD, "split_shield")
+			home.tell("%s shattered %s" % [named, words["in"]], DeepUi.BAD, "split_shield")
 			return
-		var names: Array = DeepContent.cuts() if wheel else DeepContent.clarities()
 		var was: int = int(before.get(kind, 0))
 		var now: int = int(result.get("now", was))
-		var gain: float = float(reveal.call("quality", now)) - float(reveal.call("quality", was))
-		home.tell("%s came %s %s (was %s)" % [named, "off the wheel" if wheel else "out of the oven", str(names[now].get("name", "")), str(names[was].get("name", ""))],
-			DeepUi.GOOD if gain > 0.001 else (DeepUi.BAD if gain < -0.001 else DeepUi.MUTED), "cut" if wheel else "flame"), CONNECT_ONE_SHOT)
+		var gain: float = float(now - was) if kind == "carat" else float(reveal.call("quality", now)) - float(reveal.call("quality", was))
+		home.tell("%s came %s %s (was %s)" % [named, words.out, _rung_label(kind, now), _rung_label(kind, was)],
+			DeepUi.GOOD if gain > 0.001 else (DeepUi.BAD if gain < -0.001 else DeepUi.MUTED), str(words.glyph)), CONNECT_ONE_SHOT)
 
 static func _open_on_a_stone(home: Control, kind: String) -> void:
-	## The Wheel and the Oven open on a stone (the owner's workshop review U6, December 2, 2026):
+	## The machines open on a stone (the owner's workshop review U6, December 2, 2026):
 	## the one the vault's button sent, otherwise the best kept stone that can go in, so the page
 	## shows its ladder and odds at once instead of a box of rules. A stone that just shattered
 	## leaves its loss on show instead.
@@ -1524,6 +1599,9 @@ static func _open_on_a_stone(home: Control, kind: String) -> void:
 		var skill: String = str(stone.get("skill", ""))
 		if DeepStone.is_birthstone(stone) or DeepContent.is_transcendent(skill):
 			continue
+		## The Flux never opens on a stone already as heavy as a stone can be.
+		if kind == "carat" and int(stone.get("carat", 1)) >= DeepStone.carat_max():
+			continue
 		var grade: float = float(DeepStone.grade(stone).get("score", 0))
 		## One the purse can pay for first.
 		if int(home.profile.get("gold", 0)) >= DeepEconomy.rework_price(stone):
@@ -1534,18 +1612,18 @@ static func _open_on_a_stone(home: Control, kind: String) -> void:
 	home._rework_pick = best
 
 static func _rework_panel(home: Control, panel: Control, kind: String, stones: Array) -> void:
-	## The Wheel's or the Oven's panel on the desk, in the Vault's shape: the stone's name large on
-	## its own color, the jeweller's words on the strip, an ink card holding the stone and the
-	## ladder it lands on (what the fire puts at stake over it), an ink card of the odds (or, once
-	## it has landed, what the work did), and the green Recut / Fire with its price in the actions
-	## row. Nothing picked: the work's terms; a stone that broke: what was lost.
-	var wheel: bool = kind == "cut"
+	## A machine's panel on the desk (the Wheel, the Oven, the Flux), in the Vault's shape: the
+	## stone's name large on its own color, the jeweller's words on the strip, an ink card holding
+	## the stone and the ladder it lands on (what the fire puts at stake over it), an ink card of
+	## the odds (or, once it has landed, what the work did), and the green Recut / Fire / Grow with
+	## its price in the actions row. Nothing picked: the work's terms; a stone that broke: what was
+	## lost.
+	var words: Dictionary = machine(kind)
 	var holder := Control.new()
 	holder.name = "ReworkPanel"
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	panel.add_child(holder)
-	var place: String = "the Wheel" if wheel else "the Oven"
 	var used: bool = DeepEconomy.rework_used(home.profile, kind)
 	var stone: Dictionary = DeepProfile.owned(home.profile, home._rework_pick)
 	var done: Dictionary = home._rework_done
@@ -1567,11 +1645,10 @@ static func _rework_panel(home: Control, panel: Control, kind: String, stones: A
 		holder.add_child(card)
 		var box := DeepUi.vbox(card, 8)
 		return box
-	var odds_in: int = roundi(100.0 / maxf(0.01, DeepEconomy.rework_break_pct()))
 	if stone.is_empty() and held and bool(done.broke):
 		var lost_name: String = DeepUi.skill_name(done.before)
 		home.panel_name(holder, lost_name, VaultPage.name_size(lost_name))
-		home.panel_strip(holder, "Shattered on the wheel" if wheel else "Shattered in the oven")
+		home.panel_strip(holder, "Shattered %s" % words["in"])
 		var box: VBoxContainer = body_card.call(Rect2(26, 332, 644, 300))
 		var lost := Rework.new(done.before, kind, REWORK_EDGE, false, false)
 		lost.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -1580,22 +1657,22 @@ static func _rework_panel(home: Control, panel: Control, kind: String, stones: A
 		lost.settle(int(done.now), true)
 		var foot: VBoxContainer = body_card.call(Rect2(26, 650, 644, 106))
 		DeepUi.label(foot, "Choose another stone from your vault.", 18, DeepUi.PAPER).add_theme_font_override("font", DeepUi.bold_font())
-		DeepUi.label(foot, "1 in %d stones shatter %s." % [odds_in, "on the wheel" if wheel else "in the oven"], 15, DeepUi.DANGER)
+		DeepUi.label(foot, risk_line(done.before, kind), 15, DeepUi.DANGER)
 		return
 	if stone.is_empty():
-		home.panel_name(holder, "The Wheel" if wheel else "The Oven", VaultPage.name_size("The Wheel" if wheel else "The Oven"))
+		home.panel_name(holder, str(words.title), VaultPage.name_size(str(words.title)))
 		home.panel_strip(holder, "Choose a stone from your vault")
 		var box: VBoxContainer = body_card.call(Rect2(26, 332, 644, 300))
 		DeepUi.small_label(box, "The work", DeepUi.DIM)
 		var share: float = float(DeepContent.constant("rework_price_mult", 0.5))
-		for line in [["cut" if wheel else "flame", "Its Cut always moves, up or down. Nothing else changes." if wheel else "Its Clarity always moves, and what is frozen inside is drawn again.", DeepUi.PAPER],
+		for line in [[str(words.glyph), str(words.work), DeepUi.PAPER],
 				["coin", "Costs %s the stone's worth, %d gold at the least." % ["half" if is_equal_approx(share, 0.5) else "%d%% of" % roundi(share * 100.0), int(DeepContent.constant("rework_gold_min", 25))], DeepUi.GOLD_HI],
-				["split_shield", "1 in %d stones shatter %s." % [odds_in, "on the wheel" if wheel else "in the oven"], DeepUi.DANGER],
+				["split_shield", risk_line({}, kind), DeepUi.DANGER],
 				["calendar", "Once a day, and again after a restock." if not used else "Today's go is spent%s." % (": a restock at the counter opens it again" if not DeepEconomy.restocked_today(home.profile) else ""), DeepUi.MUTED]]:
 			VaultPage._wrap_words(DeepUi.stat(box, str(line[0]), str(line[1]), line[2], 17), 560.0)
 		return
 	home.panel_name(holder, DeepUi.skill_name(stone), VaultPage.name_size(DeepUi.skill_name(stone)))
-	home.panel_strip(holder, ("On the wheel · %s" if wheel else "In the oven · %s") % VaultPage._jeweller(done.before if held else stone))
+	home.panel_strip(holder, "%s · %s" % [str(words.on), VaultPage._jeweller(done.before if held else stone)])
 	var box: VBoxContainer = body_card.call(Rect2(26, 332, 644, 300))
 	var stake: Control = null
 	if kind == "clarity" and not held and not stone.get("inclusions", []).is_empty():
@@ -1612,12 +1689,12 @@ static func _rework_panel(home: Control, panel: Control, kind: String, stones: A
 			(picture as Control).call("configure", stone)
 		_rework_result(lower, done.before, stone, kind)
 	else:
-		_odds_into(lower, stone, kind, odds_in)
+		_odds_into(lower, stone, kind)
 	var refusal: String = DeepEconomy.rework_refusal(home.profile, home._rework_pick, kind)
 	var price: int = DeepEconomy.rework_price(stone)
 	var row: HBoxContainer = home.panel_actions(holder)
 	var pressed: Array = []
-	var go := DeepUi.go_button(row, "cut" if wheel else "flame", ("Recut %s" if wheel else "Fire %s") % DeepUi.skill_name(stone), func() -> void:
+	var go := DeepUi.go_button(row, str(words.glyph), str(words.verb) % DeepUi.skill_name(stone), func() -> void:
 		var skill: String = home._rework_pick
 		## The stone as it goes in, and where its tile stands: the rework changes it in place.
 		var before: Dictionary = DeepProfile.owned(home.profile, skill).duplicate(true)
@@ -1662,21 +1739,24 @@ static func _rework_panel(home: Control, panel: Control, kind: String, stones: A
 		DeepUi.wrap(why, refusal, 15, DeepUi.DANGER, HORIZONTAL_ALIGNMENT_LEFT, 190.0).size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	home.enter(row, 0.2)
 
-static func _odds_into(box: VBoxContainer, stone: Dictionary, kind: String, odds_in: int) -> void:
+static func _odds_into(box: VBoxContainer, stone: Dictionary, kind: String) -> void:
 	## What a stone could come out as, an odds bar in each rung's color, and the risk.
-	var wheel: bool = kind == "cut"
 	var head := DeepUi.hbox(box, 12)
 	DeepUi.small_label(head, "What it could come out as", DeepUi.DIM).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	DeepUi.stat(head, "split_shield", "1 in %d shatter" % odds_in, DeepUi.DANGER, 15)
-	var names: Array = DeepContent.cuts() if wheel else DeepContent.clarities()
+	DeepUi.stat(head, "split_shield", risk_short(stone, kind), DeepUi.DANGER, 15)
+	HomeParts.odds_bar(box, _odds_parts(stone, kind, DeepUi.DANGER))
+
+static func _odds_parts(stone: Dictionary, kind: String, shatter: Color = DeepUi.BAD) -> Array:
+	## The odds bar's parts: each rung (or each weight) it could land on, in its color, and the
+	## share that shatters.
 	var parts: Array = []
 	for entry in DeepEconomy.rework_odds(stone, kind):
 		if str(entry[0]) == "break":
-			parts.append({"label": "Shatters", "share": float(entry[1]), "color": DeepUi.DANGER})
+			parts.append({"label": "Shatters", "share": float(entry[1]), "color": shatter})
 		else:
 			var rung: int = int(entry[0])
-			parts.append({"label": str(names[rung].get("name", "")), "share": float(entry[1]), "color": _cut_tone(rung) if wheel else _clarity_tone(rung)})
-	HomeParts.odds_bar(box, parts)
+			parts.append({"label": _rung_label(kind, rung), "share": float(entry[1]), "color": _rung_tone(kind, rung, int(stone.get("carat", 1)))})
+	return parts
 
 static func _go_price_text(b: Button, sum: String, afford: bool) -> void:
 	## A sum after a green button's words (`go_price` takes a number).
@@ -1687,33 +1767,39 @@ static func _rework_head(side_box: VBoxContainer, stone: Dictionary, kind: Strin
 	## no heading over it (the page's title says where it is): the stone small at its start
 	## (the page stands the Rework's own picture there, `Rework.holder`), its name and its carat,
 	## Cut and Clarity to the right. The row is returned for the stone; on the desk, null.
-	var wheel: bool = kind == "cut"
+	var words: Dictionary = machine(kind)
 	if DeepUi.phone:
 		var row := DeepUi.hbox(side_box, int(DeepUi.pt(8)))
-		var words := DeepUi.vbox(row, int(DeepUi.pt(1)))
-		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		words.alignment = BoxContainer.ALIGNMENT_CENTER
-		var named := DeepUi.name_look(DeepUi.title(words, DeepUi.skill_name(stone), 24, DeepUi.color(DeepStone.color(stone)).lightened(0.25)), 24, DeepUi.color(DeepStone.color(stone)).darkened(0.55))
+		var said := DeepUi.vbox(row, int(DeepUi.pt(1)))
+		said.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		said.alignment = BoxContainer.ALIGNMENT_CENTER
+		var named := DeepUi.name_look(DeepUi.title(said, DeepUi.skill_name(stone), 24, DeepUi.color(DeepStone.color(stone)).lightened(0.25)), 24, DeepUi.color(DeepStone.color(stone)).darkened(0.55))
 		named.clip_text = true
 		named.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		var marks := DeepUi.hbox(words, int(DeepUi.pt(8)))
+		var marks := DeepUi.hbox(said, int(DeepUi.pt(8)))
 		DeepUi.stat(marks, "carat", "%d ct" % int(stone.get("carat", 1)), DeepUi.ACCENT, 12, GemIcons.hint("carat"))
 		var cut_now: int = int(stone.get("cut", 0))
 		DeepUi.stat(marks, "cut", DeepContent.cut_name(cut_now), _cut_tone(cut_now), 12, GemIcons.hint("cut"))
 		var clarity_now: int = int(stone.get("clarity", DeepContent.clear_index()))
 		DeepUi.stat(marks, "clarity", DeepContent.clarity_name(clarity_now), _clarity_tone(clarity_now), 12, GemIcons.hint("clarity"))
 		return row
-	DeepUi.section(side_box, "cut" if wheel else "flame", "On the wheel" if wheel else "In the oven")
+	DeepUi.section(side_box, str(words.glyph), str(words.on))
 	## The stone's name over it, and the stone standing in all the room the column has left, so
 	## a heavy one hangs clear of the name above and the ladder below. The name in the display
 	## face over a hard shadow of its own color.
 	DeepUi.name_look(DeepUi.title(side_box, DeepUi.skill_name(stone), 24, DeepUi.color(DeepStone.color(stone)).lightened(0.25), HORIZONTAL_ALIGNMENT_CENTER), 24, DeepUi.color(DeepStone.color(stone)).darkened(0.55))
 	## Under the name, what the work leaves alone: its carat, and the Clarity on the Wheel or
-	## the Cut in the Oven, each in the color its odds are drawn in.
+	## the Cut in the Oven, each in the color its odds are drawn in; in the Flux, both.
 	var kept_marks := DeepUi.hbox(side_box, 16)
 	kept_marks.alignment = BoxContainer.ALIGNMENT_CENTER
-	DeepUi.stat(kept_marks, "carat", "%d ct" % int(stone.get("carat", 1)), DeepUi.ACCENT, 14, GemIcons.hint("carat"))
-	if wheel:
+	if kind != "carat":
+		DeepUi.stat(kept_marks, "carat", "%d ct" % int(stone.get("carat", 1)), DeepUi.ACCENT, 14, GemIcons.hint("carat"))
+	if kind == "carat":
+		var cut_kept: int = int(stone.get("cut", 0))
+		DeepUi.stat(kept_marks, "cut", DeepContent.cut_name(cut_kept), _cut_tone(cut_kept), 14, GemIcons.hint("cut"))
+		var clarity_kept: int = int(stone.get("clarity", DeepContent.clear_index()))
+		DeepUi.stat(kept_marks, "clarity", DeepContent.clarity_name(clarity_kept), _clarity_tone(clarity_kept), 14, GemIcons.hint("clarity"))
+	elif kind == "cut":
 		var clarity: int = int(stone.get("clarity", DeepContent.clear_index()))
 		DeepUi.stat(kept_marks, "clarity", DeepContent.clarity_name(clarity), _clarity_tone(clarity), 14, GemIcons.hint("clarity"))
 	else:
@@ -1818,211 +1904,7 @@ static func _clarity_tone(rung: int) -> Color:
 	var top: int = DeepContent.clarities().size() - 1
 	return Color("5fbdf5").lerp(Color("e4faff"), float(rung - clear - 1) / float(maxi(1, top - clear - 1)))
 
-# --- the trade-up contract ---------------------------------------------------------------------------
-
-static func _contract_page(home: Control, content: VBoxContainer) -> void:
-	## The contract bench: five stones of one grade in, one of the next grade out. The bench on
-	## the left with its five places running down to the one they make and what that one could
-	## be; the stones it could take on the right.
-	## The desk's is laid in the Vault's shape (`_contract_desk`, verify-a, November 30, 2026).
-	if not DeepUi.phone:
-		_contract_desk(home)
-		return
-	home._contract = home._contract.filter(func(ref: Variant) -> bool: return not DeepEconomy.contract_input(home.profile, str(ref)).is_empty())
-	var preview: Dictionary = DeepEconomy.contract_preview(home.profile, home._contract)
-	if not bool(preview.ok):
-		home._contract = []
-		preview = DeepEconomy.contract_preview(home.profile, home._contract)
-	## The phone's (verify-a, November 30, 2026; it was two ink columns on the page): the bench on
-	## the panel, in the color of the grade it makes (it scrolls, as it did); the way back, the
-	## name and the stones it could take in the working area.
-	var phone_next: String = str(preview.get("next", ""))
-	## The panel holds the five places abreast (58 points each); the head is the way back and the
-	## name alone (the count ran off the screen's edge; the bench says when today's is spent).
-	var phone_areas: Dictionary = home.areas(DeepUi.tier_color(phone_next) if not phone_next.is_empty() else null, {"panel_pt": 356.0})
-	var work_column := DeepUi.vbox(phone_areas.work, int(DeepUi.pt(4)))
-	work_column.name = "ContractPicker"
-	work_column.position = (phone_areas.work_box as Rect2).position
-	work_column.size = (phone_areas.work_box as Rect2).size
-	var head: HBoxContainer = _head(home, work_column, "Trade-up contract", true)
-	head.tooltip_text = "%s signed" % DeepUi.plural(int(home.profile.get("records", {}).get("contracts", 0)), "contract")
-	var bench_into := DeepUi.vbox(phone_areas.panel, int(DeepUi.pt(6)))
-	bench_into.name = "ContractBench"
-	bench_into.position = (phone_areas.panel_box as Rect2).position
-	bench_into.size = (phone_areas.panel_box as Rect2).size
-	var picker_into: Node = work_column
-	var tier: String = str(preview.get("tier", ""))
-	var next: String = str(preview.get("next", ""))
-	var tone: Color = DeepUi.tier_color(next) if not next.is_empty() else DeepUi.ACCENT
-	var bench := HomeParts.pan(bench_into, tone, int(DeepUi.pt(8)) if DeepUi.phone else 16)
-	bench.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	bench.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var box: VBoxContainer = _phone_scroll(bench, int(DeepUi.pt(5))) if DeepUi.phone else DeepUi.vbox(bench, 10)
-	var promise := DeepUi.hbox(box, 14)
-	promise.alignment = BoxContainer.ALIGNMENT_CENTER
-	if tier.is_empty():
-		DeepUi.pill(promise, "gem", "Five of one grade", DeepUi.MUTED, 16)
-		DeepUi.icon(promise, "next", 26, DeepUi.DIM)
-		DeepUi.pill(promise, "star", "One of the next", DeepUi.MUTED, 16)
-	else:
-		DeepUi.pill(promise, "gem", "5 × %s" % str(DeepStone.TIER_NAMES.get(tier, tier)), DeepUi.tier_color(tier), 16)
-		DeepUi.icon(promise, "next", 26, tone)
-		DeepUi.pill(promise, "star", str(DeepStone.TIER_NAMES.get(next, next)), tone, 16)
-	DeepUi.wrap(box, "Its color is drawn from theirs, it weighs their average, and it is cut from the deepest of their mines' rock, with a grade one step up.",
-		12 if DeepUi.phone else 13, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER).custom_minimum_size.x = DeepUi.pt(300) if DeepUi.phone else 640.0
-	var slots := DeepUi.hbox(box, int(DeepUi.pt(5)) if DeepUi.phone else 14)
-	slots.alignment = BoxContainer.ALIGNMENT_CENTER
-	var stones: Array = preview.get("stones", [])
-	for index in range(DeepEconomy.contract_size()):
-		_contract_slot(home, slots, index, stones[index] if index < stones.size() else {})
-	var signable: bool = bool(preview.get("ready", false))
-	var flow := HomeParts.Funnel.new(stones.size(), DeepEconomy.contract_size(), DeepUi.tier_color(tier) if not tier.is_empty() else DeepUi.DIM, signable, (_contract_slot_size().x + DeepUi.pt(5)) if DeepUi.phone else CONTRACT_SLOT.x + 14.0)
-	flow.custom_minimum_size = Vector2(0, DeepUi.pt(20) if DeepUi.phone else 48.0)
-	box.add_child(flow)
-	DeepUi.center(box).add_child(HomeParts.Outcome.new(tone if not next.is_empty() else DeepUi.DIM, float(stones.size()) / float(DeepEconomy.contract_size()), signable))
-	_contract_forecast(home, box, preview)
-	DeepUi.spacer(box, false)
-	if not preview.get("vault", []).is_empty():
-		var names: Array = preview.vault.map(func(k: Variant) -> String: return str(DeepContent.skill(str(k)).get("name", k)))
-		var giving := DeepUi.stat(box, "chest", "From your vault: %s. Signed, %s no longer kept." % [", ".join(names), "it is" if names.size() == 1 else "they are"], DeepUi.BAD, 12 if DeepUi.phone else 13)
-		giving.alignment = BoxContainer.ALIGNMENT_CENTER
-		_wrap_stat(giving, DeepUi.pt(290))
-	## Pinned at the panel's foot under the bench's scroll, on its ink plate: in the scroll the one
-	## main action was below the fold (verify-a, November 30, 2026).
-	var sign_row := DeepUi.hbox(bench_into, 12)
-	sign_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	home.ink_under_go(sign_row)
-	var giving_up: bool = not preview.get("vault", []).is_empty()
-	var words: String = "Sign it, vault stones and all" if signable and giving_up and home._contract_sure else "Sign the contract"
-	var sign_act := func() -> void:
-		if giving_up and not home._contract_sure:
-			home._contract_sure = true
-			DeepAudio.play("ui_deny", {"volume": 0.6})
-			home._render()
-			return
-		_sign_contract(home)
-	## The kit's green main action; asked again (vault stones go), the warning's red.
-	var sign: Button = DeepUi.primary(sign_row, "contract", words, sign_act, 17, DeepUi.BAD) if giving_up and home._contract_sure and signable else DeepUi.go_button(sign_row, "contract", words, sign_act)
-	if signable:
-		DeepUi.priced(sign, str(int(preview.fee)))
-	sign.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sign.custom_minimum_size.y = DeepUi.pt(44)
-	DeepUi.voice(sign, "ui_tap" if giving_up and not home._contract_sure else "contract_seal")
-	sign.disabled = not signable
-	if signable:
-		DeepUi.breathe(sign, 0.82, 1.8)
-	var reason: String = str(preview.get("reason", ""))
-	if not reason.is_empty():
-		DeepUi.label(box, reason, 13, DeepUi.BAD if not bool(preview.get("feasible", true)) else DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	elif giving_up and not home._contract_sure:
-		DeepUi.label(box, "Signing gives up stones from your vault: it asks twice.", 13, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	home.enter(bench, 0.05)
-	_contract_picker(home, picker_into, preview)
-
-static func _contract_desk(home: Control) -> void:
-	## The trade-up contract on the desk, in the Vault's shape (verify-a, November 30, 2026; it
-	## was a widened panel under a small title strip with its button lost in the middle): the
-	## big name and its strip on the field in the color of the grade it makes; the five places,
-	## the funnel and the stone to come; an ink card of its color, what it could become and what
-	## signing costs; the green Sign in the panel's actions row with its fee. The stones it could
-	## take in the working area, the way back to the counter on its top row.
-	home._contract = home._contract.filter(func(ref: Variant) -> bool: return not DeepEconomy.contract_input(home.profile, str(ref)).is_empty())
-	var preview: Dictionary = DeepEconomy.contract_preview(home.profile, home._contract)
-	if not bool(preview.ok):
-		home._contract = []
-		preview = DeepEconomy.contract_preview(home.profile, home._contract)
-	var tier: String = str(preview.get("tier", ""))
-	var next: String = str(preview.get("next", ""))
-	var tone: Color = DeepUi.tier_color(next) if not next.is_empty() else DeepUi.ACCENT
-	var areas: Dictionary = home.areas(DeepUi.tier_color(next) if not next.is_empty() else null)
-	var panel: Control = areas.panel
-	var top := DeepUi.hbox(areas.work, 12)
-	top.name = "ContractTop"
-	top.position = Vector2(0, 22)
-	top.size = Vector2(380, 48)
-	var way := DeepUi.way_out("Market", func() -> void: home._step_back(), true, "Back to the counter (Esc)", "geode", false, false)
-	way.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	top.add_child(way)
-	var signed_count := DeepUi.stat(top, "contract", "%s signed" % DeepUi.plural(int(home.profile.get("records", {}).get("contracts", 0)), "contract"), DeepUi.MUTED, 13)
-	signed_count.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	if DeepEconomy.contract_signed_today(home.profile):
-		DeepUi.pill(top, "check", "Signed today", DeepUi.MUTED, 12).size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var tier_name: String = str(DeepStone.TIER_NAMES.get(tier, tier))
-	var next_name: String = str(DeepStone.TIER_NAMES.get(next, next))
-	home.panel_name(panel, "Trade-up")
-	home.panel_strip(panel, ("Five %s in, one %s out" % [tier_name, next_name]) if not tier.is_empty() else "Five of one grade in, one of the next out")
-	var body := DeepUi.vbox(panel, 8)
-	body.name = "ContractBench"
-	body.position = home.PANEL_BODY.position
-	body.size = Vector2(home.PANEL_BODY.size.x, maxf(300.0, (home._panel_box.end.y - 104.0) - home.PANEL_BODY.position.y))
-	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var slots := DeepUi.hbox(body, 9)
-	slots.alignment = BoxContainer.ALIGNMENT_CENTER
-	var stones: Array = preview.get("stones", [])
-	for index in range(DeepEconomy.contract_size()):
-		_contract_slot(home, slots, index, stones[index] if index < stones.size() else {})
-	var signable: bool = bool(preview.get("ready", false))
-	var flow := HomeParts.Funnel.new(stones.size(), DeepEconomy.contract_size(), DeepUi.tier_color(tier) if not tier.is_empty() else DeepUi.INK, signable, _contract_slot_size().x + 9.0)
-	flow.custom_minimum_size = Vector2(0, 20)
-	body.add_child(flow)
-	var middle := DeepUi.hbox(body, 18)
-	middle.alignment = BoxContainer.ALIGNMENT_CENTER
-	var outcome := HomeParts.Outcome.new(tone if not next.is_empty() else DeepUi.DIM, float(stones.size()) / float(DeepEconomy.contract_size()), signable)
-	outcome.custom_minimum_size = Vector2(112, 96)
-	middle.add_child(outcome)
-	## What it makes, on an ink plate beside the stone to come (words on the field would not read).
-	var said_plate := DeepUi.plate(middle, tone, 12.0, 6.0)
-	said_plate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	said_plate.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	said_plate.tooltip_text = "Its color is drawn from theirs, it weighs their average, and it is cut from the deepest of their mines' rock, with a grade one step up."
-	said_plate.mouse_filter = Control.MOUSE_FILTER_PASS
-	var said := DeepUi.vbox(said_plate, 3)
-	said.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var card := DeepUi.plate(body, tone, 14.0, 8.0)
-	card.name = "ContractCard"
-	var card_box := DeepUi.vbox(card, 6)
-	card_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_contract_forecast(home, said, preview, card_box)
-	## What signing costs and why it cannot be signed, at the card's foot.
-	var giving_up: bool = not preview.get("vault", []).is_empty()
-	if giving_up:
-		var names: Array = preview.vault.map(func(k: Variant) -> String: return str(DeepContent.skill(str(k)).get("name", k)))
-		DeepUi.wrap(card_box, "From your vault: %s. Signed, %s no longer kept." % [", ".join(names), "it is" if names.size() == 1 else "they are"], 13, DeepUi.DANGER, HORIZONTAL_ALIGNMENT_LEFT, 600.0)
-	var reason: String = str(preview.get("reason", ""))
-	if not reason.is_empty():
-		DeepUi.wrap(card_box, reason, 13, DeepUi.DANGER if not bool(preview.get("feasible", true)) else DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, 600.0)
-	elif giving_up and not home._contract_sure:
-		DeepUi.wrap(card_box, "Signing gives up stones from your vault: it asks twice.", 13, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, 600.0)
-	var acts: HBoxContainer = home.panel_actions(panel)
-	var sure: bool = giving_up and home._contract_sure
-	var act := func() -> void:
-		if giving_up and not home._contract_sure:
-			home._contract_sure = true
-			DeepAudio.play("ui_deny", {"volume": 0.6})
-			home._render()
-			return
-		_sign_contract(home)
-	var sign: Button
-	if sure and signable:
-		## Asked again: the second press gives up vault stones, so it is the warning's red.
-		sign = DeepUi.primary(acts, "contract", "Sign it, vault stones and all", act, 22, DeepUi.BAD)
-		sign.custom_minimum_size.y = 84
-	else:
-		sign = DeepUi.go_button(acts, "contract", "Sign the contract", act)
-	sign.name = "SignContract"
-	sign.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if signable:
-		DeepUi.priced(sign, str(int(preview.fee)))
-	DeepUi.voice(sign, "ui_tap" if giving_up and not home._contract_sure else "contract_seal")
-	sign.disabled = not signable
-	sign.tooltip_text = reason if not reason.is_empty() else ("Five stones in, one %s out." % next_name if not next.is_empty() else "Put five stones of one grade on the bench.")
-	home.enter(body, 0.05)
-	home.enter(acts, 0.2)
-	var pick_column := DeepUi.vbox(areas.work, 0)
-	pick_column.name = "ContractPicker"
-	pick_column.position = (areas.work_box as Rect2).position
-	pick_column.size = (areas.work_box as Rect2).size
-	_contract_picker(home, pick_column, preview)
+# --- shared ------------------------------------------------------------------------------------------
 
 static func _wrap_stat(stat: Control, width: float) -> void:
 	## On the phone a stat's words wrap at `width` rather than run the page off the screen's
@@ -2033,250 +1915,3 @@ static func _wrap_stat(stat: Control, width: float) -> void:
 		if child is Label:
 			(child as Label).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			(child as Label).custom_minimum_size.x = width
-
-static func _contract_slot_size() -> Vector2:
-	## One place on the contract's bench: the desk's, or five abreast in the phone's column.
-	## The desk's five stand abreast on the panel (644 wide) since November 30, 2026.
-	return Vector2(DeepUi.pt(58), DeepUi.pt(78)) if DeepUi.phone else Vector2(116, 140)
-
-static func _phone_scroll(card: Control, separation: int) -> VBoxContainer:
-	## A phone column's contents in a scroll of their own (may_scroll, docs/PHONE_UI.md).
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.set_meta("may_scroll", true)
-	card.add_child(scroll)
-	var box := DeepUi.vbox(scroll, separation)
-	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	return box
-
-static func _contract_slot(home: Control, parent: Node, index: int, stone: Dictionary) -> void:
-	var empty: bool = stone.is_empty()
-	var tone: Color = DeepUi.tier_color(str(DeepStone.grade(stone).tier)) if not empty else DeepUi.LINE
-	var slot := HomeParts.pan(parent, tone if not empty else DeepUi.LINE, int(DeepUi.pt(4)) if DeepUi.phone else 10, DeepUi.INK if not empty else DeepUi.SLATE_LOW)
-	slot.custom_minimum_size = _contract_slot_size()
-	slot.clip_contents = true
-	var box := DeepUi.vbox(slot, int(DeepUi.pt(2)) if DeepUi.phone else 6)
-	box.alignment = BoxContainer.ALIGNMENT_CENTER
-	var stand := Control.new()
-	var stand_edge: float = DeepUi.pt(44) if DeepUi.phone else 62.0
-	stand.custom_minimum_size = Vector2(stand_edge, stand_edge)
-	stand.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	stand.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(stand)
-	var ring := SocketRing.new("ANY", empty)
-	ring.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	stand.add_child(ring)
-	if empty:
-		var plus_edge: float = stand_edge * 0.36
-		var plus := DeepUi.icon(stand, "gem", plus_edge, Color(DeepUi.DIM, 0.6))
-		plus.position = Vector2.ONE * (stand_edge - plus_edge) * 0.5
-		DeepUi.label(box, "Stone %d" % (index + 1), 11 if DeepUi.phone else 12, DeepUi.DIM, HORIZONTAL_ALIGNMENT_CENTER)
-		if not DeepUi.phone:
-			## Wrapped inside the slot: on one line at the text floor it widened all five past the
-			## panel, and the fifth ran under the work area (the owner's workshop review B1).
-			DeepUi.wrap(box, "pick from the right", 12, Color(DeepUi.DIM, 0.8), HORIZONTAL_ALIGNMENT_CENTER, _contract_slot_size().x - 24.0)
-		return
-	var thumb := StoneCard.mini(stand, stone, stand_edge * 0.83, DeepStone.name(stone))
-	thumb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, int(stand_edge / 12.0))
-	thumb.mouse_filter = Control.MOUSE_FILTER_PASS
-	DeepUi.fit_label(box, DeepUi.skill_name(stone), 11 if DeepUi.phone else 14, DeepUi.PAPER, _contract_slot_size().x - DeepUi.pt(8) if DeepUi.phone else 100.0)
-	var marks := DeepUi.hbox(box, 6)
-	marks.alignment = BoxContainer.ALIGNMENT_CENTER
-	DeepUi.stat(marks, "carat", str(int(stone.get("carat", 1))), DeepUi.ACCENT, 12, "%d carats" % int(stone.get("carat", 1)))
-	var ref: String = str(home._contract[index]) if index < home._contract.size() else ""
-	if ref.begins_with("v:"):
-		DeepUi.icon(marks, "chest", 15, DeepUi.BAD, "From your vault")
-	slot.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	slot.tooltip_text = "%s\nClick to take it back off the bench" % DeepStone.name(stone)
-	DeepUi.juice(slot, 1.04)
-	slot.gui_input.connect(func(event: InputEvent) -> void:
-		if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			home._contract.erase(ref)
-			home._contract_sure = false
-			DeepAudio.play("die_drop", {"volume": 0.7})
-			home._render.call_deferred())
-
-static func _contract_forecast(home: Control, box: VBoxContainer, preview: Dictionary, card_box: VBoxContainer = null) -> void:
-	## With `card_box` (the desk's, verify-a, November 30, 2026): the three facts stand one over
-	## another in `box` beside the stone to come, and its color and what it could become go in
-	## the ink card.
-	var stacked: bool = card_box != null
-	var line: BoxContainer = DeepUi.vbox(box, 3) if stacked else DeepUi.hbox(box, 22)
-	line.alignment = BoxContainer.ALIGNMENT_CENTER
-	var next: String = str(preview.get("next", ""))
-	if next.is_empty():
-		if stacked:
-			DeepUi.wrap(line, "Five Rough make a Fine, five Fine a Precious, five Precious an Exquisite, and five Exquisite a Peerless.", 14, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, 440.0)
-			DeepUi.wrap(card_box, "Pick five stones of one grade from the right: the tray's appraised stones and the vault's.", 14, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, 600.0)
-		elif DeepUi.phone:
-			DeepUi.wrap(line, "Five Rough make a Fine, five Fine a Precious, five Precious an Exquisite, and five Exquisite a Peerless.", 11, DeepUi.DIM, HORIZONTAL_ALIGNMENT_CENTER, DeepUi.pt(300))
-		else:
-			DeepUi.label(line, "Five Rough make a Fine, five Fine a Precious, five Precious an Exquisite, and five Exquisite a Peerless.", 13, DeepUi.DIM, HORIZONTAL_ALIGNMENT_CENTER)
-		return
-	DeepUi.stat(line, "star", "A %s stone" % str(DeepStone.TIER_NAMES.get(next, next)), DeepUi.tier_color(next), 15, "Its Cut, Clarity, and inclusions are rolled until its grade lands in this tier.")
-	DeepUi.stat(line, "carat", "%d carats" % int(preview.get("carat", 1)), DeepUi.ACCENT, 15, "The average of the stones on the bench, never past the cap of the rock it is cut from.")
-	var mine_key: String = str(preview.get("mine", ""))
-	var palette: String = str(DeepContent.mine(mine_key).get("palette", ""))
-	DeepUi.stat(line, "pick", "%s's rock" % DeepContent.mine_name(mine_key), Color(palette).lightened(0.2) if not palette.is_empty() else DeepUi.PAPER, 15,
-		"The deepest mine any of the stones came from. The new one's skill is one that rock can hold.")
-	## On the phone the color and what it could become stand one over the other, each the
-	## column's width, so both are named at the text floor (November 20, 2026).
-	var row: BoxContainer = DeepUi.vbox(box, int(DeepUi.pt(5))) if DeepUi.phone else DeepUi.hbox(card_box if stacked else box, 26)
-	var colors_box := DeepUi.vbox(row, 6)
-	colors_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	colors_box.size_flags_stretch_ratio = 0.8
-	DeepUi.section(colors_box, "prism", "Its color", DeepUi.MUTED, 12)
-	var parts: Array = []
-	var colors: Dictionary = preview.get("colors", {})
-	for key in DeepContent.SKILL_COLORS:
-		if float(colors.get(key, 0.0)) > 0.0:
-			parts.append({"label": str(DeepContent.color(key).get("name", key)), "share": float(colors[key]), "color": DeepUi.color(key)})
-	if parts.is_empty():
-		DeepUi.wrap(colors_box, "No color can make the grade at this weight.", 13, DeepUi.BAD)
-	else:
-		HomeParts.odds_bar(colors_box, parts)
-	var can := DeepUi.vbox(row, 6)
-	can.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	DeepUi.section(can, "gem", "It could become", DeepUi.MUTED, 12)
-	var marks: Array = []
-	for entry in DeepEconomy.contract_odds(preview):
-		var key: String = str(entry[0])
-		var def: Dictionary = DeepContent.skill(key)
-		var known: bool = home.profile.get("vault", {}).has(key) or home.profile.get("seen", []).has(key)
-		marks.append({"glyph": GemIcons.emblem(key), "color": DeepUi.color(str(def.get("color", ""))), "known": known, "name": str(def.get("name", key)),
-			"tip": "%s · %s · %s%s" % [str(def.get("name", key)), str(def.get("rarity", "COMMON")).capitalize(), Geode.percent(float(entry[1])), "" if known else "\nNever found yet"]})
-	if marks.is_empty():
-		DeepUi.label(can, "Nothing, at this weight.", 13, DeepUi.DIM)
-	elif DeepUi.phone:
-		## Each by its mark and its name at the text floor, a hold giving its rarity and odds: the
-		## bare marks were 10 points, named only under a pointer (November 20, 2026).
-		var names := HFlowContainer.new()
-		names.add_theme_constant_override("h_separation", int(DeepUi.pt(8)))
-		names.add_theme_constant_override("v_separation", int(DeepUi.pt(2)))
-		can.add_child(names)
-		for mark in marks:
-			var tint: Color = mark.color if bool(mark.known) else Color(mark.color, 0.55)
-			var chip := DeepUi.stat(names, str(mark.glyph), str(mark.name), tint, 11, str(mark.tip))
-			chip.mouse_filter = Control.MOUSE_FILTER_PASS
-			## Held for its odds, so held to the finger's floor (CLAUDE.md: never under 28 pt).
-			chip.custom_minimum_size.y = DeepUi.pt(28)
-			for part in chip.get_children():
-				(part as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
-			Tips.hold(chip, Callable())
-	else:
-		can.add_child(HomeParts.MarkRows.new(marks))
-
-static func _contract_picker(home: Control, columns: Node, preview: Dictionary) -> void:
-	## The stones that could go on the bench, a page at a time: the tray's read stones and the
-	## vault's. Once the first is on, only stones of its grade can follow.
-	var picker := HomeParts.pan(columns, HomeParts.page_tone("market"), int(DeepUi.pt(8)) if DeepUi.phone else 14)
-	picker.custom_minimum_size.x = DeepUi.pt(262) if DeepUi.phone else 520.0
-	picker.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var box: VBoxContainer = _phone_scroll(picker, int(DeepUi.pt(5))) if DeepUi.phone else DeepUi.vbox(picker, 10)
-	var head := DeepUi.hbox(box, 8)
-	HomeParts.block_head(head, "chest", "Your stones", DeepUi.ACCENT, 14).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	## On the phone the three tabs have a row of their own, under the name.
-	if DeepUi.phone:
-		head = DeepUi.hbox(box, int(DeepUi.pt(4)))
-	for entry in [["all", "All"], ["tray", "Tray"], ["vault", "Vault"]]:
-		var key: String = str(entry[0])
-		HomeParts.tab_tone(DeepUi.tab_button(head, {"all": "gem", "tray": "bag", "vault": "chest"}[key], str(entry[1]), home._contract_from == key, func() -> void:
-			home._contract_from = key
-			home._pages["contract"] = 0
-			home._render(), 13), HomeParts.page_tone("market"))
-	var everything: Array = DeepEconomy.contract_stones(home.profile)
-	var listed: Array = everything.filter(func(e: Dictionary) -> bool:
-		return home._contract_from == "all" or (home._contract_from == "vault") == bool(e.vault))
-	var tier: String = str(preview.get("tier", ""))
-	var hint_row: BoxContainer = DeepUi.vbox(box, int(DeepUi.pt(4))) if DeepUi.phone else DeepUi.hbox(box, 8)
-	var hint_words: String = "Pick five stones of one grade; the first sets the grade." if tier.is_empty() else "Only %s stones can join these." % str(DeepStone.TIER_NAMES.get(tier, tier))
-	if DeepUi.phone:
-		DeepUi.wrap(hint_row, hint_words, 11, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, DeepUi.pt(240))
-	else:
-		DeepUi.label(hint_row, hint_words, 13, DeepUi.MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	## Fill from cheapest: the five lowest-worth stones of the grade on the bench (or, empty,
-	## of the lowest grade that has five).
-	var fill_tier: String = tier
-	if fill_tier.is_empty():
-		for candidate in DeepEconomy.CONTRACT_TIERS:
-			if DeepEconomy.cheapest_contract(home.profile, str(candidate)).size() >= DeepEconomy.contract_size():
-				fill_tier = str(candidate)
-				break
-	var fill := DeepUi.icon_button(hint_row, "spark", "Fill from cheapest", func() -> void:
-		home._contract = DeepEconomy.cheapest_contract(home.profile, fill_tier)
-		home._contract_sure = false
-		DeepAudio.play("die_pick", {"volume": 0.8})
-		home._render(), 13, DeepUi.ACCENT)
-	fill.disabled = fill_tier.is_empty() or DeepEconomy.cheapest_contract(home.profile, fill_tier).size() < DeepEconomy.contract_size()
-	if DeepUi.phone:
-		fill.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		DeepUi.quiet_look(fill)
-		fill.custom_minimum_size.y = DeepUi.pt(30)
-	fill.tooltip_text = "Puts in the five lowest-worth %s stones you have." % str(DeepStone.TIER_NAMES.get(fill_tier, "matching")).to_lower() if not fill.disabled else "There are not five stones of one grade to put in."
-	var grid := GridContainer.new()
-	grid.columns = 5
-	grid.add_theme_constant_override("h_separation", int(DeepUi.pt(4)) if DeepUi.phone else 8)
-	grid.add_theme_constant_override("v_separation", int(DeepUi.pt(4)) if DeepUi.phone else 8)
-	box.add_child(grid)
-	if listed.is_empty():
-		DeepUi.label(grid, "Nothing here can go into a contract yet.", 13, DeepUi.DIM)
-	var full: bool = home._contract.size() >= DeepEconomy.contract_size()
-	## Whose sockets each vault stone is set in: signing one away empties those sockets too,
-	## and the chest mark every vault tile wears does not say so.
-	var wearing: Dictionary = StoneBrowser._wearers(home)
-	for entry in home.paged(box, "contract", listed, maxi(1, listed.size()) if DeepUi.phone else CONTRACT_PAGE):
-		var stone: Dictionary = entry.stone
-		var ref: String = str(entry.ref)
-		var placed: bool = home._contract.has(ref)
-		var fits: bool = tier.is_empty() or str(DeepStone.grade(stone).tier) == tier
-		var tile := StoneCard.tile(grid, stone, DeepUi.pt(40) if DeepUi.phone else 72.0)
-		HomeParts.phone_caption(tile)
-		if bool(entry.vault):
-			home.tile_mark(tile, "chest", DeepUi.INFO, "In your vault: put in a contract, its skill is no longer kept")
-		if bool(entry.vault) and wearing.has(ref.substr(2)):
-			var who: Array = wearing[ref.substr(2)].map(func(k: Variant) -> String: return str(DeepContent.character(str(k)).get("name", k)))
-			home.tile_mark(tile, "person", DeepUi.BAD, "In %s's sockets: signed away, it leaves them" % " and ".join(who))
-		if placed:
-			home.tile_mark(tile, "check", DeepUi.GOOD, "On the bench")
-			tile.modulate = Color(1, 1, 1, 0.45)
-			continue
-		if not fits or full:
-			tile.modulate = Color(1, 1, 1, 0.28)
-			tile.tooltip_text = ("Not %s: a contract takes stones of one grade" % str(DeepStone.TIER_NAMES.get(tier, tier))) if not fits else "The bench is full"
-			continue
-		tile.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		DeepUi.juice(tile, 1.06)
-		tile.gui_input.connect(func(event: InputEvent) -> void:
-			if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-				home._contract.append(ref)
-				home._contract_sure = false
-				DeepAudio.play("die_pick", {"volume": 0.7})
-				home._render.call_deferred())
-	DeepUi.spacer(box, false)
-	if DeepUi.phone:
-		DeepUi.wrap(box, "Raw stones need appraising first. Birthstones, opals, fragile stones, and Peerless stones cannot go in.", 11, DeepUi.DIM, HORIZONTAL_ALIGNMENT_LEFT, DeepUi.pt(240))
-	else:
-		DeepUi.wrap(box, "Raw stones need appraising first. Birthstones, opals, fragile stones, and Peerless stones cannot go in.", 12, DeepUi.DIM)
-	if not home._contract.is_empty():
-		var clear := DeepUi.icon_button(box, "cross_out", "Clear the bench", func() -> void:
-			home._contract = []
-			home._contract_sure = false
-			home._render(), 13, DeepUi.MUTED)
-		clear.size_flags_horizontal = Control.SIZE_SHRINK_END
-	home.enter(picker, 0.1)
-
-static func _sign_contract(home: Control) -> void:
-	## Signs the bench's contract: the fee and the stones are gone, the new stone is on the
-	## tray, and the bench plays the five going in and the one coming out.
-	var signed: Dictionary = DeepEconomy.sign_contract(home.profile, home._contract)
-	if not bool(signed.get("ok", false)):
-		return
-	home._contract = []
-	home._contract_sure = false
-	home._market_view = "main"
-	var made: Dictionary = signed.stone
-	home.touch()
-	Geode.fuse(signed.given, made, {"spotlight": true, "actions": found_actions(home, made), "owned": DeepProfile.owned(home.profile, str(made.get("skill", ""))), "slot": slot_of(home, made)}, func() -> void: home.profile_changed.emit())
-	if DeepUi.headless():
-		home.profile_changed.emit()

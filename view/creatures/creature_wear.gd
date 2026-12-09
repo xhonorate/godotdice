@@ -394,8 +394,9 @@ func _apply() -> void:
 		_settling = true
 
 func tick_flash(kind: String) -> void:
-	## The beat at a tick: the whole body flashes the poison's green (or the burn's orange).
-	_flash_color = Color("e4ffb0") if kind == "poison" else Color("ffd0a0")
+	## The beat at a tick: the whole body flashes the poison's green (or the burn's orange, or
+	## the Tide's teal for Seep).
+	_flash_color = Color("e4ffb0") if kind == "poison" else (Color("b4fff6") if kind == "seep" else Color("ffd0a0"))
 	_flash = 1.0
 	_ensure_overlay()
 	_settling = true

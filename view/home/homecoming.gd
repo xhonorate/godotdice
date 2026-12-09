@@ -1,7 +1,8 @@
 extends RefCounted
 ## Coming home: back from a run with stones on the tray, the workshop waits until the haul is
 ## settled. The haul is laid out on one table (haul_table.gd, the redo approved November 13,
-## 2026): one press cracks it, one more settles it, and a report closes it.
+## 2026): one press cracks it, and the table, its summary on the panel, is the last page; Into
+## the workshop settles it (option HA, December 7, 2026).
 ##
 ## The same table, without the hold on the workshop, is the vault's Unappraised view. A stone
 ## shown on its own (a Geode cracked at the Market, a contract's stone) is read in the spotlight
@@ -68,8 +69,8 @@ static func bench(home: Control, content: VBoxContainer, holding: bool) -> void:
 
 static func single_actions(home: Control, stone: Dictionary) -> Array:
 	## The fates of one stone shown on its own, as the spotlight's buttons: into the vault (or in
-	## place of the one kept), sold, turned in for a commission. The suggested one is filled; the
-	## one that would give up the finer stone is red. Each carries itself out at once.
+	## place of the one kept), or sold. The suggested one is filled; the one that would give up
+	## the finer stone is red. Each carries itself out at once.
 	var profile: Dictionary = home.profile
 	var id: String = str(stone.get("id", ""))
 	var offered: Array = DeepProfile.fates_for(profile, stone, [stone])
@@ -88,10 +89,6 @@ static func single_actions(home: Control, stone: Dictionary) -> Array:
 			"sell":
 				price = DeepStone.value(stone)
 				caption = "Yours stays"
-			"turnin":
-				var wanted: Dictionary = DeepEconomy.commission_for(profile, stone)
-				price = DeepEconomy.payout(wanted, stone) if not wanted.is_empty() else 0
-				caption = "For a commission"
 		out.append({"label": str(look[1]), "glyph": str(look[0]), "tone": look[3], "price": ("+%d" % price) if price > 0 else "", "caption": caption,
 			"main": str(fate) == suggested, "risky": bool(DeepProfile.costly_fates(profile, [stone], fates).get(id, false)),
 			"sound": "keep" if str(fate) in ["vault", "replace"] else "sell", "fate": str(fate),

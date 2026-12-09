@@ -884,8 +884,14 @@ static func _wearers(home: Control, parent: Node, skill: String, size: int = 12)
 		row.add_child(face)
 	DeepUi.label(row, ", ".join(wearing.map(func(k: Variant) -> String: return str(DeepContent.character(str(k)).get("name", k)))) + ("'s sockets" if size > 12 else ""), size, DeepUi.MUTED)
 
+## The Market's machines a vault stone can be sent to from its page: [kind, glyph, name, what it
+## does]. The Flux joined the Wheel and the Oven on December 8, 2026.
+const MACHINE_KEYS: Array = [["cut", "cut", "Wheel", "Recut its Cut on the Wheel, at the Market"],
+	["clarity", "flame", "Oven", "Fire its Clarity in the Oven, at the Market"],
+	["carat", "carat", "Flux", "Grow its carat in the Flux, at the Market (or it shatters)"]]
+
 static func _actions(home: Control, holder: Control, stone: Dictionary, skill: String) -> void:
-	## Socket it (the green one), the Wheel, the Oven and the star.
+	## Socket it (the green one), the Wheel, the Oven, the Flux and the star.
 	var row: HBoxContainer = home.panel_actions(holder)
 	var current: String = str(home.profile.get("current_character", DeepContent.starter_character()))
 	var socket := DeepUi.go_button(row, "target", "Socket it", func() -> void:
@@ -893,17 +899,24 @@ static func _actions(home: Control, holder: Control, stone: Dictionary, skill: S
 	socket.name = "SocketIt"
 	socket.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	socket.tooltip_text = "Open %s's sockets with this stone ready to set" % DeepContent.character_title(current)
-	for entry in [["cut", "cut", "Wheel"], ["clarity", "flame", "Oven"]]:
+	for entry in MACHINE_KEYS:
 		var kind: String = str(entry[0])
 		var b := DeepUi.quiet_button(row, str(entry[1]), str(entry[2]), func() -> void:
 			home._rework_pick = skill
-			home._market_view = "wheel" if kind == "cut" else "oven"
+			home._market_view = str(DeepEconomy.MACHINE_VIEWS[kind])
 			home.open("market", true), true)
 		b.name = "Vault" + str(entry[2])
-		b.custom_minimum_size = Vector2(122, 84)
+		b.custom_minimum_size = Vector2(84, 84)
+		## Three machines and the star beside Socket it: tighter sides than a lone key's, so the
+		## row stays inside the panel.
+		for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
+			var face: StyleBox = b.get_theme_stylebox(state)
+			if face != null:
+				face.content_margin_left = 9
+				face.content_margin_right = 9
 		var refusal: String = DeepEconomy.rework_refusal(home.profile, skill, kind)
 		b.disabled = not refusal.is_empty() and not refusal.begins_with("That costs")
-		b.tooltip_text = refusal if b.disabled else ("Recut its Cut on the Wheel, at the Market" if kind == "cut" else "Fire its Clarity in the Oven, at the Market")
+		b.tooltip_text = refusal if b.disabled else str(entry[3])
 	_favorite_star(home, row, skill)
 	home.enter(row, 0.32)
 

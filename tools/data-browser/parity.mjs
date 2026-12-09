@@ -368,6 +368,23 @@ function makePcg(seed) {
 	return { randf, randiRange(low, high) { return low === high ? low : low + bounded(high - low + 1); }, chance(percent) { return randf() * 100 < percent; } };
 }
 
+// The keystones' laws (sim/battle.gd "laws", December 8, 2026): a spread of the fixtures above
+// played again under each law alone, under the first four and under all six, so what a law does to the player's blows,
+// to the creatures' blows on the player and at the tick is held to the game as well. Every
+// `every`th fixture of each kind; a law fixture keeps its original's seed, rail and hands.
+// SHATTER here is the Prism Keystone's law (a key in the pack's `laws`), not the gem of that name:
+// a fixture's gems are in its `rail`, its laws in `laws`, and the two never meet.
+const LAW_SETS = [['MOMENTUM'], ['ROT'], ['HOT_IRON'], ['SEEP'], ['SHATTER'], ['FINALE'], ['MOMENTUM', 'SEEP', 'ROT', 'HOT_IRON'], ['MOMENTUM', 'SEEP', 'ROT', 'HOT_IRON', 'SHATTER', 'FINALE']];
+function lawFixtures(base, firstId, every = 5) {
+	const out = [];
+	for (const mode of ['dry', 'live', 'full']) {
+		base.filter((f) => f.mode === mode).filter((_, index) => index % every === 0).forEach((f) => {
+			out.push({ ...JSON.parse(JSON.stringify(f)), id: firstId + out.length, laws: LAW_SETS[out.length % LAW_SETS.length] });
+		});
+	}
+	return out;
+}
+
 // --- the JavaScript side ---------------------------------------------------------------------
 
 const ints = (source) => Object.fromEntries(Object.entries(source || {}).filter(([, v]) => typeof v === 'number' && Math.trunc(v) !== 0).map(([k, v]) => [k, Math.trunc(v)]));
@@ -383,7 +400,10 @@ function playFull(f, state, unit) {
 		if (unit.downed && index > 0) return;
 		if (run.hand) unit.hand = unit.dice.map((die, at) => buildRoll(die, run.hand[at]));
 		Fight.startRail(state, unit);
-		snaps.push(snapshot(state, unit, Fight.runQueue(state, rng, true)));
+		const railEvents = Fight.runQueue(state, rng, true);
+		// Finale: the party's echo once the rail is done, the creatures' once their blows are.
+		Fight.finale(state, 'player', rng);
+		snaps.push(snapshot(state, unit, railEvents));
 		if (unit.downed) return;
 		for (const blow of run.blows) {
 			const foe = state.enemies[blow.foe];
@@ -391,6 +411,7 @@ function playFull(f, state, unit) {
 			if (blow.kind === 'remove_block') Fight.applyOne(state, foe, unit, 'remove_block', 0, { remove_all: true }, rng);
 			else Fight.applyOne(state, foe, unit, 'damage', blow.through_block ? Math.ceil(unit.block * 1.25) : blow.amount, {}, rng);
 		}
+		Fight.finale(state, 'enemy', rng);
 		Fight.tick(state, rng);
 		state.queue = [{ kind: 'mortar' }];
 		snaps.push(snapshot(state, unit, Fight.runQueue(state, rng, true)));
@@ -410,7 +431,7 @@ function play(f) {
 	const rail = f.rail.map((s) => (s ? { ...Stone.make(s.skill, s.carat, s.cut, s.clarity, s.inclusions, s.id), ...(s.absorbed ? { absorbed: s.absorbed } : {}) } : null));
 	const unit = Fight.makePlayer('p0', f.character, rail, dice, { pyrite: f.pyrite, worn: f.worn || '' });
 	const enemies = f.enemies.map((spec, i) => { const foe = Fight.makeDummy(`e${i}`, { dice: f.mode === 'full' ? ['D4', 'D4', 'D4'] : ['D4', 'D4'], hp: spec.hp ?? 0 }); foe.block = spec.block; foe.statuses = ints(spec.statuses); foe.dread_turns = spec.dread_turns | 0; return foe; });
-	const state = Fight.makeFight({ players: [unit], enemies, depth: f.depth });
+	const state = Fight.makeFight({ players: [unit], enemies, depth: f.depth, laws: f.laws || [] });
 	unit.hp = f.unit.hp;
 	unit.block = f.unit.block;
 	unit.block_lost = f.unit.block_lost;
@@ -428,6 +449,8 @@ function play(f) {
 		unit.hand = unit.dice.map((die, index) => buildRoll(die, run.hand[index]));
 		Fight.startRail(state, unit);
 		const events = f.mode === 'dry' ? playDry(state, unit, rng) : Fight.runQueue(state, rng, true);
+		// Finale: the party's echo once the rail is done (nothing under any other law, or none).
+		Fight.finale(state, 'player', rng);
 		snaps.push(snapshot(state, unit, events));
 	}
 	return { id: f.id, snaps };
@@ -516,7 +539,7 @@ function differences(want, got, where = '', out = []) {
 }
 
 function describe(f) {
-	return `${f.mode} ${f.character}${f.worn ? ` in ${f.worn}` : ''}${f.aimed ? ' (aimed)' : ''} [${f.rail.map((s) => (s ? `${s.skill} ${s.carat}ct c${s.cut} k${s.clarity}${s.inclusions.length ? ' +' + s.inclusions.join('+') : ''}` : '·')).join(', ')}]`;
+	return `${f.mode} ${f.character}${f.worn ? ` in ${f.worn}` : ''}${f.aimed ? ' (aimed)' : ''}${f.laws ? ` under ${f.laws.join('+')}` : ''} [${f.rail.map((s) => (s ? `${s.skill} ${s.carat}ct c${s.cut} k${s.clarity}${s.inclusions.length ? ' +' + s.inclusions.join('+') : ''}` : '·')).join(', ')}]`;
 }
 
 // Godot 4.7.2: GODOT_BIN, the path, or a build (console or not) beside the project, on the desktop or in
@@ -556,6 +579,7 @@ await mkdir(OUT, { recursive: true });
 const list = fixtures(COUNT, SEED);
 list.push(...flawlessFixtures(SEED, COUNT));
 if (!FIRST_ONLY) list.push(...variantFixtures(SEED, list.length));
+if (!FIRST_ONLY) list.push(...lawFixtures(list, list.length));
 const fixtureFile = path.join(OUT, 'fixtures.json');
 const godotFile = path.join(OUT, 'godot.json');
 await writeFile(fixtureFile, JSON.stringify(list));

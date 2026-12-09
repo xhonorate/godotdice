@@ -2,13 +2,14 @@ class_name DeepEconomy
 extends RefCounted
 ## Gold at home: what the workshop charges and pays between runs (docs/GOLD.md). The fare
 ## down to a deeper mine and the insurance on a haul, sockets bought for a lapidary for good,
-## a purse for the first conquest of each mine, the commissions, the shop's Geodes, contracts
-## that trade five stones up for one, and the daily dig everyone plays from the same seed.
+## a purse for the first conquest of each mine, the commissions, the shop's Geodes, the bench's
+## three machines (the Wheel, the Oven and the Flux), and the daily dig everyone plays from the
+## same seed.
 ## Pyrite is never weighed into gold: it can be dug without end, so it stays down the mine.
 ##
 ## Every price is read from the pack. Nothing here makes a kept stone better: gold buys a
-## way down, protection, sockets and new chances at stones; a commission takes a stone away
-## for its price, and a contract takes five for one.
+## way down, protection, sockets and new chances at stones; a commission pays for a stone
+## brought home, and the Flux gambles a stone's weight against the stone itself.
 
 # --- the day --------------------------------------------------------------------------------
 
@@ -22,9 +23,9 @@ static func seconds_to_tomorrow() -> int:
 	return maxi(1, 86400 - (int(now.hour) * 3600 + int(now.minute) * 60 + int(now.second)))
 
 static func roll_day(profile: Dictionary, date: String = "") -> bool:
-	## Turns the workshop over to a new day: every commission still open is replaced, every
-	## slot filled yesterday gets a new one, and the free reroll comes back. A day already
-	## begun only tops up empty slots (a profile that had no mine to draw a skill from yet).
+	## Turns the workshop over to a new day: every commission still open is replaced and every
+	## slot filled yesterday gets a new one. A day already begun only tops up empty slots (a
+	## profile that had no mine to draw a skill from yet).
 	## True if anything changed.
 	if date.is_empty():
 		date = today()
@@ -33,11 +34,10 @@ static func roll_day(profile: Dictionary, date: String = "") -> bool:
 	var daily: Dictionary = profile.daily
 	var changed: bool = false
 	if str(daily.get("date", "")) != date:
-		## A new day starts clean: yesterday's services (the Wheel, the Oven, the contract
-		## bench, the restock) are free to use again, and the Market has not been looked at.
+		## A new day starts clean: yesterday's services (the Wheel, the Oven, the Flux, the
+		## restock) are free to use again, and the Market has not been looked at.
 		daily.clear()
 		daily.date = date
-		daily.rerolls = 0
 		daily.commissions = []
 		daily.seq = 0
 		daily.shelf = []
@@ -203,6 +203,13 @@ static func warden_name(mine_key: String, index: int) -> String:
 	return str(DeepContent.creature(str(wardens[index])).get("name", "a Warden"))
 
 # --- commissions ------------------------------------------------------------------------------
+##
+## Three a day, each a stone wanted: a skill, and now and then a carat, a Cut, a Clarity or an
+## inclusion it must have. A commission is filled by bringing such a stone home from a mine
+## (owner, December 7-8, 2026, review dec7mocks1-3; Todo K6, N7): when the haul is settled, the
+## best-paying open commission each stone meets pays its price, and the stone goes the way its
+## card says (kept or sold) like any other. Nothing is handed over and the vault is never looked
+## at: a stone already kept, or one bought at the Market (the case, a Geode), never fills one. The Market's restock brings three new ones, paid or not; there is no swap of one.
 
 const NEEDS: Array = ["carat", "cut", "pure", "included"]
 
@@ -276,19 +283,30 @@ static func base_reward(skill: String, need: Dictionary) -> int:
 	var worth: float = float(DeepStone.value(weakest(skill, need))) * float(DeepContent.constant("commission_payout_mult", 2.5))
 	return maxi(5, int(round(worth / 5.0)) * 5)
 
-static func payout(commission: Dictionary, stone: Dictionary) -> int:
-	## What turning this stone in pays: the commission's price, or a quarter more than the
-	## stone would sell for if it is finer than that. Turning in always beats selling.
-	return maxi(int(commission.get("reward", 0)), int(ceil(float(DeepStone.value(stone)) * 1.25)))
+static func payout(commission: Dictionary, _stone: Dictionary = {}) -> int:
+	## What a commission pays: its price. The stone stays the player's to keep or sell.
+	return int(commission.get("reward", 0))
+
+static func from_the_mine(stone: Dictionary) -> bool:
+	## Whether a stone came up from a mine on a run (found, dug, salvaged, a mine's own Geode),
+	## the only stones a commission counts. A stone bought at the Market, an old contract's, or
+	## one lent for the daily dig carries no run.
+	var provenance: Variant = stone.get("provenance", {})
+	return provenance is Dictionary and not str((provenance as Dictionary).get("run", "")).is_empty()
 
 static func meets(commission: Dictionary, stone: Dictionary) -> bool:
+	## Whether a stone fills a commission: read, sound, of its skill, up to what it asks, and
+	## brought up from a mine.
 	if bool(commission.get("done", false)) or stone.is_empty():
 		return false
 	if not bool(stone.get("appraised", false)) or DeepStone.is_fragile(stone) or DeepStone.is_birthstone(stone):
 		return false
-	if str(stone.get("skill", "")) != str(commission.get("skill", "")):
+	if str(stone.get("skill", "")) != str(commission.get("skill", "")) or not from_the_mine(stone):
 		return false
-	var need: Dictionary = commission.get("need", {})
+	return meets_need(commission.get("need", {}), stone)
+
+static func meets_need(need: Dictionary, stone: Dictionary) -> bool:
+	## Only what a commission asks beyond its skill: a carat, a Cut, a Clarity, an inclusion.
 	match str(need.get("kind", "")):
 		"carat": return int(stone.get("carat", 0)) >= int(need.value)
 		"cut": return int(stone.get("cut", 0)) >= int(need.value)
@@ -311,101 +329,73 @@ static func commission_for(profile: Dictionary, stone: Dictionary) -> Dictionary
 	## The best-paying open commission this stone meets, or {}.
 	var best: Dictionary = {}
 	for commission in open_commissions(profile):
-		if meets(commission, stone) and (best.is_empty() or payout(commission, stone) > payout(best, stone)):
+		if meets(commission, stone) and (best.is_empty() or payout(commission) > payout(best)):
 			best = commission
 	return best
 
-static func ready_count(profile: Dictionary) -> int:
-	## How many open commissions a stone the player has (on the tray or in the vault) could
-	## fill right now.
-	var count: int = 0
+static func wants_skill(profile: Dictionary, skill: String) -> Dictionary:
+	## The best-paying open commission for a skill whatever it asks beyond it, or {}: what the
+	## fork sheet flags on a mine's gem (QX_FORK).
+	var best: Dictionary = {}
 	for commission in open_commissions(profile):
-		if not vault_fill(profile, commission).is_empty() or profile.get("tray", []).any(func(s: Dictionary) -> bool: return meets(commission, s)):
-			count += 1
-	return count
+		if str(commission.get("skill", "")) == skill and (best.is_empty() or payout(commission) > payout(best)):
+			best = commission
+	return best
 
-static func vault_fill(profile: Dictionary, commission: Dictionary) -> Dictionary:
-	## The kept stone that would fill a commission, or {}. A vault holds one stone per skill.
-	var stone: Dictionary = profile.get("vault", {}).get(str(commission.get("skill", "")), {})
-	return stone if not stone.is_empty() and meets(commission, stone) else {}
+static func haul_commissions(profile: Dictionary, stones: Array) -> Dictionary:
+	## Which stone of a haul fills which open commission: {stone id: commission}. The best-paying
+	## commissions are filled first, each by one stone, and a stone fills one commission at most.
+	var list: Array = open_commissions(profile)
+	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return payout(a) > payout(b))
+	var out: Dictionary = {}
+	for commission in list:
+		var pick: Dictionary = {}
+		for stone in stones:
+			if out.has(str(stone.get("id", ""))) or not meets(commission, stone):
+				continue
+			## The least of the stones that meet it, so a finer one is left for a dearer ask.
+			if pick.is_empty() or DeepProfile.better_stone(pick, stone):
+				pick = stone
+		if not pick.is_empty():
+			out[str(pick.get("id", ""))] = commission
+	return out
 
-static func turn_in_vault(profile: Dictionary, commission_id: String) -> Dictionary:
-	## Hands over the kept stone a commission names. Its skill is no longer kept, and every
-	## loadout that set it lets it go; it stays seen.
-	var commission: Dictionary = {}
-	for candidate in open_commissions(profile):
-		if str(candidate.get("id", "")) == commission_id:
-			commission = candidate
-	if commission.is_empty():
-		return {"ok": false, "error": "no such commission open"}
-	var stone: Dictionary = vault_fill(profile, commission)
-	if stone.is_empty():
-		return {"ok": false, "error": "no kept stone meets that commission"}
-	var paid: int = payout(commission, stone)
-	DeepProfile.lose(profile, str(stone.get("skill", "")))
-	profile.gold = int(profile.get("gold", 0)) + paid
-	commission.done = true
-	commission.paid = paid
-	if profile.has("records"):
-		profile.records.commissions = int(profile.records.get("commissions", 0)) + 1
-	return {"ok": true, "paid": paid, "stone": stone}
+static func fill_commissions(profile: Dictionary, stones: Array) -> Array:
+	## Pays every open commission a stone of this haul fills, and marks it done. Returns what was
+	## paid: [{stone, paid, skill, need}]. The stones themselves are not touched.
+	var out: Array = []
+	var claims: Dictionary = haul_commissions(profile, stones)
+	for stone in stones:
+		var commission: Dictionary = claims.get(str(stone.get("id", "")), {})
+		if commission.is_empty():
+			continue
+		var paid: int = payout(commission)
+		profile.gold = int(profile.get("gold", 0)) + paid
+		commission.done = true
+		commission.paid = paid
+		if profile.has("records"):
+			profile.records.commissions = int(profile.records.get("commissions", 0)) + 1
+		out.append({"stone": stone.duplicate(true), "paid": paid, "skill": str(commission.get("skill", "")), "need": commission.get("need", {}).duplicate()})
+	return out
 
-static func turn_in(profile: Dictionary, stone_id: String, commission_id: String) -> Dictionary:
-	## Hands a stone from the tray over for a commission. The stone is gone; its skill stays
-	## seen; the slot stays filled until tomorrow.
-	var stone: Dictionary = {}
-	var at: int = -1
-	var tray: Array = profile.get("tray", [])
-	for index in range(tray.size()):
-		if str(tray[index].get("id", "")) == stone_id:
-			stone = tray[index]
-			at = index
-	if stone.is_empty():
-		return {"ok": false, "error": "no such stone on the tray"}
-	var commission: Dictionary = {}
-	for candidate in open_commissions(profile):
-		if str(candidate.get("id", "")) == commission_id:
-			commission = candidate
-	if commission.is_empty():
-		return {"ok": false, "error": "no such commission open"}
-	if not meets(commission, stone):
-		return {"ok": false, "error": "that stone does not meet the commission"}
-	var paid: int = payout(commission, stone)
-	tray.remove_at(at)
-	profile.gold = int(profile.get("gold", 0)) + paid
-	commission.done = true
-	commission.paid = paid
-	DeepProfile.saw(profile, str(stone.get("skill", "")))
-	if profile.has("records"):
-		profile.records.commissions = int(profile.records.get("commissions", 0)) + 1
-	return {"ok": true, "paid": paid, "stone": stone}
+static func ready_count(profile: Dictionary) -> int:
+	## How many open commissions a read stone waiting on the tray would fill when it is settled.
+	var waiting: Array = profile.get("tray", []).filter(func(s: Dictionary) -> bool: return bool(s.get("appraised", false)))
+	return haul_commissions(profile, waiting).size()
 
-static func reroll_price(profile: Dictionary) -> int:
-	## The first reroll of a day is free; each after it costs more than the last.
-	var used: int = int(profile.get("daily", {}).get("rerolls", 0))
-	if used <= 0:
-		return 0
-	return int(DeepContent.constant("commission_reroll_gold", 10)) + int(DeepContent.constant("commission_reroll_step", 10)) * (used - 1)
-
-static func reroll(profile: Dictionary, commission_id: String) -> Dictionary:
-	## Swaps an open commission for a new one, for a different skill.
-	var list: Array = profile.get("daily", {}).get("commissions", [])
-	var at: int = -1
-	for index in range(list.size()):
-		if str(list[index].get("id", "")) == commission_id and not bool(list[index].get("done", false)):
-			at = index
-	if at < 0:
-		return {"ok": false, "error": "no such commission open"}
-	var price: int = reroll_price(profile)
-	if int(profile.get("gold", 0)) < price:
-		return {"ok": false, "error": "a new commission costs %d gold" % price}
-	var made: Dictionary = _new_commission(profile, str(profile.daily.get("date", today())), _taken(list))
-	if made.is_empty():
-		return {"ok": false, "error": "there is nothing else to ask for"}
-	profile.gold = int(profile.gold) - price
-	profile.daily.rerolls = int(profile.daily.get("rerolls", 0)) + 1
-	list[at] = made
-	return {"ok": true, "paid": price, "commission": made}
+static func renew_commissions(profile: Dictionary) -> void:
+	## Three new commissions in place of today's, paid or not (the restock), each for a skill
+	## other than the ones they replace where the rock allows.
+	if not profile.get("daily", null) is Dictionary:
+		return
+	var date: String = str(profile.daily.get("date", today()))
+	var before: Array = _taken(profile.daily.get("commissions", []))
+	profile.daily.commissions = []
+	while profile.daily.commissions.size() < commission_slots():
+		var made: Dictionary = _new_commission(profile, date, before + _taken(profile.daily.commissions))
+		if made.is_empty():
+			break
+		profile.daily.commissions.append(made)
 
 # --- the market: geodes ------------------------------------------------------------------------
 ##
@@ -766,15 +756,23 @@ static func buy_case(profile: Dictionary, case_id: String) -> Dictionary:
 	var kept: Dictionary = DeepProfile.keep(profile, stone)
 	return {"ok": true, "paid": price, "stone": stone, "replaced": kept.get("replaced", {})}
 
-# --- the market: the Wheel and the Oven -----------------------------------------------------------
+# --- the market: the Wheel, the Oven and the Flux --------------------------------------------------
 ##
 ## Once a day each, a vault stone can be put back on the wheel (its Cut drawn again) or into the
 ## oven (its Clarity, and so what is frozen inside it, drawn again). It is the mine's own
 ## gamble, run at home at the luck of the stone's own mine and depth: the result is always
 ## different from what went in, better or worse, and one stone in `rework_break_pct` hundred
 ## does not come back at all. The price follows what the stone is worth.
+##
+## The Flux (owner, December 8, 2026, review dec7mocks3-4, in place of the trade-up contract)
+## works a stone's weight the other way: it never goes down. The stone gains a carat, now and then
+## two or three, or it shatters, and the heavier it is the likelier that is: 8% at 1 carat, rising
+## evenly to 80% at 23 (`flux_break_low`, `flux_break_high`). Never past 24 carats. Its Cut, its
+## Clarity and its skill stay. Same price, once a day, and again after a restock.
 
-const REWORKS: Array = ["cut", "clarity"]
+const REWORKS: Array = ["cut", "clarity", "carat"]
+## Which page of the Market each machine is, by what it works.
+const MACHINE_VIEWS: Dictionary = {"cut": "wheel", "clarity": "oven", "carat": "flux"}
 
 static func rework_price(stone: Dictionary) -> int:
 	return maxi(int(DeepContent.constant("rework_gold_min", 25)), int(ceil(float(DeepStone.value(stone)) * float(DeepContent.constant("rework_price_mult", 0.5)) / 5.0)) * 5)
@@ -782,23 +780,50 @@ static func rework_price(stone: Dictionary) -> int:
 static func rework_break_pct() -> float:
 	return float(DeepContent.constant("rework_break_pct", 4))
 
+static func flux_break_pct(carat: int) -> float:
+	## The Flux's risk for a stone of this weight: from `flux_break_low` at 1 carat to
+	## `flux_break_high` at 23, evenly between.
+	var low: float = float(DeepContent.constant("flux_break_low", 8))
+	var high: float = float(DeepContent.constant("flux_break_high", 80))
+	var top: int = maxi(2, DeepStone.carat_max() - 1)
+	return lerpf(low, high, clampf(float(clampi(carat, 1, top) - 1) / float(top - 1), 0.0, 1.0))
+
+static func flux_growth() -> Array:
+	## How much a stone that comes through the Flux gains: [[carats, weight], ...], one carat
+	## most often, two now and then, three rarely.
+	var weights: Array = DeepContent.constant("flux_growth", [75, 20, 5])
+	var out: Array = []
+	for index in range(weights.size()):
+		out.append([index + 1, float(weights[index])])
+	return out
+
+static func machine_break_pct(stone: Dictionary, kind: String) -> float:
+	## The chance a stone does not come back from a machine, in percent.
+	return flux_break_pct(int(stone.get("carat", 1))) if kind == "carat" else rework_break_pct()
+
 static func rework_used(profile: Dictionary, kind: String) -> bool:
-	## Whether the day's go at the Wheel (or the Oven) is spent. The Market's restock opens it
-	## again (K8, November 16, 2026: no dearer second goes; the restock is the price of another).
+	## Whether the day's go at the Wheel (or the Oven, or the Flux) is spent. The Market's restock
+	## opens it again (K8, November 16, 2026: no dearer second goes; the restock is the price of
+	## another).
 	var daily: Dictionary = profile.get("daily", {})
 	return bool(daily.get("rework_" + kind, false)) or int(daily.get("rework_%s_goes" % kind, 0)) > 0
 
+static func machine_name(kind: String) -> String:
+	return {"cut": "Wheel", "clarity": "Oven", "carat": "Flux"}.get(kind, "Wheel")
+
 static func rework_refusal(profile: Dictionary, skill: String, kind: String) -> String:
-	## Why a vault stone cannot go on the Wheel or into the Oven, or "".
+	## Why a vault stone cannot go on the Wheel, into the Oven or the Flux, or "".
 	if not kind in REWORKS:
 		return "no such service"
 	if rework_used(profile, kind):
-		return "The %s has been used today. %s" % ["Wheel" if kind == "cut" else "Oven", "It opens again tomorrow." if restocked_today(profile) else "A restock at the counter opens it again."]
+		return "The %s has been used today. %s" % [machine_name(kind), "It opens again tomorrow." if restocked_today(profile) else "A restock at the counter opens it again."]
 	var stone: Dictionary = DeepProfile.owned(profile, skill)
 	if stone.is_empty():
 		return "Only stones in your vault can be reworked."
 	if DeepStone.is_birthstone(stone) or DeepContent.is_transcendent(skill):
 		return "That stone cannot be reworked."
+	if kind == "carat" and int(stone.get("carat", 1)) >= DeepStone.carat_max():
+		return "It is as heavy as a stone can be."
 	if int(profile.get("gold", 0)) < rework_price(stone):
 		return "That costs %d gold." % rework_price(stone)
 	return ""
@@ -814,8 +839,27 @@ static func _rework_ground(stone: Dictionary) -> Array:
 	return [mine, maxi(1, int(provenance.get("depth", 10)))]
 
 static func rework_odds(stone: Dictionary, kind: String) -> Array:
-	## What a rework could make of this stone: [rung, share] for every rung it could land on
-	## (never the one it is on), and last ["break", share] for the stone lost.
+	## What a machine could make of this stone: [value, share] for every Cut or Clarity rung (never
+	## the one it is on), or every weight the Flux could leave it at, and last ["break", share]
+	## for the stone lost.
+	var out: Array = []
+	if kind == "carat":
+		var carat: int = int(stone.get("carat", 1))
+		var lost: float = flux_break_pct(carat) / 100.0
+		var growth: Array = flux_growth()
+		var sum: float = 0.0
+		for entry in growth:
+			sum += float(entry[1])
+		var shares: Dictionary = {}
+		for entry in growth:
+			var to: int = mini(DeepStone.carat_max(), carat + int(entry[0]))
+			shares[to] = float(shares.get(to, 0.0)) + (1.0 - lost) * float(entry[1]) / maxf(sum, 0.0001)
+		var weights: Array = shares.keys()
+		weights.sort()
+		for to in weights:
+			out.append([int(to), float(shares[to])])
+		out.append(["break", lost])
+		return out
 	var ground: Array = _rework_ground(stone)
 	var q: float = DeepForge.luck(ground[0], int(ground[1]), 0.0)
 	var current: int = int(stone.get("cut" if kind == "cut" else "clarity", 0))
@@ -824,7 +868,6 @@ static func rework_odds(stone: Dictionary, kind: String) -> Array:
 	for w in weights:
 		total += float(w)
 	var whole: float = 1.0 - rework_break_pct() / 100.0
-	var out: Array = []
 	for index in range(weights.size()):
 		if float(weights[index]) > 0.0:
 			out.append([index, whole * float(weights[index]) / maxf(total, 0.0001)])
@@ -832,8 +875,9 @@ static func rework_odds(stone: Dictionary, kind: String) -> Array:
 	return out
 
 static func rework(profile: Dictionary, skill: String, kind: String, rng: RandomNumberGenerator = null) -> Dictionary:
-	## Puts a vault stone on the Wheel ("cut") or into the Oven ("clarity"). Returns {ok, broke,
-	## was, now, stone, paid}. A broken stone is gone from the vault and every loadout.
+	## Puts a vault stone on the Wheel ("cut"), into the Oven ("clarity") or the Flux ("carat").
+	## Returns {ok, broke, was, now, stone, paid}. A broken stone is gone from the vault and every
+	## loadout.
 	var refusal: String = rework_refusal(profile, skill, kind)
 	if not refusal.is_empty():
 		return {"ok": false, "error": refusal}
@@ -847,16 +891,23 @@ static func rework(profile: Dictionary, skill: String, kind: String, rng: Random
 		profile.daily = {}
 	profile.daily["rework_" + kind] = true
 	var was: int = int(stone.get(kind, 0))
-	if DeepRng.chance(rng, rework_break_pct()):
+	if DeepRng.chance(rng, machine_break_pct(stone, kind)):
 		var lost: Dictionary = stone.duplicate(true)
 		DeepProfile.lose(profile, skill)
 		return {"ok": true, "broke": true, "was": was, "now": was, "stone": lost, "paid": paid}
-	var ground: Array = _rework_ground(stone)
-	if kind == "cut":
-		DeepForge.reroll_cut(rng, stone, ground[0], int(ground[1]))
+	if kind == "carat":
+		var table: Dictionary = {}
+		for entry in flux_growth():
+			table[str(entry[0])] = float(entry[1])
+		var gained: int = int(DeepRng.weighted_key(rng, table))
+		stone.carat = mini(DeepStone.carat_max(), was + maxi(1, gained))
 	else:
-		DeepForge.reroll_clarity(rng, stone, ground[0], int(ground[1]))
-		DeepForge.unvoid(stone)
+		var ground: Array = _rework_ground(stone)
+		if kind == "cut":
+			DeepForge.reroll_cut(rng, stone, ground[0], int(ground[1]))
+		else:
+			DeepForge.reroll_clarity(rng, stone, ground[0], int(ground[1]))
+			DeepForge.unvoid(stone)
 	if not stone.get("provenance", null) is Dictionary:
 		stone.provenance = {}
 	stone.provenance.reworked = int(stone.provenance.get("reworked", 0)) + 1
@@ -872,10 +923,10 @@ static func restocked_today(profile: Dictionary) -> bool:
 	return bool(profile.get("daily", {}).get("restocked", false))
 
 static func restock(profile: Dictionary) -> Dictionary:
-	## Once a day, for gold: a new Geode of the day and three new cut stones, and the Wheel and
-	## the Oven open again if today's go was spent (K8, November 16, 2026). The week's Geode,
-	## the contract bench and the commissions stay as they are (commissions have their own
-	## reroll).
+	## Once a day, for gold: a new Geode of the day, three new cut stones and three new
+	## commissions (paid ones too; owner, December 7, 2026), and the Wheel and the Oven open
+	## again if today's go was spent (K8, November 16, 2026), and so does the Flux. The week's
+	## Geode stays as it is.
 	if restocked_today(profile):
 		return {"ok": false, "error": "The market has been restocked today."}
 	if int(profile.get("gold", 0)) < restock_price():
@@ -885,6 +936,7 @@ static func restock(profile: Dictionary) -> Dictionary:
 	profile.daily.restocked = true
 	profile.daily.shelf = _roll_daily_geode(profile, date, 1)
 	profile.daily.case = _roll_case(profile, date, 1)
+	renew_commissions(profile)
 	for kind in REWORKS:
 		profile.daily.erase("rework_" + kind)
 		profile.daily.erase("rework_%s_goes" % kind)
@@ -892,358 +944,10 @@ static func restock(profile: Dictionary) -> Dictionary:
 	return {"ok": true, "paid": restock_price()}
 
 # --- contracts ---------------------------------------------------------------------------------
-##
-## Five read stones of one grade go in, one stone of the next grade comes out (docs/GOLD.md
-## §3.4). Its color is drawn from the five's colors, its skill from the deepest of their mines'
-## rock, its carat is their average, and its Cut, Clarity and inclusions are rolled until the
-## grade lands where the contract promised. There is no fail state: the gamble is what comes
-## out, never whether something does.
-
-const CONTRACT_TIERS: Array = ["ROUGH", "FINE", "PRECIOUS", "EXQUISITE"]
-
-static func contract_size() -> int:
-	return maxi(1, int(DeepContent.constant("contract_inputs", 5)))
-
-static func contract_fee(tier: String) -> int:
-	return int(DeepContent.constant("contract_fee", {}).get(tier, 0))
-
-static func next_tier(tier: String) -> String:
-	var at: int = DeepStone.TIERS.find(tier)
-	return str(DeepStone.TIERS[at + 1]) if at >= 0 and at + 1 < DeepStone.TIERS.size() else ""
-
-static func tier_floor(tier: String) -> int:
-	## The least grade a tier takes; 0 for Rough, 101 past Peerless.
-	if tier == "ROUGH":
-		return 0
-	if tier.is_empty():
-		return 101
-	return int(DeepContent.constant("grade_thresholds", {}).get(tier, 101))
-
-static func contract_refusal(stone: Dictionary) -> String:
-	## Why a stone cannot go into a contract, or "".
-	if stone.is_empty():
-		return "no such stone"
-	if not bool(stone.get("appraised", false)):
-		return "its grade is not known yet: appraise it first"
-	if DeepStone.is_birthstone(stone):
-		return "a Birthstone belongs to its delver"
-	if DeepStone.is_fragile(stone):
-		return "a fragile stone cannot be traded"
-	if DeepStone.is_transcendent(stone):
-		return "a Transcendent is made at an altar, never traded"
-	if DeepStone.is_opal(stone):
-		return "an opal cannot be traded up"
-	if not CONTRACT_TIERS.has(str(DeepStone.grade(stone).tier)):
-		return "a Peerless stone is as fine as a grade goes"
-	return ""
-
-static func contract_stones(profile: Dictionary) -> Array:
-	## Everything that could go into a contract: the tray's read stones, then the vault's, each
-	## as {ref, stone, vault}. A ref names a tray stone by its id ("t:...") and a vault stone by
-	## its skill ("v:..."), since the vault keeps one of each.
-	var out: Array = []
-	for stone in profile.get("tray", []):
-		if contract_refusal(stone).is_empty():
-			out.append({"ref": "t:%s" % str(stone.get("id", "")), "stone": stone, "vault": false})
-	var keys: Array = profile.get("vault", {}).keys()
-	keys.sort()
-	for skill in keys:
-		var stone: Dictionary = profile.vault[skill]
-		if contract_refusal(stone).is_empty():
-			out.append({"ref": "v:%s" % str(skill), "stone": stone, "vault": true})
-	return out
-
-static func contract_input(profile: Dictionary, ref: String) -> Dictionary:
-	if ref.begins_with("t:"):
-		for stone in profile.get("tray", []):
-			if "t:%s" % str(stone.get("id", "")) == ref:
-				return {"ref": ref, "stone": stone, "vault": false}
-	elif ref.begins_with("v:"):
-		var stone: Dictionary = profile.get("vault", {}).get(ref.substr(2), {})
-		if not stone.is_empty():
-			return {"ref": ref, "stone": stone, "vault": true}
-	return {}
-
-static func stone_mine(stone: Dictionary) -> String:
-	## The mine a stone came out of; the starter mine when it does not say (a starter stone).
-	var key: String = str(stone.get("provenance", {}).get("mine", ""))
-	return key if not DeepContent.mine(key).is_empty() else DeepContent.starter_mine()
-
-static func best_grade(carat: int, skill: String) -> int:
-	## The finest grade a stone of this carat and skill can reach: a Perfect cut and an
-	## Intricate clarity full of the rarest inclusions on top of what the carat is worth.
-	var probe: Dictionary = DeepStone.make(skill, carat, DeepPatterns.STEPS - 1, DeepContent.clear_index(), [], {}, "probe")
-	var breakdown: Dictionary = DeepStone.grade_breakdown(probe)
-	return int(round(float(breakdown.carat_pts) + float(breakdown.cut_pts) + 20.0 + 15.0 + float(breakdown.skill_pts)))
-
-static func contract_preview(profile: Dictionary, refs: Array) -> Dictionary:
-	## What a contract with these stones in it would do: the grade going in and the one coming
-	## out, the odds of each color, the carat, the mine whose rock it is rolled in, the fee, and
-	## whether it can be signed (`ready`), and why not (`reason`).
-	var out: Dictionary = {"ok": true, "error": "", "count": 0, "needed": contract_size(), "tier": "", "next": "", "colors": {}, "carat": 0,
-		"mine": "", "fee": 0, "feasible": true, "reason": "", "vault": [], "pool": {}, "ready": false, "stones": []}
-	var stones: Array = []
-	for ref in refs:
-		var input: Dictionary = contract_input(profile, str(ref))
-		if input.is_empty():
-			out.ok = false
-			out.error = "a stone in the contract is gone"
-			return out
-		var refusal: String = contract_refusal(input.stone)
-		if not refusal.is_empty():
-			out.ok = false
-			out.error = refusal
-			return out
-		stones.append(input.stone)
-		if bool(input.vault):
-			out.vault.append(str(input.stone.get("skill", "")))
-	out.count = stones.size()
-	out.stones = stones
-	if stones.is_empty():
-		out.reason = "Put in %d stones of one grade." % contract_size()
-		return out
-	var tier: String = str(DeepStone.grade(stones[0]).tier)
-	for stone in stones:
-		if str(DeepStone.grade(stone).tier) != tier:
-			out.ok = false
-			out.error = "every stone in a contract must be of one grade"
-			return out
-	out.tier = tier
-	out.next = next_tier(tier)
-	out.fee = contract_fee(tier)
-	## The deepest mine any of the five came out of is the rock the new one is rolled in.
-	var mine_key: String = stone_mine(stones[0])
-	var depth: int = 1
-	for stone in stones:
-		var key: String = stone_mine(stone)
-		if DeepContent.mine_tier(key) > DeepContent.mine_tier(mine_key):
-			mine_key = key
-	for stone in stones:
-		if stone_mine(stone) == mine_key:
-			depth = maxi(depth, int(stone.get("provenance", {}).get("depth", 1)))
-	out.mine = mine_key
-	var total: int = 0
-	var counts: Dictionary = {}
-	for stone in stones:
-		total += int(stone.get("carat", 1))
-		var color: String = DeepStone.color(stone)
-		counts[color] = int(counts.get(color, 0)) + 1
-	var mine: Dictionary = DeepContent.mine(mine_key).duplicate()
-	mine.key = mine_key
-	out.carat = mini(int(round(float(total) / float(stones.size()))), DeepForge.carat_cap(mine, depth))
-	## Each color's share, from the skills of that color the rock can give that can reach the
-	## grade promised at this carat. A color with none of them is struck out.
-	var pool: Array = DeepForge.skill_pool(mine).filter(func(k: String) -> bool:
-		return str(DeepContent.skill(k).get("color", "")) != DeepContent.OPAL and not DeepContent.is_transcendent(k))
-	var need: int = tier_floor(str(out.next))
-	var counted: int = 0
-	for color in counts:
-		var reachable: Array = pool.filter(func(k: String) -> bool:
-			return str(DeepContent.skill(k).get("color", "")) == str(color) and best_grade(int(out.carat), k) >= need)
-		if reachable.is_empty():
-			continue
-		out.pool[color] = reachable
-		counted += int(counts[color])
-	for color in out.pool:
-		out.colors[color] = float(counts[color]) / float(maxi(1, counted))
-	if out.colors.is_empty():
-		out.feasible = false
-		out.reason = "At %d carats nothing from these colors can reach %s. Use heavier stones." % [int(out.carat), DeepStone.TIER_NAMES.get(str(out.next), str(out.next))]
-	elif stones.size() < contract_size():
-		out.reason = "%d more %s %s." % [contract_size() - stones.size(), DeepStone.TIER_NAMES.get(tier, tier), "stone" if contract_size() - stones.size() == 1 else "stones"]
-	elif int(profile.get("gold", 0)) < int(out.fee):
-		out.reason = "The fee is %d gold." % int(out.fee)
-	elif contract_signed_today(profile):
-		out.reason = "Today's contract is signed. The bench opens again tomorrow."
-	out.ready = out.ok and out.feasible and stones.size() == contract_size() and int(profile.get("gold", 0)) >= int(out.fee) and not contract_signed_today(profile)
-	return out
-
-static func contract_signed_today(profile: Dictionary) -> bool:
-	## One contract a day: the bench is a service of the market, like the Wheel and the Oven.
-	return bool(profile.get("daily", {}).get("contract", false))
-
-static func contract_odds(preview: Dictionary) -> Array:
-	## Every skill a contract could make and the chance of each, likeliest first, as
-	## [skill, share]: a color by the five's shares, then a skill of that color the way the
-	## rock gives them, exactly as `roll_contract_stone` draws them.
-	var mine_key: String = str(preview.get("mine", ""))
-	if mine_key.is_empty():
-		return []
-	var mine: Dictionary = DeepContent.mine(mine_key).duplicate()
-	mine.key = mine_key
-	var colors: Dictionary = preview.get("colors", {})
-	var out: Array = []
-	for color in colors:
-		var pool: Array = preview.get("pool", {}).get(color, [])
-		if pool.is_empty():
-			continue
-		var table: Dictionary = DeepForge.skill_table(mine, pool)
-		var total: float = 0.0
-		for key in table:
-			total += float(table[key])
-		if total <= 0.0:
-			continue
-		for key in table:
-			out.append([str(key), float(colors[color]) * float(table[key]) / total])
-	out.sort_custom(func(a: Array, b: Array) -> bool:
-		if not is_equal_approx(float(a[1]), float(b[1])):
-			return float(a[1]) > float(b[1])
-		return str(a[0]) < str(b[0]))
-	return out
-
-static func roll_contract_stone(rng: RandomNumberGenerator, preview: Dictionary, stone_id: String) -> Dictionary:
-	## The stone a contract makes: a color drawn by the five's shares, a skill from that color in
-	## the rock, the five's carat, and a Cut, Clarity and inclusions drawn again, with more luck
-	## each time, until the grade lands in the tier promised. If luck alone never gets there the
-	## stone is worked up a step at a time, which the contract's feasibility says is possible.
-	var mine_key: String = str(preview.get("mine", DeepContent.starter_mine()))
-	var mine: Dictionary = DeepContent.mine(mine_key).duplicate()
-	mine.key = mine_key
-	var colors: Dictionary = preview.get("colors", {})
-	var weights: Dictionary = {}
-	for color in colors:
-		weights[color] = float(colors[color])
-	var color: String = DeepRng.weighted_key(rng, weights)
-	var skill: String = DeepForge.roll_skill(rng, mine, preview.get("pool", {}).get(color, []))
-	var carat: int = int(preview.get("carat", 1))
-	var lower: int = tier_floor(str(preview.get("next", "")))
-	var upper: int = tier_floor(next_tier(str(preview.get("next", ""))))
-	var provenance: Dictionary = {"source": "contract", "mine": mine_key, "depth": 20, "tier": str(preview.get("next", ""))}
-	var best: Dictionary = {}
-	var best_gap: float = INF
-	for attempt in range(48):
-		var q: float = DeepForge.luck(mine, 20, float(attempt) * 2.5)
-		var clarity: int = DeepForge.roll_clarity(rng, q)
-		var stone: Dictionary = DeepStone.make(skill, carat, DeepForge.roll_cut(rng, q), clarity,
-			DeepForge.roll_inclusions(rng, DeepStone.inclusion_slots(clarity), mine, "", color), provenance, stone_id)
-		DeepForge.unvoid(stone)
-		var score: int = int(DeepStone.grade(stone).score)
-		if score >= lower and score < upper:
-			return _read(stone)
-		## Short of the promise is worse than past it: a stone of the tier above would only be a
-		## kinder surprise, and one past it is kept only if nothing lands in the tier itself.
-		var gap: float = float(lower - score) * 2.0 if score < lower else float(score - upper + 1)
-		if gap < best_gap:
-			best_gap = gap
-			best = stone
-	if int(DeepStone.grade(best).score) < lower:
-		best = _worked_up(best, lower, mine)
-	return _read(best)
-
-static func _read(stone: Dictionary) -> Dictionary:
-	stone.appraised = true
-	stone.inclusions_revealed = true
-	return stone
-
-static func _worked_up(stone: Dictionary, lower: int, mine: Dictionary) -> Dictionary:
-	## A stone raised a step at a time until it reaches `lower`: Cut first, then Clarity out
-	## toward Intricate, then the rarest inclusions the rock can freeze into it.
-	var own: String = DeepStone.color(stone)
-	var best_inclusions: Array = DeepForge.inclusion_pool(mine).filter(func(k: String) -> bool:
-		return _sound([k]).size() == 1 and DeepForge.zoning_color(DeepContent.inclusion(k)) != own)
-	best_inclusions.sort_custom(func(a: String, b: String) -> bool:
-		return float(DeepStone.INCLUSION_SCORE.get(str(DeepContent.inclusion(a).get("rarity", "COMMON")), 2.0)) > float(DeepStone.INCLUSION_SCORE.get(str(DeepContent.inclusion(b).get("rarity", "COMMON")), 2.0)))
-	for _step in range(24):
-		if int(DeepStone.grade(stone).score) >= lower:
-			break
-		if int(stone.cut) < DeepPatterns.STEPS - 1:
-			stone.cut = int(stone.cut) + 1
-			continue
-		if int(stone.clarity) != 0:
-			## Toward Intricate, the end of the ladder that also has room for inclusions.
-			stone.clarity = 0 if int(stone.clarity) > DeepContent.clear_index() else int(stone.clarity) - 1
-			var slots: int = DeepStone.inclusion_slots(int(stone.clarity))
-			var inside: Array = stone.get("inclusions", []).duplicate()
-			for key in best_inclusions:
-				if inside.size() >= slots:
-					break
-				if not inside.has(key):
-					inside.append(key)
-			stone.inclusions = inside.slice(0, slots)
-			continue
-		## Intricate already: the plainest thing inside gives way to the rarest one missing.
-		var inside: Array = stone.get("inclusions", []).duplicate()
-		var swapped: bool = false
-		for key in best_inclusions:
-			if inside.has(key):
-				continue
-			var weakest: int = -1
-			for i in range(inside.size()):
-				if weakest < 0 or float(DeepStone.INCLUSION_SCORE.get(str(DeepContent.inclusion(str(inside[i])).get("rarity", "COMMON")), 2.0)) < float(DeepStone.INCLUSION_SCORE.get(str(DeepContent.inclusion(str(inside[weakest])).get("rarity", "COMMON")), 2.0)):
-					weakest = i
-			if weakest < 0:
-				inside.append(key)
-			else:
-				inside[weakest] = key
-			swapped = true
-			break
-		stone.inclusions = inside
-		if not swapped:
-			break
-	return stone
-
-static func sign_contract(profile: Dictionary, refs: Array) -> Dictionary:
-	## Signs a contract: the fee is taken, the five stones are gone (a vault stone's skill is
-	## no longer kept, and every loadout that set it lets it go), and the new stone waits on
-	## the tray already read.
-	var preview: Dictionary = contract_preview(profile, refs)
-	if not bool(preview.ok):
-		return {"ok": false, "error": str(preview.error)}
-	if not bool(preview.ready):
-		return {"ok": false, "error": str(preview.reason)}
-	var unique: Dictionary = {}
-	for ref in refs:
-		unique[str(ref)] = true
-	if unique.size() != refs.size():
-		return {"ok": false, "error": "a stone can only go into a contract once"}
-	var stone_id: String = DeepProfile._id(profile, "st")
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash("%s:%s:contract:%s" % [str(profile.get("id", "")), stone_id, ",".join(refs)])
-	var made: Dictionary = roll_contract_stone(rng, preview, stone_id)
-	made.provenance.date = today()
-	profile.gold = int(profile.get("gold", 0)) - int(preview.fee)
-	var given: Array = []
-	for ref in refs:
-		var input: Dictionary = contract_input(profile, str(ref))
-		given.append(input.stone.duplicate(true))
-		if bool(input.vault):
-			DeepProfile.lose(profile, str(input.stone.get("skill", "")))
-		else:
-			var tray: Array = profile.get("tray", [])
-			for i in range(tray.size() - 1, -1, -1):
-				if str(tray[i].get("id", "")) == str(input.stone.get("id", "")):
-					tray.remove_at(i)
-	profile.tray.append(made)
-	DeepProfile.saw(profile, str(made.get("skill", "")))
-	if profile.has("records"):
-		profile.records.contracts = int(profile.records.get("contracts", 0)) + 1
-	if profile.get("daily", null) is Dictionary:
-		profile.daily.contract = true
-	return {"ok": true, "stone": made, "given": given, "paid": int(preview.fee), "preview": preview}
-
-static func cheapest_contract(profile: Dictionary, tier: String) -> Array:
-	## "Fill from cheapest": the five lowest-worth stones of one grade that can go on the
-	## bench, tray stones before vault ones at the same worth (a vault stone given up is a
-	## skill no longer kept), and a vault stone set in a delver's sockets after every one that
-	## is not: signed away, it leaves the socket empty. Fewer than five if there are not five
-	## to be had.
-	var pool: Array = contract_stones(profile).filter(func(e: Dictionary) -> bool: return str(DeepStone.grade(e.stone).tier) == tier)
-	var worn: Dictionary = {}
-	for key in profile.get("characters", {}):
-		for skill in profile.characters[key].get("rail", []):
-			if skill is String:
-				worn[str(skill)] = true
-	pool.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		var wa: bool = bool(a.vault) and worn.has(str(a.ref).substr(2))
-		var wb: bool = bool(b.vault) and worn.has(str(b.ref).substr(2))
-		if wa != wb:
-			return wb
-		var va: int = DeepStone.value(a.stone)
-		var vb: int = DeepStone.value(b.stone)
-		if va != vb:
-			return va < vb
-		return not bool(a.vault) and bool(b.vault))
-	return pool.slice(0, contract_size()).map(func(e: Dictionary) -> String: return str(e.ref))
+## The trade-up contract (five stones of one grade in, one of the next grade out) was taken out on
+## December 8, 2026 (owner, review dec7mocks2-4: every input was a last copy, and none of the
+## replacements tried read well); the Flux took its row on the bench. Stones a contract made
+## keep their provenance ("by contract"), and the ledger keeps its count.
 
 # --- the daily dig -----------------------------------------------------------------------------
 ##

@@ -9,7 +9,7 @@ This is the plan for giving gold uses outside a run and new ways to earn it. Whe
 |     | Feature                                                                                  | Section    | Phase                                                       |
 | --- | ---------------------------------------------------------------------------------------- | ---------- | ----------------------------------------------------------- |
 | 🟢  | Geodes: today's and the week's, cracked in three blows                                   | §3.3       | 4, built October 10, 2026; reworked October 12, 2026        |
-| 🟢  | Contracts (trade-ups), once a day                                                        | §3.4       | 5, built October 10, 2026; once a day from October 12, 2026 |
+| ⛔  | Contracts (trade-ups): taken out December 8, 2026; the Flux took their row               | §3.4       | built October 10, 2026; removed December 8, 2026            |
 | 🟢  | The Market: the case of cut stones, the bench, restocking                                | §3.6       | built October 12, 2026                                      |
 | 🟢  | The daily dig, reworked after the review                                                 | §4.2       | 6, built October 10, 2026, reworked the same day            |
 | 🟢  | Mine fares                                                                               | §3.1       | 3, built October 7, 2026                                    |
@@ -21,7 +21,7 @@ This is the plan for giving gold uses outside a run and new ways to earn it. Whe
 | 🟢  | Groundwork: economy code, save upgrade, daily turnover, Gold page in the balance browser | §5, §6     | 0, built October 7, 2026                                    |
 | 🟢  | The no-profit test: all four checks                                                      | §7         | grew with 4 and 5                                           |
 | 🟢  | Birthstone upgrades: the variant Birthstones (Swap it)                                   | §8.1       | built November 13, 2026 (docs/CHARACTERS.md §7)             |
-| 🟢  | The Wheel and the Oven, once a day each                                                  | §3.6, §8.2 | built October 12, 2026                                      |
+| 🟢  | The Wheel, the Oven and the Flux, once a day each                                        | §3.6, §8.2 | built October 12, 2026; the Flux December 8, 2026           |
 | ⛔  | Everything in §9                                                                         | §9         | —                                                           |
 
 ## 1. Where gold stood before this plan
@@ -36,7 +36,7 @@ Once most skills are in the vault, the only spend is the appraisal fee, so gold 
 
 ## 2. Rules every part follows
 
-1. **Gold never makes a kept stone better.** The design rule "Nothing anywhere makes a kept stone truer for the asking" stands. Gold buys new chances at stones (Geodes), new stones made from old ones (Contracts), access (fares) and protection (insurance), never a recut or re-fire of a vault stone. The one candidate exception is a home reroll of Cut or Clarity (§8.2), which would be a gamble (drawn again, better or worse) and never an upgrade.
+1. **Gold never makes a kept stone better.** The design rule "Nothing anywhere makes a kept stone truer for the asking" stands. Gold buys new chances at stones (Geodes), a gamble on a stone's weight (the Flux, which can shatter it), access (fares) and protection (insurance), never a recut or re-fire of a vault stone. The one candidate exception is a home reroll of Cut or Clarity (§8.2), which would be a gamble (drawn again, better or worse) and never an upgrade.
 2. **No profitable loops.** Nothing bought with gold may be resold, alone or after a chain of steps, for more than it cost on average. One headless test checks every chain (§7).
 3. **Prices scale by mine.** Every price is a field on the mine in `content/deep_cut.json`, never a single constant.
 4. **Gold belongs to each player.** Pyrite is pooled by the party, but gold is per profile. In co-op, every player pays their own costs from their own purse.
@@ -146,9 +146,11 @@ Down the mine a Geode can be carried, traded at a landing and nothing else: `Dee
 
 At home it comes up on the tray (and the vault's Unappraised view) sealed. Where a raw stone is **read**, a Geode is **cracked**: the same fee as reading a stone of its size (`appraisal_fee`, on `geode_rough`), the three-blow ceremony, and then the stone is an ordinary one, decided like the rest. "Read the rest" leaves Geodes alone, so each is cracked on its own. **Sold unopened** it fetches `geode_rough_share` (0.3) of what a stone of that kind of Geode is worth on average, whatever is in this one. Cracking counts in `records.geodes`.
 
-### 🟢 3.4 Contracts, trade-ups (phase 5)
+### ⛔ 3.4 Contracts, trade-ups (phase 5; removed December 8, 2026)
 
-Five stones of one grade tier go in, and one stone of the next tier comes out. It works like a CS trade-up contract.
+**Removed on December 8, 2026** (owner, review page `dec7mocks2`..`dec7mocks4`): with one stone per skill every input was a last copy, so a contract always cost five kept skills, and none of the reworks tried (a Quarry-only trade, a funnel, a weight pool) read well. **The Flux** (§3.6) took its row on the bench. A stone a contract made keeps its provenance ("by contract"), and the ledger keeps `records.contracts`. The rules below are kept as a record of what was built.
+
+Five stones of one grade tier went in, and one stone of the next tier came out. It worked like a CS trade-up contract.
 
 | Rule                     | Detail                                                                                                                                                                                                                                                                                                                                            |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -189,7 +191,7 @@ A lapidary's rail is filled from the vault only as far as that lapidary's **unlo
 - **Balance watch:** deeper starts lean on temporary stones (§3.1) for the sockets a player has not bought. If they feel too weak, raise their luck before touching the purse or creature health.
 - **The daily dig is unaffected:** it fills the rail by its own rail rule (§4.2).
 - **Travelling heavy (October 29, 2026):** a bought socket is the right to bring a fourth, fifth or sixth stone, and every stone over three takes 2 luck off every stone the mine gives that player (every socket left empty adds 2). The loadout page and the map say so, with a dark star per stone over three and a gold one per empty socket. See REIMAGINING.md §5.1.
-- **Fusing a twin costs 100 pyrite** (`fuse_ore_cost`) when it is fused into the one held (§5.1 there); the Crucible room stays free. Pyrite, never gold, so rule 1 holds.
+- **A twin is never fused (December 9, 2026):** a second of a gem already carried is kept in place of the one held or let go, and at a stall the one let go sells for what the scales pay (`DeepDescent.twin_sale`). Only the Crucible room fuses two stones, free (§5.1 there). The old 100 pyrite fee (`fuse_ore_cost`) is gone with it.
 - **Co-op:** each player's unlocks are their own. A guest's rail arrives filled as far as their own lapidary allows.
 
 ### 🟢 3.6 The Market (October 12, 2026)
@@ -198,11 +200,13 @@ The Market is the home tab where gold is spent, on one page with no scrolling:
 
 - **Down the left:** today's Geode and the week's (§3.3).
 - **In the middle: the case.** Three stones a day, cut and read, each a different skill, from the open mines (a random depth in the lower half of the mine, with `case_luck` 2 on top). Never an opal, a Transcendent or anything fragile. Each sits under a lamp with its trigger, card text, carat line and inclusions, and beside it how it compares to the one of its skill already kept ("Yours: Fine · 38", and how many grade points apart), or "New!". Holding Shift over one compares it in full. **Price:** 2.5 times what it sells for (`case_price_mult`), rounded up to ten, never under 30 (`case_gold_min`), so buying and selling always loses gold. **Buy** puts it straight into the vault (marked new) in place of the stone of its skill already kept.
-- **Under the case: the bench**, three tiles in a row: the Wheel, the Oven and the trade-up contract (§3.4), each a page of its own and **once a day each**, marked "Used today" once done. Each tile carries a short line; the whole of what it does shows on hover. (Until October 13, 2026 the bench sat under the commissions, and the case's lamps were taller.)
-- **Down the right: the commissions** (§4.1), the whole column, the three sharing its height. Each is read down its middle: the skill's emblem large, its name and what it asks under it, what it pays on the left and the swap with its price in gold on the right. A Turn in button shows when a tray stone or a kept stone meets it, with that stone on it (right-click for the close look) and what it pays in gold; a kept stone asks twice, since its skill is then no longer kept.
-- **Restock.** Once a day, for 100 gold (`restock_gold`): a new Geode of the day and a new case. The week's Geode and the commissions stay as they are. The header says how long until the day turns over.
+- **Under the case: the bench**, three tiles in a row: the Wheel, the Oven and the Flux (the trade-up contract's place until December 8, 2026, §3.4), each a page of its own and **once a day each**, marked "Used today" once done. Each tile carries a short line; the whole of what it does shows on hover. (Until October 13, 2026 the bench sat under the commissions, and the case's lamps were taller.)
+- **The commissions** (§4.1): since December 7, 2026 three Wanted cards in the Commissions tab of the lower box. Nothing is handed over at the Market: a commission is paid when its stone comes home.
+- **Restock.** Once a day, for 100 gold (`restock_gold`): a new Geode of the day, a new case and three new commissions (paid ones too, since December 7, 2026), and the Wheel, the Oven and the Flux open again. The week's Geode stays as it is. The header says how long until the day turns over.
 
 **The Wheel and the Oven.** A stone from the vault (not the tray: those are decided first) goes on the Wheel to have its Cut cut again, or into the Oven to have its Clarity, and what is frozen inside it, fired again. The result is always a different rung (`DeepForge.cut_weights` and `clarity_weights` with the current rung struck off), drawn at the luck of the mine and depth the stone was found at, so a Quarry stone stays a Quarry stone, and the Oven never leaves anything fragile inside. **1 in 25 stones break** (`rework_break_pct` 4): the stone is gone from the vault and every loadout, and it flies apart on the page with a sound of its own. **Price:** half the stone's worth, rounded up to five, never under 25 (`rework_price_mult`, `rework_gold_min`). The page shows the stone on a ladder of rungs with a bar of what it could come out as and the break chance; the ladder flickers like a reel for about a second and lands, with a gleam and a rising chime for a better rung and a low note for a worse one. A reworked stone counts its reworks in its provenance. The same ladder now shows down the mine wherever an oddity recuts or refires a stone, and a stone broken there flies apart the same way.
+
+**The Flux** (December 8, 2026, owner, review `dec7mocks3`..`dec7mocks4`). A vault stone goes in to gain weight. It never loses any: it gains **1 carat** (75 in 100 of the stones that come through), **2** (20 in 100) or **3** (5 in 100) (`flux_growth`), or it **shatters**, and the heavier it is the likelier that is: **8% at 1 carat, rising evenly to 80% at 23** (`flux_break_low`, `flux_break_high`; `DeepEconomy.flux_break_pct`). Never past 24 carats: a gain that would pass it stops there, and a 24-carat stone is turned away. Its Cut, Clarity, inclusions and skill stay. Same price as the Wheel (half its worth, at least 25), once a day, and again after a restock. The page is the Wheel's with a ladder of the stone's weight and the three above it (`view/gems/rework.gd` with an offset), a violet swell while it works, the odds bar (each weight it could reach, and the shatter share) and the risk in words.
 
 **Why once a day is enough of a guard (§8.2).** The plan worried that rerolls would let a player polish every vault stone to its mine's best Cut. With one turn of the Wheel and one firing a day, a result that always changes (better or worse), a price that follows the stone's worth and a 1 in 25 chance of losing it, polishing a stone is slow and costly, and a good stone is risked every time.
 
@@ -227,20 +231,23 @@ The Market is the home tab where gold is spent, on one page with no scrolling:
 **Slots and refresh.**
 
 - There are three slots. At 00:00 UTC every unfilled commission is replaced and every filled slot gets a new one.
-- One free reroll a day. After that a reroll costs gold, starting at 10 and rising by 10 each time, which is a small extra gold sink.
+- The Market's **restock** (once a day, 100 gold) brings three new ones as well, the paid ones too. There is no swap of one's own (owner, December 7, 2026; the swap and its price are gone).
 
-**Payout:** 2.5× the sale value of the weakest stone that would meet every requirement, rounded to 5. Turning a stone in must always beat selling it.
+**Payout:** 2.5× the sale value of the weakest stone that would meet every requirement, rounded to 5.
 
-**Turning in.** The Appraise tab gains a **Turn in** button beside Keep and Sell whenever a tray stone meets a commission. Turning in pays the gold and removes the stone. Its skill stays seen. (Since October 12, 2026 the commissions live on the Market, where a kept stone that meets one can be turned in too; §3.6.)
+**Bringing one home (December 7-8, 2026; review page 8mVDKcqxajHZ9BLikvy7mh, marks in db `dec7mocks1` to `dec7mocks3`; Todo K6, N7).** A commission is a reward for bringing a gem home, not something handed over:
 
-**The first stone of a skill.** The automatic keep (`DeepProfile.auto_keep`, called on homecoming and from the home screen) is removed. Instead:
+- It is filled when the haul is settled: each stone of the haul fills the best-paying open commission it meets (`DeepEconomy.haul_commissions`, `fill_commissions`, called from `DeepProfile.settle_tray`), one commission per stone and one stone per commission, and the commission pays its price.
+- **The stone stays the player's.** It is kept or sold as its card says, like any other; the commission's gold comes on top.
+- Only a stone that came up from a mine on a run counts (`DeepEconomy.from_the_mine`: its provenance names a run). A raw one counts once it is read, a fallen run's salvage counts. A stone bought from the case, a Market Geode's, a contract's, or anything already in the vault or a loadout never does. A stone in the vault is never looked at, so the Market's badge never points at a stone the player keeps (card N7).
+- There is no **Turn in** fate any more; an older save's "turnin" is read as a sale.
 
-- Every first stone of a skill opens a **"New skill" popup** with fanfare: its own sound, a stronger beam than the ordinary grade reveal, and the vault slot for that skill lighting up from grey to color.
-- The buttons are **Keep**, plus **Turn in** when a commission wants it. **Sell is never offered**, so the rule "the first stone of a skill is never sold" still holds.
-- A raw first stone is appraised first, as now. Stones read in the mine get the popup on homecoming, one after another.
-- A player may also leave a first stone on the tray, for example to put it into a contract.
+**Where it shows.**
 
-**Optional extra:** when a stone is appraised down the mine and it meets a commission, mark it with a small commission icon.
+- **The Market (Q2, the Wanted cards).** The Commissions tab of the Market's lower box holds three cards in the case cards' style: the wanted gem's name on its color, a tag (WANTED, IN YOUR HAUL, DONE), its mark and what it asks ("Pristine or purer", "Any Cascade"), where it is found ("A new find, not the one in your vault · the Seeps and after"), and at the foot its gold. A paid one is stamped PAID and dimmed, its foot "New ones with the next restock". The line beside the tabs: "Paid when the stone comes home · N done · New ones with every restock." The phone's Commissions tab shows the same three cards.
+- **The haul table.** A stone that fills one wears a gold flag with the sum on its card; its pane says "Fills a commission: +90 gold, kept or sold"; the bar counts the commissions and their gold; the green Into the workshop's sum includes it; the summary has a gold line for each.
+- **Down the mine (QX_MINE).** A read stone in the bag that would fill one wears the gold flag and its sum (`run_dock.gd`), so the run is known to have paid before the lift.
+- **The fork sheet (QX_FORK).** A gem a commission wants wears the gold flag and its sum, and the plate of the mine whose batch holds it carries a gold "1 commission" tab (the phone: the flag and the count).
 
 ### 🟢 4.2 The daily dig (phase 6, reworked October 10, 2026)
 
@@ -391,8 +398,8 @@ The first time a player beats a mine's final boss, they receive a one-off purse:
 
 **New constants:**
 
-- 🟢 `socket_unlock_gold` ([300, 1200, 4800]), `temporary_depth` (20), `temporary_luck` (4), `temporary_min_tier` (PRECIOUS), `commission_slots` (3), `commission_payout_mult` (2.5), `commission_reroll_gold` (10) and `commission_reroll_step` (10), `commission_requirement_pct` (50).
-- 🟢 `geode_luck` (4), `geode_carat_over_cap` (2), `geode_carat_keep` (50), `geode_opal_pct` (1), `geode_price_mult` (1.75); `contract_inputs` (5), `contract_fee` (20 / 60 / 150 / 400 by tier); `daily_deal` (a rail rule, a hazard, a blessing and a twist), `daily_score_rate` (0.5), `daily_score_knee` (1000). The first daily's `daily_mines`, `daily_hazards`, `daily_blessings`, `daily_gold_per_depth` and `daily_clear_gold` are gone.
+- 🟢 `socket_unlock_gold` ([300, 1200, 4800]), `temporary_depth` (20), `temporary_luck` (4), `temporary_min_tier` (PRECIOUS), `commission_slots` (3), `commission_payout_mult` (2.5), `commission_requirement_pct` (50). (`commission_reroll_gold` and `commission_reroll_step` went with the swap, December 7, 2026.)
+- 🟢 `geode_luck` (4), `geode_carat_over_cap` (2), `geode_carat_keep` (50), `geode_opal_pct` (1), `geode_price_mult` (1.75); `flux_break_low` (8), `flux_break_high` (80), `flux_growth` (75 / 20 / 5); the contract's `contract_inputs` and `contract_fee` are gone (December 8, 2026); `daily_deal` (a rail rule, a hazard, a blessing and a twist), `daily_score_rate` (0.5), `daily_score_knee` (1000). The first daily's `daily_mines`, `daily_hazards`, `daily_blessings`, `daily_gold_per_depth` and `daily_clear_gold` are gone.
 
 **New sections:** 🟢 `geodes` (`featured`: eight weekly sets, each a name, a line and its skills), `daily_modifiers` (six rail rules, 22 hazards, 23 blessings and 18 twists, each a name, kind, mark and line, some with a `group` or a `weight`). The pack's validation checks both.
 
@@ -560,7 +567,7 @@ From a review page of mockups and options, marked over three rounds:
 - **A first-pass call to revisit:** the score's rate and knee (0.5 and 1000) are a first guess; Quarry lent stones are weaker than the first version's, which rolled in deeper mines.
 - **Two holes closed on the way.** A stall or Collector sale of a lent stone does not count as pyrite earned down there, so the assayer never buys it; and an extra-rerolls boon adds to rerolls already granted instead of replacing them.
 - **A party of four on the run's strip.** With three or four players the strip's names are cut short (each says itself in full on hover) and its bars and gaps narrow; four long names used to push it past the screen's edge.
-- **Balance browser.** The Gold page has the Geode columns (a mine's Geode's stone and its price, sampled the way the game rolls them) and the contract fee ladder.
+- **Balance browser.** The Gold page has the Geode columns (a mine's Geode's stone and its price, sampled the way the game rolls them) and the Flux's odds by carat (the contract fee ladder until December 8, 2026).
 
 ### The haul redo, November 13, 2026
 
@@ -574,5 +581,6 @@ Reviewed on https://claude.ai/artifact/A3kZBgNsSHBe45J16ukSkd (marks in db `appr
 - **Fates.** The cards slide into groups (best, new, upgrades, wanted, sales) and each wears a suggested fate (`DeepProfile.suggest_fates`): the finest of a skill not kept into the vault, the finest of a kept one in its place when it is finer, a commission takes what it wants of the rest, the rest is sold, anything not read is sold rough. A card's fate is changed from its chip (a menu, 1 to 4) or the pane's buttons; `normalize_fates` keeps one stone of a skill and one commission per stone, and a choice that pushed another stone off its keep gives it back when undone. A fate that gives up the finer stone turns red and the bar says "1 choice gives up a finer stone · Show"; there is no second click.
 - **Settle the haul.** One press: gold arcs into the purse, kept stones fly to the vault's count on the bar, a wax seal goes on what a commission takes (`DeepProfile.settle_tray`, keeps first, then commissions, then sales).
 - **The report.** The best find turning on its plinth with any record set (best grade, first Exquisite or Peerless, first opal, a color's every skill kept, a vault milestone, the most valuable haul, the run's Crown Jewel coming home), what went into the vault, the gold (sold, commissions, fees, the purse before and after), the vault meter filling, **Star it** and **Into the workshop**. The best find goes to the party as `brought`, and each member hears "Rue brought home an Exquisite Prism".
+- **Since December 7, 2026 (option HA, "the table is the last page"):** the Settle press and the report page are gone, and so is the Turn in fate. After the crack the panel shows the haul's **summary** until a stone is pressed: "The haul is in" over the mine, the stone count and the worth; the best find with its grade and Star it; what goes into the vault, the upgrades, what is sold, each commission on a gold band; the vault count going up with its meter and any records. A stone pressed shows its pane as before (the stone shown pressed again, the table's floor, Escape or **The haul** key brings the summary back). The one green key is **Into the workshop** (**Back to the vault** in the vault's Unappraised view) with the gold coming in; it settles the lot and opens the workshop. The summary's numbers come from settling a copy of the profile (`haul_table.gd` `_preview`), so they are exactly what the press does.
 - **One stone at a time.** A Geode bought at the Market and a contract's stone end in the same spotlight, its fates as one-click buttons (`Homecoming.single_actions`) beside Decide later.
-- **Keys.** Space cracks (and speeds up the cascade), Enter settles and goes on, the arrows move along the cards, 1 to 4 set the pointed-at stone's fate, Page Up and Down turn pages. The ceremonies' dark is opaque.
+- **Keys.** Space cracks (and speeds up the cascade), Enter goes into the workshop (settling the haul), Escape gives the panel back to the summary, the arrows move along the cards, 1 to 4 set the pointed-at stone's fate, Page Up and Down turn pages. The ceremonies' dark is opaque.

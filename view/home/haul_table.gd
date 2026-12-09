@@ -10,11 +10,14 @@ extends VBoxContainer
 ## Geodes crack after the stones, one at a time and struck by hand (the finale). Then the few
 ## stones worth a moment get the spotlight, the best last; the table slides into groups and every
 ## stone wears a suggested fate (DeepProfile.suggest_fates): into the vault, in place of yours,
-## sold, turned in. A click on a card's fate (or 1 to 4 on the pane) changes it; a fate that
-## would give up the finer stone turns red, and the bar says so. One press settles the lot: gold
-## arcs into the purse, kept stones fly to the vault, a seal goes on what a commission takes.
-## The report closes it: the best find on its plinth, what went into the vault, the gold, the
-## vault filling, any record set, and the way into the workshop.
+## or sold. A stone that fills a commission wears its gold flag, and is paid whatever its fate.
+## The table is the last page (option HA, December 7, 2026: the Turn in fate, the Settle press
+## and the report page are gone): the panel shows the haul's summary (the best find, what comes
+## of the rest, the commissions, the vault filling, any record set) until a stone is pressed,
+## whose fates (or 1 to 4 on the pane) change it; a fate that would give up the finer stone turns
+## red, and the bar says so. Into the workshop settles the lot: gold arcs into the purse, kept
+## stones fly to the vault, a seal goes on each stone a commission paid for, and the workshop
+## opens.
 ##
 ## The same table, without the hold on the workshop, is the vault's Unappraised view.
 
@@ -42,12 +45,12 @@ const PANE_PHONE: float = 222.0
 ## Spotlights a haul gives at most (C4): the best always among them.
 const SPOTLIGHTS: int = 4
 ## The fates in the order the pane lists them; their mark, words and tone.
-const FATE_ORDER: Array = ["vault", "replace", "sell", "turnin", "rough"]
+const FATE_ORDER: Array = ["vault", "replace", "sell", "rough"]
 
 var home: Control
 ## Coming home (the workshop waits on the table) or the vault's Unappraised view.
 var holding: bool = true
-## "laid", "cracking", "fates", "settling" or "report".
+## "laid", "cracking", "fates" or "settling".
 var phase: String = "laid"
 var stones: Array = []
 var order: Array = []
@@ -59,11 +62,10 @@ var fates: Dictionary = {}
 var rough: Array = []
 var focus: String = ""
 var page: int = 0
-var report: Dictionary = {}
-## The report's header line and its words before the worth: it counts up with the gold card's
-## total, so the two never say different numbers (the card counts from 0 over a second and a half).
-var _report_line: Label = null
-var _report_said: String = ""
+## What settling the table as it stands comes to (`_preview`), kept until a fate changes.
+var _preview_cache: Dictionary = {}
+## Into the workshop has been pressed and the table let go: it is not left twice.
+var _finished: bool = false
 var _cards: Dictionary = {}
 var _grid: Grid = null
 var _pane: VBoxContainer = null
@@ -88,7 +90,6 @@ static func fate_look(fate: String) -> Array:
 		"vault": return ["chest", "Into the vault", "Vault", DeepUi.GOOD]
 		"replace": return ["chest", "Replace yours", "Keep", DeepUi.GOOD]
 		"sell": return ["scales", "Sell", "Sell", DeepUi.TRADE]
-		"turnin": return ["flag", "Turn in", "Turn in", DeepUi.INFO]
 		"rough": return ["scales", "Sell rough", "Rough", DeepUi.TRADE]
 	return ["check", fate.capitalize(), fate.capitalize(), DeepUi.MUTED]
 
@@ -113,13 +114,11 @@ func sync() -> void:
 	if _busy:
 		return
 	var tray: Array = profile().get("tray", [])
-	if phase == "report":
-		return
 	if tray.is_empty():
-		if holding and profile().has("haul_report"):
-			report = profile().haul_report
-			phase = "report"
-			_build()
+		## Nothing left on the table coming home (an older save stopped on the report page that
+		## is gone now): the workshop opens.
+		if holding and phase != "settling":
+			call_deferred("finish")
 		elif get_child_count() == 0:
 			_build()
 		return
@@ -184,8 +183,12 @@ func reload() -> void:
 	else:
 		order = _laid()
 	page = 0
-	if focus.is_empty() or not order.has(focus):
+	## At its fates the panel opens on the haul's summary (option HA); before the crack, on a stone.
+	if phase == "fates":
+		focus = focus if order.has(focus) else ""
+	elif focus.is_empty() or not order.has(focus):
 		focus = order[0] if not order.is_empty() else ""
+	_preview_cache = {}
 	_build()
 
 func _warm(stone: Dictionary) -> void:
@@ -225,7 +228,7 @@ func _best_id() -> String:
 
 func _grouped() -> Array:
 	## After the crack: the best of the haul first, then what goes into the vault, the upgrades,
-	## what a commission takes, the sales, and anything sold rough; the finest first in each.
+	## the sales, and anything sold rough; the finest first in each.
 	var best: String = _best_id()
 	var rank := func(s: Dictionary) -> int:
 		if str(s.id) == best:
@@ -245,6 +248,16 @@ func _suggest() -> void:
 	for id in rough:
 		suggested[id] = "rough"
 	fates = DeepProfile.normalize_fates(profile(), stones, suggested)
+	_preview_cache = {}
+
+func _claims() -> Dictionary:
+	## Which read stone of the haul fills which open commission ({id: commission}): each is paid
+	## when the haul is settled, whatever becomes of the stone.
+	return DeepEconomy.haul_commissions(profile(), stones.filter(func(s: Dictionary) -> bool: return bool(s.get("appraised", false))))
+
+func _claim_paid(id: String) -> int:
+	var claim: Dictionary = _claims().get(id, {})
+	return DeepEconomy.payout(claim) if not claim.is_empty() else 0
 
 func set_fate(id: String, fate: String) -> void:
 	## The player's own fate for a stone; the rest are held to what can happen around it.
@@ -260,6 +273,7 @@ func set_fate(id: String, fate: String) -> void:
 				fates[str(entry[0])] = str(entry[1])
 		_pushed.erase(id)
 	fates = DeepProfile.normalize_fates(profile(), stones, fates, id)
+	_preview_cache = {}
 	var pushed: Array = []
 	for other in before:
 		if str(other) != id and str(before[other]) in ["vault", "replace"] and not str(fates.get(other, "")) in ["vault", "replace"]:
@@ -300,9 +314,6 @@ func _build() -> void:
 	DeepUi.clear(self)
 	_cards = {}
 	_grid = null
-	if phase == "report":
-		_build_report()
-		return
 	if stones.is_empty():
 		return
 	_act = null
@@ -324,6 +335,7 @@ func _build() -> void:
 	_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_box.add_child(_grid)
+	_floor_back(_grid)
 	if DeepUi.phone:
 		Swipe.attach(_grid, func(way: int) -> void: turn_page(page + way), self)
 	var right := DeepUi.plate(columns, _tone(), DeepUi.pt(6), DeepUi.pt(4))
@@ -370,6 +382,7 @@ func _build_desk() -> void:
 	_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid_column.add_child(_grid)
+	_floor_back(_grid)
 	var foot := PanelContainer.new()
 	foot.name = "SettleBar"
 	var style := DeepUi.poster_box(DeepUi.SLATE, Color(0, 0, 0, 0), 0.0, 8.0, 0.0)
@@ -379,6 +392,12 @@ func _build_desk() -> void:
 	grid_column.add_child(foot)
 	_bar = DeepUi.hbox(foot, 10)
 	_bar.custom_minimum_size.y = 48
+
+func _floor_back(grid: Control) -> void:
+	## A press on the table's floor, between the cards, gives the panel back to the summary.
+	grid.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and phase == "fates" and not focus.is_empty():
+			focus_on(""))
 
 func _per_page() -> int:
 	return PAGE_PHONE if DeepUi.phone else PAGE_DESK
@@ -482,6 +501,7 @@ func _dress(card: Card) -> void:
 	card.set_focus(id == focus)
 	if open:
 		card.set_grade(true)
+		card.set_wanted(_claim_paid(id))
 	if phase == "fates":
 		_dress_fate(card)
 	elif rough.has(id):
@@ -504,14 +524,13 @@ func _verdict(stone: Dictionary) -> Array:
 	var theirs: int = int(DeepStone.grade(kept).score)
 	if DeepProfile.better_stone(stone, kept):
 		return ["rise", "Upgrade +%d" % (found - theirs) if found > theirs else "Upgrade", DeepUi.GOOD]
-	if not DeepEconomy.commission_for(profile(), stone).is_empty():
-		return ["flag", "Wanted", DeepUi.INFO]
 	if absi(found - theirs) <= 2:
 		return ["scales", "Close call", Color("f0b35a")]
 	return ["chest", "Yours: %d" % theirs, DeepUi.DIM]
 
 func _dress_fate(card: Card) -> void:
 	var stone: Dictionary = _stone(card.id)
+	card.set_wanted(_claim_paid(card.id))
 	var said: Array = _verdict(stone)
 	card.set_ribbon(str(said[0]), str(said[1]), said[2])
 	var fate: String = str(fates.get(card.id, ""))
@@ -524,15 +543,12 @@ func _dress_fate(card: Card) -> void:
 	card.set_fate(str(look[0]), str(look[1]), str(look[2]), price, look[3], risky)
 
 func _price(stone: Dictionary, fate: String) -> int:
-	## What a fate pays: a sale its worth, a rough sale its size's price, a commission its fee.
+	## What a fate pays: a sale its worth, a rough sale its size's price.
 	match fate:
 		"sell":
 			return DeepStone.value(stone)
 		"rough":
 			return DeepStone.rough_value(stone)
-		"turnin":
-			var wanted: Dictionary = DeepEconomy.commission_for(profile(), stone)
-			return DeepEconomy.payout(wanted, stone) if not wanted.is_empty() else 0
 	return -1
 
 func _costly() -> Dictionary:
@@ -545,13 +561,22 @@ func _refresh_fates() -> void:
 		_fill_head()
 
 func focus_on(id: String) -> void:
-	if id == focus or _stone(id).is_empty():
+	## A card pressed: the panel shows its stone. Once the haul is read, the card already shown
+	## pressed again (or the table's floor, Escape, or The haul) gives the panel back to the
+	## haul's summary.
+	if phase == "fates" and (id == focus or id.is_empty()):
+		if focus.is_empty():
+			return
+		id = ""
+	elif id == focus or _stone(id).is_empty():
 		return
 	focus = id
 	for key in _cards:
 		(_cards[key] as Card).set_focus(key == id)
 	DeepAudio.play("ui_tap", {"volume": 0.5, "gap": 0.04})
 	_fill_pane()
+	if phase == "fates":
+		_fill_bar()
 
 # --- the pane: the stone pointed at ------------------------------------------------------------------
 
@@ -563,9 +588,14 @@ func _fill_pane() -> void:
 	if not DeepUi.phone:
 		if home != null and home.has_method("set_tone") and is_inside_tree():
 			home.set_tone(pane_tone())
+		if stone.is_empty() and phase in ["fates", "settling"]:
+			_summary_desk()
+			return
 		_pane_desk(stone)
 		return
 	if stone.is_empty():
+		if phase in ["fates", "settling"]:
+			_summary_phone()
 		return
 	var open: bool = bool(stone.get("appraised", false)) and (phase == "fates" or _revealed.has(focus) or bool(shown.get(focus, {}).get("appraised", false)))
 	if open:
@@ -634,6 +664,7 @@ func _pane_desk(stone: Dictionary) -> void:
 		_wrap_stat(verdict, 300.0)
 		if not str(said[3]).is_empty():
 			DeepUi.wrap(box, str(said[3]), 14, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, 330.0)
+		_commission_line(box, stone, 15)
 		var inside: Array = stone.get("inclusions", [])
 		if not inside.is_empty():
 			var flow := HFlowContainer.new()
@@ -813,6 +844,7 @@ func _pane_known(stone: Dictionary) -> void:
 	head.add_theme_constant_override("separation", int(DeepUi.pt(3)) if phone else 6)
 	if not phone and not str(said[3]).is_empty():
 		DeepUi.wrap(band_box, str(said[3]), 12, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, 360.0)
+	_commission_line(band_box, stone, 11 if phone else 13)
 	var rival: Dictionary = _rival(stone)
 	if not rival.is_empty():
 		_compare(_pane, stone, rival)
@@ -849,21 +881,30 @@ func _verdict_line(stone: Dictionary) -> Array:
 	## [tone, glyph, the line, the line under it] the pane says of a read stone.
 	var name: String = DeepUi.skill_name(stone)
 	var kept: Dictionary = DeepProfile.owned(profile(), str(stone.get("skill", "")))
-	var wanted: Dictionary = DeepEconomy.commission_for(profile(), stone)
 	if kept.is_empty():
 		var rival: Dictionary = _rival(stone)
 		if not rival.is_empty() and DeepProfile.better_stone(rival, stone):
 			return [DeepUi.MUTED, "copy", "A finer %s is in this haul" % name, "Only one of each skill is kept."]
-		return [StoneCard.PIP_NEW, "star", "A new skill", ("The first %s for the vault. A first stone is never sold." % name) if wanted.is_empty() else ("A commission wants it too: %d gold." % DeepEconomy.payout(wanted, stone))]
+		return [StoneCard.PIP_NEW, "star", "A new skill", "The first %s for the vault. A first stone is never sold." % name]
 	var found: int = int(DeepStone.grade(stone).score)
 	var theirs: int = int(DeepStone.grade(kept).score)
 	if DeepProfile.better_stone(stone, kept):
 		return [DeepUi.GOOD, "rise", "Upgrade: grade %d against yours %d" % [found, theirs], "Keeping it lets yours go for no gold."]
-	if not wanted.is_empty():
-		return [DeepUi.INFO, "flag", "A commission wants it: %d gold" % DeepEconomy.payout(wanted, stone), "It sells for %d. Yours (grade %d) is the finer stone." % [DeepStone.value(stone), theirs]]
 	if absi(found - theirs) <= 2:
 		return [Color("f0b35a"), "scales", "Close call: grade %d against yours %d" % [found, theirs], "Yours is worth %d, this one %d." % [DeepStone.value(kept), DeepStone.value(stone)]]
 	return [DeepUi.MUTED, "chest", "Yours is finer: %d against %d" % [theirs, found], "Sell it for %d." % DeepStone.value(stone)]
+
+func _commission_line(parent: Control, stone: Dictionary, size: int) -> void:
+	## The commission a stone fills, named on its pane: paid whatever its fate.
+	var claim: Dictionary = _claims().get(str(stone.get("id", "")), {})
+	if claim.is_empty():
+		return
+	var need: String = DeepEconomy.need_text(claim.get("need", {}))
+	var line := DeepUi.stat(parent, "flag", "Fills a commission: +%d gold, kept or sold" % DeepEconomy.payout(claim), DeepUi.GOLD_HI, size,
+		"Today's commission for %s%s. It is paid when the haul is settled, whatever becomes of the stone." % [DeepUi.skill_name(stone), (" (" + need + ")") if not need.is_empty() else ""])
+	line.name = "CommissionLine"
+	line.mouse_filter = Control.MOUSE_FILTER_PASS
+	_wrap_stat(line, 300.0 if not DeepUi.phone else DeepUi.pt(190))
 
 func _compare(parent: Control, stone: Dictionary, rival: Dictionary) -> void:
 	## The two stones side by side, the better value of each line in green.
@@ -996,30 +1037,58 @@ func _fill_bar() -> void:
 				var fate: String = str(fates[id])
 				counts[fate] = int(counts.get(fate, 0)) + 1
 				gold_in += maxi(0, _price(_stone(str(id)), fate))
-			for entry in [["vault", "star", "%d new", StoneCard.PIP_NEW], ["replace", "rise", "%d upgraded", DeepUi.GOOD], ["turnin", "flag", "%d turned in", DeepUi.INFO], ["sell", "scales", "%d sold", DeepUi.TRADE], ["rough", "scales", "%d sold rough", DeepUi.TRADE]]:
+			for entry in [["vault", "star", "%d new", StoneCard.PIP_NEW], ["replace", "rise", "%d upgraded", DeepUi.GOOD], ["sell", "scales", "%d sold", DeepUi.TRADE], ["rough", "scales", "%d sold rough", DeepUi.TRADE]]:
 				var n: int = int(counts.get(str(entry[0]), 0))
 				if n > 0:
 					DeepUi.pill(_bar, str(entry[1]), (str(n) if phone else str(entry[2]) % n), entry[3], size)
+			## The commissions the haul fills, paid whatever the stones' fates (QH, December 7, 2026).
+			var claims: Dictionary = _claims()
+			if not claims.is_empty():
+				var paid: int = 0
+				for id in claims:
+					paid += DeepEconomy.payout(claims[id])
+				gold_in += paid
+				var chip := DeepUi.pill(_bar, "flag", ("%d · +%d" % [claims.size(), paid]) if phone else "%s +%d" % [DeepUi.plural(claims.size(), "commission"), paid], DeepUi.GOLD_HI, size,
+					"Paid when the haul is settled, whether the stones are kept or sold")
+				chip.name = "CommissionChip"
 			var costly: Dictionary = _costly()
 			if not costly.is_empty():
 				var warn := DeepUi.icon_button(_bar, "cross", (str(costly.size()) if phone else "%s up a finer stone · Show" % ("1 choice gives" if costly.size() == 1 else "%d choices give" % costly.size())), _show_costly, size, DeepUi.BAD)
 				warn.name = "CostlyWarning"
 				warn.custom_minimum_size.y = DeepUi.pt(30) if phone else 34.0
 			DeepUi.spacer(_bar)
-			var settling: Button
+			## With a stone on the panel, the way back to the haul's summary.
+			if not focus.is_empty():
+				var back: Button
+				if desk_act:
+					## A square key on the panel, so the green key keeps its room.
+					back = DeepUi.quiet_button(_act, "prev", "", func() -> void: focus_on(""), false, 16)
+					back.custom_minimum_size = Vector2(64, 64)
+					back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+					back.tooltip_text = "Back to the haul's summary (Esc)"
+				else:
+					back = DeepUi.icon_button(_bar, "prev", "Haul", func() -> void: focus_on(""), 12, DeepUi.PAPER)
+					back.custom_minimum_size = Vector2(0, DeepUi.pt(DeepUi.PHONE_SECONDARY_TALL))
+					DeepUi.finger_reach(back)
+				back.name = "BackToHaul"
+			var words: String = "Into the workshop" if holding else "Back to the vault"
+			var going: Button
 			if desk_act:
-				settling = DeepUi.go_button(_act, "check", "Settle the haul", settle)
-				settling.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				going = DeepUi.go_button(_act, "anvil" if holding else "chest", words, settle)
+				going.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				if gold_in > 0:
-					_go_sum(settling, "+%d" % gold_in, true)
+					_go_sum(going, "+%d" % gold_in, true)
 			else:
-				settling = DeepUi.primary(_bar, "check", "Settle" if phone else "Settle the haul", settle, 14 if phone else 18)
+				going = DeepUi.primary(_bar, "anvil" if holding else "chest", words, settle, 14 if phone else 18)
 				if gold_in > 0:
-					DeepUi.priced(settling, "+%d" % gold_in)
-				settling.custom_minimum_size = Vector2(DeepUi.pt(110), DeepUi.pt(DeepUi.PHONE_PRIMARY_TALL)) if phone else Vector2(250, 48)
-			settling.name = "Settle"
+					DeepUi.priced(going, "+%d" % gold_in)
+				going.custom_minimum_size = Vector2(DeepUi.pt(150), DeepUi.pt(DeepUi.PHONE_PRIMARY_TALL)) if phone else Vector2(250, 48)
+			going.name = "IntoWorkshop"
 			if not phone:
-				settling.tooltip_text = "Every stone goes as its card says (Enter)"
+				going.tooltip_text = ("Every stone goes as its card says, the commissions are paid, and the workshop opens (Enter)" if holding
+					else "Every stone goes as its card says, and the vault opens again (Enter)")
+			if not _instant:
+				DeepUi.breathe(going, 0.85, 1.8)
 		"settling":
 			DeepUi.stat(_bar, "check", "Settling…", DeepUi.PAPER, size)
 	for child in _bar.get_children():
@@ -1150,6 +1219,7 @@ func _crack_card(id: String, step: int) -> void:
 	var known: Dictionary = stone.duplicate(true)
 	shown[id] = known
 	card.open_up(known, tone, rank)
+	card.set_wanted(_claim_paid(id))
 	_fill_bar()
 	DeepAudio.play(DeepSoundBank.tick_sound(DeepStone.color(known)), {"pitch": minf(2.3, 0.85 + 0.06 * float(step)), "volume": 0.8, "gap": 0.0})
 	if focus == id or focus.is_empty() or phase == "cracking":
@@ -1260,7 +1330,8 @@ func _after_crack() -> void:
 	_suggest()
 	var before: Array = order.duplicate()
 	order = _grouped()
-	focus = order[0] if not order.is_empty() else ""
+	## The panel turns to the haul's summary (option HA).
+	focus = ""
 	page = 0
 	if _instant or _grid == null:
 		_build()
@@ -1297,48 +1368,35 @@ func _after_crack() -> void:
 # --- settling ------------------------------------------------------------------------------------
 
 func settle() -> void:
-	## Every stone goes as its card says. Gold arcs into the purse, kept stones fly to the vault,
-	## a seal goes on what a commission takes; then the report.
+	## Into the workshop (option HA, December 7, 2026): every stone goes as its card says, every
+	## commission a stone fills is paid, gold arcs into the purse, kept stones fly to the vault and
+	## a seal goes on each stone a commission paid for; then the workshop (or the vault) opens.
 	if _busy or phase != "fates":
 		return
 	_close_menu()
+	var claims: Dictionary = _claims()
 	var flights: Array = []
 	if not _instant:
 		for id in _cards:
 			var card: Card = _cards[id]
 			if card.is_inside_tree():
-				flights.append([card, str(fates.get(id, "")), _stone(id).duplicate(true)])
-	var vault_before: int = profile().get("vault", {}).size()
-	var done: Dictionary = DeepProfile.settle_tray(profile(), fates)
-	var haul: Dictionary = profile().get("haul", {})
-	done.fees = int(haul.get("fees", 0))
-	done.purse_from = int(haul.get("purse", profile().get("gold", 0)))
-	done.purse_to = int(profile().get("gold", 0))
-	done.vault_from = int(haul.get("vault", vault_before))
-	done.vault_to = profile().get("vault", {}).size()
-	done.crown = _crown_came_home(done)
-	done.fallen = _fallen()
-	done.stones = stones.size()
-	report = done
-	if holding:
-		profile().haul_report = done
+				flights.append([card, str(fates.get(id, "")), _stone(id).duplicate(true), claims.has(str(id))])
+	DeepProfile.settle_tray(profile(), fates)
 	home.touch()
 	if not holding:
 		load("res://view/home/vault_page.gd").recount(home)
 	phase = "settling"
 	if _instant:
-		phase = "report"
-		_build()
+		finish()
 		return
 	_busy = true
 	_fill_bar()
 	await _fly(flights)
 	if home.has_method("_draw_bar"):
 		home.call("_draw_bar")
-	await _wait(0.55)
+	await _wait(0.4)
 	_busy = false
-	phase = "report"
-	_build()
+	finish()
 
 func _crown_came_home(done: Dictionary) -> bool:
 	## Whether the run's Crown Jewel (its most useful gem, by the run end's own points) was one
@@ -1386,15 +1444,16 @@ func _fly(flights: Array) -> void:
 			"vault", "replace":
 				_flyer_gem(stone, from, vault, delay)
 				kept += 1
-			"turnin":
-				card.seal()
-				for coin in range(3):
-					_flyer_coin(from, purse, delay + 0.25 + 0.08 * coin)
-				sold += 1
 			_:
 				for coin in range(2):
 					_flyer_coin(from, purse, delay + 0.08 * coin)
 				sold += 1
+		## A commission's seal, and its gold, whatever the stone's fate.
+		if bool(flight[3]):
+			card.seal()
+			for coin in range(3):
+				_flyer_coin(from, purse, delay + 0.25 + 0.08 * coin)
+			sold += 1
 		var fade := card.create_tween()
 		fade.tween_interval(delay + 0.15)
 		fade.tween_property(card, "modulate:a", 0.35, 0.3)
@@ -1446,131 +1505,217 @@ func _arc(node: Control, from: Vector2, to: Vector2, delay: float, seconds: floa
 		DeepUi.burst(home, to, DeepUi.ACCENT_HI if not shrink else StoneCard.PIP_NEW, 10, 140.0, 0.45, 4.0)
 		node.queue_free())
 
-# --- the report -----------------------------------------------------------------------------------
+# --- the summary: the haul as it will be settled ----------------------------------------------------
 
-func _build_report() -> void:
-	## The haul is in: the best find on its plinth, what went into the vault, the gold, the
-	## vault meter, any record set; and the way on.
-	var phone: bool = DeepUi.phone
-	var kept: Array = report.get("kept", [])
-	var best: Dictionary = report.get("best", {})
-	var fallen: bool = bool(report.get("fallen", false))
+func _preview() -> Dictionary:
+	## What settling the table as it stands comes to, worked out on a copy of the profile so that
+	## nothing happens until Into the workshop: {kept, sold, commissions, gold, worth, best,
+	## records, vault_from, vault_to, known, crown}.
+	if not _preview_cache.is_empty():
+		return _preview_cache
+	var copy: Dictionary = profile().duplicate(true)
+	var done: Dictionary = DeepProfile.settle_tray(copy, fates)
+	done.vault_from = profile().get("vault", {}).size()
+	done.vault_to = copy.get("vault", {}).size()
+	done.known = maxi(1, DeepProfile.known_skills(copy).size())
+	done.crown = _crown_came_home(done)
+	_preview_cache = done
+	return done
+
+func _where() -> String:
 	var history: Array = profile().get("history", [])
 	var last: Dictionary = history.back() if not history.is_empty() else {}
-	var head := DeepUi.vbox(self, 0)
-	## The desk lays the report to the shell's two areas (verify-a, November 30, 2026): the best
-	## find with the title over it on the color panel, the vault and the gold in the working
-	## area. Centred across the whole table, the title and the stone stood on the panel's paper
-	## edge, half on the field and half on ink.
-	var gap: float = 18.0
-	var plinth_w: float = 0.0
-	if not phone:
-		var left: float = get_global_rect().position.x if get_global_rect().position.x > 1.0 else 140.0
-		## Where the shell's working area starts on the desk (home_screen PANEL_X0 + PANEL_WIDTH + 16).
-		var work_left: float = 828.0
-		plinth_w = maxf(420.0, work_left - left - gap)
-		head.custom_minimum_size.x = plinth_w
-		head.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	var title := DeepUi.title(head, "Salvaged" if fallen else "The haul is in", 24 if phone else 42, DeepUi.MUTED.lightened(0.3) if fallen else DeepUi.PAPER, HORIZONTAL_ALIGNMENT_CENTER)
-	title.name = "ReportTitle"
-	var where: String = DeepContent.mine_name(str(last.get("mine", DeepContent.starter_mine()))) if holding else "The vault"
-	_report_said = "%s · %s · worth " % [where, DeepUi.plural(int(report.get("stones", 0)), "stone")]
-	## On the desk the line stands on the field: in the field's ink, bold.
-	var line_tone: Color = DeepUi.family(home.tone()).ink if not phone and home != null and home.has_method("tone") else DeepUi.MUTED
-	_report_line = DeepUi.label(head, _report_said + "%s gold" % DeepUi.number(int(report.get("worth", 0))), 11 if phone else 15, line_tone, HORIZONTAL_ALIGNMENT_CENTER)
-	if not phone:
-		_report_line.add_theme_font_override("font", DeepUi.bold_font())
-	var middle := DeepUi.hbox(self, int(DeepUi.pt(6)) if phone else int(gap))
-	middle.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	if phone:
-		_report_plinth(middle, best, 104.0)
-		_report_vault(middle, kept, 196.0)
-		_report_gold(middle, 0.0)
-	else:
-		_report_plinth(middle, best, 270.0)
-		var plinth: Control = middle.get_child(middle.get_child_count() - 1) as Control
-		plinth.custom_minimum_size.x = plinth_w
-		plinth.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		_report_vault(middle, kept, 365.0)
-		_report_gold(middle, 0.0)
-	_report_foot(kept, best)
-	if not _instant:
-		DeepUi.pop_in(title, 0.0, 0.9, 0.4)
-		DeepAudio.play("victory" if not fallen else "reveal", {"volume": 0.55})
+	return DeepContent.mine_name(str(last.get("mine", DeepContent.starter_mine()))) if holding else "The vault"
 
-func _report_plinth(parent: Control, best: Dictionary, edge: float) -> void:
-	var phone: bool = DeepUi.phone
-	var column := DeepUi.vbox(parent, int(DeepUi.pt(2)) if phone else 6)
-	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	if best.is_empty():
-		return
-	var tier: String = str(DeepStone.grade(best).tier)
-	var tone: Color = DeepUi.tier_color(tier)
-	var badge := DeepUi.pill(column, "crown", "Best of the haul", DeepUi.ACCENT_HI, 11 if phone else 15)
-	badge.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var stage := Control.new()
-	stage.custom_minimum_size = Vector2.ONE * (DeepUi.pt(edge) if phone else edge)
-	stage.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.add_child(stage)
-	var rays := Inspector.Rays.new(tone)
-	rays.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	rays.size = Vector2.ONE * stage.custom_minimum_size.x * 3.0
-	rays.position = -rays.size * 0.5 + stage.custom_minimum_size * 0.5
-	rays.set("offset", Vector2.ZERO)
-	rays.modulate.a = 0.5
-	stage.add_child(rays)
-	DeepUi.glow(stage, tone, 0.45, 1.5)
-	var view: Control
-	if Thumbs.headless():
-		view = Thumbs.GemThumb.new(best, stage.custom_minimum_size.x)
-	else:
-		view = GemView.new()
-		view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		view.call("set_slot", stage.custom_minimum_size.x * 0.72)
-		view.call("set_drift", true)
-		view.call("set_spin", 0.6)
-		view.call("configure", best)
-	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stage.add_child(view)
-	if not _instant:
-		stage.pivot_offset = stage.custom_minimum_size * 0.5
-		stage.scale = Vector2.ONE * 0.4
-		stage.create_tween().tween_property(stage, "scale", Vector2.ONE, 0.6).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	if phone:
-		DeepUi.title(column, DeepUi.skill_name(best), 22, GemMesh.tint(best).lightened(0.35), HORIZONTAL_ALIGNMENT_CENTER)
-	else:
-		## On the desk it stands on the field of its own color: paper over an ink shadow, as every
-		## name on a field (its tint on its own field could not be read).
-		DeepUi.facet_name(column, DeepUi.skill_name(best), 44, DeepUi.PAPER, DeepUi.INK, HORIZONTAL_ALIGNMENT_CENTER)
-	var stamp := DeepUi.pill(column, "star", "%d · %s" % [int(DeepStone.grade(best).score), str(DeepStone.TIER_NAMES.get(tier, tier))], tone, 13 if phone else 22)
-	stamp.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var ribbons: Array = report.get("records", []).duplicate()
-	if bool(report.get("crown", false)):
+func _summary_lines(done: Dictionary, phone: bool) -> Array:
+	## The summary's lines, each [glyph, words, sum, tone, a commission's]: what goes into the
+	## vault, the upgrades, what is sold, and each commission paid.
+	var out: Array = []
+	var kept: Array = done.get("kept", [])
+	var fresh: int = kept.filter(func(e: Dictionary) -> bool: return bool(e.get("fresh", false))).size()
+	if fresh > 0:
+		out.append(["star", ("%d new" % fresh) if phone else "%s into the vault" % DeepUi.plural(fresh, "new skill"), "", StoneCard.PIP_NEW, false])
+	if kept.size() > fresh:
+		out.append(["rise", DeepUi.plural(kept.size() - fresh, "upgrade") + ("" if phone else " in place of yours"), "", DeepUi.GOOD, false])
+	var sold: Array = done.get("sold", [])
+	if not sold.is_empty():
+		var paid: int = 0
+		for entry in sold:
+			paid += int(entry.get("paid", 0))
+		out.append(["scales", "%d sold" % sold.size(), "+%s" % DeepUi.number(paid), DeepUi.TRADE, false])
+	for entry in done.get("commissions", []):
+		out.append(["flag", "Commission" if phone else "Commission · %s" % DeepUi.skill_name(entry.stone), "+%s" % DeepUi.number(int(entry.paid)), DeepUi.GOLD_HI, true])
+	return out
+
+func _summary_line(parent: Control, line: Array, size: int) -> void:
+	## One line of the summary; a commission's on a band of gold.
+	var holder: Control = parent
+	if bool(line[4]):
+		var band := DeepUi.panel(parent, Color(DeepUi.GOLD_HI, 0.12), Color(DeepUi.GOLD_HI, 0.0), 0, int(DeepUi.pt(3)) if DeepUi.phone else 6)
+		band.name = "CommissionBand"
+		holder = band
+	var row := DeepUi.hbox(holder, int(DeepUi.pt(4)) if DeepUi.phone else 10)
+	var said := DeepUi.stat(row, str(line[0]), str(line[1]), line[3], size)
+	said.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for part in said.get_children():
+		if part is Label:
+			(part as Label).add_theme_font_override("font", DeepUi.bold_font())
+			(part as Label).clip_text = true
+			(part as Label).text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			(part as Label).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if not str(line[2]).is_empty():
+		var sum := DeepUi.label(row, str(line[2]), size, DeepUi.GOLD_HI if bool(line[4]) else DeepUi.PAPER)
+		sum.add_theme_font_override("font", DeepUi.bold_font())
+
+func _ribbons(done: Dictionary) -> Array:
+	## The records this haul sets, and the Crown Jewel coming home, as [glyph, words, kind].
+	var ribbons: Array = done.get("records", []).duplicate()
+	if bool(done.get("crown", false)):
 		ribbons.append(["crowned_gem", "The Crown Jewel came home", "crown"])
-	if not ribbons.is_empty():
-		var flow := HFlowContainer.new()
-		flow.alignment = FlowContainer.ALIGNMENT_CENTER
-		flow.add_theme_constant_override("h_separation", int(DeepUi.pt(3)) if phone else 8)
-		flow.add_theme_constant_override("v_separation", int(DeepUi.pt(2)) if phone else 6)
-		flow.custom_minimum_size.x = DeepUi.pt(200) if phone else 560.0
-		flow.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		column.add_child(flow)
-		var shown_ribbons: Array = ribbons.slice(0, 2) if phone else ribbons
-		for index in range(shown_ribbons.size()):
-			var entry: Array = shown_ribbons[index]
-			var ribbon := DeepUi.pill(flow, str(entry[0]), _ribbon_words(entry, best), _ribbon_tone(str(entry[2])), 11 if phone else 15)
-			if not _instant:
-				DeepUi.pop_in(ribbon, 0.7 + 0.15 * float(index), 0.6, 0.4)
-				ribbon.create_tween().tween_callback(func() -> void: DeepAudio.play("star", {"volume": 0.7})).set_delay(0.7 + 0.15 * float(index))
+	return ribbons
 
-func _ribbon_words(entry: Array, best: Dictionary) -> String:
-	## A record about a stone other than the one on the plinth names it (X5: "First opal" sat
-	## under Spall while the opal was Green Seam): "First opal · Green Seam".
+func _summary_desk() -> void:
+	## The panel with no stone looked at, once the haul is read (option HA, December 7, 2026): the
+	## report folded into the table. Its name and what it is worth; the best find beside what comes
+	## of the rest; the vault filling, with any record set; and a word on changing a stone.
+	var done: Dictionary = _preview()
+	var fam: Dictionary = DeepUi.family(pane_tone())
+	var title: String = "Salvaged" if _fallen() else "The haul is in"
+	var named := DeepUi.facet_name(_pane, title, _fit_px(title, SEAT_PANE, 96), DeepUi.PAPER, DeepUi.INK)
+	named.name = "SummaryTitle"
+	named.clip_text = true
+	DeepUi.title_strip(_pane, "%s · %s · worth %s gold" % [_where(), DeepUi.plural(stones.size(), "stone"), DeepUi.number(int(done.get("worth", 0)))], 28)
+	var row := DeepUi.hbox(_pane, 18)
+	var best: Dictionary = done.get("best", {})
+	if not best.is_empty():
+		var plinth := DeepUi.plate(row, fam.field, 16.0)
+		plinth.custom_minimum_size.x = 236
+		var column := DeepUi.vbox(plinth, 4)
+		column.alignment = BoxContainer.ALIGNMENT_CENTER
+		var badge := DeepUi.pill(column, "crown", "Best of the haul", DeepUi.ACCENT_HI, 13)
+		badge.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		var tier: String = str(DeepStone.grade(best).tier)
+		var stage := Control.new()
+		stage.custom_minimum_size = Vector2(116, 116)
+		stage.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		column.add_child(stage)
+		DeepUi.glow(stage, DeepUi.tier_color(tier), 0.4, 1.4)
+		var thumb := Thumbs.GemThumb.new(best, 116.0)
+		thumb.size = Vector2(116, 116)
+		stage.add_child(thumb)
+		var best_name := DeepUi.title(column, DeepUi.skill_name(best), 26, GemMesh.tint(best).lightened(0.35), HORIZONTAL_ALIGNMENT_CENTER)
+		best_name.clip_text = true
+		var grade := DeepUi.pill(column, "star", "%d · %s" % [int(DeepStone.grade(best).score), str(DeepStone.TIER_NAMES.get(tier, tier))], DeepUi.tier_color(tier), 14)
+		grade.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_star_key(column, best, done, false)
+	var lines_card := DeepUi.plate(row, fam.field, 18.0)
+	lines_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var box := DeepUi.vbox(lines_card, 10)
+	var lines: Array = _summary_lines(done, false)
+	if lines.is_empty():
+		DeepUi.wrap(box, "Nothing comes of it: every stone was sold rough.", 16, DeepUi.MUTED)
+	for line in lines:
+		_summary_line(box, line, 18)
+	## The purse as it will stand, at the foot of the card.
+	DeepUi.spacer(box, false)
+	var purse := DeepUi.hbox(box, 8)
+	DeepUi.label(purse, "Purse", 15, DeepUi.MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var gold_now: int = int(profile().get("gold", 0))
+	var sum := DeepUi.label(purse, "%s › %s" % [DeepUi.number(gold_now), DeepUi.number(gold_now + int(done.get("gold", 0)))] if int(done.get("gold", 0)) > 0 else DeepUi.number(gold_now), 16, DeepUi.PAPER)
+	sum.add_theme_font_override("font", DeepUi.bold_font())
+	sum.name = "SummaryPurse"
+	## The vault filling, and any record set.
+	var vault_card := DeepUi.plate(_pane, fam.field, 16.0)
+	var vault_row := DeepUi.hbox(vault_card, 18)
+	var meter_box := DeepUi.vbox(vault_row, 4)
+	meter_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var from: int = int(done.get("vault_from", 0))
+	var to: int = int(done.get("vault_to", from))
+	var total: int = int(done.get("known", 1))
+	var words := DeepUi.hbox(meter_box, 8)
+	DeepUi.icon(words, "chest", 22, StoneCard.PIP_NEW)
+	var count := DeepUi.label(words, ("Vault %d › %d of %d" % [from, to, total]) if to != from else "Vault %d of %d" % [to, total], 19, DeepUi.PAPER)
+	count.add_theme_font_override("font", DeepUi.bold_font())
+	count.name = "SummaryVault"
+	var meter := HomeParts.lean_bar(meter_box, 12.0, DeepUi.ACCENT, DeepUi.SLATE)
+	meter.call("set_values", float(to) / float(maxi(1, total)))
+	var next: int = 0
+	for mark in DeepProfile.VAULT_MILESTONES:
+		if to < int(mark):
+			next = int(mark)
+			break
+	if next > 0:
+		DeepUi.label(meter_box, "%d to go to %d" % [next - to, next], 13, DeepUi.DIM)
+	var ribbons: Array = _ribbons(done)
+	if not ribbons.is_empty():
+		var flow := VBoxContainer.new()
+		flow.add_theme_constant_override("separation", 6)
+		flow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		vault_row.add_child(flow)
+		for entry in ribbons.slice(0, 3):
+			DeepUi.pill(flow, str(entry[0]), _ribbon_words(entry, best, done), _ribbon_tone(str(entry[2])), 14)
+	## On the panel's field, in the field's own ink.
+	var hint := DeepUi.label(_pane, "Click a stone to keep it or sell it instead.", 15, fam.ink)
+	hint.add_theme_font_override("font", DeepUi.bold_font())
+	hint.name = "SummaryHint"
+
+func _summary_phone() -> void:
+	## The phone's pane with no stone looked at, once the haul is read: the summary, short.
+	var done: Dictionary = _preview()
+	var title := DeepUi.title(_pane, "Salvaged" if _fallen() else "The haul is in", 20, DeepUi.PAPER)
+	title.name = "SummaryTitle"
+	var where := DeepUi.wrap(_pane, "%s · %s · worth %s" % [_where(), DeepUi.plural(stones.size(), "stone"), DeepUi.number(int(done.get("worth", 0)))], 11, DeepUi.MUTED)
+	where.custom_minimum_size.x = DeepUi.pt(PANE_PHONE - 16.0)
+	for line in _summary_lines(done, true):
+		_summary_line(_pane, line, 12)
+	var from: int = int(done.get("vault_from", 0))
+	var to: int = int(done.get("vault_to", from))
+	var total: int = int(done.get("known", 1))
+	var count := DeepUi.stat(_pane, "chest", ("Vault %d › %d of %d" % [from, to, total]) if to != from else "Vault %d of %d" % [to, total], DeepUi.PAPER, 12)
+	count.name = "SummaryVault"
+	var meter := HomeParts.lean_bar(_pane, DeepUi.pt(6), DeepUi.ACCENT, DeepUi.INK)
+	meter.call("set_values", float(to) / float(maxi(1, total)))
+	var best: Dictionary = done.get("best", {})
+	for entry in _ribbons(done).slice(0, 2):
+		DeepUi.pill(_pane, str(entry[0]), _ribbon_words(entry, best, done), _ribbon_tone(str(entry[2])), 11).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	DeepUi.spacer(_pane, false)
+	if not best.is_empty():
+		_star_key(_pane, best, done, true)
+	DeepUi.wrap(_pane, "Tap a stone to keep it or sell it instead.", 11, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER, DeepUi.pt(PANE_PHONE - 16.0)).name = "SummaryHint"
+
+func _star_key(parent: Control, best: Dictionary, done: Dictionary, phone: bool) -> void:
+	## The best find starred for the showcase, when it is to be kept.
+	var skill: String = str(best.get("skill", ""))
+	if skill.is_empty() or not done.get("kept", []).any(func(e: Dictionary) -> bool: return str(e.stone.get("skill", "")) == skill):
+		return
+	var starred: bool = DeepProfile.favorites(profile()).has(skill)
+	var star_words := func(on: bool) -> String:
+		if phone:
+			return "Starred" if on else "Star %s" % DeepUi.skill_name(best)
+		return "Starred" if on else "Star it"
+	var star := DeepUi.icon_button(parent, "star", star_words.call(starred), Callable(), 12 if phone else 14, DeepUi.ACCENT_HI)
+	star.pressed.connect(func() -> void:
+		var on: bool = DeepProfile.toggle_favorite(profile(), skill)
+		home.touch()
+		DeepAudio.play("star", {"volume": 0.8})
+		star.text = star_words.call(on)
+		DeepUi.pulse(star, 1.12, 0.3)
+		if on and star.is_inside_tree():
+			DeepUi.burst(star, star.size * 0.5, DeepUi.ACCENT_HI, 24, 160.0, 0.6, 5.0))
+	star.name = "StarBest"
+	star.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	star.custom_minimum_size = Vector2(0, DeepUi.pt(DeepUi.PHONE_SECONDARY_TALL)) if phone else Vector2(0, 36)
+	DeepUi.finger_reach(star)
+	if not phone:
+		star.tooltip_text = "Starred stones lead your showcase, which the party sees"
+
+func _ribbon_words(entry: Array, best: Dictionary, done: Dictionary) -> String:
+	## A record about a stone other than the best find names it (X5: "First opal" sat under
+	## Spall while the opal was Green Seam): "First opal · Green Seam".
 	var kind: String = str(entry[2])
 	var words: String = str(entry[1])
-	var kept: Array = report.get("kept", []).map(func(e: Dictionary) -> Dictionary: return e.stone)
+	var kept: Array = done.get("kept", []).map(func(e: Dictionary) -> Dictionary: return e.stone)
 	var about: Dictionary = {}
 	if kind == "OPAL":
 		if DeepStone.is_opal(best):
@@ -1600,171 +1745,11 @@ func _ribbon_tone(kind: String) -> Color:
 		return DeepUi.color(kind).lightened(0.2)
 	return DeepUi.ACCENT
 
-func _report_vault(parent: Control, kept: Array, width: float) -> void:
-	var phone: bool = DeepUi.phone
-	var card := HomeParts.pan(parent, _tone(), int(DeepUi.pt(5)) if phone else 16)
-	card.custom_minimum_size.x = DeepUi.pt(width) if phone else width
-	var box := DeepUi.vbox(card, int(DeepUi.pt(1)) if phone else 4)
-	HomeParts.block_head(box, "chest", "Into the vault · %d" % kept.size(), DeepUi.ACCENT, 11 if phone else 15)
-	if kept.is_empty():
-		DeepUi.wrap(box, "Nothing new for the vault this time." + (" Everything went to the buyers." if not report.get("sold", []).is_empty() else ""), 11 if phone else 14, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, DeepUi.pt(180) if phone else 380.0)
-		return
-	var room: int = 5 if phone else 9
-	var list: Array = kept.duplicate()
-	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		if bool(a.get("fresh", false)) != bool(b.get("fresh", false)):
-			return bool(a.get("fresh", false))
-		return DeepProfile.better_stone(a.stone, b.stone))
-	for index in range(mini(list.size(), room if list.size() <= room else room - 1)):
-		var entry: Dictionary = list[index]
-		var row := DeepUi.hbox(box, int(DeepUi.pt(4)) if phone else 10)
-		row.custom_minimum_size.y = DeepUi.pt(26) if phone else 52.0
-		var thumb := Thumbs.GemThumb.new(entry.stone, DeepUi.pt(22) if phone else 42.0)
-		thumb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(thumb)
-		var name := DeepUi.label(row, DeepUi.skill_name(entry.stone), 12 if phone else 16, GemMesh.tint(entry.stone).lightened(0.35))
-		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		name.clip_text = true
-		if bool(entry.get("fresh", false)):
-			if phone:
-				DeepUi.icon(row, "star", DeepUi.glyph_px(12), StoneCard.PIP_NEW, "A new skill")
-			else:
-				DeepUi.pill(row, "star", "New skill", StoneCard.PIP_NEW, 12).size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		else:
-			var was: int = int(DeepStone.grade(entry.was).score)
-			var now: int = int(DeepStone.grade(entry.stone).score)
-			DeepUi.label(row, "%d → %d" % [was, now], 11 if phone else 15, DeepUi.GOOD if now > was else DeepUi.MUTED)
-		if not _instant:
-			DeepUi.pop_in(row, 0.25 + 0.06 * float(index), 0.9, 0.3)
-	if list.size() > room:
-		DeepUi.label(box, "+%d more" % (list.size() - room + 1), 11 if phone else 14, DeepUi.MUTED)
-
-func _report_gold(parent: Control, width: float) -> void:
-	var phone: bool = DeepUi.phone
-	var card := HomeParts.pan(parent, _tone(), int(DeepUi.pt(5)) if phone else 16)
-	if width > 0.0:
-		card.custom_minimum_size.x = width
-	else:
-		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var box := DeepUi.vbox(card, int(DeepUi.pt(1)) if phone else 6)
-	HomeParts.block_head(box, "coins", "The gold", DeepUi.ACCENT, 11 if phone else 15)
-	## First what the purse gained, then what the haul is worth: the worth in big gold digits read
-	## as gold earned when everything was kept and the purse never moved (November 20, 2026).
-	var gained: int = int(report.get("purse_to", 0)) - int(report.get("purse_from", 0))
-	var sold_any: bool = not report.get("sold", []).is_empty() or not report.get("turned", []).is_empty()
-	if gained == 0:
-		DeepUi.wrap(box, "No gold: everything kept" if not sold_any else "No gold: the fees took it", 13 if phone else 26, DeepUi.PAPER,
-			HORIZONTAL_ALIGNMENT_LEFT, 0.0).add_theme_font_override("font", DeepUi.bold_font())
-	else:
-		DeepUi.label(box, "Into the purse" if gained > 0 else "Out of the purse", 11 if phone else 14, DeepUi.MUTED)
-		## A big number the Facet way: the display face, leaning, over a hard shadow.
-		var big := DeepUi.title(box, "%s%s gold" % ["+" if gained > 0 else "−", DeepUi.number(absi(gained))], 22 if phone else 48, DeepUi.ACCENT_HI if gained > 0 else DeepUi.BAD)
-		big.add_theme_font_override("font", DeepUi.display_font())
-		DeepUi.name_look(big, 22 if phone else 48, (DeepUi.ACCENT_DIM if gained > 0 else DeepUi.BAD.darkened(0.55)).darkened(0.2))
-		if not _instant and gained > 0:
-			big.text = "+0 gold"
-			var count := big.create_tween()
-			count.tween_interval(0.35)
-			count.tween_method(func(v: float) -> void: big.text = "+%s gold" % DeepUi.number(int(round(v))), 0.0, float(gained), 1.2).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	DeepUi.label(box, "The haul is worth %s" % DeepUi.number(int(report.get("worth", 0))), 11 if phone else 15, DeepUi.MUTED)
-	var lines: Array = []
-	var kept_worth: int = 0
-	for entry in report.get("kept", []):
-		kept_worth += DeepStone.value(entry.stone)
-	if kept_worth > 0 and not phone:
-		DeepUi.label(box, "%s kept, worth %s" % [DeepUi.plural(report.get("kept", []).size(), "stone"), DeepUi.number(kept_worth)], 13, DeepUi.DIM)
-	var sold: Array = report.get("sold", [])
-	if not sold.is_empty():
-		var paid: int = 0
-		for entry in sold:
-			paid += int(entry.get("paid", 0))
-		lines.append(["scales", ("Sold %d" if phone else "Sold %s") % ([sold.size()] if phone else [DeepUi.plural(sold.size(), "stone")]), "+%s" % DeepUi.number(paid), DeepUi.PAPER])
-	for entry in report.get("turned", []):
-		var turned: String = "Commission" if phone else "%s, to a commission" % DeepUi.skill_name(entry.stone)
-		lines.append(["flag", turned, "+%s" % DeepUi.number(int(entry.paid)), DeepUi.PAPER])
-	if int(report.get("fees", 0)) > 0:
-		lines.append(["coin", "Appraisal fees", "−%s" % DeepUi.number(int(report.fees)), DeepUi.BAD])
-	for entry in lines:
-		var row := DeepUi.hbox(box, int(DeepUi.pt(3)) if phone else 8)
-		if not phone:
-			DeepUi.icon(row, str(entry[0]), 16, DeepUi.MUTED)
-		DeepUi.label(row, str(entry[1]), 11 if phone else 15, DeepUi.MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var value := DeepUi.label(row, str(entry[2]), 11 if phone else 15, entry[3])
-		value.add_theme_font_override("font", DeepUi.bold_font())
-	DeepUi.spacer(box, false)
-	var purse := DeepUi.hbox(box, 6)
-	DeepUi.label(purse, "Purse", 11 if phone else 15, DeepUi.MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var sum := DeepUi.label(purse, "%s → %s" % [DeepUi.number(int(report.get("purse_from", 0))), DeepUi.number(int(report.get("purse_to", 0)))] if not phone else DeepUi.number(int(report.get("purse_to", 0))), 11 if phone else 16, DeepUi.PAPER)
-	sum.add_theme_font_override("font", DeepUi.bold_font())
-
-func _report_foot(kept: Array, best: Dictionary) -> void:
-	var phone: bool = DeepUi.phone
-	## A plate of ink, no outline, no bar.
-	var foot := HomeParts.pan(self, Color(0, 0, 0, 0), int(DeepUi.pt(4)) if phone else 12, DeepUi.INK)
-	var row := DeepUi.hbox(foot, int(DeepUi.pt(6)) if phone else 18)
-	row.custom_minimum_size.y = DeepUi.pt(44) if phone else 52.0
-	if not phone:
-		DeepUi.icon(row, "chest", 32, StoneCard.PIP_NEW)
-	var meter_box := DeepUi.vbox(row, int(DeepUi.pt(2)) if phone else 4)
-	meter_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	meter_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var total: int = maxi(1, DeepProfile.known_skills(profile()).size())
-	var from: int = int(report.get("vault_from", 0))
-	var to: int = int(report.get("vault_to", from))
-	var fresh: int = kept.filter(func(e: Dictionary) -> bool: return bool(e.get("fresh", false))).size()
-	var upgraded: int = kept.size() - fresh
-	var words := DeepUi.hbox(meter_box, int(DeepUi.pt(3)) if phone else 8)
-	DeepUi.label(words, "Vault %d of %d" % [to, total], 12 if phone else 17, DeepUi.PAPER).add_theme_font_override("font", DeepUi.bold_font())
-	if fresh > 0:
-		DeepUi.label(words, "+%d new" % fresh, 11 if phone else 15, StoneCard.PIP_NEW)
-	if upgraded > 0 and not phone:
-		DeepUi.label(words, "· %s" % DeepUi.plural(upgraded, "upgrade"), 15, DeepUi.MUTED)
-	## A leaning bar of ink, lit in the accent as the vault fills.
-	var meter := HomeParts.lean_bar(meter_box, DeepUi.pt(6) if phone else 12.0, DeepUi.ACCENT, DeepUi.INK)
-	meter.custom_minimum_size.x = DeepUi.pt(200) if phone else 520.0
-	meter.call("set_values", float(from) / float(total))
-	if not _instant and to > from:
-		var fill := meter.create_tween()
-		fill.tween_interval(0.6)
-		fill.tween_method(func(v: float) -> void: meter.call("set_values", v), float(from) / float(total), float(to) / float(total), 0.9).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	if not phone:
-		var next: int = 0
-		for mark in DeepProfile.VAULT_MILESTONES:
-			if to < int(mark):
-				next = int(mark)
-				break
-		if next > 0:
-			DeepUi.label(meter_box, "%d to go to %d" % [next - to, next], 12, DeepUi.DIM)
-	DeepUi.spacer(row)
-	var skill: String = str(best.get("skill", ""))
-	if not best.is_empty() and profile().get("vault", {}).has(skill):
-		var starred: bool = DeepProfile.favorites(profile()).has(skill)
-		var star_words := func(on: bool) -> String:
-			if phone:
-				return "Starred" if on else "Star it"
-			return ("%s is starred" if on else "Star %s") % DeepUi.skill_name(best)
-		var star := DeepUi.icon_button(row, "star", star_words.call(starred), Callable(), 12 if phone else 16, DeepUi.ACCENT_HI)
-		star.pressed.connect(func() -> void:
-			var on: bool = DeepProfile.toggle_favorite(profile(), skill)
-			home.touch()
-			DeepAudio.play("star", {"volume": 0.8})
-			star.text = star_words.call(on)
-			DeepUi.pulse(star, 1.12, 0.3)
-			if on and star.is_inside_tree():
-				DeepUi.burst(star, star.size * 0.5, DeepUi.ACCENT_HI, 24, 160.0, 0.6, 5.0))
-		star.name = "StarBest"
-		star.custom_minimum_size = Vector2(DeepUi.pt(80), DeepUi.pt(DeepUi.PHONE_SECONDARY_TALL)) if phone else Vector2(0, 50)
-		DeepUi.finger_reach(star)
-		if not phone:
-			star.tooltip_text = "Starred stones lead your showcase, which the party sees"
-	var go := DeepUi.primary(row, "anvil" if holding else "chest", ("Into the workshop" if holding else "Back to the vault"), finish, 13 if phone else 19)
-	go.name = "IntoWorkshop"
-	go.custom_minimum_size = Vector2(DeepUi.pt(150), DeepUi.pt(DeepUi.PHONE_PRIMARY_TALL)) if phone else Vector2(300, 54)
-	if not _instant:
-		DeepUi.breathe(go, 0.85, 1.8)
-
 func finish() -> void:
 	## Out of the haul: the workshop opens (or the vault's collection), the table is let go.
+	if _finished:
+		return
+	_finished = true
 	profile().erase("haul")
 	profile().erase("haul_report")
 	if holding:
@@ -1823,8 +1808,9 @@ func _close_menu() -> void:
 	_menu = null
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	## Space cracks, Enter settles (or goes into the workshop), the arrows move along the cards,
-	## 1 to 4 choose the pointed-at stone's fate, Page Up and Down turn the grid's pages.
+	## Space cracks, Enter goes into the workshop (settling the haul), Escape gives the panel back
+	## to the summary, the arrows move along the cards, 1 to 4 choose the pointed-at stone's fate,
+	## Page Up and Down turn the grid's pages.
 	if not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo:
 		return
 	if Inspector.is_open() or Spotlight.is_open() or Geode.is_open():
@@ -1832,13 +1818,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var key: int = (event as InputEventKey).keycode
 	if key == KEY_ESCAPE and _menu != null:
 		_close_menu()
+	elif key == KEY_ESCAPE and phase == "fates" and not focus.is_empty():
+		focus_on("")
 	elif key == KEY_SPACE and phase == "laid":
 		crack_all()
 	elif key in [KEY_ENTER, KEY_KP_ENTER]:
 		if phase == "fates":
 			settle()
-		elif phase == "report":
-			finish()
 		elif phase == "laid":
 			crack_all()
 	elif key in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN] and _grid != null:
@@ -1944,6 +1930,8 @@ class Card extends PanelContainer:
 	var _fate_row: HBoxContainer
 	var _focused: bool = false
 	var _stone: Dictionary = {}
+	## A commission's gold flag (`set_wanted`), on the ribbon or, on a small card, the picture.
+	var _flag: PanelContainer = null
 
 	func _init(owner: Control, stone_id: String, small: bool) -> void:
 		table = owner
@@ -2034,6 +2022,9 @@ class Card extends PanelContainer:
 		_glow.position = (_art.size - _glow.size) * 0.5
 		_cracks.size = _thumb.size
 		_cracks.position = _thumb.position
+		if compact and _flag != null:
+			_flag.size = _flag.get_combined_minimum_size()
+			_flag.position = Vector2(maxf(0.0, _art.size.x - _flag.size.x), 0.0)
 
 	func show_stone(stone: Dictionary, open: bool) -> void:
 		## The stone as the card shows it: its name and its carat and Cut once read; its size
@@ -2075,6 +2066,42 @@ class Card extends PanelContainer:
 		_ribbon_words.add_theme_color_override("font_color", tone)
 		_ribbon.tooltip_text = words
 		_ribbon.modulate.a = 1.0
+
+	func set_wanted(paid: int) -> void:
+		## The gold flag and its sum on a stone that fills a commission (QH, December 7, 2026): it
+		## is paid when the haul is settled, whatever becomes of the stone. 0 takes it off.
+		if paid <= 0:
+			if _flag != null:
+				_flag.queue_free()
+				_flag = null
+			return
+		if _flag == null:
+			var phone: bool = DeepUi.phone
+			_flag = PanelContainer.new()
+			_flag.name = "CommissionFlag"
+			_flag.mouse_filter = Control.MOUSE_FILTER_PASS
+			var style := DeepUi.poster_box(DeepUi.GOLD_HI, Color(0, 0, 0, 0), 0.0, 4.0, 0.0)
+			style.content_margin_left = DeepUi.pt(3) if phone else 6.0
+			style.content_margin_right = DeepUi.pt(4) if phone else 8.0
+			style.content_margin_top = 0.0
+			style.content_margin_bottom = 0.0
+			_flag.add_theme_stylebox_override("panel", style)
+			var row := DeepUi.hbox(_flag, int(DeepUi.pt(2)) if phone else 4)
+			row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			DeepUi.icon(row, "flag", DeepUi.glyph_px(11) if phone else 12.0, DeepUi.INK).mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var said := DeepUi.label(row, "", 11 if phone else 12, DeepUi.INK)
+			said.name = "Sum"
+			said.add_theme_font_override("font", DeepUi.bold_font())
+			said.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			if compact:
+				_art.add_child(_flag)
+			else:
+				_flag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				_ribbon.add_child(_flag)
+		(_flag.find_child("Sum", true, false) as Label).text = "+%d" % paid
+		_flag.tooltip_text = "Fills a commission: +%d gold, kept or sold" % paid
+		if compact and _art.size.x > 0.0:
+			_fit_art()
 
 	func set_rough(on: bool, paid: int) -> void:
 		## Set aside to be sold rough: said on the card, its fate shown early.

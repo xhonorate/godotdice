@@ -215,6 +215,12 @@ func _next_command() -> Dictionary:
 						return {"kind": "reroll", "dice": dice}
 				return {"kind": "lock"}
 			var room: String = str(run.chamber.kind)
+			if room in DeepDescent.ROCK_ROOMS:
+				## A keystone first (docs/RUN_SHAPE.md "Keystones and laws"): this seat's word on one
+				## that is out, else the key rock while half its health would be left.
+				var keyed: Dictionary = DeepDescent.keystone_move(run, str(unit.id), int(unit.max_hp) / 2)
+				if not keyed.is_empty():
+					return keyed
 			if room in DeepDescent.ROCK_ROOMS and bool(unit.get("mining", false)):
 				if int(unit.get("strikes", 0)) < 4 and int(unit.hp) > DeepDescent.swing_cost(run, unit) + int(unit.max_hp) / 2:
 					for spot in run.chamber.vein.spots:

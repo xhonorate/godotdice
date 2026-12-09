@@ -531,18 +531,13 @@ func stake_payload(unit: Dictionary, offer: Dictionary) -> Dictionary:
 
 func settle_twin(unit: Dictionary) -> void:
 	why = "twin"
-	## A second stone of a skill already held: the better one stays; with the fee to spare, the
-	## two are fused.
+	## A second stone of a skill already held: the better one stays (the other sells at a stall).
 	var pending: Dictionary = unit.twin
 	var stone: Dictionary = DeepOddities.find_stone(unit, str(pending.get("stone", "")))
 	var other: Dictionary = DeepOddities.find_stone(unit, str(pending.get("other", "")))
 	var choices: Array = ["toss"]
-	if not stone.is_empty() and not other.is_empty():
-		var better: bool = int(DeepStone.grade(stone).score) > int(DeepStone.grade(other).score)
-		if int(unit.get("ore", 0)) >= DeepOddities.fuse_cost() + 40 and int(stone.get("cut", 0)) >= int(other.get("cut", 0)) - 1:
-			choices = ["fuse", "swap" if better else "toss", "toss"]
-		elif better:
-			choices = ["swap", "toss"]
+	if not stone.is_empty() and not other.is_empty() and int(DeepStone.grade(stone).score) > int(DeepStone.grade(other).score):
+		choices = ["swap", "toss"]
 	for choice in choices:
 		if act("twin", {"choice": choice}):
 			bump(row, "twins_" + str(choice))
@@ -1826,15 +1821,22 @@ func take_spoils(unit: Dictionary) -> void:
 
 func stone_gain(unit: Dictionary, stone: Dictionary) -> float:
 	## What a read stone is worth taking: what the rail gains by it, or for a twin of a gem
-	## already held, a carat on that gem if the crucible's fee is to hand.
+	## already held, a little when it grades above that gem (it takes its place).
 	for held in DeepStone.rail_stones(unit) + loose_stones(unit):
 		if str(held.get("skill", "")) == str(stone.get("skill", "")):
-			return 0.03 if int(unit.get("ore", 0)) >= DeepOddities.fuse_cost() + 40 else 0.0
+			return 0.03 if int(DeepStone.grade(stone).score) > int(DeepStone.grade(held).score) else 0.0
 	return float(best_fit(unit, stone).gain)
 
 func dig(unit: Dictionary) -> void:
 	## The rock: the first swing is free and each one after costs a point more, so a few
 	## swings at the brightest spots while the arm is fresh.
+	## A keystone first (docs/RUN_SHAPE.md "Keystones and laws"): take one that is out, and work
+	## the key rock while the rest of its bill leaves two fifths of the bot's health. Left in the
+	## rock, the next vein in this mine has it again; short of one at the last boss, the run
+	## ends there, won.
+	var keyed: Dictionary = DeepDescent.keystone_move(state, PID, int(float(unit.max_hp) * 0.4))
+	if not keyed.is_empty() and act(str(keyed.kind), keyed):
+		return
 	if not bool(unit.get("mining", false)):
 		act("stop_mining")
 		return

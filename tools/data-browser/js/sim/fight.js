@@ -226,9 +226,11 @@ export function standDummies(state) {
 }
 
 // A fight state the way sim/battle.gd begin() leaves one, before the first hand is thrown.
-export function makeFight({ players, enemies, depth = 1, noDowns = false }) {
+export function makeFight({ players, enemies, depth = 1, noDowns = false, laws = [] }) {
 	const state = { turn: 0, phase: 'planning', depth, party: players.length, players, enemies, queue: [], noDowns,
 		ledger: { dealt: 0, hpLost: 0, healed: 0, blockGained: 0, fires: 0, fizzles: 0, birthstone: 0, resonance: 0, downs: 0, incoming: 0, kills: 0, runaway: 0, maxEvents: 0 } };
+	// The laws of the keystones the party carries (sim/battle.gd begin): each binds both sides.
+	if (laws && laws.length) state.laws = laws.slice();
 	for (const foe of enemies) foe.max_hp_start = foe.max_hp;
 	for (const unit of players) {
 		unit.initial_rail = unit.rail.map((s) => (s ? cloneStone(s) : null));
@@ -2140,6 +2142,80 @@ export function applyOne(state, source, target, kind, amount, effect, rng, react
 	return out;
 }
 
+// --- laws ------------------------------------------------------------------------------------
+//
+// A keystone's law is one rule for the whole room (sim/battle.gd "laws", docs/RUN_SHAPE.md
+// "Keystones and laws"): whatever it does to a player it does to a creature, so each is written
+// once, in the one path both sides' blows (damage) or ticks (tick) go through. A law reads hits:
+// Spikes, a mirror's return and health lost outright carry none.
+//   MOMENTUM  a hit that takes health gives whoever landed it Strength, for the fight.
+//   ROT       a share of every hit is laid on as Poison instead of landing.
+//   HOT_IRON  ("Cinders") a hit Block stops Burns whoever threw it for a share of what was stopped.
+//   SEEP      at the end of every turn everyone loses a share of the health they have.
+//   SHATTER   a hit that breaks Block lands double what gets past it. (The law, a key in the
+//             pack's `laws`; the gem of the same name is a skill and has nothing to do with it.)
+//   FINALE    the biggest hit each side lands in its turn lands again, once that side is done.
+// Inside one hit: Rot sets its share aside; the rest meets Block; if that breaks the Block, what
+// gets through is doubled; Cinders burns for a share of what the Block stopped; Momentum if
+// health was lost. Finale's echo is a hit like any other and carries them all.
+export const law = (state, key) => Array.isArray(state.laws) && state.laws.includes(key);
+const lawNumber = (key, name, fallback) => { const def = C.entry('laws', key); return name in def ? I(def[name]) : fallback; };
+
+// Seep (sim/battle.gd _seep_tick): a share of the health this unit has left, lost outright and
+// rounded down, so it never takes the last point.
+function seepTick(state, unit, rng) {
+	const pct = Math.max(0, Math.min(99, lawNumber('SEEP', 'pct', 20)));
+	const loss = satMulDiv(Math.max(0, I(unit.hp)), pct, 100);
+	if (loss <= 0) return;
+	unit.hp -= loss;
+	if (unit.side === 'player') state.ledger.hpLost += loss; else state.ledger.dealt += loss;
+	tickWound(state, unit, rng);
+}
+
+// Finale's book (sim/battle.gd _finale_note): the biggest hit each side has landed this turn, the
+// first of them on a tie. A hit's size is the Block it struck and the health it took; `amount` is
+// what was thrown, before Block, for the echo to throw again.
+function finaleNote(state, source, target, amount, size, piercing) {
+	const side = String(source.side || '');
+	if (size <= 0 || (side !== 'player' && side !== 'enemy')) return;
+	const book = state.finale || (state.finale = {});
+	const held = book[side];
+	if (held && I(held.turn) === I(state.turn) && I(held.size) >= size) return;
+	const entry = { turn: I(state.turn), source: String(source.id), target: String(target.id), amount, size };
+	if (piercing) entry.piercing = true;
+	if (Array.isArray(source.firing_colors)) entry.colors = source.firing_colors.slice();
+	if (source.firing_stone) entry.stone = { ...source.firing_stone };
+	book[side] = entry;
+}
+
+// Finale (sim/battle.gd _finale): once a side is done with its turn, the biggest hit it landed
+// lands once more. One echo a side. The echo is a hit by the same attacker for what was thrown the
+// first time: it meets Block anew and carries the other laws, but is never counted for a Finale.
+// It goes at whoever the hit landed on if they still stand, else where a replayed gem would (the
+// creature its owner aims at, else the first), or for a creature the first delver standing.
+export function finale(state, side, rng) {
+	const book = state.finale || {};
+	const best = book[side];
+	delete book[side];
+	if (!law(state, 'FINALE') || !best || I(best.turn) !== I(state.turn)) return null;
+	const source = side === 'player' ? playerById(state, String(best.source)) : enemyById(state, String(best.source));
+	if (!source || (I(source.hp)) <= 0 || source.downed) return null;
+	let target = side === 'player' ? enemyById(state, String(best.target)) : playerById(state, String(best.target));
+	if (!target || (I(target.hp)) <= 0 || target.downed || target.burrowed) target = targets(state, source, side === 'player' ? 'enemy' : 'hero')[0] || null;
+	if (!target) return null;
+	// The gem the hit came from fires it again: its colors, its kills.
+	if (best.colors) source.firing_colors = best.colors.slice();
+	if (best.stone) source.firing_stone = { ...best.stone };
+	state.echoing = true;
+	const hit = damage(state, source, target, I(best.amount), rng, {}, false, Boolean(best.piercing));
+	delete state.echoing;
+	delete source.firing_colors;
+	delete source.firing_stone;
+	// A Mark the echo landed on is spent by it, as by any gem or move.
+	settleMarks(state);
+	return { kind: 'finale', side, unit: source.id, target: target.id, amount: I(best.amount), hit };
+}
+
 // One blow, the way sim/battle.gd _damage lands it, without the creature traits a dummy lacks.
 // `pure`: health lost rather than a blow (`lose_hp`): no Enrage, Curse or Mark touches it, and it
 // is no hit for a Riposte, an Arsenic or Spikes (sim/battle.gd _damage).
@@ -2172,6 +2248,14 @@ function damage(state, source, target, amount, rng, reactions = {}, reactive = f
 			out.raw = raw;
 		}
 	}
+	// Rot: a share of every hit is laid on as Poison instead, whoever throws it; Block meets the
+	// rest, and the Poison goes on once the blow has landed (below).
+	let rot = 0;
+	if (law(state, 'ROT') && !reactive && !pure && raw > 0) {
+		rot = Math.trunc(raw / Math.max(1, lawNumber('ROT', 'share', 3)));
+		raw -= rot;
+		out.raw = raw;
+	}
 	// Deep in the Rift a share of a creature's own blow gets past Block (chip_pct, sim/battle.gd _damage).
 	let blockable = raw;
 	const chip = Math.max(0, Math.min(100, I(state.chip_pct)));
@@ -2181,11 +2265,19 @@ function damage(state, source, target, amount, rng, reactions = {}, reactive = f
 	if (absorbed > 0 && I(target.block) <= 0) blockBroken(state, target);
 	// A Flawless Gilded Armor: every blow its owner's Block stops this turn pays.
 	if (absorbed > 0 && !reactive && I(target.gilded_pay) > 0 && source.side === 'enemy') target.gold = satAdd(I(target.gold), I(target.gilded_pay));
+	// Shatter (the law, not the gem): a hit that breaks Block, taking it from something to
+	// nothing, lands double what gets past it.
+	if (law(state, 'SHATTER') && !reactive && !pure && absorbed > 0 && I(target.block) <= 0 && raw > absorbed) {
+		const more = satMul(raw - absorbed, Math.max(1, lawNumber('SHATTER', 'times', 2)) - 1);
+		if (more > 0) { raw = satAdd(raw, more); out.raw = raw; }
+	}
 	const through = raw - absorbed;
 	const loss = Math.min(I(target.hp), through);
 	target.hp = (I(target.hp)) - loss;
 	const rescued = lifeline(target);
 	Object.assign(out, { absorbed, hp_loss: loss });
+	// Finale keeps the biggest hit each side has landed this turn (finale lands it again).
+	if (!reactive && !pure && law(state, 'FINALE') && !state.echoing) finaleNote(state, source, target, amount, satAdd(absorbed, loss), piercing);
 	if (!reactive) noteResult(source, target, 'damage', satAdd(absorbed, loss));
 	if (target.side === 'player') {
 		target.block_lost_accum = (I(target.block_lost_accum)) + absorbed;
@@ -2226,6 +2318,17 @@ function damage(state, source, target, amount, rng, reactions = {}, reactive = f
 	// A Bramble's Thorns: every hit a creature lands on their owner, blocked or not, leaves that much Poison on it.
 	const thorns = target.side === 'player' ? I((target.statuses || {}).thorns) : 0;
 	if (!reactive && !pure && amount > 0 && thorns > 0 && source.side === 'enemy' && (I(source.hp)) > 0) applyOne(state, target, source, 'poison', thorns, {}, rng, reactions);
+	// The laws, after everything the blow itself did (sim/battle.gd _damage). Rot's share goes on
+	// as Poison, which a Ward turns away; Brand Burns whoever threw a hit Block stopped; Momentum
+	// gives whoever landed a hit that took health Strength.
+	if (rot > 0 && (I(target.hp)) > 0) applyOne(state, source, target, 'poison', rot, { plain: true }, rng, reactions);
+	if (law(state, 'HOT_IRON') && !reactive && !pure && absorbed > 0 && (I(source.hp)) > 0 && source.statuses) {
+		const branded = Math.trunc(absorbed / Math.max(1, lawNumber('HOT_IRON', 'share', 3)));
+		if (branded > 0) applyOne(state, target, source, 'burn', branded, { plain: true }, rng, reactions);
+	}
+	if (law(state, 'MOMENTUM') && !reactive && !pure && loss > 0 && (I(source.hp)) > 0 && source.statuses) {
+		source.statuses.strength = Math.min(99, I(source.statuses.strength) + Math.max(0, lawNumber('MOMENTUM', 'strength', 1)));
+	}
 	const spikes = I(target.statuses.spikes);
 	if (!reactive && !pure && amount > 0 && spikes > 0 && !reactions[target.id] && (I(source.hp)) > 0) {
 		reactions[target.id] = true;
@@ -2331,6 +2434,8 @@ export function tick(state, rng) {
 	settleMarks(state);
 	for (const unit of state.players.concat(state.enemies)) {
 		if ((I(unit.hp)) <= 0 || unit.downed) continue;
+		// Seep first, off the health everyone ended the turn with (sim/battle.gd _tick).
+		if (law(state, 'SEEP')) seepTick(state, unit, rng);
 		poisonTick(state, unit, rng);
 		burnTick(state, unit, rng);
 		const regen = I(unit.statuses.regeneration);
@@ -2759,7 +2864,7 @@ export function playFight(spec, sample, carry = null) {
 	if (spec.gemPlays) unit.gem_plays_cap = I(spec.gemPlays);
 	const dummies = spec.dummies || {};
 	const enemies = Array.from({ length: Math.max(1, I(dummies.count) || 1) }, (_, i) => makeDummy(`e${i}`, dummies));
-	const state = makeFight({ players: [unit], enemies, depth: I(spec.depth) || 1, noDowns: true });
+	const state = makeFight({ players: [unit], enemies, depth: I(spec.depth) || 1, noDowns: true, laws: spec.laws || [] });
 	if (spec.eventCap) state.eventCap = spec.eventCap;
 	const misc = makeRng(mix(seed, sample, 1));
 	const creatures = makeRng(mix(seed, sample, 2));
@@ -2786,8 +2891,11 @@ export function playFight(spec, sample, carry = null) {
 		plan(unit, policy, roll);
 		startRail(state, unit);
 		runQueue(state, misc);
+		// Finale: the party's echo once the rail is done, the creatures' once they have acted.
+		finale(state, 'player', misc);
 		creaturesBegin(state);
 		for (const foe of state.enemies) dummyAct(state, foe, creatures);
+		finale(state, 'enemy', creatures);
 		tick(state, misc);
 		// As the new turn opens, what a Flawless Mortar loaded lands.
 		state.queue = [{ kind: 'mortar' }];

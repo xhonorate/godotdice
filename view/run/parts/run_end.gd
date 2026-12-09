@@ -16,6 +16,7 @@ const Inspector = preload("res://view/inspect/inspector.gd")
 const Roster = preload("res://view/home/roster.gd")
 const Plates = preload("res://view/ui/plates.gd")
 const Tips = preload("res://view/ui/tips.gd")
+const Keystones = preload("res://view/run/parts/keystones.gd")
 
 func _init(screen) -> void:
 	_screen = screen
@@ -332,10 +333,55 @@ func _over_header(content: VBoxContainer, slam: bool) -> void:
 		said.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		if not DeepUi.headless():
 			said.material = DeepUi.lean_material()
+	_over_door(facts, named)
 	if slam:
 		DeepUi.slam(big, 0.05)
 		DeepUi.slam(sub, 0.16)
 	_over_who(top, unit)
+
+static func sealed_words(run: Dictionary) -> String:
+	## "Rift sealed · one keystone short": what a run won over a sealed Rift says on its end
+	## page. "" for any other run.
+	if not DeepDescent.keystones_on(run) or DeepDescent.rift_open(run):
+		return ""
+	var short: int = DeepDescent.keystones_missing(run).size()
+	return "Rift sealed · %s %s short" % [Keystones.count_words(short), "keystone" if short == 1 else "keystones"]
+
+func _over_door(facts: Container, named: String) -> void:
+	## A run won with the Rift's door still sealed (a keystone left in its rock, or never found):
+	## the door's sockets as the run left them, the missing ones in coral, and what it was
+	## short of, last on the strip of what the run was.
+	var run: Dictionary = _screen.run
+	var words: String = sealed_words(run) if named == "conquered" else ""
+	if words.is_empty():
+		return
+	var phone: bool = DeepUi.phone
+	var dot: Control = _screen.Slant.new(DeepUi.GOLD, 0.0, Vector2(DeepUi.pt(3), DeepUi.pt(3)) if phone else Vector2(7, 7))
+	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var spot := DeepUi.center(facts)
+	spot.custom_minimum_size.x = DeepUi.pt(10) if phone else 30.0
+	spot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	spot.add_child(dot)
+	dot.rotation = PI * 0.25
+	var door := DeepUi.hbox(facts, int(DeepUi.pt(1)) if phone else 2)
+	door.name = "OverDoor"
+	door.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	door.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var slots: Array = DeepDescent.keystone_slots(run)
+	for place in range(slots.size()):
+		## The run is over: a keystone not carried is one the door never got.
+		var slot: Dictionary = (slots[place] as Dictionary).duplicate()
+		if str(slot.get("state", "")) != "taken" and not str(slot.get("mine", "")).is_empty():
+			slot.state = "left"
+		var mark: TextureRect = Keystones.socket(door, slot, DeepUi.pt(13) if phone else 28.0, place)
+		mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var said := DeepUi.label(facts, words, 12 if phone else 21, Color("ff9d8f"))
+	said.name = "OverDoorWords"
+	said.add_theme_font_override("font", DeepUi.bold_font())
+	said.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if not DeepUi.headless():
+		said.material = DeepUi.lean_material()
 
 func _over_who(parent: Node, unit: Dictionary) -> Control:
 	## The player at the field's right: their picture in a square frame with cut corners (a

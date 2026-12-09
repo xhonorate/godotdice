@@ -8,7 +8,8 @@ extends CanvasLayer
 ## its name, its carat, its cut and its clarity; whatever is frozen inside it, one inclusion
 ## after another; and last its grade and its worth. Then the choice, which depends on where
 ## the stone was read: at home, which of two to keep, this one or the one of its skill already
-## in the vault; down the mine, the bag, a socket or the merchant's scales.
+## in the vault; down the mine, the bag, a socket or the merchant's scales, or, for a second of
+## a gem already carried, which of the two to keep.
 ##
 ## A click or Space skips to the end at any point; Escape at the end takes the gentlest way
 ## out (it waits on the tray, it goes in the bag). The `Sheet` read out here is also how a
@@ -35,6 +36,8 @@ var stone: Dictionary = {}
 var owned: Dictionary = {}
 ## Each a choice: {label, glyph, tone, caption, call, primary, dismiss, price}.
 var actions: Array = []
+## The line under the title once the two are weighed (`_question`), when the caller has its own.
+var _ask: String = ""
 var _root: Control
 var _dim: ColorRect
 var _rays: Control
@@ -79,7 +82,8 @@ static func current() -> CanvasLayer:
 static func open(raw: Dictionary, opts: Dictionary = {}) -> CanvasLayer:
 	## Puts a raw stone under the loupe and plays the whole appraisal. `opts` may carry
 	## `owned` (the stone of its skill already kept, to weigh it against), `actions` (the
-	## choices at the end) and `title`. Nothing happens without a display.
+	## choices at the end), `title`, `question` (the line once the two are weighed) and `sheet`
+	## (the Sheet's own opts: its columns' headings). Nothing happens without a display.
 	if DisplayServer.get_name() == "headless":
 		return null
 	var tree := Engine.get_main_loop() as SceneTree
@@ -108,6 +112,7 @@ func build(raw: Dictionary, opts: Dictionary = {}) -> void:
 	sealed.appraised = false
 	owned = opts.get("owned", {})
 	actions = opts.get("actions", [])
+	_ask = str(opts.get("question", ""))
 	_shatters = bool(opts.get("shatter", false))
 	_shattered_count = maxi(1, int(opts.get("shattered_count", 1)))
 	_new_skill = bool(opts.get("new_skill", false)) and not _shatters
@@ -178,7 +183,9 @@ func build(raw: Dictionary, opts: Dictionary = {}) -> void:
 	_view.set_spin(0.5)
 	_view.configure(sealed)
 	_stage.add_child(_view)
-	_sheet = Sheet.new(stone, owned, phone_sheet({"skill_text": true}))
+	var sheet_opts: Dictionary = {"skill_text": true}
+	sheet_opts.merge(opts.get("sheet", {}), true)
+	_sheet = Sheet.new(stone, owned, phone_sheet(sheet_opts))
 	_sheet.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_sheet_scroll = phone_scroll(row, _sheet)
 	var foot := DeepUi.vbox(column, 6)
@@ -590,7 +597,10 @@ func _read(part: String) -> void:
 			_subtitle.text = _question()
 
 func _question() -> String:
-	## What the choice at home really is, when one of its skill is already kept.
+	## What the choice at home really is, when one of its skill is already kept (or the
+	## caller's own words, down the mine).
+	if not _ask.is_empty():
+		return _ask
 	return "Only one %s can be kept. Which goes in the vault?" % str(DeepStone.skill_of(stone).get("name", "stone"))
 
 func _tint(tone: Color, flourish: bool) -> void:

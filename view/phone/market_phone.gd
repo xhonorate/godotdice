@@ -2,10 +2,11 @@ extends RefCounted
 ## The market on the phone (docs/PHONE_UI.md, board home-market, approved November 7, 2026), in the
 ## Poster look (November 27, 2026). The desk's parts become four tabs of one page: Cut and read
 ## (the case's three cards headed in their gems' colors), Geodes (today's and the week's, each a
-## card with Crack it), Commissions and The bench (rows, as the desk's tabbed box). Each fills the
-## page; one taller than the screen scrolls. No color panel: the page is one list at a time
-## (SHELL.md, `panel_pt` 0), the field lit only on the rail. The Wheel's, the Oven's and the
-## contract's own pages are the desk's, fitted to the phone where they are built (market_page.gd).
+## card with Crack it), Commissions (three Wanted cards) and The bench (rows, as the desk's tabbed
+## box). Each fills the page; one taller than the screen scrolls. No color panel: the page is one
+## list at a time (SHELL.md, `panel_pt` 0), the field lit only on the rail. The Wheel's, the Oven's
+## and the Flux's own pages are the desk's, fitted to the phone where they are built
+## (market_page.gd).
 
 const MarketPage = preload("res://view/home/market_page.gd")
 const HomeParts = preload("res://view/home/home_parts.gd")
@@ -19,11 +20,8 @@ static func build(home: Control, content: VBoxContainer) -> void:
 		home.profile.daily.market_seen = true
 		home.call_deferred("touch")
 	match home._market_view:
-		"wheel", "oven":
-			MarketPage._rework_page(home, content, "cut" if home._market_view == "wheel" else "clarity")
-			return
-		"contract":
-			MarketPage._contract_page(home, content)
+		"wheel", "oven", "flux":
+			MarketPage._rework_page(home, content, MarketPage.machine_of(home._market_view))
 			return
 	home._rework_done = {}
 	home._rework_hold = {}

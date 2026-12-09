@@ -64,6 +64,10 @@ func to_hall(state: Dictionary) -> void:
 	state.records.wardens = state.schedule.wardens.duplicate()
 	state.records.boss = true
 	state.landing = {"depth": bottom, "warden_next": true, "cleared": true, "respites": {}}
+	## With its keystone taken on the way down (docs/RUN_SHAPE.md "Keystones and laws"; the door's
+	## own rules are tests/test_descent.gd's), so the run's shape is what these tests read.
+	if DeepDescent.keystones_on(state) and not DeepContent.keystone(str(state.mine)).is_empty():
+		state.keystones[str(state.mine)] = {"state": "taken", "by": "a", "depth": bottom}
 
 func push_into(state: Dictionary, mine: String) -> Dictionary:
 	## Both players go down from the boss's hall into `mine`. Returns the closing vote's event.
@@ -97,6 +101,8 @@ func _test_fork_offers() -> void:
 		check(second.size() == 2 and not second.has(into) and second.all(func(k: Variant) -> bool: return middle.has(str(k))), "the second fork offers two mines not yet entered (seed %d): %s" % [100 + seed_value, str(second)])
 		## After the third mine, the Rift alone; in the Rift, nothing.
 		push_into(run, str(second[1]))
+		## Asked in its boss's hall, its keystone taken: the door wants every mine's (`to_hall`).
+		to_hall(run)
 		check(DeepDescent.fork_offers(run) == [DeepDescent.endless_mine()], "after the third mine the way goes to the Rift alone (seed %d)" % (100 + seed_value))
 		to_hall(run)
 		check(cmd(run, "a", "choose", {"choice": "descend"}).ok and cmd(run, "b", "choose", {"choice": "descend"}).ok and str(run.mine) == DeepDescent.endless_mine(),
@@ -136,6 +142,7 @@ func _test_planned_route() -> void:
 		to_hall(run)
 		check(not cmd(run, "a", "choose", {"choice": "descend", "via": shut}).ok, "the mine III on the other side is out of reach: %s (seed %d)" % [shut, 800 + seed_value])
 		push_into(run, str(second[1]))
+		to_hall(run)
 		check(DeepDescent.fork_offers(run) == [DeepDescent.endless_mine()], "and after it the Rift (seed %d)" % (800 + seed_value))
 	check(centres.size() >= 4, "over thirty seeds the middle mine III varies: %s" % str(centres.keys()))
 	## A run set down deeper for a test, or one that went off the route, draws as before.

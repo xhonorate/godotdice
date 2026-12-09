@@ -151,6 +151,11 @@ func advance(state: Dictionary) -> void:
 				fight(state)
 			elif str(state.chamber.kind) in DeepDescent.ROCK_ROOMS:
 				var minimum: int = int(float(unit.max_hp) * (0.65 if str(active.mode) == "novice" else 0.45))
+				## A keystone first (docs/RUN_SHAPE.md "Keystones and laws"): take one that is out, and
+				## work the key rock while the rest of its bill leaves this player's usual margin.
+				var keyed: Dictionary = DeepDescent.keystone_move(state, "a", minimum)
+				if not keyed.is_empty() and act(state, str(keyed.kind), keyed):
+					return
 				var cost: int = DeepDescent.swing_cost(state, unit)
 				if int(unit.hp) - cost >= minimum:
 					var spots: Array = state.chamber.vein.spots.filter(func(s: Dictionary) -> bool: return str(s.taken).is_empty() and str(s.get("owner", "a")) == "a")

@@ -966,9 +966,36 @@ func _test_mine() -> void:
 		for i in range(lode.size()):
 			if not rich_face.seam_clear(i):
 				hidden.append("seed %d spot %d of %d" % [seed, i, lode.size()])
+		if lode.size() > 6 and not rich_face.mounds().is_empty():
+			hidden.append("seed %d: a motherlode with a plain vein's mounds" % seed)
 		rich_face.free()
-	floor_room.free()
 	check(hidden.is_empty(), "every seam is seen clear of every other rock: %s" % str(hidden))
+	## A plain vein lies in three uneven heaps (the owner's pick of December 8, 2026): no two
+	## of its six rocks the same size, and every seam seen clear whatever shapes the seed cuts
+	## and however many of the six there are. Its mounds of scree are laid, and none stands
+	## on the line to a seam (`seam_clear` counts them with the smaller rock).
+	var sizes: Array = VeinFace.SPOTS.map(func(lie: Dictionary) -> float: return float(lie.size))
+	check(VeinFace.SPOTS.size() == 6 and sizes.all(func(size: float) -> bool: return sizes.count(size) == 1), "a vein's six rocks are six sizes")
+	check(range(1, 6).all(func(few: int) -> bool:
+		var picked: Array = VeinFace.FEW.get(few, [])
+		return picked.size() == few and picked.all(func(at: int) -> bool: return at >= 0 and at < 6 and picked.count(at) == 1)), "fewer than six spots are so many of the six, each once")
+	var veiled: Array = []
+	var bare: Array = []
+	for seed in range(1, 25):
+		var count: int = [6, 6, 5, 6, 4, 6, 3, 6, 2, 6, 1, 6][seed % 12]
+		var plain_face: Node3D = VeinFace.new()
+		root.add_child(plain_face)
+		plain_face.position = Chamber.ARENA + Vector3(0, 0, -0.8)
+		plain_face.build(biome, spots.slice(0, count), seed * 13 + 5, false, ground)
+		if plain_face.layout().size() != count or plain_face.mounds().is_empty():
+			bare.append("seed %d (%d spots)" % [seed, count])
+		for i in range(count):
+			if not plain_face.seam_clear(i):
+				veiled.append("seed %d spot %d of %d" % [seed, i, count])
+		plain_face.free()
+	floor_room.free()
+	check(veiled.is_empty(), "a plain vein's seams are seen clear, six rocks or fewer: %s" % str(veiled))
+	check(bare.is_empty(), "a plain vein has a rock for every spot and its mounds of scree: %s" % str(bare))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11
 	var dig: Dictionary = DeepContent.mine(mine)

@@ -255,7 +255,7 @@ func _readonly_words() -> String:
 	if bool(unit.get("downed", false)):
 		return "You are down. You can look, but nothing moves until you are back on your feet."
 	if not unit.get("twin", {}).is_empty():
-		return "You carry two of one gem: settle the twin first (swap, toss, or fuse). Until then nothing here moves."
+		return "You carry two of one gem: keep one of the two first. Until then nothing here moves."
 	return "A fight is on. You can look, but nothing moves until it is over."
 
 # --- the page ----------------------------------------------------------------------------------

@@ -69,7 +69,7 @@ const GEMCUTTER_GAP: int = 16
 const DICE_CARDS: Array = ["VAT"]
 const RESPITES: Array = ["rest", "appraise", "wish"]
 ## What a player who is down cannot do: anything a room, a stall, a hoard or the way on offers.
-const DOWNED_CANNOT: Array = ["oddity", "buy", "sell", "appraise", "restock", "pick_hoard", "trade_offer", "trade_accept", "choose", "light", "strike", "respite", "altar"]
+const DOWNED_CANNOT: Array = ["oddity", "buy", "sell", "appraise", "restock", "pick_hoard", "trade_offer", "trade_accept", "choose", "light", "strike", "respite", "altar", "keystone"]
 ## What a player with a twin stone to settle may still do.
 const TWIN_ALLOWED: Array = ["twin", "abandon", "ready", "light", "station"]
 ## Where a player can be seen standing at a landing while they make up their mind: "" in the
@@ -111,6 +111,11 @@ static func new_run(config: Dictionary) -> Dictionary:
 	## `slot_from` is for a run set down in a later mine than the first (the balance runs and
 	## tests): which place in the run that mine stands for. Players always start at the top.
 	state.shape = "branch"
+	## Keystones (December 8, 2026, docs/RUN_SHAPE.md "Keystones and laws"): a run has them only
+	## if it sets out with them, by the pack's `keystones_on` or the config's own `keystones`.
+	## One saved before, or set out with the switch off, goes down to the Rift as runs always did.
+	if bool(config.get("keystones", DeepContent.constant("keystones_on", false))):
+		state.keystones = {}
 	var slot_from: int = int(config.get("slot", 0))
 	if slot_from <= 0:
 		slot_from = 1 if mine_key == DeepContent.starter_mine() else (run_mines() + 1 if bool(mine_def.get("endless", false)) else 2)
@@ -886,6 +891,10 @@ static func fork_offers(state: Dictionary) -> Array:
 	if not branching(state):
 		return [str(mine.next)] if not str(mine.get("next", "")).is_empty() else []
 	if run_slot(state) >= run_mines():
+		## The Rift's door wants every keystone of the mines above it (`rift_open`): one short,
+		## there is no way down, and the won run ends at this boss's hall.
+		if not rift_open(state):
+			return []
 		return [endless_mine()] if not endless_mine().is_empty() else []
 	var been: Array = visited_mines(state)
 	if on_route(state):
@@ -1324,6 +1333,15 @@ static func _chart(state: Dictionary, streams: Dictionary) -> void:
 			reach = hi
 	if mine_top:
 		_first_fights(nodes, rows, rng)
+	## A mine whose keystone is still in its rock charts a plain vein, in the light, in every
+	## stretch that has room for one (KR_VEIN): the key rock lies only in a plain vein. A short
+	## stretch can be all stall, bench and the fights the top of a mine needs; if the mine has
+	## shown none by its last stretch, that one makes room whatever it has to turn.
+	if keystone_due(state):
+		var veins_key: String = "%s|%d" % [str(state.get("mine", "")), run_slot(state)]
+		var had: bool = str(state.get("key_veins", "")) == veins_key
+		if _chart_vein(nodes, rows, open_rows, mine_top, rng, run_is_boss(state, to) and not had):
+			state.key_veins = veins_key
 	if not rows.is_empty():
 		for id in rows[rows.size() - 1]:
 			nodes[str(id)].next.append("landing")
@@ -1381,6 +1399,65 @@ static func _first_fights(nodes: Dictionary, rows: Array, rng: RandomNumberGener
 			nodes[turned].kind = "fight"
 		if not changed:
 			break
+
+static func _first_fights_hold(nodes: Dictionary, rows: Array) -> bool:
+	## Whether every chamber on the first floor still reaches a fight by its third (what
+	## `_first_fights` makes sure of), read without changing anything.
+	if rows.is_empty():
+		return true
+	for start in rows[0]:
+		var reach: Array = []
+		var ahead: Array = [str(start)]
+		for _floor in range(1, mini(FIRST_FIGHT_BY, rows.size())):
+			var next: Array = []
+			for id in ahead:
+				for child in nodes[str(id)].next:
+					if nodes.has(str(child)) and not next.has(str(child)):
+						next.append(str(child))
+			reach.append_array(next)
+			ahead = next
+		if not reach.is_empty() and not reach.any(func(id: Variant) -> bool: return str(nodes[str(id)].kind) in ["fight", "elite"]):
+			return false
+	return true
+
+static func _chart_vein(nodes: Dictionary, rows: Array, open_rows: int, mine_top: bool, rng: RandomNumberGenerator, force: bool = false) -> bool:
+	## Sees to it that the stretch shows a plain vein (not a motherlode, not a dark mouth), and
+	## says whether it does. One that is charted but dark is lit; where there is none, a fight
+	## becomes one (else an oddity or an elite), never on a mine's first floor and never where
+	## it would leave a way down from the top with no second fight (`_first_fights`). A stretch
+	## with nothing to turn goes without, unless it must (`force`: the mine's last, with none
+	## shown yet): then a room gives way, the well or the fire before a bench, a bench before
+	## the stall.
+	var veins: Array = []
+	for r in range(open_rows):
+		for id in rows[r]:
+			if str(nodes[str(id)].kind) == "vein":
+				veins.append(str(id))
+	if not veins.is_empty():
+		if veins.all(func(id: String) -> bool: return bool(nodes[id].hidden)):
+			nodes[veins[0]].hidden = false
+		return true
+	var first: int = 1 if mine_top else 0
+	var order: Array = [["fight"], ["oddity"], ["elite"]]
+	if force:
+		order.append_array([["well", "rest_stop"], GEM_ROOMS, DICE_ROOMS, ["merchant"], ["altar"]])
+	for kinds in order:
+		var spare: Array = []
+		for r in range(first, open_rows):
+			for id in rows[r]:
+				if str(nodes[str(id)].kind) in kinds:
+					spare.append(str(id))
+		while not spare.is_empty():
+			var at: int = rng.randi_range(0, spare.size() - 1)
+			var turned: Dictionary = nodes[str(spare[at])]
+			var was: String = str(turned.kind)
+			turned.kind = "vein"
+			if not mine_top or _first_fights_hold(nodes, rows):
+				turned.hidden = false
+				return true
+			turned.kind = was
+			spare.remove_at(at)
+	return false
 
 static func row_of(map: Dictionary, depth: int) -> Array:
 	var index: int = depth - int(map.get("from", 0)) - 1
@@ -1688,6 +1765,10 @@ static func _start_fight(state: Dictionary, streams: Dictionary, elite: bool, wa
 		## A boss the Rift remembers has three bars, whatever it had upstairs; and whoever
 		## the party has watched get back up shows its bars from the start.
 		"bars": int(DeepContent.constant("rift_bars", 3)) if remembered else 0, "seen_rise": state.get("seen_rise", [])}
+	## The laws of the keystones the party carries bind this fight, both sides (`DeepBattle.law`).
+	var laws: Array = party_laws(state)
+	if not laws.is_empty():
+		context.laws = laws
 	## Early Enrage: the creatures enrage sooner and harder.
 	if has_mod(state, "EARLY_ENRAGE"):
 		var early: int = mod_count(state, "EARLY_ENRAGE")
@@ -2429,10 +2510,15 @@ static func _roll_find(state: Dictionary, unit: Dictionary, streams: Dictionary,
 static func swing_cost(state: Dictionary, unit: Dictionary) -> int:
 	## What this player's next blow costs in the room they are standing in. On a day of
 	## Brittle Picks every blow costs twice the health.
+	return swing_cost_at(state, int(unit.get("strikes", 0)))
+
+static func swing_cost_at(state: Dictionary, swings: int) -> int:
+	## What a blow costs in the room the party is in for someone who has already swung `swings`
+	## times there: `swing_cost` for the next blow, and a key rock's bill for the ones after.
 	var vein: Dictionary = state.get("chamber", {}).get("vein", {})
 	## Heavy Rock: half as much again.
 	var brittle: float = 2.0 if has_mod(state, "BRITTLE_PICKS") else (1.5 if has_mod(state, "HEAVY_ROCK") else 1.0)
-	return int(ceil(float(strike_cost(int(unit.get("strikes", 0)), bool(vein.get("hazard", false)))) * brittle))
+	return int(ceil(float(strike_cost(swings, bool(vein.get("hazard", false)))) * brittle))
 
 static func strike_cost(swings: int, hazard: bool) -> int:
 	## What the next swing costs, given how many have already been taken at this outcrop: the
@@ -2462,6 +2548,18 @@ static func _dig_vein(state: Dictionary, streams: Dictionary, hazard: bool, moth
 	for _seam in range(rich):
 		spots.append({"index": spots.size(), "kind": "stone", "glint": "rich", "taken": "", "result": {},
 			"hardness": spot_hardness(rng, "stone", "rich"), "struck": 0})
+	## The key rock (docs/RUN_SHAPE.md "Keystones and laws"): while this mine's keystone is
+	## neither taken nor left, one of a plain vein's six rocks holds it and gives nothing else.
+	## The first swing cracks it and shows the keystone; so many more free it (`keystone_swings`).
+	if not motherlode and not hazard and keystone_due(state):
+		var odds: Dictionary = DeepContent.constant("keystone_swings", KEYSTONE_SWINGS)
+		var weights: Dictionary = {}
+		for more in odds:
+			weights[str(more)] = float(odds[more])
+		var after: int = maxi(1, int(DeepRng.weighted_key(rng, weights)))
+		var at: int = rng.randi_range(0, VEIN_SPOTS - 1)
+		spots[at] = {"index": at, "kind": "keystone", "glint": "key", "taken": "", "result": {}, "hardness": 1 + after, "struck": 0,
+			"mine": str(state.get("mine", "")), "cracked": false}
 	state.chamber.vein = {"spots": spots, "hazard": hazard, "rich": rich}
 	for unit in state.players:
 		unit.strikes = 0
@@ -2470,6 +2568,9 @@ static func _dig_vein(state: Dictionary, streams: Dictionary, hazard: bool, moth
 static func _vein_settles(state: Dictionary) -> bool:
 	## The outcrop is done with when nobody is still swinging at it, or when there is nothing
 	## left in it to swing at.
+	## A keystone freed here waits on the party's word first (`_decide_keystone`).
+	if not keystone_pending(state).is_empty():
+		return false
 	var spots: Array = state.chamber.get("vein", {}).get("spots", [])
 	var open: bool = false
 	for s in spots:
@@ -2516,9 +2617,16 @@ static func _strike(state: Dictionary, unit: Dictionary, spot_index: int) -> Dic
 	var spot: Dictionary = spots[spot_index]
 	if not str(spot.get("taken", "")).is_empty():
 		return _refuse("someone already struck there")
+	if not keystone_pending(state).is_empty():
+		return _refuse("the keystone first: take it or leave it in the rock")
 	var hazard: bool = bool(state.chamber.vein.get("hazard", false))
 	var cost: int = swing_cost(state, unit)
-	if int(unit.hp) - cost <= 0:
+	## A swing at the key rock is never refused (KR_SWING2): it costs the vein's own climbing
+	## price like any other, takes what it can, and leaves whoever swung on 1 health.
+	var keyed: bool = str(spot.get("kind", "")) == "keystone"
+	if keyed:
+		cost = mini(cost, maxi(0, int(unit.hp) - 1))
+	elif int(unit.hp) - cost <= 0:
 		return _refuse("another swing would finish you")
 	var streams: Dictionary = streams_of(state)
 	unit.strikes = int(unit.get("strikes", 0)) + 1
@@ -2528,6 +2636,8 @@ static func _strike(state: Dictionary, unit: Dictionary, spot_index: int) -> Dic
 	var fields: Dictionary = {"unit": unit.id, "spot": spot_index, "struck": int(spot.struck),
 		"hardness": int(spot.get("hardness", 1)), "hp_cost": cost, "swings": int(unit.strikes),
 		"next_cost": swing_cost(state, unit), "through": through, "result": {}}
+	if keyed:
+		return _strike_key_rock(state, unit, spot, fields, streams)
 	if not through:
 		## The pick bites and the rock holds: nothing comes out of it yet.
 		state.rng = DeepRng.save(streams)
@@ -2550,6 +2660,267 @@ static func _strike(state: Dictionary, unit: Dictionary, spot_index: int) -> Dic
 	state.rng = DeepRng.save(streams)
 	fields.result = result.duplicate(true)
 	return _settle_vein(state, _event(state, "vein_strike", fields))
+
+# --- keystones ---------------------------------------------------------------------------
+##
+## Three keystones open the Rift (December 8, 2026, docs/RUN_SHAPE.md "Keystones and laws"):
+## the Quarry's and those of the two mines chosen at the forks. Each lies in one rock of its
+## mine's plain veins. Freed, the party takes it or leaves it in the rock, once. Taken, it is
+## everyone's, and its law binds every fight from then on, players and creatures alike
+## (`party_laws`, read by `_start_fight`). With all of them the way down from the last boss
+## opens; one short, the won run ends in that boss's hall (`fork_offers`).
+##
+## A run has keystones only if it set out with them (`state.keystones`, see `new_run`).
+## `state.keystones` is {mine: {state, by, depth}}: "cracked" (seen in a rock), "freed" (out,
+## waiting on the party's word), "taken" or "left"; a mine not in it has its keystone unseen.
+
+## How many more swings a cracked key rock takes, and how likely each is, in 100.
+const KEYSTONE_SWINGS: Dictionary = {"3": 45, "4": 35, "5": 15, "6": 5}
+
+static func keystones_on(state: Dictionary) -> bool:
+	return state.get("keystones", null) is Dictionary
+
+static func keystone_state(state: Dictionary, mine_key: String) -> String:
+	## "" (in the rock, unseen), "cracked", "freed", "taken" or "left"; "" too for a run
+	## without keystones.
+	if not keystones_on(state):
+		return ""
+	var held: Variant = state.keystones.get(mine_key, {})
+	return str(held.get("state", "")) if held is Dictionary else ""
+
+static func keystone_of(state: Dictionary, mine_key: String) -> Dictionary:
+	## A mine's keystone as the run has it: {mine, name, law, state, by, depth}. {} where the
+	## run has no keystones or the mine keeps none (the Rift).
+	var def: Dictionary = DeepContent.keystone(mine_key)
+	if not keystones_on(state) or def.is_empty():
+		return {}
+	var out: Dictionary = {"mine": mine_key, "name": str(def.get("name", "")), "law": str(def.get("law", "")), "state": "", "by": "", "depth": 0}
+	var held: Variant = state.keystones.get(mine_key, {})
+	if held is Dictionary:
+		out.state = str(held.get("state", ""))
+		out.by = str(held.get("by", ""))
+		out.depth = int(held.get("depth", 0))
+	return out
+
+static func keystone_due(state: Dictionary) -> bool:
+	## Whether the mine the party is in still has its keystone in the rock: neither taken nor left.
+	var mine_key: String = str(state.get("mine", ""))
+	if not keystones_on(state) or DeepContent.keystone(mine_key).is_empty():
+		return false
+	return not keystone_state(state, mine_key) in ["freed", "taken", "left"]
+
+static func keystone_slots(state: Dictionary) -> Array:
+	## The Rift's door as the run has filled it: an entry for every mine above the Rift, in the
+	## order the run goes through them. A mine the run has been in is its `keystone_of`; a
+	## place whose mine is not chosen yet has an empty `mine`. [] for a run without keystones.
+	if not keystones_on(state):
+		return []
+	var out: Array = []
+	for key in visited_mines(state):
+		var held: Dictionary = keystone_of(state, str(key))
+		if not held.is_empty():
+			out.append(held)
+	var places: int = run_mines() - int(state.get("slot_from", 0))
+	while out.size() < places:
+		out.append({"mine": "", "name": "", "law": "", "state": "", "by": "", "depth": 0})
+	return out
+
+static func party_keystones(state: Dictionary) -> Array:
+	## The mines whose keystones the party carries, in the order the run went through them.
+	var out: Array = []
+	for held in keystone_slots(state):
+		if str(held.get("state", "")) == "taken":
+			out.append(str(held.mine))
+	return out
+
+static func party_laws(state: Dictionary) -> Array:
+	## The laws that bind every fight from here on: one for each keystone carried whose law
+	## the pack has written. Each is the party's and the creatures' alike (`DeepBattle.law`).
+	var out: Array = []
+	for held in keystone_slots(state):
+		var law: String = str(held.get("law", ""))
+		if str(held.get("state", "")) == "taken" and not DeepContent.law(law).is_empty() and not out.has(law):
+			out.append(law)
+	return out
+
+static func keystones_missing(state: Dictionary) -> Array:
+	## The mines of this run so far whose keystone the party does not carry: what the Rift's
+	## door is short of. [] without keystones.
+	var out: Array = []
+	for held in keystone_slots(state):
+		if not str(held.get("mine", "")).is_empty() and str(held.get("state", "")) != "taken":
+			out.append(str(held.mine))
+	return out
+
+static func rift_open(state: Dictionary) -> bool:
+	## Whether nothing stands between this run and the Rift so far: every mine it has been in
+	## has given up its keystone. Always, for a run without keystones. Asked at the last boss's
+	## hall it is whether the way down is open.
+	return keystones_missing(state).is_empty()
+
+static func rift_lost(state: Dictionary) -> bool:
+	## Whether the Rift can no longer be opened this run: a keystone was left in its rock, a
+	## mine was left behind with its keystone still in it, or this mine's boss is dead over one.
+	if not keystones_on(state):
+		return false
+	var here: String = str(state.get("mine", ""))
+	for held in keystone_slots(state):
+		var key: String = str(held.get("mine", ""))
+		var is_at: String = str(held.get("state", ""))
+		if key.is_empty() or is_at == "taken":
+			continue
+		if is_at == "left" or key != here or bool(state.get("records", {}).get("boss", false)):
+			return true
+	return false
+
+static func keystone_pending(state: Dictionary) -> Dictionary:
+	## The keystone freed in this vein and waiting on the party's word: {mine, spot, by, votes:
+	## {player: "take" | "leave"}}. {} for none.
+	var vein: Variant = state.get("chamber", {}).get("vein", {})
+	var found: Variant = vein.get("keystone", {}) if vein is Dictionary else {}
+	return found if found is Dictionary else {}
+
+static func key_rock(state: Dictionary) -> Dictionary:
+	## The key rock of the vein the party stands at: {spot, mine, cracked, left, freed}. `left`
+	## is the swings it still wants, known once it has cracked (-1 before). {} where the vein
+	## has none.
+	var vein: Variant = state.get("chamber", {}).get("vein", {})
+	for spot in (vein.get("spots", []) if vein is Dictionary else []):
+		if str(spot.get("kind", "")) == "keystone":
+			var cracked: bool = bool(spot.get("cracked", false))
+			return {"spot": int(spot.get("index", 0)), "mine": str(spot.get("mine", "")), "cracked": cracked,
+				"left": maxi(0, int(spot.get("hardness", 1)) - int(spot.get("struck", 0))) if cracked else -1,
+				"freed": not str(spot.get("taken", "")).is_empty()}
+	return {}
+
+static func keystone_bill(state: Dictionary, unit_id: String) -> Dictionary:
+	## What freeing the cracked key rock costs this player from here, said the moment it cracks:
+	## {swings, costs: [each swing's price], total, pays, floor}. `pays` is what it would really
+	## take of them and `floor` whether that leaves them on 1 health (a swing at the key rock is
+	## never refused). {} until it has cracked, and once it is out.
+	var rock: Dictionary = key_rock(state)
+	var unit: Dictionary = player(state, unit_id)
+	if rock.is_empty() or unit.is_empty() or not bool(rock.cracked) or bool(rock.freed):
+		return {}
+	var costs: Array = []
+	var total: int = 0
+	for ahead in range(int(rock.left)):
+		var cost: int = swing_cost_at(state, int(unit.get("strikes", 0)) + ahead)
+		costs.append(cost)
+		total += cost
+	var room: int = maxi(0, int(unit.get("hp", 0)) - 1)
+	return {"swings": int(rock.left), "costs": costs, "total": total, "pays": mini(total, room), "floor": total > room}
+
+static func keystone_move(state: Dictionary, unit_id: String, keep: int = 1) -> Dictionary:
+	## What a walker of the run (the balance bot, a tool, a test) sends about this vein's keystone
+	## before anything else: its word on one that waits ("take"), or the next swing at the key
+	## rock, which it knows by looking (a walker reads the state; a player reads the violet glow).
+	## `keep` is the least health it wants left once the keystone is out: it only starts, or goes
+	## on, while the rest of the bill leaves it that much. {} for nothing to do about one.
+	if not keystones_on(state) or str(state.get("phase", "")) != "chamber" or in_battle(state):
+		return {}
+	var unit: Dictionary = player(state, unit_id)
+	if unit.is_empty() or bool(unit.get("downed", false)):
+		return {}
+	var pending: Dictionary = keystone_pending(state)
+	if not pending.is_empty():
+		return {} if pending.get("votes", {}).has(unit_id) else {"kind": "keystone", "choice": "take"}
+	if not bool(unit.get("mining", false)):
+		return {}
+	for spot in state.get("chamber", {}).get("vein", {}).get("spots", []):
+		if str(spot.get("kind", "")) != "keystone" or not str(spot.get("taken", "")).is_empty():
+			continue
+		var total: int = 0
+		for ahead in range(maxi(0, int(spot.get("hardness", 1)) - int(spot.get("struck", 0)))):
+			total += swing_cost_at(state, int(unit.get("strikes", 0)) + ahead)
+		if int(unit.get("hp", 0)) - total >= maxi(1, keep):
+			return {"kind": "strike", "spot": int(spot.get("index", 0))}
+	return {}
+
+static func _strike_key_rock(state: Dictionary, unit: Dictionary, spot: Dictionary, fields: Dictionary, streams: Dictionary) -> Dictionary:
+	## A swing at the key rock, already paid for. The first cracks it and shows the keystone;
+	## the last frees it, and the party is asked whether to take it (`_decide_keystone`).
+	var mine_key: String = str(spot.get("mine", state.get("mine", "")))
+	var first: bool = not bool(spot.get("cracked", false))
+	spot.cracked = true
+	var left: int = maxi(0, int(spot.get("hardness", 1)) - int(spot.get("struck", 0)))
+	state.rng = DeepRng.save(streams)
+	if left > 0:
+		if keystone_state(state, mine_key).is_empty():
+			state.keystones[mine_key] = {"state": "cracked", "by": str(unit.id), "depth": int(state.depth)}
+		fields.keystone = {"mine": mine_key, "cracked": first, "left": left}
+		return {"ok": true, "event": _event(state, "vein_strike", fields)}
+	spot.taken = str(unit.id)
+	spot.result = {"kind": "keystone", "mine": mine_key}
+	state.keystones[mine_key] = {"state": "freed", "by": str(unit.id), "depth": int(state.depth)}
+	state.chamber.vein.keystone = {"mine": mine_key, "spot": int(spot.get("index", 0)), "by": str(unit.id), "votes": {}}
+	fields.result = spot.result.duplicate(true)
+	fields.keystone = {"mine": mine_key, "freed": true, "left": 0}
+	return {"ok": true, "event": _event(state, "vein_strike", fields)}
+
+static func _decide_keystone(state: Dictionary, unit: Dictionary, choice: String) -> Dictionary:
+	## The party's word on a freed keystone (KR_KEEP): take it, or leave it in the rock. Asked
+	## once, at the rock; everyone still standing says, and may change their word until the
+	## last has spoken.
+	var pending: Dictionary = keystone_pending(state)
+	if pending.is_empty():
+		return _refuse("no keystone waits on the party here")
+	if not choice in ["take", "leave"]:
+		return _refuse("take the keystone or leave it in the rock")
+	pending.votes[str(unit.id)] = choice
+	var event: Dictionary = _event(state, "keystone", {"unit": unit.id, "choice": choice, "mine": str(pending.mine)})
+	var decided: Dictionary = _close_keystone(state)
+	if not decided.is_empty():
+		event.decided = decided
+	return _settle_vein(state, event)
+
+static func _close_keystone(state: Dictionary) -> Dictionary:
+	## Once everyone still in the party has said, the keystone goes the way most of them chose;
+	## a tie is a coin toss, as at a fork. Returns {mine, name, law, taken, votes, toss}, or {}
+	## while someone has yet to say (or nothing waits). Taken, it is the whole party's and its
+	## law binds from the next fight; left, this mine shows no more key rocks and the Rift
+	## stays shut.
+	var pending: Dictionary = keystone_pending(state)
+	if pending.is_empty():
+		return {}
+	var party: Array = living(state)
+	var votes: Dictionary = {}
+	var takes: int = 0
+	var leaves: int = 0
+	for other in party:
+		var said: String = str(pending.votes.get(str(other.id), ""))
+		if said.is_empty():
+			return {}
+		votes[str(other.id)] = said
+	## Nobody left standing to say (whoever freed it has gone, the rest are carried): the words
+	## already given decide, and with none given it is taken. It was paid for.
+	if party.is_empty():
+		for id in pending.votes:
+			votes[str(id)] = str(pending.votes[id])
+		if votes.is_empty():
+			takes = 1
+	for id in votes:
+		if str(votes[id]) == "take":
+			takes += 1
+		else:
+			leaves += 1
+	var take: bool = takes > leaves
+	var toss: Dictionary = {}
+	if takes == leaves:
+		var coin: Dictionary = streams_of(state)
+		take = coin.tunnels.randi_range(0, 1) == 0
+		state.rng = DeepRng.save(coin)
+		toss = {"votes": votes, "won": "take" if take else "leave", "how": "toss", "below": "keystone"}
+	elif takes > 0 and leaves > 0:
+		toss = {"votes": votes, "won": "take" if take else "leave", "how": "vote", "below": "keystone"}
+	var mine_key: String = str(pending.mine)
+	state.keystones[mine_key] = {"state": "taken" if take else "left", "by": str(pending.get("by", "")), "depth": int(state.depth)}
+	state.chamber.vein.erase("keystone")
+	var def: Dictionary = DeepContent.keystone(mine_key)
+	var out: Dictionary = {"mine": mine_key, "name": str(def.get("name", "")), "law": str(def.get("law", "")), "taken": take, "votes": votes}
+	if not toss.is_empty():
+		out.toss = toss
+	return out
 
 # --- oddities, smithies and carvers -------------------------------------------------------
 ##
@@ -2781,10 +3152,10 @@ static func check_twins(state: Dictionary, unit: Dictionary) -> Dictionary:
 	## Nobody carries two of one gem (October 29, 2026): a read stone in the bag whose skill
 	## the player already holds, on the rail, riding, or earlier in the bag, is a twin, and
 	## the later one is the newcomer. The player settles it with the `twin` command before
-	## anything else: swap it for the one held, toss it, or fuse the two for the crucible's
-	## fee. One at a time: the next is asked once this one is settled. The rail itself may
-	## hold what it was given (a day's One Trick): only the bag is read. Returns the event
-	## that asks, or {} when there is nothing to ask or one is already being asked.
+	## anything else: which of the two stays (`_twin`). One at a time: the next is asked once
+	## this one is settled. The rail itself may hold what it was given (a day's One Trick):
+	## only the bag is read. Returns the event that asks, or {} when there is nothing to ask or
+	## one is already being asked.
 	if not unit.get("twin", {}).is_empty():
 		return {}
 	var held: Dictionary = {}
@@ -2800,17 +3171,24 @@ static func check_twins(state: Dictionary, unit: Dictionary) -> Dictionary:
 		if held.has(skill) and str(held[skill].get("id", "")) != str(stone.get("id", "")):
 			var other: Dictionary = held[skill]
 			unit.twin = {"stone": str(stone.get("id", "")), "other": str(other.get("id", ""))}
-			return _event(state, "twin", {"unit": unit.id, "stone": stone.duplicate(true), "other": other.duplicate(true), "fee": DeepOddities.fuse_cost()})
+			return _event(state, "twin", {"unit": unit.id, "stone": stone.duplicate(true), "other": other.duplicate(true)})
 		held[skill] = stone
 	return {}
 
+static func twin_sale(state: Dictionary, unit: Dictionary, stone: Dictionary) -> int:
+	## What the stone a twin lets go of fetches: at a stall, what the scales pay for it
+	## (`sale_price`). Anywhere else it is thrown away, as is one the scales refuse (fragile, or
+	## held by a Knot) and a copy of a vault stone (selling one spends the vault's own).
+	if stone.is_empty() or not at_stall(state) or DeepStone.is_fragile(stone) or DeepStone.knot_held(unit, stone) or is_lent(state, stone):
+		return 0
+	return sale_price(state, stone)
+
 static func _twin(state: Dictionary, unit: Dictionary, choice: String) -> Dictionary:
-	## Settling a twin: `swap` puts the newcomer where the held stone was (its socket, its line
-	## of riders, or the bag) and the held stone is gone; `toss` loses the newcomer; `fuse`
-	## pays the crucible's fee and feeds the newcomer to the held stone where it stands
-	## (DeepOddities.fuse_stats: the heavier weight, the better Cut, the Clarity farther from
-	## Clear, and inclusions drawn from both). Nothing lost here is paid for: a twin is never
-	## sold.
+	## Settling a twin: which of the two stays. `swap` keeps the newcomer, put where the held
+	## stone was (its socket, its line of riders, or the bag); `toss` keeps the held stone.
+	## The one let go is sold at a stall (`twin_sale`) and thrown away anywhere else. A twin is
+	## never fused: that is the Crucible room's alone (owner, December 9, 2026: fusing every
+	## twin for a fee farmed upgrades onto the gems already held and made a new find worth less).
 	var pending: Dictionary = unit.get("twin", {})
 	if pending.is_empty():
 		return _refuse("you hold no twin to settle")
@@ -2820,12 +3198,17 @@ static func _twin(state: Dictionary, unit: Dictionary, choice: String) -> Dictio
 		unit.erase("twin")
 		return _refuse("that twin is already gone")
 	var fields: Dictionary = {"unit": unit.id, "choice": choice, "stone": stone.duplicate(true), "other": other.duplicate(true)}
+	if not choice in ["swap", "toss"]:
+		return _refuse("keep one of the two: the new one (swap) or yours (toss)")
+	if choice == "swap" and DeepStone.knot_held(unit, other):
+		return _refuse("a Knot cannot leave its socket")
+	var dropped: Dictionary = other if choice == "swap" else stone
+	## Priced before it leaves: what the scales pay reads where it stands.
+	var paid: int = twin_sale(state, unit, dropped)
 	match choice:
 		"toss":
 			DeepOddities.remove_stone(unit, str(stone.id))
 		"swap":
-			if DeepStone.knot_held(unit, other):
-				return _refuse("a Knot cannot leave its socket")
 			var socket: int = -1
 			for i in range(unit.rail.size()):
 				if unit.rail[i] is Dictionary and str(unit.rail[i].get("id", "")) == str(other.id):
@@ -2842,30 +3225,11 @@ static func _twin(state: Dictionary, unit: Dictionary, choice: String) -> Dictio
 			else:
 				unit.haul.append(stone)
 			fields.socket = socket
-		"fuse":
-			var fee: int = DeepOddities.fuse_cost()
-			if int(unit.get("ore", 0)) < fee:
-				return _refuse("fusing the two wants %d pyrite" % fee)
-			var streams: Dictionary = streams_of(state)
-			unit.ore = int(unit.ore) - fee
-			DeepBattle.tally_add(unit, "spent", fee)
-			var fused: Dictionary = DeepOddities.fuse_stats(streams.oddities, other, stone, mine_of(state))
-			state.rng = DeepRng.save(streams)
-			var fragile: bool = DeepStone.is_fragile(other) or DeepStone.is_fragile(stone)
-			var temporary: bool = bool(other.get("temporary", false)) or bool(stone.get("temporary", false))
-			var lent: bool = bool(other.get("lent", false)) or bool(stone.get("lent", false))
-			other.merge(fused, true)
-			if fragile:
-				other.fragile = true
-			if temporary:
-				other.temporary = true
-			if lent:
-				other.lent = true
-			DeepOddities.remove_stone(unit, str(stone.id))
-			fields.fused = other.duplicate(true)
-			fields.paid = fee
-		_:
-			return _refuse("a twin is swapped, tossed, or fused")
+	fields.dropped = str(dropped.id)
+	if paid > 0:
+		unit.ore = int(unit.get("ore", 0)) + paid
+		fields.sold = paid
+		fields.ore = unit.ore
 	unit.erase("twin")
 	DeepStone.normalize_rail(unit)
 	return {"ok": true, "event": _event(state, "twin_settled", fields)}
@@ -3322,8 +3686,8 @@ static func carried_skills(unit: Dictionary) -> Array:
 static func without_carried(mine: Dictionary, pool: Array, carried: Array) -> Array:
 	## The skills a find is rolled from with every gem the player carries taken out (`pool`
 	## empty: whatever the rock holds). The Grubstake's stone and the Warden's and boss's hoards
-	## never hand over a gem already on the rail or read in the bag: with no pyrite to fuse it,
-	## a twin there was an offer of nothing (owner, December 6, 2026, review card V2). The
+	## never hand over a gem already on the rail or read in the bag: a twin there was an offer
+	## of nothing (owner, December 6, 2026, review card V2). The
 	## merchant's counter still shows owned gems. Where every skill the rock would give is
 	## carried, the pool comes back as it was and the roll is today's. Only which skill comes
 	## out changes, never how many draws the roll takes, so a seed replays the same for the
@@ -3351,8 +3715,9 @@ static func _stall_pools(unit: Dictionary, mine: Dictionary, owned_too: bool = f
 	## its colors, a Rainbow none in particular); with none of those either, it is drawn as
 	## the rest are.
 	## Since December 2026 (`owned_too`, a run that branches) the counter draws from the run's
-	## whole pool, gems the player holds included: a copy bought is a twin to fuse, and the
-	## counter no longer shows the one gem missing over and over (owner, November 30, 2026).
+	## whole pool, gems the player holds included: a copy bought is a twin, kept in place of
+	## the one held (which then sells on the spot, `twin_sale`) or let go, and the counter no
+	## longer shows the one gem missing over and over (owner, November 30, 2026).
 	var held: Array = [] if owned_too else _held_skills(unit)
 	var pool: Array = DeepForge.skill_pool(mine).filter(func(k: String) -> bool: return str(DeepContent.skill(k).get("color", "")) != DeepContent.OPAL and not held.has(k))
 	if pool.is_empty():
@@ -3452,6 +3817,16 @@ static func _buy(state: Dictionary, unit: Dictionary, item_id: String, payload: 
 	unit.haul.append(stone)
 	return {"ok": true, "event": _event(state, "bought", {"unit": unit.id, "item": item.duplicate(true), "ore": unit.ore})}
 
+static func sale_price(state: Dictionary, stone: Dictionary) -> int:
+	## What the scales here pay for a stone: half its worth once read (DeepStone.sell_value). A
+	## stone nobody has read still sells: the buyer pays for its size class and nothing else,
+	## which is always the worse end of what it might have been worth. Collector's Day: the
+	## stalls pay a stone's full worth.
+	var paid: int = DeepStone.sell_value(stone)
+	if has_mod(state, "COLLECTORS_DAY"):
+		paid = maxi(paid, DeepStone.value(stone))
+	return paid
+
 static func _sell(state: Dictionary, unit: Dictionary, stone_id: String) -> Dictionary:
 	var stone: Dictionary = DeepOddities.find_stone(unit, stone_id)
 	if stone.is_empty():
@@ -3460,12 +3835,7 @@ static func _sell(state: Dictionary, unit: Dictionary, stone_id: String) -> Dict
 		return _refuse("fragile stones cannot be sold")
 	if DeepStone.knot_held(unit, stone):
 		return _refuse("a Knot cannot leave its socket")
-	## A stone nobody has read still sells: the buyer pays for its size class and nothing
-	## else, which is always the worse end of what it might have been worth.
-	var paid: int = DeepStone.sell_value(stone)
-	## Collector's Day: the stalls pay a stone's full worth.
-	if has_mod(state, "COLLECTORS_DAY"):
-		paid = maxi(paid, DeepStone.value(stone))
+	var paid: int = sale_price(state, stone)
 	DeepOddities.remove_stone(unit, stone_id)
 	unit.ore = int(unit.ore) + paid
 	var fields: Dictionary = {"unit": unit.id, "stone_id": stone_id, "ore": unit.ore, "paid": paid}
@@ -3937,6 +4307,9 @@ static func _choose_at_landing(state: Dictionary, unit: Dictionary, choice: Stri
 	if choice == "lift" and has_mod(state, "LAST_LIFT") and not boss_hall and not bool(landing.get("warden_next", false)):
 		return _refuse("today the lift only runs from Warden landings and boss halls")
 	if choice == "descend" and boss_hall and next_mine(state).is_empty():
+		var short: Array = keystones_missing(state)
+		if not short.is_empty() and run_slot(state) >= run_mines():
+			return _refuse("the Rift is sealed: the party is short of %s. The only way is up" % DeepOddities._series(short.map(func(k: Variant) -> String: return str(DeepContent.keystone(str(k)).get("name", "a keystone")))))
 		return _refuse("this is the bottom of the mine: the only way is up")
 	## The fork (December 2026): from a boss's hall the way down is into one of the mines on
 	## offer, and each player says which by `via`. With one on offer it goes without saying.
@@ -4315,6 +4688,9 @@ static func results(state: Dictionary) -> Dictionary:
 	## The seed it was dug on and how it ended, for the ledger's past runs (K5).
 	out.seed = int(state.get("seed", 0))
 	out.cause = run_cause(state)
+	## The Rift's door as the run left it, where the run had keystones.
+	if keystones_on(state):
+		out.keystones = keystone_slots(state)
 	## The creatures the party met, for every player's bestiary.
 	out.bestiary = state.get("bestiary", {}).duplicate(true)
 	for unit in state.players:
@@ -4394,9 +4770,9 @@ static func _command(state: Dictionary, player_id: String, cmd: Dictionary) -> D
 		return _refuse("the run is over")
 	## The fallen are carried, not consulted: nothing a room offers is theirs to take until a
 	## landing has them back on their feet. Their own bench and the chart are still theirs.
-	## A twin in the bag is settled before anything else: swapped, tossed or fused.
+	## A twin in the bag is settled before anything else: one of the two is kept.
 	if not unit.get("twin", {}).is_empty() and not kind in TWIN_ALLOWED:
-		return _refuse("settle your twin stone first: swap, toss, or fuse it")
+		return _refuse("settle your twin stone first: keep one of the two")
 	if bool(unit.get("downed", false)) and kind in DOWNED_CANNOT:
 		return _refuse("you are down: the party carries you to the next landing")
 	match kind:
@@ -4459,6 +4835,10 @@ static func _command(state: Dictionary, player_id: String, cmd: Dictionary) -> D
 			if phase != "chamber":
 				return _refuse("no rock here")
 			return _strike(state, unit, int(cmd.get("spot", -1)))
+		"keystone":
+			if phase != "chamber":
+				return _refuse("no keystone waits on the party here")
+			return _decide_keystone(state, unit, str(cmd.get("choice", "")))
 		"oddity":
 			if phase != "chamber":
 				return _refuse("no oddity here")
@@ -4648,6 +5028,10 @@ static func forget_votes(state: Dictionary) -> void:
 			unit.station = ""
 	if str(state.get("phase", "")) == "landing" and state.get("landing", {}) is Dictionary:
 		state.landing.erase("lift_by")
+	## A freed keystone's word is asked again of whoever is here now.
+	var waiting: Dictionary = keystone_pending(state)
+	if not waiting.is_empty():
+		waiting.votes = {}
 
 static func _close_salvage(state: Dictionary) -> bool:
 	## The reckoning is over once everyone still here has read theirs.
@@ -4682,6 +5066,10 @@ static func settle_absent(state: Dictionary) -> Dictionary:
 				return {}
 			var kind: String = str(chamber.get("kind", ""))
 			if kind in ROCK_ROOMS and chamber.has("vein"):
+				## A freed keystone waiting on someone who has gone: the rest have said.
+				var decided: Dictionary = _close_keystone(state)
+				if not decided.is_empty():
+					fields.keystone = decided
 				if _vein_settles(state):
 					_close_chamber(state)
 					fields.finished = true

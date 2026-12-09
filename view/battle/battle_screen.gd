@@ -49,6 +49,8 @@ const ResonanceMeter = preload("res://view/battle/resonance_meter.gd")
 const ResonanceAurora = preload("res://view/battle/resonance_aurora.gd")
 const Marks = preload("res://view/battle/dock_marks.gd")
 const Tips = preload("res://view/ui/tips.gd")
+const Keystones = preload("res://view/run/parts/keystones.gd")
+const LawFx = preload("res://view/battle/law_fx.gd")
 const Plates = preload("res://view/ui/plates.gd")
 ## The Poster look of the dock: its tokens, the socket card, the leaning plates, the health bar.
 const DockLook = preload("res://view/battle/dock_look.gd")
@@ -514,6 +516,12 @@ var _effects: EffectChips.Row
 ## creatures, and what they were last drawn saying.
 var _fight_pills: HBoxContainer
 var _fight_said: String = ""
+## The laws that bind this fight (the party's keystones: docs/RUN_SHAPE.md "Keystones and
+## laws"), a pill each beside the turn, and what they were last built for.
+var _law_pills: HBoxContainer
+var _laws_said: String = "-"
+## The laws' own effects (view/battle/law_fx.gd): what each did, shown as it happens.
+var _law_fx: LawFx = null
 ## The block the status row was last drawn with: it is only rebuilt when that changes.
 var _status_block: int:
 	get: return _page.status_block
@@ -923,6 +931,13 @@ func _build_hud() -> void:
 	## (card E3, December 6, 2026): a creature there is still picked, and the dim reaches it.
 	DeepUi.bleed(_picker)
 	DeepUi.bleed(_fall_dim)
+	## The laws' effects: Seep's waterline here, over the room and under the tags and the dock;
+	## everything else of theirs over the HUD (added below, its z is its own).
+	_law_fx = LawFx.new()
+	_law_fx.screen = self
+	add_child(_law_fx.water)
+	DeepUi.bleed(_law_fx.water)
+	add_child(_law_fx)
 	_plates_layer = Control.new()
 	_plates_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_plates_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -962,6 +977,9 @@ func _build_hud() -> void:
 	_biome_strip = _info_pill(depth_row, "crown", "", DeepUi.GOLD_HI)
 	_biome_strip.visible = false
 	_biome_label = _biome_strip.get_child(0).get_node("Word")
+	_law_pills = DeepUi.hbox(depth_row, int(DeepUi.pt(4)) if DeepUi.phone else 8)
+	_law_pills.name = "Laws"
+	_law_pills.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_fight_pills = DeepUi.hbox(depth_row, int(DeepUi.pt(4)) if DeepUi.phone else 8)
 	_fight_pills.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	if DeepUi.phone:
@@ -1804,6 +1822,8 @@ func _forget_fight() -> void:
 	_broken_by.clear()
 	_shrunk.clear()
 	_snuffed.clear()
+	if _law_fx != null:
+		_law_fx.clear()
 	if _water != null and is_instance_valid(_water):
 		_water.queue_free()
 	_water = null
@@ -1871,6 +1891,8 @@ func leave() -> void:
 	## first fight, because they live in the stage's world rather than under this screen.
 	## The next fight's House Money has not been seen yet.
 	_house_shown = false
+	if _law_fx != null:
+		_law_fx.clear()
 	if _creatures.is_empty() and _plates.is_empty() and state.is_empty():
 		return
 	for id in _creatures.keys():
@@ -1920,6 +1942,135 @@ func _sync_fight_pills() -> void:
 		var pill := _info_pill(_fight_pills, str(effect.glyph), str(effect.value), tone)
 		Tips.attach(pill, func() -> Control: return Plates.words(str(effect.title), str(effect.text), "", tone), {"tone": tone, "below": true})
 		DeepUi.pop_in(pill, 0.0, 0.8)
+
+func _sync_law_pills() -> void:
+	## One pill for each law in force, its keystone and its name; hover or hold says it in full.
+	## Built again only when the fight's laws change.
+	if _law_pills == null:
+		return
+	var laws: Array = state.get("laws", []) if state.get("laws", []) is Array else []
+	var said: String = ",".join(laws.map(func(l: Variant) -> String: return str(l)))
+	if said == _laws_said:
+		return
+	_laws_said = said
+	DeepUi.clear(_law_pills)
+	_law_pills.visible = not laws.is_empty()
+	if _law_fx != null:
+		_law_fx.warm(laws)
+	for law in laws:
+		Keystones.law_pill(_law_pills, str(law))
+
+func law_pill(law: String) -> Control:
+	## The pill of a law in force, or null.
+	if _law_pills != null:
+		for pill in _law_pills.get_children():
+			if str(pill.get_meta("law", "")) == law and not pill.is_queued_for_deletion():
+				return pill
+	return null
+
+func law_spot(id: String) -> Dictionary:
+	## Where a law's effect on this unit is drawn, the same for a creature and for a delver: its
+	## middle on this screen (`at`), how far it reaches round that (`reach`), where its numbers
+	## are said (`num`), its health bar (`bar`), a point in the room for its body (`world`) and one
+	## for its Block (`guard`), each Vector3.INF when it has none (a party member is a tab).
+	## Empty when it is nowhere on the screen.
+	var creature: CrystalCreature = _creature(id)
+	if creature != null and is_instance_valid(creature):
+		var centre: Vector3 = creature.centre()
+		if _camera == null or _camera.is_position_behind(centre):
+			return {}
+		var at: Vector2 = _to_screen(centre)
+		var head: Vector2 = _to_screen(creature.global_position + Vector3(0, creature.anchor.y, 0))
+		var reach: float = clampf(absf(at.y - head.y) * 1.15, 58.0, 170.0) * (DeepUi.pt(0.72) if DeepUi.phone else 1.0)
+		var bar := Rect2(at - Vector2(reach, reach * 1.2), Vector2(reach * 2.0, 8.0))
+		var plate: Variant = _plates.get(id, null)
+		if plate != null and is_instance_valid(plate) and (plate as Control).visible:
+			## Its tag's health bar, or the tag where that is not up.
+			var held: Variant = (plate as Control).get("_bar")
+			var source: Control = held if held is Control and (held as Control).is_visible_in_tree() else plate
+			var rect: Rect2 = source.get_global_rect()
+			bar = Rect2(rect.position - global_position, rect.size)
+		return {"at": at, "reach": reach, "num": _to_screen(centre + Vector3(0, 0.6, 0)), "bar": bar, "world": centre,
+			"guard": centre + Vector3(0, 0.1, 0.6), "side": "foe"}
+	if not _is_player(id):
+		return {}
+	var anchor: Control = _shown_anchor(_vital_anchor(id))
+	if anchor == null or not is_instance_valid(anchor) or not anchor.is_visible_in_tree():
+		return {}
+	var rect := Rect2(anchor.global_position - global_position, anchor.size)
+	var mine: bool = id == local_id and _camera != null
+	return {"at": rect.get_center(), "reach": clampf(minf(rect.size.x, rect.size.y) * 0.56, 22.0, 130.0),
+		"num": Vector2(rect.get_center().x, rect.position.y), "bar": rect,
+		"world": _before_me(3.0, -0.5) if mine else Vector3.INF,
+		"guard": _camera.global_position + (-_camera.global_transform.basis.z) * 1.8 if mine else Vector3.INF, "side": "hero"}
+
+func law_word_at(id: String, text: String, size: int) -> Vector2:
+	## Where a word about this unit starts: over a creature as `_float_world` puts one, over a
+	## delver's bar or tab as `_float_at` does, clear of what was said there a moment ago.
+	## Vector2.INF when there is nowhere to say it.
+	if _headless or _covered:
+		return Vector2.INF
+	var creature: CrystalCreature = _creature(id)
+	if creature != null and is_instance_valid(creature):
+		if _camera == null or _camera.is_position_behind(creature.centre()):
+			return Vector2.INF
+		return _unstack(_over_tags(_to_screen(creature.centre() + Vector3(0, 0.6, 0)), text, size), size)
+	var anchor: Control = _vital_anchor(id) if _is_player(id) else null
+	if anchor == null or not is_instance_valid(anchor):
+		return Vector2.INF
+	anchor = _shown_anchor(anchor)
+	var at: Vector2 = anchor.global_position + Vector2(anchor.size.x * 0.5, 0) - global_position
+	if _in_float_lane(anchor):
+		var font: Font = DeepUi.title_font(size)
+		var half: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * 0.5 + 6.0
+		at.y = minf(at.y, _float_lane(global_position.x + at.x, half) - global_position.y - font.get_height(size))
+	return _unstack(at, size)
+
+func _finale(event: Dictionary) -> void:
+	## Finale, the Crown Keystone's law: once a side is done, its biggest hit lands again. The
+	## bars hold what they were through the Crown's beat (`LawFx.finale`), then the echo lands
+	## as that hit's own kind does (a rail's blow on a creature, a creature's on a delver), harder.
+	var hit: Dictionary = event.get("hit", {}) if event.get("hit", null) is Dictionary else {}
+	var by: String = str(event.get("unit", ""))
+	var target: String = str(event.get("target", ""))
+	if hit.is_empty() or _law_fx == null:
+		return
+	var on_foe: bool = _creature(target) != null
+	if on_foe:
+		_hold_vitals([hit], by)
+	elif _is_player(target):
+		var moved: Dictionary = {}
+		_vital_move(moved, target, int(hit.get("hp_loss", 0)), int(hit.get("absorbed", 0)))
+		_late_moves([hit], moved)
+		_hold_moves(moved)
+	var tone: Color = LawFx.tone("FINALE")
+	_law_fx.finale(event, func() -> void:
+		var weight: float = 0.0
+		if on_foe:
+			var foe: Dictionary = DeepBattle.enemy(state, target)
+			weight = clampf(float(int(hit.get("hp_loss", 0)) + int(hit.get("absorbed", 0))) / float(maxi(1, int(foe.get("max_hp", 1)))), 0.0, 1.0)
+			_impact(target, hit, tone, by == local_id, by)
+		else:
+			weight = clampf(float(int(hit.get("hp_loss", 0))) / float(maxi(1, int(DeepBattle.player(state, target).get("max_hp", 60)))), 0.0, 1.0)
+			_land_vitals(target, int(hit.get("hp_loss", 0)), int(hit.get("absorbed", 0)))
+			_acting_id = by
+			_enemy_effect(hit, _creature(by))
+			_acting_id = ""
+		## Heavier than the hit it echoes: the room takes it too.
+		if _headless or _fx == null or _covered:
+			return
+		var spot: Dictionary = law_spot(target)
+		if not spot.is_empty() and (spot.world as Vector3).is_finite():
+			var floor_at := Vector3((spot.world as Vector3).x, 0.0, (spot.world as Vector3).z)
+			_fx.ring_wave(floor_at, tone, 3.2 + 2.0 * weight, 0.55, 0.4)
+			_fx.flash(spot.world, tone, 6.0 + 8.0 * weight, 8.0, 0.35, 1.2)
+		DeepAudio.play("hit_crit", {"volume": 0.75, "pitch": 0.9, "gap": 0.05})
+		if not ScreenFx.calm:
+			_camera.add_trauma(0.3 + 0.3 * weight)
+			_camera.punch(-(2.5 + 2.5 * weight), 0.4)
+			_screen_fx.kick(0.6 + 0.6 * weight)
+			_screen_fx.blink(tone, 0.12)
+			ScreenFx.hold(0.05, 0.08))
 
 func _sync_foes_pill() -> void:
 	## The creatures still standing as their plates read them: one whose killing blow is still
@@ -1978,6 +2129,7 @@ func _sync() -> void:
 		_depth_label.text = "Depth %d" % depth
 	(_turn_pill.get_child(0).get_node("Word") as Label).text = "Turn %d" % int(state.get("turn", 1))
 	_sync_foes_pill()
+	_sync_law_pills()
 	_sync_fight_pills()
 	_sync_pages(planning)
 	_sync_tabs()
@@ -3474,7 +3626,7 @@ func _tick_moves(ticks: Array, into: Dictionary) -> void:
 		if not _is_player(id) and _creature(id) == null:
 			continue
 		match str(tick.get("kind", "")):
-			"poison", "burn":
+			"poison", "burn", "seep":
 				_vital_move(into, id, int(tick.get("amount", 0)), int(tick.get("soaked", 0)))
 			"regeneration":
 				_vital_move(into, id, -int(tick.get("amount", 0)), 0)
@@ -7033,6 +7185,10 @@ func perform(event: Dictionary) -> void:
 	if kind != "gem_fire":
 		_watch_infinity(event)
 	_flawless_notes(event)
+	## A law's pill pulses when its effect lands, not here; this only keeps the book, and only
+	## in a fight that has a law on it.
+	if state.get("laws", null) is Array and not (state.laws as Array).is_empty():
+		_law_fx.expect(event)
 	## Every worn stone's own pieces hear the fight go by (a Patchwork sews a patch as a color fires).
 	for page in _all_pages():
 		if page.act != null and is_instance_valid(page.act):
@@ -7221,7 +7377,19 @@ func perform(event: Dictionary) -> void:
 		"tick":
 			_leech_token += 1
 			_hold_late(event.get("ticks", []))
-			_animate_ticks(event.get("ticks", []), 0.0)
+			## Seep takes its share off everyone at one moment, under one waterline, in the first
+			## of the round's beats (the sim counts one a tick); Poison, Burn and what mends follow.
+			var seeps: Array = event.get("ticks", []).filter(func(tick: Variant) -> bool: return tick is Dictionary and str(tick.get("kind", "")) == "seep")
+			var rest: Array = event.get("ticks", []).filter(func(tick: Variant) -> bool: return not (tick is Dictionary and str(tick.get("kind", "")) == "seep"))
+			var from: float = 0.0
+			if not seeps.is_empty():
+				from = TICK_GAP * minf(2.0, float(seeps.size()))
+				_law_fx.seep(seeps, from * 0.6, func() -> void:
+					for tick in seeps:
+						_animate_tick(tick))
+			_animate_ticks(rest, from)
+		"finale":
+			_finale(event)
 		"skip":
 			var who: String = str(event.get("unit", ""))
 			## A Combo Breaker that acts (`acts`: the third lost turn, the creature shakes
@@ -7292,8 +7460,13 @@ func _animate_tick(tick: Dictionary) -> void:
 	## One round of poison (or regrowth) on one unit, and whoever drank from it.
 	var target_id: String = str(tick.get("unit", ""))
 	var color: Color = DeepUi.POISON if str(tick.get("kind", "")) == "poison" else (Color("ff7a2a") if str(tick.get("kind", "")) == "burn" else DeepUi.GOOD)
+	## Seep (the Tide Keystone's law) is health lost outright, said in the Tide's color; its
+	## water and its sound are the room's, played once (`LawFx.seep`).
+	var seeping: bool = str(tick.get("kind", "")) == "seep"
+	if seeping:
+		color = LawFx.light("SEEP")
 	## Burning is a wound like poison; block soaking it shows as block lost.
-	var hurt: bool = str(tick.get("kind", "")) in ["poison", "burn"]
+	var hurt: bool = str(tick.get("kind", "")) in ["poison", "burn", "seep"]
 	## Its bar moves now, not when the round began (`_hold_late`).
 	if hurt:
 		_land_late(tick, int(tick.get("amount", 0)), int(tick.get("soaked", 0)), target_id)
@@ -7314,14 +7487,15 @@ func _animate_tick(tick: Dictionary) -> void:
 			if burning:
 				_fx.flames(where, 0.45, 0.6)
 				_sound_at(where, "flame", 0.35)
-			else:
+			elif not seeping:
 				_fx.bubbles(where, DeepUi.POISON, 12, 0.5, 0.9)
 	if (bool(tick.get("risen", false)) or tick.has("released") or tick.has("heads_cut")) and _creatures.has(target_id) and is_instance_valid(_creatures[target_id]):
 		_hit_extras(tick, _creatures[target_id], (_creatures[target_id] as CrystalCreature).centre())
 	if _creatures.has(target_id) and is_instance_valid(_creatures[target_id]):
 		var creature: CrystalCreature = _creatures[target_id]
-		DeepAudio.play_at(global_position + _to_screen(creature.centre()), "poison" if hurt else "heal", {"volume": 0.5})
-		_fx.puff(creature.centre(), color, 10, 0.6, 1.0, 0.5, true)
+		if not seeping:
+			DeepAudio.play_at(global_position + _to_screen(creature.centre()), "poison" if hurt else "heal", {"volume": 0.5})
+			_fx.puff(creature.centre(), color, 10, 0.6, 1.0, 0.5, true)
 		_damage_float(creature.centre(), ("−" if hurt else "+") + DeepUi.number(int(tick.get("amount", 0))), color, 22)
 		if hurt:
 			creature.hit(0.3)
@@ -7344,7 +7518,8 @@ func _animate_tick(tick: Dictionary) -> void:
 		## Regrowth on a lapidary already whole.
 		_quiet_float(_hp_bar, "Full", DeepUi.MUTED, 15)
 	elif target_id == local_id:
-		DeepAudio.play("poison" if hurt else "heal", {"volume": 0.6})
+		if not seeping:
+			DeepAudio.play("poison" if hurt else "heal", {"volume": 0.6})
 		_float_at(_hp_bar, ("−" if hurt else "+") + DeepUi.number(int(tick.get("amount", 0))), color, 22)
 		_screen_fx.blink(color, 0.1)
 	elif _is_player(target_id):
@@ -8961,6 +9136,8 @@ func _impact(who: String, hit: Dictionary, color: Color, mine: bool, by: String 
 		_rout(hit.get("routed", []))
 	var creature: CrystalCreature = _creature(who)
 	if creature == null or not is_instance_valid(creature):
+		if _law_fx != null:
+			_law_fx.hit(hit, who)
 		return
 	## A boss down on its last point: the blow lands with a dull knock and takes nothing.
 	if bool(hit.get("standing", false)):
@@ -8968,6 +9145,8 @@ func _impact(who: String, hit: Dictionary, color: Color, mine: bool, by: String 
 		_sound_at(dull, "knock_dull", 0.7)
 		creature.hit(0.25)
 		_float_world(dull + Vector3(0, 0.6, 0), "0", Color("b9bdca"), 24)
+		if _law_fx != null:
+			_law_fx.hit(hit, who)
 		return
 	var foe: Dictionary = DeepBattle.enemy(state, who)
 	var max_hp: float = float(maxi(1, int(foe.get("max_hp", 1)))) if not foe.is_empty() else 20.0
@@ -9022,6 +9201,10 @@ func _impact(who: String, hit: Dictionary, color: Color, mine: bool, by: String 
 		var landed: Label = _damage_float(at + Vector3(0, 0.6, 0), str(said.get("text", "")), tone, int(said.get("size", 24)))
 		if number == null:
 			number = landed
+	## The laws that acted on this blow are shown as it lands, off its number where a law
+	## takes its share from that (view/battle/law_fx.gd).
+	if _law_fx != null:
+		_law_fx.hit(hit, who, Rect2(number.position, number.get_minimum_size()) if number != null else Rect2())
 	## A heavy blow's number lands with a jolt of its own.
 	if number != null and (ratio >= 0.25 or bool(hit.get("killed", false))):
 		DeepUi.shake(number, 9.0 + 9.0 * minf(ratio, 1.0), 0.32)
@@ -9795,6 +9978,10 @@ func _enemy_effect(effect: Dictionary, creature: CrystalCreature) -> void:
 			_float_at(_hp_bar, "Reflected %s" % DeepUi.number(int(effect.get("reflected_amount", 0))), glass, 18)
 	_creature_fx(effect, creature, source)
 	_dock_tell(effect, creature)
+	## The laws that acted on a creature's blow, as it lands on the delver (the same effects a
+	## rail's blow shows on a creature: `_impact`).
+	if kind == "damage" and _law_fx != null:
+		_law_fx.hit(effect, target_id)
 	match kind:
 		"damage":
 			var loss: int = int(effect.get("hp_loss", 0))

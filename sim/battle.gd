@@ -24,6 +24,8 @@ extends RefCounted
 ## does a gem or a Birthstone that ticks Poison early (`ticks_span`).
 const BASE_DURATION: Dictionary = {"turn_begin": 0.8, "resolution_begin": 0.4, "rail_begin": 0.3, "gem_fire": 0.4,
 	"gem_fizzle": 0.2, "birthstone": 0.9, "rail_end": 0.3, "skip": 0.6, "enemy_begin": 0.25, "enemy_roll": 0.75, "enemy_ability": 0.47, "enemy_move": 0.35, "enemy_end": 0.2, "tick": 0.6, "battle_over": 1.2,
+	## A Finale's echo (`_finale`): the biggest hit of a side's turn, landing again.
+	"finale": 0.8,
 	## A boss getting back up (`_rise`): the shock, the bar sweeping full and the title card.
 	"enemy_rise": 2.8}
 ## The beat the rounds of a tick are played on, one after another.
@@ -281,6 +283,11 @@ static func begin(players: Array, creature_keys: Array, context: Dictionary, rng
 	if context.has("enrage_turn"):
 		state.enrage_turn = int(context.enrage_turn)
 		state.enrage_damage = int(context.get("enrage_damage", DeepContent.constant("enrage_damage", 2)))
+	## The laws of the keystones the party carries (`DeepDescent.party_laws`): each binds this
+	## fight's players and creatures alike (see `law`).
+	var laws: Variant = context.get("laws", [])
+	if laws is Array and not laws.is_empty():
+		state.laws = laws.duplicate()
 	## Each rail is laid flat for the fight: a socket's gem, then the Void gems riding it.
 	for unit in state.players:
 		DeepStone.flatten_rail(unit)
@@ -632,11 +639,20 @@ static func start_resolution(state: Dictionary) -> Dictionary:
 		if not unit.get("birthstone", {}).is_empty():
 			queue.append({"kind": "birthstone", "unit": unit.id})
 		queue.append({"kind": "rail_end", "unit": unit.id})
+	## Finale (the Crown Keystone's law): one echo for the party once every rail has run, while
+	## the creatures' Block still stands as the rails left it, and one for the creatures once
+	## they have all acted, before the tick (`_finale`).
+	var finale: bool = law(state, "FINALE")
+	if finale:
+		state.erase("finale")
+		queue.append({"kind": "finale", "side": "player"})
 	queue.append({"kind": "creatures_begin"})
 	for foe in state.enemies:
 		if int(foe.hp) <= 0:
 			continue
 		queue.append({"kind": "enemy_begin", "unit": foe.id})
+	if finale:
+		queue.append({"kind": "finale", "side": "enemy"})
 	queue.append({"kind": "tick"})
 	queue.append({"kind": "mortar"})
 	queue.append({"kind": "turn_end"})
@@ -1028,6 +1044,9 @@ static func _perform(state: Dictionary, s: Dictionary, rng_dice: RandomNumberGen
 			if foe.is_empty() or int(foe.hp) <= 0 or done(state):
 				return {}
 			return _enemy_act(state, foe, s.move, rng_dice)
+		"finale":
+			var echoing_side: String = str(s.get("side", ""))
+			return _finale(state, echoing_side, rng_dice if echoing_side == "player" else rng_creatures)
 		"tick":
 			return _tick(state, rng_creatures)
 		"turn_end":
@@ -4218,7 +4237,8 @@ static func _apply_one(state: Dictionary, source: Dictionary, target: Dictionary
 				if not target.get("creature_stacks", null) is Dictionary:
 					target.creature_stacks = {}
 				var heavy: int = mini(int(target.creature_stacks.get(kind, 0)), had)
-				if str(source.get("side", "")) == "enemy":
+				## A law's stacks (`plain`) are nobody's own: they hurt for what they are on either side.
+				if str(source.get("side", "")) == "enemy" and not bool(effect.get("plain", false)):
 					heavy = DeepRules.sat_add(heavy, maxi(0, amount))
 				target.creature_stacks[kind] = heavy
 			if kind == "curse":
@@ -5466,6 +5486,128 @@ static func dice_after_fight(unit: Dictionary) -> Array:
 			dice.insert(clampi(int(kept[id].get("at", dice.size())), 0, dice.size()), was)
 	return dice
 
+# --- laws --------------------------------------------------------------------------------
+##
+## A keystone's law is one rule for the whole room (December 8, 2026, docs/RUN_SHAPE.md
+## "Keystones and laws"): whatever it does to a player it does to a creature. So each is
+## written once, in the one path both sides' blows (`_damage`) or ticks (`_tick`) go through,
+## and never asks which side anybody is on. A law reads hits: Spikes, a mirror's return and
+## health lost outright (`reactive`, `pure`) are answers and costs, and carry none. Each time a
+## law acts it leaves a note on the blow or tick it acted on (`laws`: [{law, unit, amount}]),
+## for the screen to hang its effect on.
+##   MOMENTUM  a hit that takes health gives whoever landed it Strength, for the fight.
+##   ROT       a share of every hit is laid on as Poison instead of landing.
+##   HOT_IRON  ("Cinders") a hit Block stops Burns whoever threw it for a share of what was stopped.
+##   SEEP      at the end of every turn everyone loses a share of the health they have.
+##   SHATTER   a hit that breaks Block lands double what gets past it. (The law, a key in the
+##             pack's `laws`; the gem of the same name is a skill and has nothing to do with it.)
+##   FINALE    the biggest hit each side lands in its turn lands again, once that side is done.
+## Inside one hit they go in this order: Rot sets its share aside; the rest meets Block; if that
+## breaks the Block, what gets through is doubled; Cinders burns for a share of what the Block
+## stopped; Momentum if health was lost. Finale's echo is a hit like any other and carries them all.
+
+static func law(state: Dictionary, key: String) -> bool:
+	## Whether this law binds the fight.
+	var laws: Variant = state.get("laws", null)
+	return laws is Array and laws.has(key)
+
+static func _law_note(out: Dictionary, key: String, unit: Dictionary, amount: int, more: Dictionary = {}) -> void:
+	## What a law just did, written onto the blow or the tick it did it to: who it touched
+	## and how much.
+	var note: Dictionary = {"law": key, "unit": str(unit.get("id", "")), "amount": amount}
+	note.merge(more, true)
+	if not out.get("laws", null) is Array:
+		out.laws = []
+	out.laws.append(note)
+
+static func _takes_poison(target: Dictionary) -> bool:
+	## Whether Poison can be laid on it at all (`_apply_one` turns it away from the immune).
+	if str(target.get("gimmick", "")) == "poison_immune":
+		return false
+	return not (str(target.get("side", "")) == "enemy" and DeepCreatures.has_trait(target, "poison_immune"))
+
+static func _seep_tick(state: Dictionary, unit: Dictionary, rng: RandomNumberGenerator = null) -> Dictionary:
+	## Seep, the Tide Keystone's law: a share of the health this unit has left, lost outright.
+	## Rounded down, so it never takes the last point (nor anything from 4 health or less at a
+	## fifth). No Block soaks it and it is nobody's blow.
+	var pct: int = clampi(DeepContent.law_number("SEEP", "pct", 20), 0, 99)
+	var loss: int = DeepRules.sat_muldiv(maxi(0, int(unit.hp)), pct, 100)
+	if loss <= 0:
+		return {}
+	unit.hp = int(unit.hp) - loss
+	if str(unit.get("side", "")) == "player":
+		tally_add(unit, "taken", loss)
+	var tick: Dictionary = {"unit": str(unit.id), "kind": "seep", "amount": loss, "hp_after": unit.hp}
+	_law_note(tick, "SEEP", unit, loss)
+	_tick_wound(state, unit, tick, rng)
+	return tick
+
+static func _finale_note(state: Dictionary, source: Dictionary, target: Dictionary, amount: int, size: int, piercing: bool) -> void:
+	## Finale's book: the biggest hit each side has landed this turn, the first of them on a tie.
+	## A hit's size is what it did, as the rest of the fight counts a hit (`_note_result`): the
+	## Block it struck and the health it took. `amount` is what was thrown, before Block, for the
+	## echo to throw again; the gem it came from goes with it, so the echo is that gem's too.
+	var side: String = str(source.get("side", ""))
+	if size <= 0 or not side in ["player", "enemy"]:
+		return
+	if not state.get("finale", null) is Dictionary:
+		state.finale = {}
+	var held: Variant = state.finale.get(side, null)
+	if held is Dictionary and int(held.get("turn", -1)) == int(state.get("turn", 0)) and int(held.get("size", 0)) >= size:
+		return
+	var entry: Dictionary = {"turn": int(state.get("turn", 0)), "source": str(source.get("id", "")), "target": str(target.get("id", "")), "amount": amount, "size": size}
+	if piercing:
+		entry.piercing = true
+	if source.get("firing_colors", null) is Array:
+		entry.colors = source.firing_colors.duplicate()
+	if source.get("firing_stone", null) is Dictionary:
+		entry.stone = source.firing_stone.duplicate(true)
+	state.finale[side] = entry
+
+static func _finale(state: Dictionary, side: String, rng: RandomNumberGenerator) -> Dictionary:
+	## Finale, the Crown Keystone's law: once a side is done with its turn (every delver's rail,
+	## or every creature's action), the biggest hit that side landed lands once more. One echo a
+	## side, never one a unit, and it comes after the turn it echoes, so nothing is given away
+	## early. The echo is a hit by the same attacker for what was thrown the first time: it meets
+	## Block anew and carries the other laws like any hit, but is never itself counted for a
+	## Finale. It goes at whoever the hit landed on if they still stand; otherwise where a
+	## replayed gem would go (the creature its owner aims at, else the row's first), or for a
+	## creature the first delver standing. Returns the event, or {} when there is nothing to echo.
+	var held: Variant = state.get("finale", null)
+	var best: Variant = held.get(side, null) if held is Dictionary else null
+	if held is Dictionary:
+		held.erase(side)
+	if not law(state, "FINALE") or not best is Dictionary or int(best.get("turn", -1)) != int(state.get("turn", 0)):
+		return {}
+	var source: Dictionary = player(state, str(best.get("source", ""))) if side == "player" else enemy(state, str(best.get("source", "")))
+	if source.is_empty() or int(source.get("hp", 0)) <= 0 or bool(source.get("downed", false)):
+		return {}
+	var target: Dictionary = enemy(state, str(best.get("target", ""))) if side == "player" else player(state, str(best.get("target", "")))
+	if target.is_empty() or int(target.get("hp", 0)) <= 0 or bool(target.get("downed", false)) or bool(target.get("burrowed", false)):
+		var others: Array = _targets(state, source, "enemy" if side == "player" else "hero")
+		target = others[0] if not others.is_empty() else {}
+	if target.is_empty():
+		return {}
+	## The gem the hit came from fires it again: its colors, its tally, its kills.
+	if best.get("colors", null) is Array:
+		source.firing_colors = best.colors.duplicate()
+	if best.get("stone", null) is Dictionary:
+		source.firing_stone = best.stone.duplicate(true)
+	state.echoing = true
+	var hit: Dictionary = _damage(state, source, target, int(best.get("amount", 0)), rng, true, {}, false, bool(best.get("piercing", false)))
+	state.erase("echoing")
+	source.erase("firing_colors")
+	source.erase("firing_stone")
+	source.erase("firing_hit")
+	## A Mark the echo landed on is spent by it, as by any gem or move.
+	_settle_marks(state)
+	hit.kind = "damage"
+	hit.target = str(target.id)
+	hit.amount = int(best.get("amount", 0))
+	_law_note(hit, "FINALE", source, DeepRules.sat_add(int(hit.get("absorbed", 0)), int(hit.get("hp_loss", 0))), {"target": str(target.id), "thrown": int(best.get("amount", 0))})
+	return _event(state, "finale", {"law": "FINALE", "side": side, "unit": str(source.id), "target": str(target.id), "amount": int(best.get("amount", 0)),
+		"echoes": int(best.get("size", 0)), "stone_id": str(best.get("stone", {}).get("stone_id", "")) if best.get("stone", null) is Dictionary else "", "hit": hit})
+
 static func _damage(state: Dictionary, source: Dictionary, target: Dictionary, amount: int, rng: RandomNumberGenerator, settle: bool = true, reactions: Dictionary = {}, reactive: bool = false, piercing: bool = false, pure: bool = false) -> Dictionary:
 	## `pure`: health lost rather than a blow (`lose_hp`): nothing below swells or shrinks it,
 	## not Enrage, a Curse either side or a Mark (which it leaves standing), and it is no hit
@@ -5546,6 +5688,15 @@ static func _damage(state: Dictionary, source: Dictionary, target: Dictionary, a
 			raw = raw * (100 - clampi(guard, 0, 100)) / 100
 			out.guarded = true
 			out.raw = raw
+	## Rot, the Root Keystone's law: a share of every hit is laid on as Poison instead, whoever
+	## throws it and whoever takes it. The share comes off the blow as it would have landed
+	## (after Enrage, Curse and a Mark), so Block meets only the rest; the Poison is laid once
+	## the blow has landed (below). Nothing is held back from a target Poison cannot touch.
+	var rot: int = 0
+	if law(state, "ROT") and not reactive and not pure and raw > 0 and _takes_poison(target):
+		rot = raw / maxi(1, DeepContent.law_number("ROT", "share", 3))
+		raw -= rot
+		out.raw = raw
 	## Deep in the Rift a share of a creature's own blow gets past Block (`chip_pct`): Block
 	## takes only the rest. Not a blow sent back, nor health lost outright.
 	var blockable: int = raw
@@ -5562,6 +5713,15 @@ static func _damage(state: Dictionary, source: Dictionary, target: Dictionary, a
 		target.gold = DeepRules.sat_add(int(target.get("gold", 0)), int(target.gilded_pay))
 		out.gilded_paid = int(target.gilded_pay)
 		_flawless_note(state, target, str(target.get("gilded_stone", "")), "gilded")
+	## Shatter, the Prism Keystone's law (the gem that was called Shatter is Fissure since December 9, 2026): a hit that breaks Block,
+	## taking it from something to nothing, lands double what gets past it. A hit into no Block
+	## breaks nothing; one the Block stops, chips or exactly meets has nothing getting past.
+	if law(state, "SHATTER") and not reactive and not pure and absorbed > 0 and int(target.block) <= 0 and raw > absorbed:
+		var more: int = DeepRules.sat_mul(raw - absorbed, maxi(1, DeepContent.law_number("SHATTER", "times", 2)) - 1)
+		if more > 0:
+			raw = DeepRules.sat_add(raw, more)
+			out.raw = raw
+			_law_note(out, "SHATTER", target, more, {"by": str(source.get("id", ""))})
 	var loss: int = mini(int(target.hp), raw - absorbed)
 	## Sturdy: no single blow takes more than its share of the creature's health.
 	if is_enemy_target:
@@ -5576,6 +5736,9 @@ static func _damage(state: Dictionary, source: Dictionary, target: Dictionary, a
 	out.merge({"absorbed": absorbed, "hp_loss": loss, "hp_after": target.hp, "block_after": target.block}, true)
 	if not reactive:
 		_note_result(source, target, "damage", DeepRules.sat_add(absorbed, loss))
+	## Finale keeps the biggest hit each side has landed this turn (`_finale` lands it again).
+	if not reactive and not pure and law(state, "FINALE") and not bool(state.get("echoing", false)):
+		_finale_note(state, source, target, amount, DeepRules.sat_add(absorbed, loss), piercing)
 	if piercing:
 		out.piercing = true
 	if rescued > 0:
@@ -5774,6 +5937,25 @@ static func _damage(state: Dictionary, source: Dictionary, target: Dictionary, a
 	if not reactive and not pure and amount > 0 and wrath > 0 and str(source.get("side", "")) == "player" and int(target.hp) > 0:
 		target.statuses.strength = mini(99, int(target.statuses.get("strength", 0)) + wrath)
 		out.wrath = {"unit": str(target.id), "amount": wrath, "strength": int(target.statuses.strength)}
+	## The laws (see `law`), after everything the blow itself did. Rot's share goes on as Poison:
+	## a Ward turns it away as it would any Poison, and it is no creature's own stack (the blow
+	## it came off already carried the creature's weight; `plain`).
+	if rot > 0 and int(target.hp) > 0:
+		var laid: Dictionary = _apply_one(state, source, target, "poison", rot, {"plain": true}, rng, reactions)
+		_law_note(out, "ROT", target, rot, {"by": str(source.get("id", "")), "warded": bool(laid.get("warded", false)), "poison": int(target.statuses.get("poison", 0))})
+	## Brand (HOT_IRON), the Flame Keystone's law: a hit Block stops, in whole or in part, Burns
+	## whoever threw it for a share of what was stopped.
+	if law(state, "HOT_IRON") and not reactive and not pure and absorbed > 0 and int(source.get("hp", 0)) > 0 and source.get("statuses", null) is Dictionary:
+		var branded: int = absorbed / maxi(1, DeepContent.law_number("HOT_IRON", "share", 3))
+		if branded > 0:
+			var seared: Dictionary = _apply_one(state, target, source, "burn", branded, {"plain": true}, rng, reactions)
+			_law_note(out, "HOT_IRON", source, branded, {"by": str(target.get("id", "")), "warded": bool(seared.get("warded", false)), "burn": int(source.statuses.get("burn", 0))})
+	## Momentum, the Drill Keystone's law: a hit that gets past Block (it took health) gives
+	## whoever landed it Strength, for the fight. A blow that lands on several gives it for each.
+	if law(state, "MOMENTUM") and not reactive and not pure and loss > 0 and int(source.get("hp", 0)) > 0 and source.get("statuses", null) is Dictionary:
+		var gain: int = maxi(0, DeepContent.law_number("MOMENTUM", "strength", 1))
+		source.statuses.strength = mini(99, int(source.statuses.get("strength", 0)) + gain)
+		_law_note(out, "MOMENTUM", source, gain, {"strength": int(source.statuses.strength)})
 	var spikes: int = int(target.statuses.get("spikes", 0))
 	if not reactive and not pure and amount > 0 and spikes > 0 and not reactions.has(str(target.id)) and int(source.get("hp", 0)) > 0:
 		reactions[str(target.id)] = true
@@ -6116,6 +6298,12 @@ static func _tick(state: Dictionary, rng: RandomNumberGenerator = null) -> Dicti
 		## A boss down on its last point sheds everything as it gets up: nothing ticks on it meanwhile.
 		if int(unit.hp) <= 0 or bool(unit.get("downed", false)) or bool(unit.get("fallen", false)):
 			continue
+		## Seep first, off the health everyone ended the turn with; Poison, Burn and whatever
+		## mends follow it.
+		if law(state, "SEEP"):
+			var seeped: Dictionary = _seep_tick(state, unit, rng)
+			if not seeped.is_empty():
+				ticks.append(seeped)
 		var tick: Dictionary = _poison_tick(state, unit, rng)
 		if not tick.is_empty():
 			ticks.append(tick)
@@ -6566,6 +6754,8 @@ static func forecast(state: Dictionary, player_id: String) -> Dictionary:
 	## real gem code on a copy of the fight, with coins landing heads and nothing queued.
 	var copy: Dictionary = state.duplicate(true)
 	copy.phase = "resolving"
+	## A Finale's book starts clean: only this rail's hits are in the running for the echo.
+	copy.erase("finale")
 	var unit: Dictionary = player(copy, player_id)
 	if unit.is_empty():
 		return {}
@@ -6672,7 +6862,15 @@ static func forecast(state: Dictionary, player_id: String) -> Dictionary:
 						amount = int(effect.get("raw", amount))
 					totals[kind] += amount
 	totals.gold = DeepRules.pyrite(unit) - starting_pyrite
-	return {"sockets": sockets, "totals": totals, "birthstone": birthstone}
+	var outlook: Dictionary = {"sockets": sockets, "totals": totals, "birthstone": birthstone}
+	## Finale: this rail's biggest hit as it would land again, counted with the rest. It is the
+	## party's echo if nobody else in the party lands a bigger one.
+	if law(copy, "FINALE"):
+		var echo: Dictionary = _finale(copy, "player", rng)
+		if not echo.is_empty():
+			totals.damage += int(echo.hit.get("raw", 0))
+			outlook.finale = {"unit": str(echo.unit), "target": str(echo.target), "amount": int(echo.amount), "stone_id": str(echo.get("stone_id", "")), "hit": echo.hit}
+	return outlook
 
 # --- events --------------------------------------------------------------------------------
 

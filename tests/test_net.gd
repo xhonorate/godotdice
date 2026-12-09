@@ -309,7 +309,14 @@ func _test_linked() -> void:
 							if not same(guest.run, host.run):
 								mismatch += 1
 				elif str(host.run.chamber.kind) in DeepDescent.ROCK_ROOMS:
+					## A keystone first: each seat's word on one that is out, else the key rock.
+					var keyed_sent: bool = false
 					for who in [host, guest]:
+						var keyed: Dictionary = DeepDescent.keystone_move(host.run, who.local_id)
+						if not keyed.is_empty() and not keyed_sent:
+							who.send(keyed)
+							keyed_sent = true
+					for who in ([] if keyed_sent else [host, guest]):
 						var unit: Dictionary = DeepDescent.player(host.run, who.local_id)
 						if not bool(unit.get("mining", false)):
 							continue

@@ -158,7 +158,11 @@ func _init() -> void:
 						app.session.tick(0.5)
 				elif str(run.chamber.kind) in DeepDescent.ROCK_ROOMS:
 					var unit: Dictionary = app.session.local_player()
-					if bool(unit.get("mining", false)):
+					## A keystone first: this walker's word on one that is out, else the key rock.
+					var keyed: Dictionary = DeepDescent.keystone_move(run, str(unit.id))
+					if not keyed.is_empty():
+						app.session.send(keyed)
+					elif bool(unit.get("mining", false)):
 						var open_spot: int = -1
 						for spot in run.chamber.vein.spots:
 							if str(spot.taken).is_empty() and str(spot.get("owner", unit.id)) == str(unit.id):
@@ -491,36 +495,44 @@ func _nov5_c1(app: Control) -> void:
 	landing.landing.trades[me_id] = ["You traded a stone."]
 	app.descent.show_state(landing)
 	check(not app.descent._landing_stations().has("trade") and app.descent._tradeable().is_empty(), "once this player has traded the booth is no longer offered")
-	## The twin plate says what the fire makes (the owner, November 19, 2026): the best of the
-	## pair, no percentages: the heavier weight, the better Cut, the Clarity farther from Clear
-	## ("Pristine or Included" when it is a coin flip) and how many inclusions it keeps.
-	var pristine: int = DeepContent.clarity_index("PRISTINE")
-	var included: int = DeepContent.clarity_index("INCLUDED")
-	var held: Dictionary = DeepStone.make("STRIKE", 8, 3, pristine, [], {}, "c1_held")
+	## A twin (owner, December 9, 2026): never fused, one press keeps one of the two. Each stone
+	## stands over its own Keep, the higher grade's green, and each says what becomes of the
+	## other: thrown away here, sold on the spot at a stall.
+	var held: Dictionary = DeepStone.make("STRIKE", 8, 3, DeepContent.clarity_index("PRISTINE"), [], {}, "c1_held")
 	held.appraised = true
-	var found: Dictionary = DeepStone.make("STRIKE", 7, 1, included, ["SILK"], {}, "c1_found")
+	var found: Dictionary = DeepStone.make("STRIKE", 4, 1, DeepContent.clarity_index("INCLUDED"), ["SILK"], {}, "c1_found")
 	found.appraised = true
+	mine.rail[0] = held
+	mine.haul = [found]
+	mine.twin = {"stone": "c1_found", "other": "c1_held"}
+	app.descent.run = landing
+	var labels := func(list: Array) -> Array: return list.map(func(a: Dictionary) -> String: return str(a.get("label", "")))
+	var choices: Array = app.descent.twin_choices(found, held)
+	check(labels.call(choices) == ["Keep the new one", "Keep yours"], "a twin offers which of the two to keep, and nothing else (%s)" % str(labels.call(choices)))
+	check(bool(choices[1].get("main", false)) and not bool(choices[0].get("main", false)), "the higher grade, here the one held, is the green one")
+	check(str(choices[0].get("caption", "")) == "Into socket 1 · yours is thrown away" and str(choices[1].get("caption", "")) == "The new one is thrown away",
+		"away from a stall the one not kept is thrown away (%s / %s)" % [str(choices[0].get("caption", "")), str(choices[1].get("caption", ""))])
+	check(labels.call(app.descent.appraisal_actions(found)) == labels.call(choices), "read under the loupe, the twin's choices are the same two: no plate after")
 	var probe_box := VBoxContainer.new()
 	root.add_child(probe_box)
-	var line: Control = app.descent._fuse_line(probe_box, found, held)
-	var said: Array = []
-	_percent_labels(line, said)
-	check(said.is_empty() and _label_count(line, "Carat 8") == 1 and _label_count(line, "Cut: %s" % DeepContent.cut_name(3)) == 1
-		and _label_count(line, "Clarity: Included or Pristine") + _label_count(line, "Clarity: Pristine or Included") == 1
-		and _label_count(line, "Inclusions: 0 or 1") == 1 and _label_count(line, "Zoning") == 0,
-		"the twin plate's one line: Carat 8, the better Cut, the coin-flip Clarity, the inclusions kept, no percentages (%s)" % str(said))
-	var etched: int = DeepContent.clarity_index("ETCHED")
-	var rich: Dictionary = DeepStone.make("STRIKE", 8, 3, etched, ["SILK", "GRAIN"], {}, "c1_rich")
-	var richer: Dictionary = DeepStone.make("STRIKE", 8, 3, etched, ["SPARK", "NEEDLE"], {}, "c1_richer")
-	check(app.descent.fuse_inclusion_words(rich, richer) == "Inclusions: 2 of 4" and app.descent.fuse_inclusion_words(held, held) == "No inclusions",
-		"the inclusions kept are counted out of what the pair brings (%s)" % app.descent.fuse_inclusion_words(rich, richer))
-	## Two colors in: the lost one is named as a Zoning wherever the sim would freeze one in.
-	var blue: Dictionary = DeepStone.make("GUARD", 5, 1, included, [], {}, "c1_blue")
-	var lost_color: String = str(DeepContent.skill("GUARD").get("color", ""))
-	var zoned: bool = not DeepOddities.zoning_key(lost_color).is_empty()
-	var mixed: Control = app.descent._fuse_line(probe_box, blue, held)
-	check(_label_count(mixed, "Zoning: %s" % str(DeepContent.color(lost_color).get("name", ""))) == (1 if zoned else 0),
-		"a pair of two colors names the lost one as a Zoning when the fire would freeze it in (%s, zoning %s)" % [lost_color, str(zoned)])
+	var twin_plate: PanelContainer = app.descent.twin_plate(found, held)
+	probe_box.add_child(twin_plate)
+	var keep_new: Node = twin_plate.find_child("Keep_swap", true, false)
+	var keep_old: Node = twin_plate.find_child("Keep_toss", true, false)
+	check(keep_new is Button and keep_old is Button and bool(keep_old.get_meta("main", false)) and twin_plate.find_child("FuseRange", true, false) == null
+		and _label_count(twin_plate, "Yours, in socket 1") == 1 and _label_count(twin_plate, "New") == 1,
+		"the plate stands each stone over its own Keep, and fuses nothing")
+	## At a stall the one let go goes on the scales.
+	var stall: Dictionary = landing.duplicate(true)
+	stall.phase = "chamber"
+	stall.chamber = {"kind": "merchant", "depth": 4, "settled": false}
+	app.descent.run = stall
+	var at_stall: Array = app.descent.twin_choices(found, held)
+	var held_price: int = DeepDescent.sale_price(stall, held)
+	var found_price: int = DeepDescent.sale_price(stall, found)
+	check(str(at_stall[0].get("caption", "")) == "Into socket 1 · yours sells for %d pyrite" % held_price and str(at_stall[1].get("caption", "")) == "The new one sells for %d pyrite" % found_price,
+		"at a stall the one not kept sells on the spot (%s / %s)" % [str(at_stall[0].get("caption", "")), str(at_stall[1].get("caption", ""))])
+	app.descent.run = landing
 	## The stone card: the trigger row sits centred under the picture, in the left column.
 	var card: PanelContainer = app.descent._stone_option(probe_box, held, Callable())
 	var trigger: Node = card.find_child("Trigger", true, false)

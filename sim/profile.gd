@@ -6,9 +6,10 @@ extends RefCounted
 ##
 ## Only stones, dice and gold cross from a run into a profile. Stones come only through the
 ## tray on the Appraise tab: every stone that comes home waits there until the player keeps it
-## (into the vault, in place of any stone of the same skill, which is let go for nothing),
-## sells it, or turns it in for a commission (DeepEconomy). A run pays gold only as the purse
-## for a mine's first conquest and the daily dig's score: pyrite never comes up.
+## (into the vault, in place of any stone of the same skill, which is let go for nothing) or
+## sells it; a commission it fills pays either way (DeepEconomy). A run pays gold only as the
+## purse for a mine's first conquest, the commissions and the daily dig's score: pyrite never
+## comes up.
 
 const SCHEMA: int = 3
 const DEFAULT_NAME: String = "Player"
@@ -485,8 +486,8 @@ static func regrade(profile: Dictionary, stone: Dictionary) -> void:
 		profile.records.best = {"score": grade.score, "tier": grade.tier, "stone": stone.duplicate(true)}
 
 static func lose(profile: Dictionary, skill: String) -> Dictionary:
-	## A vault stone gone for good (broken on the Wheel, given up for a contract or a
-	## commission): out of the vault and out of every loadout that set it. Its skill stays seen.
+	## A vault stone gone for good (broken on a machine at the bench): out of the
+	## vault and out of every loadout that set it. Its skill stays seen.
 	var gone: Dictionary = profile.get("vault", {}).get(skill, {})
 	profile.get("vault", {}).erase(skill)
 	for key in profile.get("characters", {}):
@@ -562,7 +563,7 @@ static func first_of_skill(profile: Dictionary, stone: Dictionary) -> bool:
 static func clear_shattered(profile: Dictionary) -> Array:
 	## Every stone on the tray already known to be fragile breaks: none of them can be kept
 	## or sold. Returns what broke. (A first stone of its skill is no longer kept without
-	## asking: it waits on the tray to be kept, or turned in for a commission.)
+	## asking: it waits on the tray with the rest of the haul.)
 	var broke: Array = []
 	for stone in profile.get("tray", []).duplicate():
 		if DeepStone.known_fragile(stone):
@@ -1081,9 +1082,8 @@ static func apply_result(profile: Dictionary, result: Dictionary, player_id: Str
 				if took is Dictionary:
 					took.erase("stats")
 	## A stone that came home already read and is the first of its skill waits on the tray
-	## with everything else: it is never sold, but whether it is kept or turned in for a
-	## commission is the player's to say. Anything on the tray already known to be fragile
-	## (an older save's) breaks now.
+	## with everything else, and is kept when the haul is settled. Anything on the tray already
+	## known to be fragile (an older save's) breaks now.
 	clear_shattered(profile)
 	return {"tray": brought, "unlocked": unlocked, "kept": [], "shattered": shattered, "purses": purses, "vault_spent": spent, "daily": dug, "first_met": first_met}
 
@@ -1188,12 +1188,13 @@ static func decide_tray(profile: Dictionary, stone_id: String, keep_it: bool) ->
 
 # --- the haul: every stone on the tray decided at once ---------------------------------------
 ## Coming home (November 13, 2026; docs/GOLD.md "Coming home"): the tray is laid out as one
-## table, read with one press, and settled with one more. Each stone has a fate: into the vault
-## (a skill not kept yet), in place of the one kept, sold, turned in for a commission, or sold
-## rough without being read. What follows suggests them, holds them to what can happen, says
-## which would give up the finer stone, and carries them out.
+## table, read with one press, and settled on the way into the workshop. Each stone has a fate:
+## into the vault (a skill not kept yet), in place of the one kept, sold, or sold rough without
+## being read. What follows suggests them, holds them to what can happen, says which would give
+## up the finer stone, and carries them out; a commission a stone fills pays whatever its fate
+## (December 8, 2026: there is no Turn in any more, and an older save's "turnin" is a sale).
 
-const FATES: Array = ["vault", "replace", "sell", "turnin", "rough"]
+const FATES: Array = ["vault", "replace", "sell", "rough"]
 ## The vault sizes a report calls out when a haul carries the collection past them.
 const VAULT_MILESTONES: Array = [25, 50, 75, 100]
 
@@ -1227,16 +1228,6 @@ static func crack_plan(profile: Dictionary, stones: Array, rough: Array = []) ->
 			out.short.append(str(stone.id))
 	return out
 
-static func _open_commission(profile: Dictionary, stone: Dictionary, claimed: Dictionary) -> Dictionary:
-	## The best-paying open commission this stone meets that no other stone of the haul has.
-	var best: Dictionary = {}
-	for commission in DeepEconomy.open_commissions(profile):
-		if claimed.has(str(commission.get("id", ""))) or not DeepEconomy.meets(commission, stone):
-			continue
-		if best.is_empty() or DeepEconomy.payout(commission, stone) > DeepEconomy.payout(best, stone):
-			best = commission
-	return best
-
 static func _haul_groups(stones: Array) -> Dictionary:
 	## The read stones of a haul by skill, the finest of each first.
 	var groups: Dictionary = {}
@@ -1254,10 +1245,8 @@ static func _haul_groups(stones: Array) -> Dictionary:
 static func suggest_fates(profile: Dictionary, stones: Array) -> Dictionary:
 	## The fate each stone of a haul is given unless the player says otherwise: the finest of a
 	## skill not kept yet goes into the vault, the finest of one kept goes in its place if it is
-	## finer, a commission takes what it wants of the rest, and the rest is sold. A stone nobody
-	## read is sold rough. Returns {id: fate}.
+	## finer, and the rest is sold. A stone nobody read is sold rough. Returns {id: fate}.
 	var out: Dictionary = {}
-	var claimed: Dictionary = {}
 	for stone in stones:
 		if not bool(stone.get("appraised", false)):
 			out[str(stone.id)] = "rough"
@@ -1273,12 +1262,7 @@ static func suggest_fates(profile: Dictionary, stones: Array) -> Dictionary:
 			elif index == 0 and better_stone(stone, kept):
 				out[id] = "replace"
 			else:
-				var wanted: Dictionary = _open_commission(profile, stone, claimed)
-				if not wanted.is_empty():
-					out[id] = "turnin"
-					claimed[str(wanted.id)] = true
-				else:
-					out[id] = "sell"
+				out[id] = "sell"
 	return out
 
 static func fates_for(profile: Dictionary, stone: Dictionary, stones: Array) -> Array:
@@ -1296,30 +1280,17 @@ static func fates_for(profile: Dictionary, stone: Dictionary, stones: Array) -> 
 			out.append("sell")
 	else:
 		out.append_array(["replace", "sell"])
-	if not DeepEconomy.commission_for(profile, stone).is_empty():
-		out.append("turnin")
 	return out
 
 static func normalize_fates(profile: Dictionary, stones: Array, fates: Dictionary, changed: String = "") -> Dictionary:
-	## Holds a haul's fates to what can happen: one commission one stone (the one just chosen
-	## first), one stone of a skill kept at most (the one just chosen wins, the others are sold),
-	## and a skill not kept yet always keeps one, the finest left, since a first is never sold.
-	## "vault" and "replace" are named for whether a stone of the skill is kept already.
+	## Holds a haul's fates to what can happen: one stone of a skill kept at most (the one just
+	## chosen wins, the others are sold), and a skill not kept yet always keeps one, the finest
+	## left, since a first is never sold. "vault" and "replace" are named for whether a stone of
+	## the skill is kept already. An older save's "turnin" is a sale.
 	var out: Dictionary = fates.duplicate()
-	var claimed: Dictionary = {}
-	var order: Array = stones.duplicate()
-	if not changed.is_empty():
-		var first: Array = order.filter(func(s: Dictionary) -> bool: return str(s.get("id", "")) == changed)
-		order = first + order.filter(func(s: Dictionary) -> bool: return str(s.get("id", "")) != changed)
-	for stone in order:
-		var id: String = str(stone.get("id", ""))
-		if str(out.get(id, "")) != "turnin":
-			continue
-		var wanted: Dictionary = _open_commission(profile, stone, claimed)
-		if wanted.is_empty():
+	for id in out:
+		if str(out[id]) == "turnin":
 			out[id] = "sell"
-		else:
-			claimed[str(wanted.id)] = true
 	var groups: Dictionary = _haul_groups(stones)
 	for skill in groups:
 		var list: Array = groups[skill]
@@ -1355,8 +1326,8 @@ static func normalize_fates(profile: Dictionary, stones: Array, fates: Dictionar
 	return out
 
 static func costly_fates(profile: Dictionary, stones: Array, fates: Dictionary) -> Dictionary:
-	## The stones whose fate gives up the finest stone of their skill (one sold or turned in
-	## while a worse one is kept, or the kept one let go for a worse): {id: true}.
+	## The stones whose fate gives up the finest stone of their skill (one sold while a worse one
+	## is kept, or the kept one let go for a worse): {id: true}.
 	var out: Dictionary = {}
 	var groups: Dictionary = _haul_groups(stones)
 	for skill in groups:
@@ -1456,10 +1427,11 @@ static func _thousands(value: int) -> String:
 
 static func settle_tray(profile: Dictionary, fates: Dictionary) -> Dictionary:
 	## Carries out a haul's fates, every stone on the tray named in `fates`: the keeps first, so
-	## a first of its skill is kept before another of it is sold; then the commissions; then the
-	## sales. Returns what came of it for the report: {kept: [{stone, was, fresh}], sold: [{stone,
-	## paid, rough}], turned: [{stone, paid}], gold, worth, best (the finest stone of the haul,
-	## whatever its fate), records}. The finest is remembered as `brought`, for the party.
+	## a first of its skill is kept before another of it is sold; then the sales; and every
+	## commission a stone of the haul fills is paid, whatever became of the stone. Returns what
+	## came of it: {kept: [{stone, was, fresh}], sold: [{stone, paid, rough}], commissions:
+	## [{stone, paid, skill, need}], gold, worth, best (the finest stone of the haul, whatever its
+	## fate), records}. The finest is remembered as `brought`, for the party.
 	var before: Dictionary = haul_snapshot(profile)
 	var by_id: Dictionary = {}
 	for stone in profile.get("tray", []):
@@ -1471,20 +1443,17 @@ static func settle_tray(profile: Dictionary, fates: Dictionary) -> Dictionary:
 	for stone in stones:
 		if bool(stone.get("appraised", false)) and not DeepStone.is_fragile(stone) and better_stone(stone, best):
 			best = stone.duplicate(true)
-	var out: Dictionary = {"kept": [], "sold": [], "turned": [], "gold": 0, "worth": worth, "best": best}
-	for fate in ["vault", "replace", "turnin", "sell", "rough"]:
+	var out: Dictionary = {"kept": [], "sold": [], "commissions": [], "gold": 0, "worth": worth, "best": best}
+	## The commissions are reckoned on the stones as they came home, before any is kept or sold.
+	var read: Array = stones.filter(func(s: Dictionary) -> bool: return bool(s.get("appraised", false)))
+	var claims: Array = DeepEconomy.fill_commissions(profile, read)
+	for fate in ["vault", "replace", "sell", "rough"]:
 		for id in fates:
-			if str(fates[id]) != fate or not by_id.has(str(id)):
+			var said: String = "sell" if str(fates[id]) == "turnin" else str(fates[id])
+			if said != fate or not by_id.has(str(id)):
 				continue
 			var stone: Dictionary = by_id[str(id)]
 			var skill: String = str(stone.get("skill", ""))
-			if fate == "turnin":
-				var wanted: Dictionary = DeepEconomy.commission_for(profile, stone)
-				var handed: Dictionary = DeepEconomy.turn_in(profile, str(id), str(wanted.get("id", ""))) if not wanted.is_empty() else {}
-				if bool(handed.get("ok", false)):
-					out.turned.append({"stone": stone.duplicate(true), "paid": int(handed.paid)})
-					out.gold = int(out.gold) + int(handed.paid)
-					continue
 			var was: Dictionary = owned(profile, skill).duplicate(true)
 			var gold_before: int = int(profile.get("gold", 0))
 			var done: Dictionary = decide_tray(profile, str(id), fate in ["vault", "replace"])
@@ -1496,11 +1465,12 @@ static func settle_tray(profile: Dictionary, fates: Dictionary) -> Dictionary:
 				var paid: int = int(profile.get("gold", 0)) - gold_before
 				out.sold.append({"stone": stone.duplicate(true), "paid": paid, "rough": not bool(stone.get("appraised", false))})
 				out.gold = int(out.gold) + paid
+	for claim in claims:
+		out.commissions.append(claim)
+		out.gold = int(out.gold) + int(claim.paid)
 	## What the haul came to, settled (November 16, 2026): the stones kept at their worth and
-	## the gold the rest were paid, a commission at its fee rather than the stone's worth, so
-	## the report's gold card adds up to its own total ("kept, worth" + sold + commissions) and
-	## its header says the same. Read in advance (`haul_worth`) it was 673 where the card's
-	## lines came to 716 (a 27-gold stone a commission paid 70 for).
+	## the gold the rest were paid, the commissions besides, so the summary's lines add up to
+	## its own total ("kept, worth" + sold + commissions) and its header says the same.
 	worth = int(out.gold)
 	for entry in out.kept:
 		worth += DeepStone.value(entry.stone)

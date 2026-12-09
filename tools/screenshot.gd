@@ -448,7 +448,12 @@ func _init() -> void:
 						app.session.tick(1.0)
 				elif str(run.chamber.kind) in DeepDescent.ROCK_ROOMS:
 					var unit: Dictionary = app.session.local_player()
-					if bool(unit.get("mining", false)) and not target in ["vein_hover", "vein_strike"]:
+					## A keystone first (docs/RUN_SHAPE.md "Keystones and laws"): its word on one that
+					## is out, else the key rock, so the run this walks still reaches the Rift.
+					var keyed: Dictionary = DeepDescent.keystone_move(run, str(unit.id)) if not target in ["vein_hover", "vein_strike"] else {}
+					if not keyed.is_empty():
+						app.session.send(keyed)
+					elif bool(unit.get("mining", false)) and not target in ["vein_hover", "vein_strike"]:
 						var open_spot: int = -1
 						for spot in run.chamber.vein.spots:
 							if str(spot.taken).is_empty() and str(spot.get("owner", unit.id)) == str(unit.id):

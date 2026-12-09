@@ -10,8 +10,6 @@
     "temporary_min_tier": "PRECIOUS",
     "commission_slots": 3,
     "commission_payout_mult": 2.5,
-    "commission_reroll_gold": 10,
-    "commission_reroll_step": 10,
     "commission_requirement_pct": 50,
     "geode_luck": 4,
     "geode_carat_over_cap": 2,
@@ -29,14 +27,10 @@
     "rework_gold_min": 25,
     "rework_price_mult": 0.5,
     "rework_break_pct": 4,
+    "flux_break_low": 8,
+    "flux_break_high": 80,
+    "flux_growth": [75, 20, 5],
     "restock_gold": 100,
-    "contract_inputs": 5,
-    "contract_fee": {
-      "ROUGH": 20,
-      "FINE": 60,
-      "PRECIOUS": 150,
-      "EXQUISITE": 400
-    },
     "daily_deal": { "rail": 1, "hazard": 1, "blessing": 1, "twist": 1 },
     "daily_score_rate": 0.5,
     "daily_score_knee": 1000,
@@ -99,6 +93,8 @@
     "max_creatures": 4,
     "run_mines": 3,
     "fork_offers": 2,
+    "keystones_on": true,
+    "keystone_swings": { "3": 45, "4": 35, "5": 15, "6": 5 },
     "run_slots": [
       {
         "depth": 16,
@@ -173,8 +169,7 @@
     "hazard_pressure_pct": 3.25,
     "hazard_daily_gold": 0.05,
     "loadout_luck_per_stone": 2,
-    "loadout_luck_base": 3,
-    "fuse_ore_cost": 100
+    "loadout_luck_base": 3
   },
   "colors": {
     "RED": {
@@ -2309,7 +2304,7 @@
       }
     },
     "SHATTER": {
-      "name": "Shatter",
+      "name": "Fissure",
       "color": "VIOLET",
       "rarity": "UNCOMMON",
       "tags": ["triple", "attack"],
@@ -13200,6 +13195,7 @@
       "warden_depths": [8, 12],
       "wardens": ["THE_FOREMAN", "THE_REGENT"],
       "boss": "THE_DRILL",
+      "keystone": { "name": "The Drill Keystone", "law": "MOMENTUM" },
       "next": "SEEPS",
       "lapidary": "",
       "luck": -1,
@@ -13338,6 +13334,7 @@
       "warden_depths": [8, 16],
       "wardens": ["THE_LOCKKEEPER", "THE_DROWNED_CHOIR"],
       "boss": "THE_UNDERTOW",
+      "keystone": { "name": "The Tide Keystone", "law": "SEEP" },
       "next": "GLASS_VEINS",
       "lapidary": "VESPER",
       "luck": 0,
@@ -13434,6 +13431,7 @@
       "warden_depths": [8, 16],
       "wardens": ["THE_GLAZIER", "THE_KALEIDOSCOPE"],
       "boss": "THE_PRISMARCH",
+      "keystone": { "name": "The Prism Keystone", "law": "SHATTER" },
       "next": "WARRENS",
       "lapidary": "CADENCE",
       "luck": 1,
@@ -13530,6 +13528,7 @@
       "warden_depths": [8, 16],
       "wardens": ["THE_GARDENER", "THE_SPORE_MOTHER"],
       "boss": "THE_HEARTROT",
+      "keystone": { "name": "The Root Keystone", "law": "ROT" },
       "next": "FURNACE",
       "lapidary": "RUE",
       "luck": 2,
@@ -13629,6 +13628,7 @@
       "warden_depths": [8, 16],
       "wardens": ["THE_SMELTER", "THE_ANVIL_KNIGHT"],
       "boss": "THE_KILN_WYRM",
+      "keystone": { "name": "The Flame Keystone", "law": "HOT_IRON" },
       "next": "GEODE",
       "lapidary": "PUCK",
       "luck": 3,
@@ -13728,6 +13728,7 @@
       "warden_depths": [8, 16],
       "wardens": ["THE_ASSAYER", "THE_COLLECTOR"],
       "boss": "THE_HOLLOW_CROWN",
+      "keystone": { "name": "The Crown Keystone", "law": "FINALE" },
       "next": "RIFT",
       "lapidary": "FLORIN",
       "luck": 4,
@@ -13919,6 +13920,37 @@
         "THE_ASSAYER",
         "THE_COLLECTOR"
       ]
+    }
+  },
+  "laws": {
+    "MOMENTUM": {
+      "name": "Momentum",
+      "text": "Whenever anyone lands a hit past Block, they gain {strength} Strength.",
+      "strength": 1
+    },
+    "SEEP": {
+      "name": "Seep",
+      "text": "At the end of every turn, everyone loses a quarter of their current health.",
+      "pct": 25
+    },
+    "ROT": {
+      "name": "Rot",
+      "text": "A third of the damage of every hit is dealt as Poison instead.",
+      "share": 3
+    },
+    "HOT_IRON": {
+      "name": "Cinders",
+      "text": "Blocked hits Burn the attacker for a third of the damage blocked.",
+      "share": 3
+    },
+    "SHATTER": {
+      "name": "Shatter",
+      "text": "Any hit that breaks Block deals double damage.",
+      "times": 2
+    },
+    "FINALE": {
+      "name": "Finale",
+      "text": "The biggest hit each side lands in its turn lands again."
     }
   },
   "oddities": {

@@ -22,8 +22,7 @@ func _init() -> void:
 	_test_seam_and_fragile_find()
 	_test_geodes()
 	_test_market()
-	_test_contracts()
-	_test_no_profit_chains()
+	_test_flux()
 	_test_daily_plan()
 	_test_daily_run()
 	_test_daily_rewards()
@@ -43,6 +42,11 @@ func stone(skill: String, carat: int = 3, cut: int = 2, clarity: int = 3, id: St
 	s.appraised = true
 	s.inclusions_revealed = true
 	return s
+
+func mined(found: Dictionary) -> Dictionary:
+	## A stone as it comes home from a run: the only kind a commission counts.
+	found.provenance = {"run": "run_test", "source": "vein", "mine": "QUARRY", "depth": 4}
+	return found
 
 func dice(character: String, prefix: String) -> Array:
 	var out: Array = []
@@ -550,54 +554,55 @@ func _test_commissions() -> void:
 	for commission in today:
 		check(int(commission.reward) > DeepStone.value(DeepEconomy.weakest(str(commission.skill), commission.need)), "%s pays more than the least stone that meets it sells for" % commission.skill)
 		check(DeepEconomy.where_found(str(commission.skill)).has("QUARRY"), "and the Quarry holds it")
-	## Meeting a commission: its skill, read, and any one of the four C's it asks for.
+	## Meeting a commission: its skill, read, brought up from a mine, and any one of the four C's it asks for.
 	var ask: Dictionary = {"id": "x", "skill": "STRIKE", "need": {"kind": "carat", "value": 5}, "reward": 80, "done": false}
-	check(DeepEconomy.meets(ask, stone("STRIKE", 5)) and not DeepEconomy.meets(ask, stone("STRIKE", 4)) and not DeepEconomy.meets(ask, stone("GUARD", 9)), "a carat requirement")
-	var raw: Dictionary = stone("STRIKE", 9)
+	check(DeepEconomy.meets(ask, mined(stone("STRIKE", 5))) and not DeepEconomy.meets(ask, mined(stone("STRIKE", 4))) and not DeepEconomy.meets(ask, mined(stone("GUARD", 9))), "a carat requirement")
+	check(not DeepEconomy.meets(ask, stone("STRIKE", 9)), "a stone that never came up from a mine (bought, a contract's) meets nothing")
+	var raw: Dictionary = mined(stone("STRIKE", 9))
 	raw.appraised = false
 	check(not DeepEconomy.meets(ask, raw), "a raw stone meets nothing: what is in it is not known")
-	var lent: Dictionary = stone("STRIKE", 9)
+	var lent: Dictionary = mined(stone("STRIKE", 9))
 	lent.fragile = true
 	check(not DeepEconomy.meets(ask, lent), "nor does a fragile one")
-	check(DeepEconomy.meets({"skill": "STRIKE", "need": {"kind": "cut", "value": 2}}, stone("STRIKE", 1, 2)) and not DeepEconomy.meets({"skill": "STRIKE", "need": {"kind": "cut", "value": 2}}, stone("STRIKE", 1, 1)), "a cut requirement")
-	check(DeepEconomy.meets({"skill": "STRIKE", "need": {"kind": "pure", "value": 4}}, stone("STRIKE", 1, 0, 4)) and not DeepEconomy.meets({"skill": "STRIKE", "need": {"kind": "pure", "value": 4}}, stone("STRIKE", 1, 0, 3)), "a clarity requirement")
-	check(DeepEconomy.meets({"skill": "STRIKE", "need": {"kind": "included", "value": 1}}, stone("STRIKE", 1, 0, 2, "inc", ["SILK"])) and not DeepEconomy.meets({"skill": "STRIKE", "need": {"kind": "included", "value": 1}}, stone("STRIKE")), "an inclusion requirement")
+	check(DeepEconomy.meets({"skill": "STRIKE", "need": {"kind": "cut", "value": 2}}, mined(stone("STRIKE", 1, 2))) and not DeepEconomy.meets({"skill": "STRIKE", "need": {"kind": "cut", "value": 2}}, mined(stone("STRIKE", 1, 1))), "a cut requirement")
+	check(DeepEconomy.meets({"skill": "STRIKE", "need": {"kind": "pure", "value": 4}}, mined(stone("STRIKE", 1, 0, 4))) and not DeepEconomy.meets({"skill": "STRIKE", "need": {"kind": "pure", "value": 4}}, mined(stone("STRIKE", 1, 0, 3))), "a clarity requirement")
+	check(DeepEconomy.meets({"skill": "STRIKE", "need": {"kind": "included", "value": 1}}, mined(stone("STRIKE", 1, 0, 2, "inc", ["SILK"]))) and not DeepEconomy.meets({"skill": "STRIKE", "need": {"kind": "included", "value": 1}}, mined(stone("STRIKE"))), "an inclusion requirement")
 	check(DeepEconomy.need_text({"kind": "carat", "value": 5}) == "5 carats or more" and DeepEconomy.need_text({"kind": "cut", "value": 2}) == "Good cut or better" and DeepEconomy.need_text({}) == "", "requirements read as words")
 	## The fourth Cut rung is Keen, so no Cut shares a word with the grade tiers (Rough, Fine, ...).
 	check(DeepEconomy.need_text({"kind": "cut", "value": 3}) == "Keen cut or better" and not DeepStone.TIER_NAMES.values().has(DeepContent.cut_name(3)), "the fourth Cut is Keen, a word no grade uses")
-	## Turning in: the stone is gone, the gold paid, the slot filled until tomorrow.
+	## Bringing one home: the haul is settled, the commission paid, and the stone goes as its card
+	## says (owner, December 7, 2026: nothing is handed over).
 	var target: Dictionary = today[0]
-	var offered: Dictionary = DeepEconomy.weakest(str(target.skill), target.need)
+	var offered: Dictionary = mined(DeepEconomy.weakest(str(target.skill), target.need))
 	offered.appraised = true
 	offered.id = "offered"
 	profile.tray.append(offered)
 	check(DeepEconomy.ready_count(profile) >= 1 and DeepEconomy.commission_for(profile, offered).id == target.id, "the tray knows which commission it can fill")
+	check(DeepEconomy.payout(target) == int(target.reward), "a commission pays its price, whatever the stone is worth")
 	var gold_before: int = int(profile.gold)
-	var handed: Dictionary = DeepEconomy.turn_in(profile, "offered", str(target.id))
-	check(handed.ok and int(profile.gold) == gold_before + int(target.reward) and profile.tray.is_empty() and bool(target.done), "turning in pays the commission: %s" % str(handed))
-	check(profile.seen.has(str(target.skill)) and int(profile.records.commissions) == 1, "the skill stays seen and the ledger counts it")
-	check(not DeepEconomy.turn_in(profile, "offered", str(target.id)).ok, "a filled commission takes nothing more")
+	var settled: Dictionary = DeepProfile.settle_tray(profile, {"offered": "vault"})
+	check(int(profile.gold) == gold_before + int(target.reward) and bool(target.done) and profile.vault.has(str(target.skill)) and profile.tray.is_empty(), "bringing it home pays the commission, and the stone is kept: %s" % str(settled.commissions))
+	check(settled.commissions.size() == 1 and int(settled.commissions[0].paid) == int(target.reward) and int(profile.records.commissions) == 1, "the haul says what it paid, and the ledger counts it")
 	check(DeepEconomy.open_commissions(profile).size() == 2, "two still open")
-	## Rerolls: the first of a day free, then dearer each time.
-	var open: Array = DeepEconomy.open_commissions(profile)
-	check(DeepEconomy.reroll_price(profile) == 0, "the first reroll is free")
-	var swapped: Dictionary = DeepEconomy.reroll(profile, str(open[0].id))
-	check(swapped.ok and int(swapped.paid) == 0 and str(swapped.commission.skill) != str(open[0].skill), "it swaps the commission for another skill")
-	check(DeepEconomy.reroll_price(profile) == 10, "the second costs ten")
-	profile.gold = 5
-	check(not DeepEconomy.reroll(profile, str(DeepEconomy.open_commissions(profile)[0].id)).ok, "and is refused to an empty purse")
-	profile.gold = 100
-	check(DeepEconomy.reroll(profile, str(DeepEconomy.open_commissions(profile)[0].id)).ok and int(profile.gold) == 90 and DeepEconomy.reroll_price(profile) == 20, "then twenty")
-	check(not DeepEconomy.reroll(profile, str(target.id)).ok, "a filled commission cannot be rerolled")
-	## Tomorrow: every slot new again, and the free reroll back.
-	check(DeepEconomy.roll_day(profile, "2026-10-08") and DeepEconomy.open_commissions(profile).size() == 3 and DeepEconomy.reroll_price(profile) == 0, "a new day brings three open commissions and a free reroll")
-	## The first stone of a skill may be turned in rather than kept: it is never sold, but
-	## it is the player's to give.
-	var fresh: Dictionary = DeepProfile.new_profile("Fresh")
-	fresh.daily = {"date": "2026-10-07", "rerolls": 0, "seq": 0, "commissions": [{"id": "cv", "skill": "VENOM", "need": {}, "reward": 90, "done": false}]}
-	fresh.tray.append(stone("VENOM", 2, 1, 3, "first_venom"))
-	check(DeepProfile.first_of_skill(fresh, fresh.tray[0]) and DeepEconomy.turn_in(fresh, "first_venom", "cv").ok and not fresh.vault.has("VENOM") and fresh.seen.has("VENOM"),
-		"a first stone of its skill can be turned in, and its skill stays seen")
+	## One stone fills one commission, the best-paying; one commission takes one stone.
+	var twice: Dictionary = DeepProfile.new_profile("Twice")
+	twice.daily = {"date": "2026-10-07", "seq": 0, "commissions": [{"id": "lo", "skill": "VENOM", "need": {}, "reward": 40, "done": false}, {"id": "hi", "skill": "VENOM", "need": {"kind": "carat", "value": 2}, "reward": 90, "done": false}]}
+	var a_venom: Dictionary = mined(stone("VENOM", 4, 1, 3, "venom_a"))
+	var claims: Dictionary = DeepEconomy.haul_commissions(twice, [a_venom])
+	check(claims.size() == 1 and str(claims.venom_a.id) == "hi", "one stone fills the best-paying commission it meets: %s" % str(claims))
+	var b_venom: Dictionary = mined(stone("VENOM", 1, 1, 3, "venom_b"))
+	claims = DeepEconomy.haul_commissions(twice, [a_venom, b_venom])
+	check(claims.size() == 2 and str(claims.venom_a.id) == "hi" and str(claims.venom_b.id) == "lo", "two stones fill two")
+	## The vault is never looked at: a kept stone of the skill fills nothing (card N7).
+	var keeper: Dictionary = DeepProfile.new_profile("Keeper")
+	keeper.daily = {"date": "2026-10-10", "seq": 0, "commissions": [{"id": "cv", "skill": "MEND", "need": {}, "reward": 50, "done": false}], "shelf": [], "case": []}
+	check(keeper.vault.has("MEND") and DeepEconomy.ready_count(keeper) == 0, "a kept stone never fills a commission")
+	## The restock brings three new ones, paid or not; tomorrow every slot is new again.
+	var renewed: Array = DeepEconomy.open_commissions(profile).map(func(c: Dictionary) -> String: return str(c.id))
+	profile.gold = 500
+	check(DeepEconomy.restock(profile).ok and profile.daily.commissions.size() == 3 and DeepEconomy.open_commissions(profile).size() == 3 and not profile.daily.commissions.any(func(c: Dictionary) -> bool: return renewed.has(str(c.id))),
+		"a restock brings three new commissions, the paid one replaced too")
+	check(DeepEconomy.roll_day(profile, "2026-10-08") and DeepEconomy.open_commissions(profile).size() == 3, "a new day brings three open commissions")
 	## A deeper mine opened widens what can be asked for.
 	var wide: Dictionary = DeepProfile.new_profile("Wide")
 	wide.mines.SEEPS.unlocked = true
@@ -606,7 +611,7 @@ func _test_commissions() -> void:
 # --- no profit ----------------------------------------------------------------------------------
 
 func _test_no_profit() -> void:
-	## Turning in always beats selling, and nothing bought with gold comes back as more gold.
+	## A commission pays well over what the least stone that meets it sells for, across the rock.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 404
 	for key in ["QUARRY", "SEEPS", "GLASS_VEINS", "FURNACE"]:
@@ -614,10 +619,9 @@ func _test_no_profit() -> void:
 		for i in range(200):
 			var found: Dictionary = DeepForge.roll_stone(rng, mine, 1 + i % 16, 0.0, {}, "np%d" % i)
 			found.appraised = true
-			var commission: Dictionary = {"skill": str(found.skill), "need": {}, "reward": DeepEconomy.base_reward(str(found.skill), {})}
-			if DeepEconomy.payout(commission, found) <= DeepStone.value(found):
-				check(false, "turning in a %s pays less than selling it" % DeepStone.name(found))
-	check(true, "turning in beats selling across 800 stones")
+			if DeepEconomy.base_reward(str(found.skill), {}) <= DeepStone.value(DeepEconomy.weakest(str(found.skill), {})):
+				check(false, "a commission for %s pays no more than its least stone sells for" % DeepStone.name(found))
+	check(true, "a commission pays over the least stone's worth across 800 stones")
 
 # --- the shop: Geodes ---------------------------------------------------------------------------
 
@@ -837,12 +841,10 @@ func _test_market() -> void:
 	check(DeepEconomy.rework_used(worker, "clarity") and not DeepEconomy.rework(worker, "MEND", "clarity").ok, "and shuts for the day after its go")
 	var day_geode: String = str(DeepEconomy.shelf(worker)[0].id)
 	check(bool(DeepEconomy.open_geode(worker, day_geode).ok), "today's Geode opens")
-	worker.daily.contract = true
+	worker.daily.rework_carat = true
 	check(DeepEconomy.restock(worker).ok, "the Market restocks")
-	check(not DeepEconomy.rework_used(worker, "cut") and not DeepEconomy.rework_used(worker, "clarity"), "and the restock opens the Wheel and the Oven again")
+	check(not DeepEconomy.rework_used(worker, "cut") and not DeepEconomy.rework_used(worker, "clarity") and not DeepEconomy.rework_used(worker, "carat"), "and the restock opens the Wheel, the Oven and the Flux again")
 	check(not bool(DeepEconomy.shelf(worker)[0].bought) and str(DeepEconomy.shelf(worker)[0].id) != day_geode, "with a new Geode of the day, unopened")
-	check(DeepEconomy.contract_signed_today(worker), "but the contract bench stays signed for the day")
-	worker.daily.erase("contract")
 	if worker.vault.has("GUARD"):
 		guard_price = DeepEconomy.rework_price(worker.vault.GUARD)
 		var gold_second: int = int(worker.gold)
@@ -889,12 +891,10 @@ func _test_market() -> void:
 		if bool(DeepEconomy.rework(probe, "STRIKE", "cut", roller).broke):
 			broke += 1
 	check(broke > tries * 0.025 and broke < tries * 0.06, "about one stone in twenty-five breaks (%d of %d)" % [broke, tries])
-	## One contract a day.
-	check(not DeepEconomy.contract_signed_today(worker), "the contract bench starts the day open")
-	worker.daily.contract = true
-	check(str(DeepEconomy.contract_preview(worker, []).reason) != "" and DeepEconomy.contract_signed_today(worker), "and once one is signed it shuts for the day")
+	## A new day opens every machine again.
+	worker.daily.rework_carat = true
 	DeepEconomy.roll_day(worker, "2026-10-11")
-	check(not DeepEconomy.contract_signed_today(worker) and not DeepEconomy.rework_used(worker, "cut"), "a new day opens the bench, the Wheel and the Oven again")
+	check(not DeepEconomy.rework_used(worker, "carat") and not DeepEconomy.rework_used(worker, "cut"), "a new day opens the Wheel, the Oven and the Flux again")
 	## Favorites.
 	check(DeepProfile.toggle_favorite(worker, "FURY") and DeepProfile.favorites(worker) == ["FURY"], "a skill can be starred")
 	check(not DeepProfile.toggle_favorite(worker, "FURY") and DeepProfile.favorites(worker).is_empty(), "and unstarred")
@@ -904,13 +904,6 @@ func _test_market() -> void:
 	starred.erase("favorites")
 	starred.wanted = ["FURY", "GUARD"]
 	check(DeepProfile.upgrade(starred) and DeepProfile.favorites(starred) == ["FURY", "GUARD"] and not starred.has("wanted"), "an old wanted list becomes the favorites")
-	## A commission filled from the vault.
-	var filler: Dictionary = DeepProfile.new_profile("Filler")
-	filler.daily = {"date": "2026-10-10", "rerolls": 0, "seq": 0, "commissions": [{"id": "cv", "skill": "MEND", "need": {}, "reward": 50, "done": false}], "shelf": [], "case": []}
-	check(DeepEconomy.ready_count(filler) == 1 and not DeepEconomy.vault_fill(filler, filler.daily.commissions[0]).is_empty(), "a kept stone can fill a commission")
-	var handed: Dictionary = DeepEconomy.turn_in_vault(filler, "cv")
-	check(handed.ok and not filler.vault.has("MEND") and int(filler.gold) == int(handed.paid) and bool(filler.daily.commissions[0].done), "handed over, it pays and leaves the vault")
-	check(not filler.characters.ARDOR.rail.has("MEND"), "and every loadout lets it go")
 	## The showcase: the best kept stones, best first.
 	var show: Array = DeepProfile.showcase(shopper)
 	check(not show.is_empty() and show.size() <= 5, "the showcase holds up to five stones")
@@ -923,171 +916,64 @@ func _test_market() -> void:
 		check(str(DeepProfile.showcase(shopper)[0].get("skill", "")) == lowest, "a starred stone leads the showcase")
 		DeepProfile.toggle_favorite(shopper, lowest)
 
-func _test_contracts() -> void:
-	var clear: int = DeepContent.clear_index()
-	var flawless: int = DeepContent.clarities().size() - 1
-	## Stones made to a grade: Rough, Fine, Precious, Exquisite, Peerless.
-	check(str(DeepStone.grade(graded("STRIKE", 3, 1, clear, "r")).tier) == "ROUGH", "a light, plain stone is Rough")
-	check(str(DeepStone.grade(graded("STRIKE", 6, 4, clear, "f")).tier) == "FINE", "a Perfect cut lifts it to Fine")
-	check(str(DeepStone.grade(graded("STRIKE", 12, 0, flawless, "p")).tier) == "PRECIOUS", "twelve Flawless carats of a Poor cut are Precious")
-	check(str(DeepStone.grade(graded("STRIKE", 18, 2, flawless, "e")).tier) == "EXQUISITE", "eighteen of a Good cut are Exquisite")
-	check(str(DeepStone.grade(graded("STRIKE", 24, 4, flawless, "x")).tier) == "PEERLESS", "and twenty-four Peerless")
-	## What may go in.
-	var raw: Dictionary = graded("STRIKE", 3, 1, clear, "raw")
-	raw.appraised = false
-	check(not DeepEconomy.contract_refusal(raw).is_empty(), "a raw stone's grade is not known yet")
-	check(not DeepEconomy.contract_refusal(DeepStone.birthstone("ARDOR")).is_empty(), "a Birthstone cannot go in")
-	var lent: Dictionary = graded("STRIKE", 3, 1, clear, "lent")
-	lent.fragile = true
-	check(not DeepEconomy.contract_refusal(lent).is_empty(), "nor a fragile stone")
-	check(not DeepEconomy.contract_refusal(graded("SEAM_RED", 3, 1, clear, "opal")).is_empty(), "nor an opal")
-	check(not DeepEconomy.contract_refusal(graded("STRIKE", 24, 4, flawless, "top")).is_empty(), "nor a Peerless stone: there is no grade above it")
-	check(DeepEconomy.contract_refusal(graded("STRIKE", 3, 1, clear, "ok")).is_empty(), "a read stone of any other grade can")
-	## Five Rough stones: three Red, two Blue.
-	var profile: Dictionary = DeepProfile.new_profile("Contracts")
-	profile.gold = 500
-	var five: Array = [graded("STRIKE", 3, 1, clear, "c1"), graded("CLEAVE", 3, 1, clear, "c2"), graded("CRUSH", 3, 0, clear, "c3"), graded("GUARD", 4, 1, clear, "c4"), graded("TEMPO", 4, 0, clear, "c5")]
-	for s in five:
-		profile.tray.append(s)
-	check(DeepEconomy.contract_stones(profile).size() >= 5, "the tray's read stones are offered for contracts")
-	var preview: Dictionary = DeepEconomy.contract_preview(profile, refs_of(five))
-	check(bool(preview.ok) and str(preview.tier) == "ROUGH" and str(preview.next) == "FINE" and int(preview.fee) == 20, "five Rough stones make a Fine one, for 20 gold: %s" % str(preview.get("error", "")))
-	check(is_equal_approx(float(preview.colors.get("RED", 0.0)), 0.6) and is_equal_approx(float(preview.colors.get("BLUE", 0.0)), 0.4), "its color is three in five Red, two in five Blue: %s" % str(preview.colors))
-	check(int(preview.carat) == 3 and str(preview.mine) == "QUARRY" and bool(preview.ready), "it weighs their average, from the Quarry's rock, and can be signed")
-	## The odds the bench prints: every skill it could make, likeliest first, adding up to one,
-	## each color's share split among its skills the way the rock gives them.
-	var odds: Array = DeepEconomy.contract_odds(preview)
+func _test_flux() -> void:
+	## The Flux (December 8, 2026, in the trade-up contract's place): a stone gains a carat, now and
+	## then two or three, or it shatters, likelier the heavier it is; never past the most a stone
+	## can weigh; once a day, at the Wheel's price.
+	check(absf(DeepEconomy.flux_break_pct(1) - 8.0) < 0.01 and absf(DeepEconomy.flux_break_pct(23) - 80.0) < 0.01, "the Flux shatters 8% of 1-carat stones and 80% of 23-carat ones")
+	check(DeepEconomy.flux_break_pct(12) > DeepEconomy.flux_break_pct(6), "and more the heavier the stone")
+	var odds: Array = DeepEconomy.rework_odds(stone("STRIKE", 5), "carat")
 	var total: float = 0.0
-	var by_color: Dictionary = {}
-	var sorted: bool = true
-	for i in range(odds.size()):
-		total += float(odds[i][1])
-		var color: String = str(DeepContent.skill(str(odds[i][0])).get("color", ""))
-		by_color[color] = float(by_color.get(color, 0.0)) + float(odds[i][1])
-		if i > 0 and float(odds[i][1]) > float(odds[i - 1][1]) + 0.000001:
-			sorted = false
-	check(not odds.is_empty() and is_equal_approx(total, 1.0) and sorted, "a contract's odds add up to one, likeliest first (%d skills, %.4f)" % [odds.size(), total])
-	check(is_equal_approx(float(by_color.get("RED", 0.0)), 0.6) and is_equal_approx(float(by_color.get("BLUE", 0.0)), 0.4), "and each color keeps its share: %s" % str(by_color))
-	var pooled: bool = odds.all(func(entry: Array) -> bool:
-		return preview.pool.get(str(DeepContent.skill(str(entry[0])).get("color", "")), []).has(str(entry[0])))
-	check(pooled, "every skill in them is one the rock can give at the grade promised")
-	check(DeepEconomy.contract_odds(DeepEconomy.contract_preview(profile, [])).is_empty(), "an empty bench has no odds")
-	var four: Dictionary = DeepEconomy.contract_preview(profile, refs_of(five.slice(0, 4)))
-	check(not bool(four.ready) and str(four.reason).contains("1 more"), "four stones are one short: %s" % str(four.reason))
-	profile.tray.append(graded("STRIKE", 6, 4, clear, "fine1"))
-	var mixed: Dictionary = DeepEconomy.contract_preview(profile, refs_of(five.slice(0, 4)) + ["t:fine1"])
-	check(not bool(mixed.ok), "stones of two grades cannot share a contract")
-	check(not DeepEconomy.sign_contract(profile, refs_of(five.slice(0, 4)) + ["t:c1"]).ok, "nor can one stone go in twice")
-	var poor: Dictionary = profile.duplicate(true)
-	poor.gold = 5
-	check(not bool(DeepEconomy.contract_preview(poor, refs_of(five)).ready), "a purse short of the fee cannot sign")
-	var signed: Dictionary = DeepEconomy.sign_contract(profile, refs_of(five))
-	check(signed.ok and int(profile.gold) == 480, "signing takes the fee: %s" % str(signed.get("error", "")))
-	var made: Dictionary = signed.get("stone", {})
-	check(not profile.tray.any(func(s: Dictionary) -> bool: return str(s.id) in ["c1", "c2", "c3", "c4", "c5"]), "the five are gone")
-	check(profile.tray.has(made) and bool(made.appraised) and str(made.provenance.source) == "contract", "the new stone waits on the tray, read")
-	check(str(DeepStone.grade(made).tier) == "FINE" and DeepStone.color(made) in ["RED", "BLUE"] and not DeepStone.is_fragile(made), "it is Fine, Red or Blue, and sound: %s" % DeepStone.name(made))
-	check(int(profile.records.contracts) == 1, "the ledger counts it")
-	## Always the next grade, whatever the seed.
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 9
-	var wrong: int = 0
-	for trial in range(40):
-		var trader: Dictionary = DeepProfile.new_profile("T%d" % trial)
-		trader.gold = 9999
-		var batch: Array = []
-		var skills: Array = ["STRIKE", "GUARD", "MEND", "VENOM", "TITHE", "GLIMMER"]
-		for i in range(5):
-			batch.append(graded(str(skills[rng.randi_range(0, skills.size() - 1)]), rng.randi_range(2, 4), rng.randi_range(0, 2), clear, "t%d_%d" % [trial, i]))
-		for s in batch:
-			trader.tray.append(s)
-		var out: Dictionary = DeepEconomy.sign_contract(trader, refs_of(batch))
-		if not bool(out.ok) or str(DeepStone.grade(out.stone).tier) != "FINE":
-			wrong += 1
-		elif not batch.any(func(s: Dictionary) -> bool: return DeepStone.color(s) == DeepStone.color(out.stone)):
-			wrong += 1
-	check(wrong == 0, "forty contracts of Rough stones all came out Fine, in one of their colors (%d did not)" % wrong)
-	## The deepest of the five decides the rock.
-	var deep: Dictionary = DeepProfile.new_profile("Deep")
-	deep.gold = 999
-	var mix: Array = [graded("STRIKE", 3, 1, clear, "d1"), graded("STRIKE", 3, 1, clear, "d2", "SEEPS"), graded("GUARD", 3, 1, clear, "d3"), graded("GUARD", 3, 1, clear, "d4", "GLASS_VEINS"), graded("MEND", 3, 1, clear, "d5")]
-	for s in mix:
-		deep.tray.append(s)
-	var deep_preview: Dictionary = DeepEconomy.contract_preview(deep, refs_of(mix))
-	check(str(deep_preview.mine) == "GLASS_VEINS", "a stone from the Glass Veins puts the contract in the Glass Veins' rock")
-	var from_deep: Dictionary = DeepEconomy.sign_contract(deep, refs_of(mix)).get("stone", {})
-	check(DeepForge.skill_pool(DeepContent.mine("GLASS_VEINS")).has(str(from_deep.get("skill", ""))), "and its skill comes out of that rock")
-	## Carat is capped at the rock's limit, and a promise that cannot be kept is refused.
+	var grows: Array = []
+	for entry in odds:
+		total += float(entry[1])
+		if str(entry[0]) != "break":
+			grows.append(int(entry[0]))
+	check(is_equal_approx(total, 1.0) and grows == [6, 7, 8] and str(odds.back()[0]) == "break", "its odds: 6, 7 or 8 carats from 5, or it shatters, and they add up to one: %s" % str(odds))
+	check(float(odds[0][1]) > float(odds[1][1]) and float(odds[1][1]) > float(odds[2][1]), "one carat likeliest, three rarest")
+	var near_top: Array = DeepEconomy.rework_odds(stone("STRIKE", 23), "carat")
+	check(near_top.size() == 2 and int(near_top[0][0]) == 24, "never past 24 carats: a 23-carat stone can only reach 24: %s" % str(near_top))
 	var heavy: Dictionary = DeepProfile.new_profile("Heavy")
-	heavy.gold = 999
-	var light_precious: Array = []
-	for i in range(5):
-		light_precious.append(graded("STRIKE", 12, 0, flawless, "h%d" % i))
-	for s in light_precious:
-		heavy.tray.append(s)
-	var capped: Dictionary = DeepEconomy.contract_preview(heavy, refs_of(light_precious))
-	check(int(capped.carat) == int(DeepForge.carat_band(DeepContent.mine("QUARRY"), 1).cap), "twelve-carat stones from the Quarry make one no heavier than the Quarry's cap (%d)" % int(capped.carat))
-	check(not bool(capped.feasible) and not bool(capped.ready) and str(capped.reason).contains("carats"), "and at that weight nothing can be Exquisite: %s" % str(capped.reason))
-	## Exquisite into Peerless, when the five are heavy enough.
-	var best: Dictionary = DeepProfile.new_profile("Best")
-	best.gold = 999
-	var exquisite: Array = []
-	for i in range(5):
-		exquisite.append(graded("STRIKE", 18, 2, flawless, "x%d" % i, "GEODE"))
-	for s in exquisite:
-		best.tray.append(s)
-	var peerless: Dictionary = DeepEconomy.sign_contract(best, refs_of(exquisite))
-	check(peerless.ok and str(DeepStone.grade(peerless.stone).tier) == "PEERLESS" and int(best.gold) == 599, "five Exquisite stones make a Peerless one, for 400 gold: %s" % str(peerless.get("error", "")))
-	## A vault stone can go in: its skill is no longer kept, and no loadout sets it.
-	var keeper: Dictionary = DeepProfile.new_profile("Keeper")
-	keeper.gold = 99
-	check(str(DeepStone.grade(keeper.vault.STRIKE).tier) == "ROUGH" and keeper.characters.ARDOR.rail.has("STRIKE"), "a new workshop keeps a Rough Strike, set on Ardor's rail")
-	var with_vault: Array = [graded("GUARD", 3, 1, clear, "k1"), graded("MEND", 3, 1, clear, "k2"), graded("VENOM", 3, 1, clear, "k3"), graded("TITHE", 3, 1, clear, "k4")]
-	for s in with_vault:
-		keeper.tray.append(s)
-	var vault_preview: Dictionary = DeepEconomy.contract_preview(keeper, refs_of(with_vault) + ["v:STRIKE"])
-	check(bool(vault_preview.ready) and vault_preview.vault == ["STRIKE"], "a vault stone is offered, and named as one: %s" % str(vault_preview.get("error", vault_preview.reason)))
-	check(DeepEconomy.sign_contract(keeper, refs_of(with_vault) + ["v:STRIKE"]).ok and not keeper.vault.has("STRIKE") and not keeper.characters.ARDOR.rail.has("STRIKE"),
-		"signed, the vault no longer keeps a Strike and Ardor's rail lets it go")
-
-func _test_no_profit_chains() -> void:
-	## Cracking Geodes to sell what comes out loses gold, and so does putting five of their
-	## stones into a contract and selling what that makes.
+	heavy.gold = 100000
+	heavy.vault.STRIKE = stone("STRIKE", 24, 2, 3, "top")
+	check(DeepEconomy.rework_refusal(heavy, "STRIKE", "carat").contains("heavy"), "a 24-carat stone is turned away")
+	## Over many goes the stones that come through only ever gain, by 1 to 3, and Cut and Clarity stay.
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 2026
-	for key in ["QUARRY", "SEEPS", "GLASS_VEINS", "FURNACE", "GEODE"]:
-		var geode: Dictionary = geode_of("mine", key, key)
-		var price: int = DeepEconomy.geode_price(geode)
-		var by_tier: Dictionary = {}
-		var sold: int = 0
-		for i in range(300):
-			var made: Dictionary = DeepEconomy.roll_geode_stone(rng, geode, "np_%s_%d" % [key, i])
-			made.appraised = true
-			sold += DeepStone.value(made)
-			var tier: String = str(DeepStone.grade(made).tier)
-			if not by_tier.has(tier):
-				by_tier[tier] = []
-			if DeepEconomy.contract_refusal(made).is_empty():
-				by_tier[tier].append(made)
-		check(sold < price * 300, "%s: three hundred Geodes sold on cost more than they fetch (%d against %d)" % [key, sold, price * 300])
-		var spent: int = 0
-		var fetched: int = 0
-		for tier in by_tier:
-			var stones: Array = by_tier[tier]
-			while stones.size() >= 5:
-				var trader: Dictionary = DeepProfile.new_profile("np")
-				trader.gold = 99999
-				var five: Array = stones.slice(0, 5)
-				stones = stones.slice(5)
-				for s in five:
-					trader.tray.append(s)
-				var out: Dictionary = DeepEconomy.sign_contract(trader, refs_of(five))
-				if bool(out.ok):
-					spent += price * 5 + int(out.paid)
-					fetched += DeepStone.value(out.stone)
-		check(fetched < spent or spent == 0, "%s: five Geodes' stones traded up and sold fetch less than they cost (%d against %d)" % [key, fetched, spent])
-
-# --- the daily dig --------------------------------------------------------------------------------
+	rng.seed = 808
+	var broke: int = 0
+	var gained: Dictionary = {}
+	var tries: int = 3000
+	var wrong: int = 0
+	for i in range(tries):
+		var probe: Dictionary = DeepProfile.new_profile("Flux")
+		probe.gold = 100000
+		probe.vault.STRIKE = stone("STRIKE", 6, 2, 3, "flux_%d" % i)
+		var done: Dictionary = DeepEconomy.rework(probe, "STRIKE", "carat", rng)
+		if not bool(done.ok):
+			wrong += 1
+			continue
+		if bool(done.broke):
+			broke += 1
+			if probe.vault.has("STRIKE"):
+				wrong += 1
+			continue
+		var step: int = int(done.now) - 6
+		gained[step] = int(gained.get(step, 0)) + 1
+		if step < 1 or step > 3 or int(probe.vault.STRIKE.cut) != 2 or int(probe.vault.STRIKE.clarity) != 3:
+			wrong += 1
+	var expected: float = DeepEconomy.flux_break_pct(6) / 100.0
+	check(wrong == 0, "every go grows the stone by 1 to 3 carats or takes it, its Cut and Clarity untouched (%d did not)" % wrong)
+	check(absf(float(broke) / float(tries) - expected) < 0.03, "about %d%% of 6-carat stones shatter (%d of %d)" % [roundi(expected * 100.0), broke, tries])
+	check(int(gained.get(1, 0)) > int(gained.get(2, 0)) and int(gained.get(2, 0)) > int(gained.get(3, 0)) and int(gained.get(3, 0)) > 0, "one carat most often, two now and then, three rarely: %s" % str(gained))
+	## Once a day, at the Wheel's price.
+	var once: Dictionary = DeepProfile.new_profile("Once")
+	once.gold = 100000
+	once.vault.STRIKE = stone("STRIKE", 3, 2, 3, "once")
+	var price: int = DeepEconomy.rework_price(once.vault.STRIKE)
+	var gold_then: int = int(once.gold)
+	check(DeepEconomy.rework(once, "STRIKE", "carat").ok and int(once.gold) == gold_then - price, "a go costs the Wheel's price (%d)" % price)
+	if once.vault.has("STRIKE"):
+		check(not DeepEconomy.rework(once, "STRIKE", "carat").ok and DeepEconomy.rework_refusal(once, "STRIKE", "carat").contains("Flux"), "and the Flux is shut for the day after it")
 
 func _test_daily_plan() -> void:
 	var plan: Dictionary = DeepEconomy.daily_plan("2026-10-10")

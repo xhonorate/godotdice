@@ -32,6 +32,7 @@ const GemRock = preload("res://view/gems/gem_rock.gd")
 const GemView = preload("res://view/gems/gem_view.gd")
 const DiceIcons = preload("res://view/dice/dice_icons.gd")
 const VeinFace = preload("res://view/battle/vein_face.gd")
+const KeystoneMarks = preload("res://view/run/keystone_marks.gd")
 const Stall = preload("res://view/battle/stall.gd")
 const WishingWell = preload("res://view/battle/wishing_well.gd")
 const LiftHall = preload("res://view/battle/lift_hall.gd")
@@ -42,6 +43,7 @@ const DiceGeometry = preload("res://view/dice/dice_geometry.gd")
 const GemIcons = preload("res://view/gems/gem_icons.gd")
 const StoneCard = preload("res://view/gems/stone_card.gd")
 const RoomLook = preload("res://view/battle/room_look.gd")
+const RiftDoor = preload("res://view/battle/rift_door.gd")
 ## The poster look (lighting B) at the merchant's (the round-11 study, ROOMS11.md): while a stall
 ## stands, the room's wide lamp and its hanging lamps are taken down, so the goods on the counter,
 ## each lit by its own light, are the brightest things in the room. Put back when it goes.
@@ -422,7 +424,86 @@ func _new_room(p: Dictionary, origin: Vector3) -> Dictionary:
 		steps.append(_cut_seal.bind(made, room_seed(p)))
 	if str(p.get("kind", "")) in ["landing", "head"] or bool(p.get("cage", false)):
 		steps.append(_build_hall.bind(made, str(p.kind), room_seed(p), int(p.get("party", 1)) > 1))
+	if p.get("door", null) is Dictionary:
+		steps.append(_build_door.bind(made, p.door, room_seed(p)))
 	return {"room": made, "steps": steps}
+
+# --- the Rift's door (round 11, the owner's KD_A, December 9, 2026) -------------------------------
+##
+## The last mine's final boss hall in a run with keystones has the Rift's door in its far wall,
+## where the way into the Rift would be (view/battle/rift_door.gd): it stands over the one mouth
+## the hall has (into the Rift when the door is open, a dark one when it is sealed), and that
+## mouth's arch, plaque and tag step out for it. The walk into the Rift still goes down that
+## mouth's tunnel, through the door once the scene has opened it (view/run/rift_scene.gd).
+
+## How far in front of the far wall the door's foot stands, set in a wall of its own (the owner's
+## "closer, and a larger door"), and how much larger than its own measure it is drawn.
+const DOOR_FORWARD := 5.0
+const DOOR_SCALE := 1.12
+
+func _build_door(made: Node3D, info: Dictionary, seed_value: int) -> void:
+	var door: Node3D = RiftDoor.new()
+	door.name = "RiftDoor"
+	var foot: Vector3 = made.mouth(0) + Vector3(0.0, 0.0, DOOR_FORWARD)
+	foot.y = made.ground(foot.x, foot.z)
+	door.position = foot
+	door.scale = Vector3.ONE * DOOR_SCALE
+	made.add_child(door)
+	door.build(made.biome, info.get("slots", []), seed_value + 97, func(x: float) -> float: return (made.ground(foot.x + x * DOOR_SCALE, foot.z + RiftDoor.FRONT * DOOR_SCALE) - foot.y) / DOOR_SCALE)
+	made.set_meta("rift_door", door)
+	for mouth in made.get_meta("mouths", []):
+		if int(mouth.index) == 0:
+			mouth.visible = false
+
+func rift_door() -> Node3D:
+	## The Rift's door in this room, or null.
+	if not has_room() or not room.has_meta("rift_door"):
+		return null
+	var found: Variant = room.get_meta("rift_door")
+	return found if found != null and is_instance_valid(found) else null
+
+## The last boss hall's resting view (round 12, the owner's DOOR_HALL: "a lot of empty floor
+## towards the bottom of the screen"): nearer the door and looking a little higher, so the door
+## and the cage stand larger and lower and less floor is seen. Every other hall keeps HOME.
+const DOOR_HALL_EYE := Vector3(0.0, 2.25, -0.6)
+const DOOR_HALL_LOOK := Vector3(0.0, 2.65, -12.0)
+## The phone's head (its banner, line and pills) stands taller over the room: the door a little
+## lower still, so its crest clears them.
+const DOOR_HALL_LOOK_PHONE := Vector3(0.0, 2.95, -12.0)
+
+func rest_by_door() -> void:
+	## Comes up to the door hall's resting view: walked there the first time it is shown, in
+	## place afterwards. Nothing while anything else has the camera.
+	if _headless or rift_door() == null or _at != "home" or not _travel.is_empty():
+		return
+	var look: Vector3 = DOOR_HALL_LOOK_PHONE if DeepUi.phone else DOOR_HALL_LOOK
+	if camera.home_position.distance_to(DOOR_HALL_EYE) < 0.05 and camera.home_look.distance_to(look) < 0.05:
+		return
+	_stroll(DOOR_HALL_EYE, look, 0.9, "home")
+
+func begin_scene() -> void:
+	## A scene has the room (the Rift's door opening or refusing): nothing in it is pointed at,
+	## named or walked to until `end_scene`.
+	_stop_travel()
+	close_ways()
+	_hover_pick("")
+	_set_hover(-1)
+	hush_business_words()
+	_at = "scene"
+
+func end_scene() -> void:
+	if _at == "scene":
+		_at = "home"
+
+func in_scene() -> bool:
+	return _at == "scene"
+
+func fade_flash(seconds: float) -> void:
+	## The light a scene left over the frame (the Rift's door opening) clears as the walk begins.
+	if screen_fx == null:
+		return
+	var tween := create_tween()
+	tween.tween_property(screen_fx, "flash", 0.0, seconds).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 func _dress_mouths(made: Node3D, bright: bool) -> void:
 	## Every way on gets its mouth. A room about to be sealed shows its mouths lit and plain
@@ -617,6 +698,9 @@ func _mouth_at(local: Vector2) -> int:
 			return int(hit.mouth)
 	for mouth in _mouths:
 		var index: int = int(mouth.index)
+		## A mouth the Rift's door stands over is the door's to press (`rift_door`).
+		if not mouth.visible:
+			continue
 		if index < _entries.size() and mouth_rect(index).grow(12.0).has_point(local):
 			return index
 	return -1
@@ -1589,6 +1673,9 @@ func vein(spots: Array, hazard: bool, finders: Dictionary) -> Node3D:
 	for index in range(spots.size()):
 		if finders.has(index):
 			face.hollow(index, finders[index])
+		elif str(spots[index].get("kind", "")) == "keystone" and bool(spots[index].get("cracked", false)):
+			## The key rock, cracked: its keystone stands in the rock until it is freed.
+			face.crack(index, KeystoneMarks.texture(str(spots[index].get("mine", "")), "held", 128))
 	return face
 
 func vein_strike(index: int, finder: Color, mine: bool, hazard: bool, through: bool = true) -> Vector3:
@@ -2579,10 +2666,10 @@ func _sync_names() -> void:
 				## ways too now (review card N4, December 6, 2026; X-TunnelsPhone had them at the
 				## crossroads only): they keep off the stations' tags (`_clear_stations`).
 				alpha = 0.0
-			if _at == "walking":
+			if _at == "walking" or _at == "scene":
 				## Nor is anything in the room being walked out of: the landing's "Ride the lift
 				## up" stayed, cut by the screen's edge, all the way into a Warden's hall
-				## (December 5, 2026).
+				## (December 5, 2026). Nor while a scene has the room (the Rift's door).
 				alpha = 0.0
 			label.visible = spot.is_visible_in_tree() and alpha > 0.01 and not camera.is_position_behind(point)
 			if label.has_meta("mouth_index"):
@@ -2679,6 +2766,10 @@ func _lay_mouth_tags() -> void:
 ## The room's head (its banner, line and the rows under them) in the stage's coordinates, set by
 ## the screen every frame: no tag stands under it (`_clear_head`). Empty for none.
 var tags_clear: Array = []
+## A boss's hall at the bottom of a mine has no camp: its head stands in the middle (round 12),
+## over its ways' tags, and with no bench under them the ways may step down below it (set by the
+## screen, `_clear_stations`).
+var ways_may_drop: bool = false
 
 func _clear_head() -> void:
 	## A tag the room's head would cover (its banner, its line, a button under them) steps down
@@ -2776,8 +2867,8 @@ func _clear_stations() -> void:
 			for second in _asides(Rect2(block.position + first, block.size), taken, gap, slack):
 				steps.append(first + second)
 			for shift in steps:
-				var cost: float = absf((shift as Vector2).x) * 2.0 - minf((shift as Vector2).y, 0.0)
-				if (shift as Vector2).y <= 0.0 and cost < best and clear.call(shift, 0.0):
+				var cost: float = absf((shift as Vector2).x) * 2.0 - minf((shift as Vector2).y, 0.0) + maxf((shift as Vector2).y, 0.0) * 1.5
+				if ((shift as Vector2).y <= 0.0 or ways_may_drop) and cost < best and clear.call(shift, 0.0):
 					best = cost
 					chosen = shift
 	room.set_meta("ways_aside", chosen)

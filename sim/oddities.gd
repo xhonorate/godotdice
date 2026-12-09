@@ -473,7 +473,6 @@ static func apply(action: Dictionary, player: Dictionary, payload: Dictionary, r
 			if keep.is_empty() or feed.is_empty() or str(keep.id) == str(feed.id):
 				return _refuse("choose two different stones")
 			## The room's fire is free: its price is the coin flip on which stone survives.
-			## Only fusing a twin into the stone it matches is paid for (`fuse_cost`).
 			if DeepRng.chance(rng, 50.0):
 				var swap: Dictionary = keep
 				keep = feed
@@ -1222,11 +1221,8 @@ static func _nth(count: int) -> String:
 	return ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth"][clampi(count - 1, 0, 7)]
 
 # --- the crucible -------------------------------------------------------------------------------
-
-static func fuse_cost() -> int:
-	## What fusing a twin into the stone it matches costs (DeepDescent._twin). The Crucible
-	## room itself is free: its price is the coin flip on which stone survives.
-	return int(DeepContent.constant("fuse_ore_cost", 100))
+## The Crucible room is the one place two stones are fused (a twin down the mine is kept or let
+## go, owner, December 9, 2026). Its price is the coin flip on which stone survives.
 
 static func fuse_clarities(a: Dictionary, b: Dictionary) -> Array:
 	## The Clarities fusing `a` and `b` can come out at (the owner, November 19, 2026): the one

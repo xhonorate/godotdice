@@ -18,6 +18,7 @@ const Inspector = preload("res://view/inspect/inspector.gd")
 const Roster = preload("res://view/home/roster.gd")
 const Plates = preload("res://view/ui/plates.gd")
 const Tips = preload("res://view/ui/tips.gd")
+const Keystones = preload("res://view/run/parts/keystones.gd")
 
 func _init(screen) -> void:
 	_screen = screen
@@ -548,6 +549,21 @@ func _show_landing() -> void:
 			## The cage takes a click before it opens too, to say why it is shut (review card M2).
 			_screen._stage.enable_pick(id, key in offered or key in shut or (key == "up" and (not cleared or boss_hall) and _screen._landing_view.is_empty()))
 	var cage: bool = lift != null and lift.parts.has("up") and (not cleared or boss_hall)
+	## The Rift's door (round 11, KD_A): pressed as the way into the Rift was, its tag up while the
+	## hall is the player's to choose in, a click or a tap on it or its tag (the descent screen's
+	## `_rift_door_pressed`).
+	var door: Node3D = _screen._stage.rift_door()
+	if door != null:
+		if not _screen._stage.has_pick("door"):
+			_screen._stage.add_pick("door", door, Vector3(3.6, 3.15, 0.9), {"offset": Vector3(0.0, 2.85, 0.3), "hover": func(on: bool) -> void:
+				if is_instance_valid(door):
+					door.set_hover(on)})
+		var idle: bool = _screen._landing_view.is_empty() and not _screen._reading() and not _screen.rift_playing() and not _screen._stage.in_scene()
+		_screen._stage.enable_pick("door", idle)
+		door.show_tag(idle)
+		## The hall's resting view comes up nearer the door (round 12, DOOR_HALL).
+		if idle:
+			_screen._stage.rest_by_door()
 	if not crossroads and not _screen._reading() and _screen._landing_view.is_empty():
 		## The camp: the ways on are shut until the whole party has taken its respite, but each is
 		## named from arrival, greyed, saying when it opens, as the crossroads names its tunnels
@@ -572,8 +588,12 @@ func _show_landing() -> void:
 	## Its depth stands on a strip at the end of the name's field (it was "The landing · depth 5").
 	_screen._set_cross_mark("crown" if cleared else "lift", DeepUi.CHAMBER_colorS.get("warden" if cleared else "landing", DeepUi.GOOD), "Depth %d" % int(_screen.run.get("depth", 0)))
 	## Poster (board landing.png): the head at the top right, the middle of the hall left to
-	## the signposts over the cage, the fire, the bench, the well and the ways down.
-	_set_head_right()
+	## the signposts over the cage, the fire, the bench, the well and the ways down. A boss's
+	## hall at the bottom of a mine has no camp to keep clear of: its head stands in the middle
+	## (the owner, round 12, DOOR_HALL: "off-centered").
+	if not boss_hall:
+		_set_head_right()
+	_screen._stage.ways_may_drop = boss_hall
 	var next_key: String = DeepDescent.next_mine(_screen.run)
 	var fork: Array = DeepDescent.fork_offers(_screen.run)
 	if boss_hall:
@@ -583,8 +603,14 @@ func _show_landing() -> void:
 	if boss_hall and fork.size() > 1:
 		## The run's fork (docs/RUN_SHAPE.md): a mouth into each mine on offer.
 		_screen._cross_sub.text = "The mine is beaten. Ride the lift home with it all, or choose the next mine: %s. You carry everything, and nothing is banked until you ride up." % " or ".join(fork.map(func(k: Variant) -> String: return DeepContent.mine_name(str(k))))
+	elif boss_hall and DeepDescent.run_won(_screen.run) and not next_key.is_empty() and door != null:
+		_screen._cross_sub.text = "The run is won. Ride the lift home free, or open the Rift's door and go on carrying everything."
 	elif boss_hall and DeepDescent.run_won(_screen.run) and not next_key.is_empty():
 		_screen._cross_sub.text = "The run is won. Ride the lift home free, or go on into %s carrying everything." % DeepContent.mine_name(next_key)
+	elif boss_hall and DeepDescent.run_won(_screen.run) and DeepDescent.keystones_on(_screen.run) and not DeepDescent.rift_open(_screen.run):
+		## The Rift's door stands sealed in the far wall (round 11): said so, rather than that there
+		## is nowhere further down.
+		_screen._cross_sub.text = sealed_line(_screen.run)
 	elif boss_hall and not next_key.is_empty():
 		_screen._cross_sub.text = "The mine is beaten. Ride the lift home with it all, or push on into %s carrying everything: nothing is banked until you ride up." % DeepContent.mine_name(next_key)
 	elif boss_hall:
@@ -653,6 +679,12 @@ func _show_landing() -> void:
 		(pill as Control).size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	## Where everyone else is with their respite and the way on is on their tab.
 	_screen._fill_chip()
+
+static func sealed_line(run: Dictionary) -> String:
+	## The hall's line at the bottom of a run won with the Rift's door sealed.
+	var short: int = DeepDescent.keystones_missing(run).size()
+	var count: String = Keystones.count_words(short)
+	return "The run is won. The Rift's door is sealed, %s %s short: ride the lift home." % [count, "keystone" if short == 1 else "keystones"]
 
 func _landing_stations() -> Array:
 	## What the landing offers this player now, by station, read off the run alone: the camp's

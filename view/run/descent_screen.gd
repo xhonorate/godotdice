@@ -33,6 +33,8 @@ const Roster = preload("res://view/home/roster.gd")
 const Plates = preload("res://view/ui/plates.gd")
 const Tips = preload("res://view/ui/tips.gd")
 const DieFx = preload("res://view/ui/die_fx.gd")
+const Keystones = preload("res://view/run/parts/keystones.gd")
+const RiftScene = preload("res://view/run/rift_scene.gd")
 
 signal command(cmd: Dictionary)
 signal home_requested
@@ -194,8 +196,10 @@ var _award: Control = null
 ## A read stone a fight gave up, offered to the rail over the room (`_offer_find`), and its id.
 var _find_plate: Control = null
 var _find_id: String = ""
-## The plate that settles a twin stone (nobody carries two of one gem): see `_sync_twin`.
+## The plate that settles a twin stone (nobody carries two of one gem): see `_sync_twin`. Its
+## green Keep (the higher grade) is what Enter presses.
 var _twin_plate: Control = null
+var _twin_main: Button = null
 ## "With whom?": the booth's question when more than one teammate is free to trade.
 var _whom_plate: Control = null
 var _ore_pill: Control = null
@@ -680,6 +684,8 @@ func show_state(state: Dictionary) -> void:
 	_sync_ceremony()
 	_sync_find()
 	_sync_twin()
+	if _keystones_made != null:
+		_keystones_made.sync_room()
 	_map.show_run(run)
 	var phase: String = str(run.get("phase", ""))
 	## Remember the chamber and the fight as they were: when either ends the state moves on
@@ -742,12 +748,15 @@ func show_state(state: Dictionary) -> void:
 	_fit_area()
 	if phase != "grubstake":
 		_stake_choosing = ""
-	if _walking:
-		## On the way: only the mine and the strip until the party is in the next room.
+	if _walking or rift_playing():
+		## On the way: only the mine and the strip until the party is in the next room. And while
+		## the Rift's door plays, nothing at all over the room (`_hide_for_scene`).
 		_battle.visible = false
 		_area.visible = false
 		_scrim.visible = false
 		_crossroads.visible = false
+		if rift_playing():
+			_hide_for_scene()
 		return
 	_shown_depth = int(run.get("depth", 0))
 	var key: String = phase
@@ -1589,6 +1598,8 @@ func handle(event: Dictionary) -> void:
 				_spoils_taken(event)
 		"vein_strike":
 			_vein_struck(event)
+		"keystone":
+			_keystone_event(event)
 		"oddity_result":
 			## The Smithy's hammer (plain or upgraded) comes down on the die in the dock.
 			if str(event.get("unit", "")) == local_id and _oddity_action(str(event.get("choice", ""))) == "upsize":
@@ -1701,9 +1712,15 @@ func handle(event: Dictionary) -> void:
 					toast_parts(["Into your bag:", taken, "· the workshop cracks it" if DeepStone.is_geode(taken) else "· a stall or a landing appraises it"],
 						DeepUi.color(DeepStone.color(taken)), "bag", 4.0)
 		"twin_settled":
-			## Fused: the two go into the fire over the room and the heavier comes out of it.
-			if str(event.get("unit", "")) == local_id and str(event.get("choice", "")) == "fuse" and event.get("fused", null) is Dictionary:
-				_fusion_rite(event.get("other", {}), event.get("stone", {}), event.fused, int(event.get("paid", 0)))
+			## The one not kept went on the scales: the counter weighs it, and the price is said.
+			if int(event.get("sold", 0)) > 0:
+				var counter: Node3D = _stage.business()
+				if counter != null and counter.has_method("weigh"):
+					counter.weigh()
+				if str(event.get("unit", "")) == local_id:
+					DeepAudio.play("sell")
+					var gone: Dictionary = event.get("other", {}) if str(event.get("choice", "")) == "swap" else event.get("stone", {})
+					toast_parts(["Sold", gone, "for %d pyrite" % int(event.sold)], DeepUi.ORE, "scales")
 		"traded":
 			var units: Array = event.get("units", [])
 			var stones: Dictionary = event.get("stones", {})
@@ -1786,7 +1803,9 @@ func handle(event: Dictionary) -> void:
 			if landing.has("restless"):
 				_restless_news = {"changed": landing.restless.duplicate(true)}
 		"landing_choice":
-			if not str(event.get("next_mine", "")).is_empty():
+			## Into the Rift by its door, the door's own scene says it (`_play_rift`).
+			var by_door: bool = _stage != null and _stage.rift_door() != null and (DeepContent.is_endless(str(event.get("next_mine", ""))) or DeepContent.is_endless(str(event.get("into", ""))))
+			if not str(event.get("next_mine", "")).is_empty() and not by_door:
 				DeepAudio.play("depth_card", {"volume": 0.9})
 				toast("On into %s. Nothing is banked until you ride up." % Inspector.ConquestSheet.short_name(str(event.get("into", run.get("mine", "")))), DeepUi.ACCENT, "descend")
 		"lit":
@@ -1943,7 +1962,22 @@ func _appraisal(stone: Dictionary) -> void:
 	## done with it here and now.
 	if stone.is_empty():
 		return
-	_belongs_here(Appraisal.open(stone, {"actions": appraisal_actions(stone)}), stone)
+	var opts: Dictionary = {"actions": appraisal_actions(stone)}
+	## A second of a gem already carried is read beside the one held, and its choices are which
+	## of the two to keep (`twin_choices`): one press settles it, no plate after.
+	var other: Dictionary = _twin_other(stone)
+	if not other.is_empty():
+		opts.owned = other
+		opts.question = "Nobody carries two of one gem. Which %s do you keep?" % str(DeepStone.skill_of(stone).get("name", "stone"))
+		opts.sheet = {"owned_heading": "Yours", "owned_note": _twin_where(other)}
+	_belongs_here(Appraisal.open(stone, opts), stone)
+
+func _twin_other(stone: Dictionary) -> Dictionary:
+	## The stone held of the same gem, when `stone` is this player's twin still to settle.
+	var pending: Dictionary = me().get("twin", {})
+	if pending.is_empty() or str(pending.get("stone", "")) != str(stone.get("id", "~")):
+		return {}
+	return DeepOddities.find_stone(me(), str(pending.get("other", "")))
 
 func _belongs_here(layer: CanvasLayer, stone: Dictionary = {}) -> void:
 	## An appraisal opened down the mine is the run's: it is told which run, whether a fight
@@ -1961,12 +1995,6 @@ func _sync_ceremony() -> void:
 	## the run is over, the screen is gone) it is put away, the stone left in the bag; while it
 	## stays up, its choices are the ones that work here now.
 	var phase: String = str(run.get("phase", ""))
-	## A twin's fusion plays over the room the same way, and goes the same way: a fight begun
-	## or the run over puts it away.
-	var rite: CanvasLayer = load("res://view/gems/geode.gd").current()
-	if rite != null and rite.has_meta("run_id") and (run.is_empty() or not is_visible_in_tree() or str(run.get("run_id", "")) != str(rite.get_meta("run_id")) \
-			or phase in ["over", "salvage"] or DeepDescent.in_battle(run)):
-		rite.close()
 	var layer: CanvasLayer = Appraisal.current()
 	if layer == null or not layer.has_meta("run_id"):
 		return
@@ -1993,12 +2021,11 @@ func appraisal_actions(stone: Dictionary) -> Array:
 	var unit: Dictionary = me()
 	var known: Dictionary = stone.duplicate(true)
 	known.appraised = true
-	if not id.is_empty() and str(unit.get("twin", {}).get("stone", "")) == id:
+	var other: Dictionary = _twin_other(stone)
+	if not other.is_empty():
 		## Read, and a second of a gem already held: the rules refuse a sale or a socket until
-		## the twin is settled, so the one way out is to put the ceremony down. The twin plate
-		## (Keep, Toss, Fuse) stands the moment it is (`_sync_twin`).
-		return [{"label": "Two of a kind: decide", "glyph": "gem", "tone": DeepUi.ACCENT, "caption": "Nobody carries two of one gem: keep, toss, or fuse it next",
-			"dismiss": true, "main": true}]
+		## the twin is settled, so the choices are which of the two to keep, right here.
+		return twin_choices(DeepOddities.find_stone(unit, id), other)
 	var out: Array = []
 	## What the bag's line promises: that it can be set later, or why it can't be.
 	var bag_caption: String = "Set it from the bench any time"
@@ -2047,7 +2074,7 @@ func appraisal_actions(stone: Dictionary) -> Array:
 						bag_caption = reason[0].to_upper() + reason.substr(1)
 	out.append({"label": "Into the bag", "glyph": "bag", "tone": DeepUi.ACCENT, "caption": bag_caption, "dismiss": true})
 	if DeepDescent.at_stall(run) and not DeepStone.is_fragile(known):
-		out.append({"label": "Sell for %d pyrite" % DeepStone.sell_value(known), "glyph": "scales", "tone": DeepUi.ORE, "caption": "Half its worth, on the scales",
+		out.append({"label": "Sell for %d pyrite" % DeepDescent.sale_price(run, known), "glyph": "scales", "tone": DeepUi.ORE, "caption": "Half its worth, on the scales",
 			"sound": "sell", "call": func() -> void: command.emit({"kind": "sell", "stone_id": id})})
 	## Enter takes the first socket offered, or else the bag: never a swap, nor a sale.
 	for action in out:
@@ -2170,25 +2197,87 @@ func _place_over_dock(plate: Control, again: bool = true) -> void:
 	var floor_height: float = _run_dock.height() if _run_dock.visible else 0.0
 	plate.position = Vector2((_body.size.x - want.x) * 0.5, maxf(12.0, _body.size.y - floor_height - want.y - 18.0)).round()
 	## Built in the same frame as the screen, the body has no size yet and the plate would
-	## stand cut off at the left edge: it is placed once more when the layout has run.
+	## stand cut off at the left edge: it is placed once more when the layout has run, and
+	## again when the body is given its size, if that comes later still (the phone's twin
+	## plate stood half off the screen, December 9, 2026).
 	if again and is_inside_tree():
 		_place_over_dock.call_deferred(plate, false)
+		if _body.size.x <= 0.0 and not _body.resized.is_connected(_place_find):
+			_body.resized.connect(_place_find, CONNECT_ONE_SHOT)
 
 func _close_twin() -> void:
 	if _twin_plate != null and is_instance_valid(_twin_plate):
 		_twin_plate.queue_free()
 	_twin_plate = null
+	_twin_main = null
+
+func twin_choices(stone: Dictionary, other: Dictionary) -> Array:
+	## A second of a gem already held (nobody carries two): which of the two stays, one choice
+	## each, the same under the loupe that read it and on the plate over the dock. The one let
+	## go sells on the spot at a stall (`DeepDescent.twin_sale`) and is thrown away anywhere
+	## else, and each choice says which. Fusing the two is the Crucible room's alone (owner,
+	## December 9, 2026). The higher grade is the green one (Enter); on a tie it is the one
+	## held, so nothing moves. A Knot holding the one held leaves only that one to keep.
+	var unit: Dictionary = me()
+	var keep_new: Dictionary = {"label": "Keep the new one", "glyph": "gem", "tone": DeepUi.GOOD, "choice": "swap", "sound": "dice_lock",
+		"caption": "%s · %s" % [_twin_into(stone, other), _let_go_words(DeepDescent.twin_sale(run, unit, other), "yours")],
+		"call": func() -> void: command.emit({"kind": "twin", "choice": "swap"})}
+	var keep_old: Dictionary = {"label": "Keep yours", "glyph": "check", "tone": DeepUi.GOOD, "choice": "toss",
+		"caption": _let_go_words(DeepDescent.twin_sale(run, unit, stone), "The new one"),
+		"call": func() -> void: command.emit({"kind": "twin", "choice": "toss"})}
+	if DeepStone.knot_held(unit, other):
+		keep_old.caption = "A Knot holds yours in its socket · %s" % _let_go_words(DeepDescent.twin_sale(run, unit, stone), "the new one")
+		keep_old.main = true
+		return [keep_old]
+	if int(DeepStone.grade(stone).get("score", 0)) > int(DeepStone.grade(other).get("score", 0)):
+		keep_new.main = true
+	else:
+		keep_old.main = true
+	return [keep_new, keep_old]
+
+static func _let_go_words(paid: int, who: String) -> String:
+	## What becomes of the twin not kept: sold at a stall, else thrown away.
+	return "%s sells for %d pyrite" % [who, paid] if paid > 0 else "%s is thrown away" % who
+
+func _twin_into(stone: Dictionary, other: Dictionary) -> String:
+	## Where the new one goes when kept: the held one's place, as `DeepDescent._twin` puts it
+	## (its socket, the line of riders it was in, or the bag).
+	var unit: Dictionary = me()
+	var rail: Array = unit.get("rail", [])
+	var socket: int = -1
+	for index in range(rail.size()):
+		if rail[index] is Dictionary and str(rail[index].get("id", "")) == str(other.get("id", "")):
+			socket = index
+	var place: Dictionary = DeepStone.rider_place(unit, str(other.get("id", "")))
+	if socket >= 0 and not DeepStone.is_slotless(stone):
+		return "Into socket %d" % (socket + 1)
+	if (socket >= 0 or not place.is_empty()) and DeepStone.is_slotless(stone):
+		return "Rides socket %d" % ((socket if socket >= 0 else int(place.get("socket", 0))) + 1)
+	return "Into the bag"
+
+func _twin_where(other: Dictionary) -> String:
+	## Where the held twin stands: in a socket, riding one, or in the bag.
+	var unit: Dictionary = me()
+	for index in range(unit.get("rail", []).size()):
+		if unit.rail[index] is Dictionary and str(unit.rail[index].get("id", "")) == str(other.get("id", "")):
+			return "in socket %d" % (index + 1)
+	var place: Dictionary = DeepStone.rider_place(unit, str(other.get("id", "")))
+	if not place.is_empty():
+		return "riding socket %d" % (int(place.get("socket", 0)) + 1)
+	return "in the bag"
 
 func _sync_twin() -> void:
 	## Nobody carries two of one gem (October 29, 2026): while a read stone of a skill the
-	## player already holds waits in the bag, the plate that settles it stands over the room
-	## until the twin is swapped for the one held, tossed, or fused into it for the
-	## crucible's fee. The rules refuse everything else until it is.
+	## player already holds waits in the bag, the plate that settles it stands over the room:
+	## the two side by side, each with its own Keep under it (`twin_choices`), one press and
+	## done. The rules refuse everything else until one is kept. A twin read under the loupe
+	## is settled there (`_appraisal`); this plate is for one that came already read (a fight's
+	## find, a buy, a trade, a well) or a loupe put down unanswered.
 	var pending: Dictionary = me().get("twin", {})
 	if pending.is_empty() or _headless or not is_inside_tree():
 		_close_twin()
 		return
-	var key: String = "%s:%s" % [str(pending.get("stone", "")), str(pending.get("other", ""))]
+	var key: String = "%s:%s:%s" % [str(pending.get("stone", "")), str(pending.get("other", "")), str(DeepDescent.at_stall(run))]
 	if _twin_plate != null and is_instance_valid(_twin_plate) and str(_twin_plate.get_meta("key", "")) == key:
 		return
 	if not _hold.is_empty() or not _landing_view.is_empty() or _reading():
@@ -2204,147 +2293,92 @@ func _sync_twin() -> void:
 	var other: Dictionary = DeepOddities.find_stone(me(), str(pending.get("other", "")))
 	if stone.is_empty() or other.is_empty():
 		return
-	var skill: Dictionary = DeepStone.skill_of(stone)
-	var tone: Color = DeepUi.color(DeepStone.color(stone))
-	var plate := PanelContainer.new()
-	## The Poster's ink plate, its hard shadow in the gem's shade (verify-b, November 30, 2026: it
-	## wore the old thin-outlined ledger plate with green, gold and orange buttons).
-	plate.add_theme_stylebox_override("panel", DeepUi.plate_style(tone, 16.0, 10.0))
-	plate.mouse_filter = Control.MOUSE_FILTER_STOP
+	var plate := twin_plate(stone, other)
 	plate.set_meta("key", key)
 	_body.add_child(plate)
 	_twin_plate = plate
-	var box := DeepUi.vbox(plate, 12)
-	var head := DeepUi.hbox(box, 8)
-	DeepUi.facet_name(head, "Two of a kind: %s" % str(skill.get("name", stone.get("skill", ""))), 28, DeepUi.PAPER, DeepUi.family(tone).shadow).size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	DeepUi.spacer(head)
-	DeepUi.label(head, "nobody carries two of one gem", 12, DeepUi.DIM).size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	## The two side by side: the one found, and the one already held, where it is.
-	var pair := DeepUi.hbox(box, 24)
-	pair.alignment = BoxContainer.ALIGNMENT_CENTER
-	for entry in [[stone, "Found"], [other, "Held" + _twin_where(other)]]:
-		var column := DeepUi.vbox(pair, 4)
-		DeepUi.label(column, str(entry[1]), 12, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-		var frame := DeepUi.center(column)
-		frame.custom_minimum_size = Vector2(92, 92)
-		StoneCard.marked_picture(frame, entry[0], 84)
-		var facts := DeepUi.hbox(column, 10)
-		facts.alignment = BoxContainer.ALIGNMENT_CENTER
-		DeepUi.stat(facts, "carat", "%d ct" % int(entry[0].get("carat", 1)), DeepUi.PAPER, 13)
-		DeepUi.stat(facts, "cut", DeepContent.cut_name(int(entry[0].get("cut", 0))), DeepUi.PAPER, 13)
-		DeepUi.stat(facts, "clarity", DeepContent.clarity_name(int(entry[0].get("clarity", DeepContent.clear_index()))), DeepUi.PAPER, 13)
-		var grade: Dictionary = DeepStone.grade(entry[0])
-		DeepUi.stat(facts, "star", str(grade.name), DeepUi.tier_color(str(grade.tier)), 13)
-	var compare := DeepUi.vbox(pair, 4)
-	compare.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	Appraisal.swap_lines(compare, stone, other)
-	## What the fire would make of them, as one line under the pair, no percentages (the owner,
-	## November 5, 2026): the weight, Cut and Clarity it would have and the inclusions it keeps.
-	_fuse_line(box, stone, other)
-	var fee: int = DeepOddities.fuse_cost()
-	var buttons := DeepUi.hbox(box, 16)
-	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
-	var choices: Array = [
-		["swap", "reroll", "Keep the new one", "The one you held is gone; the new one takes its place.", DeepUi.GOOD],
-		["toss", "cross_out", "Toss the new one", "The one you held stays as it is.", DeepUi.ACCENT],
-		["fuse", "flame", "Fuse for %d pyrite" % fee, "One stone with the best of both, where the held one stands.", DeepUi.ORE]]
-	for choice in choices:
-		var column := DeepUi.vbox(buttons, 4)
-		var pick: String = str(choice[0])
-		var answer := func() -> void:
-			DeepAudio.play("dice_lock", {"volume": 0.7})
-			command.emit({"kind": "twin", "choice": pick})
-		## Three answers of equal weight, so none is the green one: quiet slabs, the fire's with its
-		## price at its end (coral and shut when the purse is short).
-		var go: Button
-		if pick == "fuse":
-			var afford: bool = int(me().get("ore", 0)) >= fee
-			go = DeepUi.price_button(column, "Fuse", fee, answer, afford, "ore")
-			if not afford:
-				go.tooltip_text = "You have %d pyrite." % int(me().get("ore", 0))
-		else:
-			go = DeepUi.quiet_button(column, str(choice[1]), str(choice[2]), answer)
-		go.custom_minimum_size.x = maxf(go.custom_minimum_size.x, 210.0)
-		go.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		var caption := DeepUi.label(column, str(choice[3]), 11, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-		caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		caption.custom_minimum_size.x = 210
+	for button in plate.find_children("Keep_*", "Button", true, false):
+		if bool(button.get_meta("main", false)):
+			_twin_main = button
 	_place_over_dock(plate)
 	DeepUi.pop_in(plate, 0.0, 0.92, 0.26)
 
-func _twin_where(other: Dictionary) -> String:
-	## Where the held twin stands: in a socket, riding one, or in the bag.
-	var unit: Dictionary = me()
-	for index in range(unit.get("rail", []).size()):
-		if unit.rail[index] is Dictionary and str(unit.rail[index].get("id", "")) == str(other.get("id", "")):
-			return ", socket %d" % (index + 1)
-	var place: Dictionary = DeepStone.rider_place(unit, str(other.get("id", "")))
-	if not place.is_empty():
-		return ", riding socket %d" % (int(place.get("socket", 0)) + 1)
-	return ", in the bag"
+func twin_plate(stone: Dictionary, other: Dictionary) -> PanelContainer:
+	## The plate itself, built apart from where it stands: the new one on the left and the one
+	## held on the right, each with its picture, its carat, Cut and Clarity (the better of the
+	## two in green, the other dimmed, as `Appraisal.swap_lines` says them) and its grade, and
+	## its Keep under it, the green one for the higher grade, with what becomes of the other.
+	var skill: Dictionary = DeepStone.skill_of(stone)
+	var tone: Color = DeepUi.color(DeepStone.color(stone))
+	var plate := PanelContainer.new()
+	plate.name = "TwinPlate"
+	## The Poster's ink plate, its hard shadow in the gem's shade.
+	plate.add_theme_stylebox_override("panel", DeepUi.plate_style(tone, 16.0, 10.0))
+	plate.mouse_filter = Control.MOUSE_FILTER_STOP
+	var box := DeepUi.vbox(plate, 12)
+	var head := DeepUi.hbox(box, 12)
+	DeepUi.facet_name(head, "Two of a kind: %s" % str(skill.get("name", stone.get("skill", ""))), 28, DeepUi.PAPER, DeepUi.family(tone).shadow).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	DeepUi.spacer(head)
+	DeepUi.label(head, "Nobody carries two of one gem: keep one", 12, DeepUi.DIM).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var pair := DeepUi.hbox(box, int(DeepUi.pt(20)) if DeepUi.phone else 40)
+	pair.alignment = BoxContainer.ALIGNMENT_CENTER
+	var choices: Dictionary = {}
+	for action in twin_choices(stone, other):
+		choices[str(action.get("choice", ""))] = action
+	var picture: float = DeepUi.pt(50) if DeepUi.phone else 84.0
+	var caption_width: float = DeepUi.pt(150) if DeepUi.phone else 270.0
+	for entry in [[stone, other, "New", "swap"], [other, stone, "Yours, %s" % _twin_where(other), "toss"]]:
+		var column := DeepUi.vbox(pair, 6)
+		column.name = "Twin_%s" % str(entry[3])
+		DeepUi.label(column, str(entry[2]), 12, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+		var look := DeepUi.hbox(column, int(DeepUi.pt(8)) if DeepUi.phone else 14)
+		look.alignment = BoxContainer.ALIGNMENT_CENTER
+		var frame := DeepUi.center(look)
+		frame.custom_minimum_size = Vector2(picture + 8.0, picture + 8.0)
+		frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		StoneCard.marked_picture(frame, entry[0], picture)
+		_twin_facts(look, entry[0], entry[1])
+		var action: Dictionary = choices.get(str(entry[3]), {})
+		if action.is_empty():
+			## Only the one held can stay (a Knot keeps it in its socket).
+			DeepUi.label(column, "Can't take its place", 11, DeepUi.DIM, HORIZONTAL_ALIGNMENT_CENTER)
+			continue
+		var run_it: Callable = action.get("call", Callable())
+		var answer := func() -> void:
+			DeepAudio.play("dice_lock", {"volume": 0.7})
+			run_it.call()
+		var main: bool = bool(action.get("main", false))
+		var go: Button = DeepUi.primary(column, str(action.get("glyph", "gem")), str(action.get("label", "")), answer, 16) if main \
+			else DeepUi.quiet_button(column, str(action.get("glyph", "gem")), str(action.get("label", "")), answer)
+		go.name = "Keep_%s" % str(entry[3])
+		go.set_meta("main", main)
+		go.custom_minimum_size.x = maxf(go.custom_minimum_size.x, DeepUi.pt(120) if DeepUi.phone else 230.0)
+		go.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		var caption := DeepUi.label(column, str(action.get("caption", "")), 11, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+		caption.name = "Fate_%s" % str(entry[3])
+		caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		caption.custom_minimum_size.x = caption_width
+	return plate
 
-static func fuse_inclusion_words(held: Dictionary, found: Dictionary) -> String:
-	## How many inclusions the fused stone keeps out of how many the pair brings, as the fire
-	## draws them (`DeepOddities.fuse_stats`): "Inclusions: 2 of 3", "Inclusions: 2" when it
-	## keeps them all, or "No inclusions" when its Clarity holds none. With two Clarities to
-	## come out at (a coin flip), "Inclusions: 0 or 2 of 3".
-	var pool: int = DeepOddities.fuse_pool(held, found).size()
-	if not DeepOddities.fuse_zoning(held, found).is_empty():
-		pool += 1
-	var counts: Array = []
-	for clarity in DeepOddities.fuse_clarities(held, found):
-		var kept: int = DeepStone.inclusion_slots(int(clarity))
-		if not counts.has(kept):
-			counts.append(kept)
-	counts.sort()
-	if counts.size() == 1 and int(counts[0]) == 0:
-		return "No inclusions"
-	var most: int = int(counts.max())
-	var said: String = " or ".join(counts.map(func(n: Variant) -> String: return str(n)))
-	return "Inclusions: %s" % said if most >= pool else "Inclusions: %s of %d" % [said, pool]
-
-func _fuse_line(parent: Node, stone: Dictionary, other: Dictionary) -> HBoxContainer:
-	## What fusing the pair would make, in one line under it, marked the way the facts above it
-	## are (see `DeepOddities.fuse_stats`): the heavier weight, the better Cut, the Clarity
-	## farther from Clear ("Pristine or Included" when it is a coin flip), how many of the
-	## pair's inclusions it keeps, and a Zoning of the lost color when the fire freezes one in.
-	var carat: int = maxi(int(stone.get("carat", 1)), int(other.get("carat", 1)))
-	var cut: int = clampi(maxi(int(stone.get("cut", 0)), int(other.get("cut", 0))), 0, DeepPatterns.STEPS - 1)
-	var clarities: Array = DeepOddities.fuse_clarities(other, stone).map(func(c: Variant) -> String: return DeepContent.clarity_name(int(c)))
-	var row := DeepUi.hbox(parent, 8)
-	row.name = "FuseRange"
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	DeepUi.label(row, "If fused", 12, DeepUi.MUTED).size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var parts: Array = [["carat", "Carat %d" % carat], ["cut", "Cut: %s" % DeepContent.cut_name(cut)],
-		["clarity", "Clarity: %s" % " or ".join(clarities)], ["spark", fuse_inclusion_words(other, stone)]]
-	## The sim compares the two skills' own colors, and freezes the lost one in only where an
-	## inclusion stands for it and the Clarity has room for one.
-	var zoning: String = DeepOddities.fuse_zoning(other, stone)
-	var roomy: bool = DeepOddities.fuse_clarities(other, stone).any(func(c: Variant) -> bool: return DeepStone.inclusion_slots(int(c)) > 0)
-	if not zoning.is_empty() and roomy:
-		var lost_color: String = str(DeepContent.skill(str(stone.get("skill", ""))).get("color", ""))
-		var kind: String = str(DeepContent.inclusion(zoning).get("class", ""))
-		parts.append([str(StoneCard.INCLUSION_GLYPHS.get(kind, "spark")), "Zoning: %s" % str(DeepContent.color(lost_color).get("name", lost_color.capitalize()))])
-	for index in range(parts.size()):
-		if index > 0:
-			DeepUi.label(row, "·", 13, DeepUi.DIM).size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		DeepUi.stat(row, str(parts[index][0]), str(parts[index][1]), DeepUi.PAPER, 13)
-	return row
-
-func _fusion_rite(held: Dictionary, fed: Dictionary, fused: Dictionary, paid: int) -> void:
-	## The twin fused (the owner, November 5, 2026): the two stones circle into each other over
-	## the room and flash, and the fused stone is revealed with its weight rolling up from the
-	## heavier of the two to what the fire made (view/gems/geode.gd `twin`). A layer over the
-	## whole window like an appraisal's: the run goes on under it, and `_sync_ceremony` puts
-	## it away if a fight begins or the run ends meanwhile.
-	if _headless or held.is_empty() or fused.is_empty():
-		return
-	var Geode: Script = load("res://view/gems/geode.gd")
-	var layer: CanvasLayer = Geode.twin([held, fed], fused, {"owned": held, "paid": paid,
-		"from_carat": maxi(int(held.get("carat", 1)), int(fed.get("carat", 1))),
-		"actions": [{"label": "Carry on", "glyph": "check", "tone": DeepUi.ACCENT, "caption": "The fused stone stays where the held one was.", "dismiss": true}]})
-	if layer != null:
-		layer.set_meta("run_id", str(run.get("run_id", "")))
+static func _twin_facts(parent: Node, stone: Dictionary, rival: Dictionary) -> VBoxContainer:
+	## A twin's carat, Cut and Clarity, each in green where it beats the other's and dimmed where
+	## it loses (below Clear a Clarity only trades one inclusion for another and picks no winner,
+	## as `Appraisal.swap_lines` says it), then its grade in the grade's color.
+	var facts := DeepUi.vbox(parent, 2)
+	facts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var clear: int = DeepContent.clear_index()
+	var clarity: int = int(stone.get("clarity", clear))
+	var rival_clarity: int = int(rival.get("clarity", clear))
+	var rows: Array = [
+		["carat", "%d ct" % int(stone.get("carat", 1)), int(stone.get("carat", 1)) - int(rival.get("carat", 1))],
+		["cut", DeepContent.cut_name(int(stone.get("cut", 0))), int(stone.get("cut", 0)) - int(rival.get("cut", 0))],
+		["clarity", DeepContent.clarity_name(clarity), clarity - rival_clarity if maxi(clarity, rival_clarity) > clear else 0]]
+	for row in rows:
+		var delta: int = int(row[2])
+		DeepUi.stat(facts, str(row[0]), str(row[1]), DeepUi.GOOD if delta > 0 else (DeepUi.DIM if delta < 0 else DeepUi.PAPER), 13)
+	var grade: Dictionary = DeepStone.grade(stone)
+	DeepUi.stat(facts, "star", str(grade.name), DeepUi.tier_color(str(grade.tier)), 13)
+	return facts
 
 func _sync_find() -> void:
 	## The offer stands while its stone is still loose in the bag and the rail can be worked on
@@ -2436,6 +2470,9 @@ func _show_conquest(item: Dictionary, pick: String = "") -> CanvasLayer:
 		pooled += int(other.get("ore", 0))
 	var afford: bool = pooled >= fare
 	var notes: Array = []
+	if bool(view.get("sealed", false)):
+		## One keystone short or more: the door stays shut, and home is the only way on.
+		notes.append("The Rift is sealed: %s short of %s." % ["the party is" if run.get("players", []).size() > 1 else "you are", Inspector.ConquestSheet.missing_words(view)])
 	if not afford:
 		notes.append("The winch wants %d pyrite and %s %d." % [fare, "the party has" if run.get("players", []).size() > 1 else "you have", pooled])
 	if downed:
@@ -2624,15 +2661,23 @@ func _place_of(state: Dictionary) -> Dictionary:
 	var drop: float = 0.0 if (kind == "landing" and exits == 1) or level else 2.5
 	## The final boss's hall is the one hall with a cage sunk into it: the way home after it.
 	var cage: bool = kind == "warden" and DeepDescent.run_is_boss(state, depth)
-	return {"key": key, "mine": mine, "depth": depth, "kind": kind, "exits": clampi(exits, 1, 3), "drop": drop, "seal": DeepDescent.in_battle(state), "cage": cage,
+	var made: Dictionary = {"key": key, "mine": mine, "depth": depth, "kind": kind, "exits": clampi(exits, 1, 3), "drop": drop, "seal": DeepDescent.in_battle(state), "cage": cage,
 		"party": state.get("players", []).size(),
 		"phase": Biomes.run_phase(state, maxi(1, depth))}
+	## The last mine's final boss hall, in a run with keystones: the Rift's door stands in its far
+	## wall (round 11, KD_A), open or sealed as the run's keystones say.
+	if cage and DeepDescent.keystones_on(state) and DeepDescent.run_slot(state) >= DeepDescent.run_mines():
+		made.door = {"slots": DeepDescent.keystone_slots(state).map(func(s: Dictionary) -> Dictionary: return {"mine": str(s.get("mine", "")), "state": str(s.get("state", ""))})}
+	return made
 
 func _sync_stage() -> void:
 	if _headless:
 		return
 	var place: Dictionary = _place_of(run)
 	if place.is_empty():
+		return
+	if rift_playing():
+		## The Rift's door has the room: the walk it holds starts when it ends (`_play_rift`).
 		return
 	var tunnels: bool = str(run.get("phase", "")) == "tunnels"
 	if _stage.has_room() and str(_stage.place.get("key", "")) == str(place.key):
@@ -2687,6 +2732,18 @@ func _sync_stage() -> void:
 			_ask_part(ROOMS_PART)
 		var go := func() -> void:
 			_stage.walk(place, index, _arrived, _depth_title.bind(int(place.depth), str(place.kind) if str(place.kind) != "head" or pushed_on else "fight"))
+		if pushed_on and DeepContent.is_endless(str(place.mine)) and _stage.rift_door() != null:
+			## Into the Rift by its door: the door opens first, for everyone in the party, and the
+			## walk down takes up where the scene's push into the light leaves off.
+			var walk_down: Callable = go
+			go = func() -> void:
+				_play_rift("open", func() -> void:
+					if _walking and is_instance_valid(_stage):
+						var door: Node3D = _stage.rift_door()
+						if door != null:
+							door.fade_light(0.8)
+						_stage.fade_flash(0.9)
+						walk_down.call())
 		## A coin toss that chose this way is read before the party walks off on it, the way
 		## the lift waits for one (`show_state`, "over"). The walk is held, with nothing else
 		## moving meanwhile, and dropped if the run is somewhere else by the time it is due.
@@ -2768,6 +2825,11 @@ func _show_vein() -> void:
 		if not str(spots[at].get("taken", "")).is_empty():
 			finders[at] = _seat_color(str(spots[at].taken))
 	var face: Node3D = _stage.vein(spots, hazard, finders)
+	## The key rock (docs/RUN_SHAPE.md "Keystones and laws"): cracked, its keystone wants so many
+	## more swings; freed, it waits on the party's word and nothing else is struck.
+	var key_rock: Dictionary = DeepDescent.key_rock(run)
+	var stuck: bool = not key_rock.is_empty() and bool(key_rock.get("cracked", false)) and not bool(key_rock.get("freed", false))
+	var waits: bool = not DeepDescent.keystone_pending(run).is_empty()
 	## A rock still pointed at when the room redraws (after a swing) keeps its new price on the ring.
 	var aimed: int = 0
 	if face != null:
@@ -2784,8 +2846,16 @@ func _show_vein() -> void:
 					var mine: Dictionary = me()
 					var price: int = DeepDescent.swing_cost(run, mine)
 					var live: bool = on and bool(mine.get("mining", false)) and not _strike_pending and int(mine.get("hp", 0)) > price
+					## The key rock takes what it can and leaves 1 health.
+					var rock_now: Dictionary = DeepDescent.key_rock(run)
+					if on and bool(mine.get("mining", false)) and not _strike_pending and not rock_now.is_empty() and int(rock_now.get("spot", -1)) == place and bool(rock_now.get("cracked", false)) and not bool(rock_now.get("freed", false)):
+						live = true
+						price = mini(price, maxi(0, int(mine.get("hp", 0)) - 1))
 					_aim_hp(price if live else 0)})
-			var open: bool = mining and str(spot.get("taken", "")).is_empty() and not _strike_pending and int(unit.get("hp", 0)) > cost
+			## A cracked key rock is never shut to a swing (the sim takes what it can and leaves
+			## whoever swung on 1 health); nothing is struck while a freed keystone waits on the party.
+			var keyed: bool = str(spot.get("kind", "")) == "keystone" and bool(spot.get("cracked", false))
+			var open: bool = mining and str(spot.get("taken", "")).is_empty() and not _strike_pending and not waits and (int(unit.get("hp", 0)) > cost or keyed)
 			_stage.enable_pick(id, open)
 			face.set_open(place, open)
 			if id == _chip_pick:
@@ -2798,6 +2868,10 @@ func _show_vein() -> void:
 		_cross_sub.text = "Swing as often as you like. The next swing costs %s." % ("nothing" if cost <= 0 else "%d health" % cost)
 		if int(unit.get("hp", 0)) <= cost:
 			_cross_sub.text = "Another swing would finish you. Put the pick down."
+		if stuck:
+			_cross_sub.text = Keystones.stuck_words(int(key_rock.get("left", 0)))
+		if waits:
+			_cross_sub.text = "The keystone is out of the rock."
 	else:
 		_cross_sub.text = "You are down, and cannot swing a pick until the next landing." if bool(unit.get("downed", false)) else "You put the pick down."
 	DeepUi.clear(_cross_hint)
@@ -2828,11 +2902,15 @@ func _show_vein() -> void:
 		lines.append("Dull: pyrite or dust.")
 		if hazard:
 			lines.append("Bad air: %d HP on top of every swing." % DeepDescent.VUG_HP)
+		if stuck:
+			lines.append("The keystone: every swing at it costs the vein's own price, still climbing. A swing there is never refused: at worst it leaves you at 1 HP.")
 		legend.name = "VeinLegend"
 		legend.mouse_filter = Control.MOUSE_FILTER_STOP
 		legend.tooltip_text = "\n".join(lines)
 		Tips.hold(legend, Callable())
 		_fill_chip()
+		_keystones().sync_tag()
+		_keystones().sync_card()
 		return
 	DeepUi.stat(row, "pick", "%s so far" % DeepUi.plural(swings, "swing"), DeepUi.ACCENT, 12, "Every few swings the next one costs another point of health.")
 	DeepUi.stat(row, "heart", ("next swing free" if cost <= 0 else "next swing: %d HP" % cost), DeepUi.BAD if cost > 0 else DeepUi.GOOD, 12)
@@ -2843,7 +2921,15 @@ func _show_vein() -> void:
 	DeepUi.stat(row, "ore", "dull: pyrite or dust", DeepUi.MUTED, 12)
 	if hazard:
 		DeepUi.stat(row, "skull", "bad air: %d HP on top of every swing" % DeepDescent.VUG_HP, DeepUi.BAD, 12)
+	if stuck:
+		## The cracked key rock's own line: its keystone, and that its price is the vein's.
+		var keyed_row := DeepUi.hbox(row, 6)
+		keyed_row.name = "KeystoneLine"
+		Keystones.KeystoneMarks.mark(keyed_row, str(key_rock.get("mine", "")), 18.0)
+		DeepUi.label(keyed_row, "the keystone: the vein's price, still climbing", 12, Color("c9b8ff")).size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_fill_chip()
+	_keystones().sync_tag()
+	_keystones().sync_card()
 
 func _rock_place(global_index: int) -> int:
 	## Where a spot stands on the face of the rock, or -1 when it is not on it.
@@ -2873,15 +2959,21 @@ func _vein_struck(event: Dictionary) -> void:
 		else:
 			show_state(run)
 		return
+	var keyed: Dictionary = event.get("keystone", {}) if event.get("keystone", {}) is Dictionary else {}
 	if not bool(event.get("through", true)):
 		## The pick bit and the rock held. Nothing comes out of it; the spot stays open.
 		if not _headless:
 			_stage.vein_strike(index, _seat_color(unit_id), mine, hazard, false)
+			if not keyed.is_empty() and bool(keyed.get("cracked", false)):
+				DeepAudio.play("grade_exquisite", {"volume": 0.7})
 			if mine:
 				var left: int = int(event.get("hardness", 1)) - int(event.get("struck", 0))
 				## As loud as a find and held as long again: a swing that brings nothing out has
 				## still bought something, and a faint grey word gone in a second read as a miss.
 				var said: String = "The rock holds · 1 more" if left <= 1 else "Deep in the rock"
+				if not keyed.is_empty():
+					## The key rock: its first swing shows the keystone; the rest count it out.
+					said = "A keystone!" if bool(keyed.get("cracked", false)) else "%s more" % Keystones.count_words(left).capitalize()
 				var spot_at: Vector2 = _stage.pick_rect("spot:%d" % spot_id).get_center()
 				if int(event.get("hp_cost", 0)) > 0:
 					DeepUi.float_text(self, spot_at + Vector2(0, -28), "-%d" % int(event.hp_cost), DeepUi.BAD, float_px(18), 55.0, 1.0)
@@ -2891,6 +2983,14 @@ func _vein_struck(event: Dictionary) -> void:
 		show_state(run)
 		return
 	var landed: float = 0.0
+	if str(result.get("kind", "")) == "keystone":
+		## The last swing: the keystone is out, and the party is asked (its card, `_show_vein`).
+		if _headless:
+			DeepAudio.play("pick_strike", {"gap": 0.0})
+		else:
+			_stage.vein_strike(index, _seat_color(unit_id), mine, hazard)
+		show_state(run)
+		return
 	if _headless:
 		DeepAudio.play("pick_strike", {"gap": 0.0})
 	else:
@@ -3029,6 +3129,9 @@ func _press_pick(id: String) -> void:
 				_altar_offer()
 			elif parts.size() > 1:
 				_altar_take(int(parts[1]))
+		"door":
+			## The Rift's door in the last boss hall: in, or refused (`_rift_door_pressed`).
+			_rift_door_pressed()
 		"work":
 			## A station of a card room (the Gemcutter's wheel, oven and bench): the same as a
 			## press on that piece of work's card.
@@ -3098,6 +3201,8 @@ func _pick_chip(box: VBoxContainer, id: String) -> bool:
 			var index: int = int(parts[1])
 			if index < 0 or index >= spots.size():
 				return false
+			if str(spots[index].get("kind", "")) == "keystone":
+				return _keystones().chip(box, spots[index])
 			var glint: String = str(spots[index].get("glint", "dull"))
 			var words: Array = VEIN_WORDS.get(glint, VEIN_WORDS.dull)
 			var tone: Color = {"rich": RICH_TONE, "bright": Color("ffcf5a"), "glint": DeepUi.INFO}.get(glint, DeepUi.MUTED)
@@ -3772,6 +3877,96 @@ func _fit_head() -> void:
 ## keeps its name here and hands over.
 const ROOMS_PART: String = "res://view/run/parts/rooms.gd"
 var _rooms_made = null
+## The keystones' part (view/run/parts/keystones.gd): the key rock's words and bill, and the card
+## a freed keystone is taken or left from. Made the first time a vein needs it.
+var _keystones_made = null
+
+func _keystones():
+	if _keystones_made == null:
+		_keystones_made = Keystones.new(self)
+	return _keystones_made
+
+# --- the Rift's door (round 11, the owner's KD_A, December 9, 2026) -------------------------------
+##
+## The last mine's final boss hall has the Rift's door in its far wall (MineStage `rift_door`).
+## Pressed while it is open, it is the way into the Rift, chosen as the conquest sheet's Descend
+## is (`_dig_into`): the scene that opens it plays for the whole party once the party goes
+## (`_sync_stage`, before the walk down). Pressed while it is sealed, it refuses, for whoever
+## pressed it alone: nothing is sent, and nothing in the run changes (the parent's ruling).
+
+var _rift_scene: Control = null
+
+func rift_playing() -> bool:
+	return _rift_scene != null and is_instance_valid(_rift_scene) and not bool(_rift_scene.get("done"))
+
+func _rift_door_pressed() -> void:
+	if rift_playing() or str(run.get("phase", "")) != "landing" or not DeepDescent.in_boss_hall(run):
+		return
+	var offers: Array = DeepDescent.fork_offers(run)
+	if DeepDescent.rift_open(run) and not offers.is_empty():
+		_dig_into(str(offers[0]))
+		return
+	DeepAudio.play("ui_back", {"volume": 0.5})
+	_play_rift("sealed", Callable())
+
+func _play_rift(kind: String, after: Callable) -> void:
+	## The scene over the hall: the dock and everything over the room put away for it, the strip's
+	## sockets handed to it, the screen given back as it ends (`after`, or the hall again).
+	var door: Node3D = _stage.rift_door() if _stage != null else null
+	if _headless or door == null or rift_playing() or not is_inside_tree():
+		if after.is_valid():
+			after.call()
+		return
+	Tips.hide_all()
+	_close_whom()
+	## A sheet left up over the hall (the conquest sheet's Descend) gives way to the scene.
+	if Inspector.is_open():
+		Inspector.close()
+	_stage.begin_scene()
+	var scene: Control = RiftScene.new()
+	add_child(scene)
+	_rift_scene = scene
+	var stage: Control = _stage
+	var origin: Vector2 = global_position
+	var sockets: Array = []
+	var plate: Node = find_child("KeystonePlate", true, false)
+	var found: Array = plate.find_children("Socket*", "TextureRect", true, false) if plate != null else []
+	found.sort_custom(func(a: Node, b: Node) -> bool: return str(a.name) < str(b.name))
+	for node in found:
+		var box: Rect2 = (node as Control).get_global_rect()
+		sockets.append({"rect": Rect2(box.position - origin, box.size), "node": node})
+	var missing: Array = DeepDescent.keystones_missing(run).map(func(m: Variant) -> String: return str(DeepContent.keystone(str(m)).get("name", "a keystone")))
+	var room: Rect2 = _body.get_global_rect()
+	scene.fx = stage.fx
+	scene.screen_fx = stage.screen_fx
+	scene.setup(kind, door, stage.camera, func(point: Vector3) -> Vector2: return stage.to_screen(point) + stage.global_position - origin,
+		sockets, missing, Rect2(room.position - origin, room.size))
+	_hide_for_scene()
+	scene.play(func() -> void:
+		_rift_scene = null
+		if is_instance_valid(_stage):
+			_stage.end_scene()
+		if after.is_valid():
+			after.call()
+		else:
+			show_state(run))
+
+func _hide_for_scene() -> void:
+	## A scene has the screen: the dock, the hall's words, the chart and the bag step out.
+	_run_dock.visible = false
+	_crossroads.visible = false
+	_map_margin.visible = false
+	_area.visible = false
+
+func _keystone_event(event: Dictionary) -> void:
+	## A word on a freed keystone; once the last has spoken, what the party decided.
+	var decided: Variant = event.get("decided", {})
+	if decided is Dictionary and not decided.is_empty():
+		_keystones().decided(decided)
+		DeepAudio.play("grade_peerless" if bool(decided.get("taken", false)) else "ui_back", {"volume": 0.7})
+	else:
+		DeepAudio.play("dice_lock", {"volume": 0.5})
+	show_state(run)
 
 func _rooms():
 	## The part, loaded and made the first time it is asked for.
@@ -6529,7 +6724,15 @@ func _last_landing_before(depth: int) -> int:
 			best = maxi(best, int(at))
 	return best
 
+func _rift_held() -> bool:
+	## Whether the party has gone into the Rift and the door it went by is still in the room: the
+	## door's scene (and the walk after it) is still to show, and the strip and the toasts keep to
+	## the hall until the party is through (`_play_rift`).
+	return _stage != null and _stage.rift_door() != null and DeepContent.is_endless(str(run.get("mine", "")))
+
 func _sync_strip() -> void:
+	if _rift_held() and _strip != null and _strip.get_child_count() > 0:
+		return
 	## The run's end has the whole screen (board QF-Over): the strip stands down for it.
 	var holder_panel := _strip.get_parent() as Control
 	if holder_panel != null:
@@ -6592,6 +6795,7 @@ func _sync_strip() -> void:
 		",".join(party), str(unit.is_empty()), _purse(unit), unit.get("haul", []).size(), str(_strip_hold), str(_chart_open), JSON.stringify(daily_best), str(not fighting.is_empty())]
 	if not unit.is_empty():
 		key += str(EffectChips.for_run(unit))
+	key += "#ks:" + Keystones.tracker_key(run)
 	## The run's end takes the Chart away: an abandoned dig says "Abandoned" from its salvage
 	## on, so the words alone left the Chart up on the over page.
 	key += "#over" if phase == "over" else ""
@@ -6818,6 +7022,17 @@ func _lay_strip(tight: int, unit: Dictionary, mine: Dictionary, depth: int, note
 		DeepUi.icon(steps, "crown", DeepUi.pt(11) if phone else 20.0, DeepUi.DANGER).size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	if marks.get_child_count() == 1 and steps.get_child_count() == 0:
 		marks.visible = false
+	## The Rift's door (docs/RUN_SHAPE.md "Keystones and laws"): its three sockets beside the
+	## depth, on a run that has keystones. Hover it, or hold it on the phone, for each keystone
+	## and its law.
+	if DeepDescent.keystones_on(run):
+		var door := _strip_plate(_strip, Keystones.DOOR_FILL, DeepUi.pt(5) if phone else (10.0 if tight >= 2 else 14.0))
+		door.name = "KeystonePlate"
+		door.mouse_filter = Control.MOUSE_FILTER_STOP
+		Keystones.tracker(door, run, DeepUi.pt(20) if phone else (26.0 if tight >= 2 else 30.0))
+		door.tooltip_text = Keystones.tracker_tip(run)
+		if phone:
+			Tips.hold(door, Callable())
 	DeepUi.spacer(_strip)
 	## In a fight each player's health is on their tab and on the dock: the strip leaves it out.
 	var alone_on_phone: bool = DeepUi.phone and run.get("players", []).size() <= 1
@@ -7093,11 +7308,11 @@ static func _key_ready(control: Variant) -> bool:
 	return true
 
 func _press_main() -> bool:
-	## Enter: the socket a find held up over the room offers, or else the page's way on. Says
-	## whether there was one to press.
+	## Enter: the green Keep of a twin to settle, the socket a find held up over the room
+	## offers, or else the page's way on. Says whether there was one to press.
 	if run.is_empty() or _keys_covered():
 		return false
-	for button in [_find_main, _main_button]:
+	for button in [_twin_main, _find_main, _main_button]:
 		if _key_ready(button) and not (button as Button).disabled:
 			(button as Button).pressed.emit()
 			return true

@@ -64,7 +64,8 @@ func _run(f: Dictionary) -> Dictionary:
 	var keys: Array = []
 	for _foe in f.enemies:
 		keys.append("RAIL_RAT")
-	var state: Dictionary = DeepBattle.begin([unit], keys, {"depth": int(f.depth)}, streams.dice, streams.creatures)
+	## `laws`: the keystones' laws this fixture is fought under (parity.mjs lawFixtures); none for most.
+	var state: Dictionary = DeepBattle.begin([unit], keys, {"depth": int(f.depth), "laws": f.get("laws", [])}, streams.dice, streams.creatures)
 	for index in range(state.enemies.size()):
 		var foe: Dictionary = state.enemies[index]
 		foe.hp = int(f.enemies[index].get("hp", ENEMY_HP))
@@ -122,6 +123,8 @@ func _run(f: Dictionary) -> Dictionary:
 					events.append(DeepBattle.resolve_birthstone(state, a, {"dry": dry, "replay": bool(s.get("replay", false)), "share": int(s.get("share", 100))}, rng))
 				_:
 					events.append(DeepBattle._perform(state, s, rng, rng))
+		## Finale: the party's echo once the rail is done ({} under any other law, or none).
+		events.append(DeepBattle._finale(state, "player", rng))
 		snaps.append(_snapshot(state, a, events))
 	return {"id": f.id, "snaps": snaps}
 
@@ -142,7 +145,10 @@ func _run_full(f: Dictionary, state: Dictionary, a: Dictionary, rng: RandomNumbe
 			queue.append({"kind": "birthstone", "unit": "p0"})
 		queue.append({"kind": "rail_end", "unit": "p0"})
 		state.queue = queue
-		snaps.append(_snapshot(state, a, _play_queue(state, rng)))
+		var rail_events: Array = _play_queue(state, rng)
+		## Finale: the party's echo once the rail is done, the creatures' once their blows are.
+		rail_events.append(DeepBattle._finale(state, "player", rng))
+		snaps.append(_snapshot(state, a, rail_events))
 		if bool(a.get("downed", false)):
 			break
 		for blow in run.blows:
@@ -153,6 +159,7 @@ func _run_full(f: Dictionary, state: Dictionary, a: Dictionary, rng: RandomNumbe
 				DeepBattle._apply_one(state, foe, a, "remove_block", 0, {"remove_all": true}, rng)
 			else:
 				DeepBattle._apply_one(state, foe, a, "damage", int(ceil(float(a.block) * 1.25)) if bool(blow.get("through_block", false)) else int(blow.amount), {}, rng)
+		DeepBattle._finale(state, "enemy", rng)
 		DeepBattle._tick(state, rng)
 		state.queue = [{"kind": "mortar"}]
 		snaps.append(_snapshot(state, a, _play_queue(state, rng)))

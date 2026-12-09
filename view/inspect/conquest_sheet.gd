@@ -12,6 +12,12 @@
 ## the mine chosen: its words, its numbers once, the gems found there, its creatures with
 ## the boss last. A mine further down the route, pointed at, is read there instead.
 ##
+## A gem on the page is in one of three states for the player looking (R2, December 7, 2026):
+## in their vault (drawn whole), found before but not kept now (dim, still named and read on
+## hover), or Unknown (its cut in shadow, rim-lit in its color, its name and words hidden until
+## one is appraised). A gem an open commission wants wears the gold flag and its sum, and the
+## plate of the mine whose gem it is says so.
+##
 ## `view` is drawn from the run and the lapidary's profile (`view_of`); `pick` is the mine the
 ## page reads and the dig button names, `read` a mine pointed at to look at ("" for none).
 
@@ -20,12 +26,32 @@ const GemIcons = preload("res://view/gems/gem_icons.gd")
 const Thumbs = preload("res://view/gems/thumbs.gd")
 const Tips = preload("res://view/ui/tips.gd")
 const Plates = preload("res://view/ui/plates.gd")
+const Keystones = preload("res://view/run/parts/keystones.gd")
 
 const NUMERALS: Array = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
 const COUNT_WORDS: Array = ["no", "one", "two", "three", "four", "five", "six"]
 const PORTRAITS: String = "res://view/creatures/portraits/"
 ## A creature not met yet, as the bestiary draws one: its shape and nothing else.
 const UNSEEN := Color(0.02, 0.03, 0.07, 0.95)
+## A gem never found, the same way: its cut solid ink, lit round its edge in its own color.
+const SHADOW_SHADER: String = """shader_type canvas_item;
+uniform vec4 rim : source_color = vec4(1.0);
+uniform vec4 body : source_color = vec4(0.02, 0.03, 0.07, 1.0);
+uniform float reach = 3.0;
+void fragment() {
+	float inside = step(0.35, texture(TEXTURE, UV).a);
+	vec2 px = TEXTURE_PIXEL_SIZE * reach;
+	float near = 0.0;
+	for (int i = 0; i < 12; i++) {
+		float t = float(i) * 0.5235988;
+		near = max(near, step(0.35, texture(TEXTURE, UV + vec2(cos(t), sin(t)) * px).a));
+	}
+	COLOR = mix(vec4(rim.rgb, near * rim.a), body, inside);
+}
+"""
+## How an unfound gem's line reads, its hover card's last words, its tile's name.
+const UNKNOWN_WORD: String = "Unknown"
+static var _shadow_shader: Shader = null
 const FLAVOR := Color("c3cadb")
 ## A cleared mine's plate: the gold of a conquered thing.
 const CLEARED_FILL := Color("6b5520")
@@ -100,14 +126,56 @@ static func subtitle(view: Dictionary) -> String:
 		return "%s is dead · all %s mines beaten · the run is won" % [boss, COUNT_WORDS[slots] if slots < COUNT_WORDS.size() else str(slots)]
 	return "%s is dead · mine %s of %s" % [boss, slot_numeral(int(view.get("slot", 1))), slot_numeral(slots)]
 
+static func door_words(view: Dictionary) -> String:
+	## The Rift's door in a few words: how many of its keystones the party carries, or that it is
+	## sealed and what it is short of. "" for a run without keystones.
+	var slots: Array = view.get("keystones", [])
+	if slots.is_empty():
+		return ""
+	if bool(view.get("sealed", false)):
+		return "Sealed · short of %s" % missing_words(view)
+	var held: int = 0
+	for slot in slots:
+		if str(slot.get("state", "")) == "taken":
+			held += 1
+	return "%d of %d keystones" % [held, slots.size()]
+
+static func short_words(view: Dictionary) -> String:
+	## "One keystone short", "Two keystones short": the sealed door on its own plate, where the
+	## names would not fit (the page beside it says them).
+	var short: int = view.get("missing", []).size()
+	return "%s %s short" % [str(COUNT_WORDS[short]).capitalize() if short < COUNT_WORDS.size() else str(short), "keystone" if short == 1 else "keystones"]
+
+static func missing_words(view: Dictionary) -> String:
+	## "The Tide Keystone", "The Tide Keystone and The Root Keystone".
+	var names: Array = []
+	for key in view.get("missing", []):
+		names.append(str(DeepContent.keystone(str(key)).get("name", "a keystone")))
+	return DeepUi.series(names)
+
+static func _door(parent: Control, view: Dictionary, at: Vector2, edge: float, gap: float) -> float:
+	## The door's sockets in a row at `at`; returns how wide the row is.
+	var x: float = 0.0
+	var slots: Array = view.get("keystones", [])
+	for place in range(slots.size()):
+		var mark: TextureRect = Keystones.socket(null, slots[place], edge, place)
+		_put(parent, mark, at + Vector2(x, 0), Vector2(edge, edge))
+		x += edge + gap
+	return maxf(0.0, x - gap)
+
 static func opened_line(view: Dictionary) -> String:
 	## What the kill opened, as one quiet line (the new delver has had a sheet of its own already).
 	var said: Array = []
 	for entry in view.get("unlocked", []):
 		if entry.has("character"):
 			said.append("%s joined the workshop" % str(DeepContent.character(str(entry.character)).get("name", entry.character)))
+	## Beside a sealed door the Rift is not said to be open: the profile's record of it (the
+	## third boss's kill opens it there, `DeepProfile.grant_conquest`) is not this run's door.
+	var sealed: bool = bool(view.get("sealed", false))
 	for entry in view.get("unlocked", []):
 		if entry.has("mine"):
+			if sealed and DeepContent.is_endless(str(entry.mine)):
+				continue
 			said.append("%s is open" % DeepContent.mine_name(str(entry.mine)))
 		elif entry.has("tier"):
 			said.append("Hazard %d is open" % int(entry.tier))
@@ -238,7 +306,35 @@ static func view_of(run: Dictionary, profile: Dictionary, item: Dictionary = {},
 		"won": DeepDescent.run_won(run), "been": been, "passed": passed, "offers": offers, "read": "",
 		"pick": mine_pick if not mine_pick.is_empty() else (str(offers[0]) if not offers.is_empty() else ""),
 		"tiers": tiers, "reach": reach, "shapes": shapes, "caps": caps, "joins": joins, "met": met, "picks": picks,
-		"wardens": wardens, "warden_keys": warden_keys, "unseen": unseen}
+		"wardens": wardens, "warden_keys": warden_keys, "unseen": unseen,
+		## The Rift's door (docs/RUN_SHAPE.md "Keystones and laws"): its sockets, what it is short
+		## of, and whether the won run ends here because of it.
+		"keystones": DeepDescent.keystone_slots(run), "missing": DeepDescent.keystones_missing(run),
+		"sealed": DeepDescent.keystones_on(run) and DeepDescent.run_won(run) and offers.is_empty() and not DeepDescent.rift_open(run),
+		"known_gems": not profile.is_empty(), "kept": profile.get("vault", {}).keys(), "seen": profile.get("seen", []).duplicate(), "wanted": _wanted(profile)}
+
+static func _wanted(profile: Dictionary) -> Dictionary:
+	## The open commissions as {skill: what bringing one home pays} (QX_FORK, December 7, 2026).
+	var out: Dictionary = {}
+	for commission in DeepEconomy.open_commissions(profile):
+		var skill: String = str(commission.get("skill", ""))
+		out[skill] = maxi(int(out.get(skill, 0)), DeepEconomy.payout(commission))
+	return out
+
+static func gem_state(view: Dictionary, skill: String) -> String:
+	## "kept" (in the looker's vault), "found" (appraised once, not kept now) or "unknown".
+	if not bool(view.get("known_gems", false)) or view.get("kept", []).has(skill):
+		return "kept"
+	return "found" if view.get("seen", []).has(skill) else "unknown"
+
+static func wanted_in(view: Dictionary, key: String) -> int:
+	## How many open commissions want a gem whose batch is this mine's.
+	var owners: Dictionary = DeepForge.batch_owners()
+	var count: int = 0
+	for skill in view.get("wanted", {}):
+		if str(owners.get(str(skill), "")) == key:
+			count += 1
+	return count
 
 static func _state_at(run: Dictionary, mine_key: String, done: Array) -> Dictionary:
 	## The run as it would stand in `mine_key` with `done` behind it: enough of it for the rules
@@ -474,6 +570,8 @@ static func _plate(view: Dictionary, key: String, row: int, rect: Rect2, picked:
 		_plate_phone(plate, view, key, row, state)
 	else:
 		_plate_desk(plate, view, key, row, state)
+	if not endless and row >= 1 and not state in ["passed", "shut", "here", "cleared"]:
+		_commission_tab(plate, view, key, row)
 	## What a press does: a mine on offer is picked; any other mine is read on the page.
 	var pickable: bool = state in ["pick", "offer"]
 	## The Rift reads only once it is on offer: before, there is nothing of it to show yet.
@@ -638,11 +736,21 @@ static func _plate_desk(plate: Control, view: Dictionary, key: String, row: int,
 		## The Rift at the foot of every route: its mark, its name, its few words.
 		var mark := _put(plate, _Infinity.new(), Vector2(28, size.y * 0.5 - 30), Vector2(96, 60)) as _Infinity
 		mark.tone = Color("e4dcff") if state == "next" else tone.lightened(0.25)
-		_caps_text(plate, "Open · next" if state == "next" else "Every route ends here", 13, tone.lightened(0.45), Vector2(150, 16), size.x - 170)
-		_name_text(plate, DeepContent.mine_name(key), 40, Color("f3f0ff"), tone.darkened(0.55), Vector2(150, 36), size.x - 170)
-		_text(plate, tag_of(key), 15, DeepUi.PAPER, Vector2(150, size.y - 38), size.x - 170)
-		## The Rift's keys, once the Rift is locked behind them (docs/RUN_SHAPE.md "Later"): their
-		## sockets will stand on this plate, filled as each is collected.
+		## The Rift's door (docs/RUN_SHAPE.md "Keystones and laws"): its sockets stand on this
+		## plate, filled as each keystone is taken; sealed, it says what it is short of.
+		var door: String = door_words(view)
+		var sealed: bool = bool(view.get("sealed", false))
+		var socket: float = 46.0
+		var door_w: float = (float(view.get("keystones", []).size()) * (socket + 8.0) + 26.0) if not door.is_empty() else 0.0
+		var words: String = "Open · next" if state == "next" else ("Sealed" if sealed else "Every route ends here")
+		_caps_text(plate, words, 13, Color("ff9d8f") if sealed else tone.lightened(0.45), Vector2(150, 16), size.x - 170 - door_w)
+		_name_text(plate, DeepContent.mine_name(key), 40, Color("f3f0ff"), tone.darkened(0.55), Vector2(150, 36), size.x - 170 - door_w)
+		_text(plate, short_words(view) if sealed else tag_of(key), 15, DeepUi.PAPER, Vector2(150, size.y - 38), size.x - 170 - door_w)
+		if not door.is_empty():
+			var door_at := Vector2(size.x - door_w, size.y * 0.5 - socket * 0.5 - 8.0)
+			_door(plate, view, door_at, socket, 8.0)
+			var count := _caps_text(plate, door if not sealed else "sealed", 12, Color("ff9d8f") if sealed else Color("c9c4ff"), door_at + Vector2(0, socket + 4.0), door_w - 26.0)
+			count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		return
 	var big: bool = row <= 1
 	var art: float = 96.0 if big else 84.0
@@ -699,6 +807,40 @@ static func _plate_desk(plate: Control, view: Dictionary, key: String, row: int,
 	if state == "passed":
 		_stamp(plate, Vector2(20, size.y - 44), 170.0)
 
+static func _commission_tab(plate: Control, view: Dictionary, key: String, row: int) -> void:
+	## The gold tab on a mine's plate when an open commission wants one of its gems: "1 commission"
+	## on the desk, the flag and the count on the phone, where the boss's picture leaves room.
+	var count: int = wanted_in(view, key)
+	if count <= 0:
+		return
+	var phone: bool = DeepUi.phone
+	var tab := PanelContainer.new()
+	tab.name = "CommissionTab"
+	var style := DeepUi.poster_box(DeepUi.GOLD_HI, Color(0, 0, 0, 0), 0.0, DeepUi.pt(2) if phone else 4.0, 0.0)
+	style.content_margin_left = DeepUi.pt(4) if phone else 8.0
+	style.content_margin_right = DeepUi.pt(5) if phone else 10.0
+	style.content_margin_top = 0.0
+	style.content_margin_bottom = 0.0
+	tab.add_theme_stylebox_override("panel", style)
+	tab.mouse_filter = Control.MOUSE_FILTER_PASS
+	tab.tooltip_text = "%s for a gem found here" % ("A commission asks" if count == 1 else "%d commissions ask" % count)
+	var line := DeepUi.hbox(tab, int(DeepUi.pt(2)) if phone else 5)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	DeepUi.icon(line, "flag", DeepUi.glyph_px(11) if phone else 14.0, DeepUi.INK).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var said := DeepUi.label(line, str(count) if phone else DeepUi.plural(count, "commission"), 11 if phone else 13, DeepUi.INK)
+	said.add_theme_font_override("font", DeepUi.bold_font())
+	said.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.add_child(tab)
+	var size: Vector2 = tab.get_combined_minimum_size()
+	tab.size = size
+	if phone:
+		## Beside the line of how it stands, short of the boss's picture.
+		var art: float = 0.0 if row >= 2 else plate.size.y - (DeepUi.pt(12) if row == 1 else DeepUi.pt(22))
+		tab.position = Vector2(plate.size.x - art - size.x - DeepUi.pt(6), DeepUi.pt(4))
+	else:
+		## Hung on the plate's top edge at its right, over the boss's corner.
+		tab.position = Vector2(plate.size.x - size.x - 12.0, -size.y * 0.5)
+
 static func _plate_foot(plate: Control, view: Dictionary, key: String, state: String, tone: Color) -> void:
 	## A mine III's foot: what the pick does to it, or the fork's own words.
 	var size: Vector2 = plate.size
@@ -737,8 +879,15 @@ static func _plate_phone(plate: Control, view: Dictionary, key: String, row: int
 	if endless:
 		var mark := _put(plate, _Infinity.new(), Vector2(pad, size.y * 0.5 - DeepUi.pt(9)), Vector2(DeepUi.pt(30), DeepUi.pt(18))) as _Infinity
 		mark.tone = Color("e4dcff") if state == "next" else tone.lightened(0.25)
-		_name_text(plate, "The Rift", 17, Color("f3f0ff"), tone.darkened(0.55), Vector2(pad + DeepUi.pt(36), DeepUi.pt(5)), size.x - DeepUi.pt(110))
-		_text(plate, "next" if state == "next" else "no bottom", 11, DeepUi.PAPER, Vector2(size.x - DeepUi.pt(66), DeepUi.pt(9)), DeepUi.pt(60))
+		var slots: int = view.get("keystones", []).size()
+		var sealed: bool = bool(view.get("sealed", false))
+		var socket: float = DeepUi.pt(17)
+		var door_w: float = float(slots) * (socket + DeepUi.pt(3)) + (DeepUi.pt(6) if slots > 0 else 0.0)
+		_name_text(plate, "The Rift", 17, Color("f3f0ff"), tone.darkened(0.55), Vector2(pad + DeepUi.pt(36), DeepUi.pt(5)), size.x - DeepUi.pt(110) - door_w)
+		_text(plate, "next" if state == "next" else ("sealed" if sealed else "no bottom"), 11, Color("ff9d8f") if sealed else DeepUi.PAPER, Vector2(size.x - DeepUi.pt(66), DeepUi.pt(9)), DeepUi.pt(60))
+		if slots > 0:
+			## The door's sockets (docs/RUN_SHAPE.md "Keystones and laws"), before the plate's last word.
+			_door(plate, view, Vector2(size.x - DeepUi.pt(70) - door_w, size.y * 0.5 - socket * 0.5), socket, DeepUi.pt(3))
 		return
 	var art: float = (size.y - DeepUi.pt(12) if row == 1 else size.y - DeepUi.pt(22)) if row > 0 else size.y - DeepUi.pt(4)
 	if row == 0:
@@ -942,6 +1091,36 @@ static func title(parent: Control, view: Dictionary, size: int) -> Control:
 
 # --- the page: the mine chosen, or the one pointed at --------------------------------------------
 
+static func _sealed(page: VBoxContainer, view: Dictionary) -> void:
+	## The Rift's door one keystone short or more (KS): its sockets, what it is short of, and
+	## that the won run ends here. Going home is the only way on.
+	var phone: bool = DeepUi.phone
+	var tone: Color = tone_of(DeepDescent.endless_mine())
+	page.add_theme_constant_override("separation", int(DeepUi.pt(4)) if phone else 10)
+	if not phone:
+		DeepUi.heading(page, "Below you · the Rift's door", 13, tone.lightened(0.4))
+	var named := DeepUi.facet_name(page, "The Rift is sealed", 22 if phone else 50, Color("f3f0ff"), tone.darkened(0.55))
+	named.name = "Sealed"
+	named.uppercase = false
+	var row := DeepUi.hbox(page, int(DeepUi.pt(10)) if phone else 22)
+	row.name = "Door"
+	var door_slots: Array = view.get("keystones", [])
+	for place in range(door_slots.size()):
+		var slot: Dictionary = door_slots[place]
+		var column := DeepUi.vbox(row, int(DeepUi.pt(1)) if phone else 4)
+		column.alignment = BoxContainer.ALIGNMENT_CENTER
+		var mark: TextureRect = Keystones.socket(column, slot, DeepUi.pt(40) if phone else 92.0, place)
+		mark.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		var state: String = str(slot.get("state", ""))
+		var said: String = str(slot.get("name", "")).trim_prefix("The ")
+		var word: String = "taken" if state == "taken" else ("left in the rock" if state == "left" else "not found")
+		DeepUi.label(column, said, 11 if phone else 15, DeepUi.PAPER if state == "taken" else Color("ff9d8f"), HORIZONTAL_ALIGNMENT_CENTER).add_theme_font_override("font", DeepUi.bold_font())
+		DeepUi.label(column, word, 11 if phone else 13, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	var short := DeepUi.wrap(page, "The door wants all three, and the party is short of %s." % missing_words(view), 12 if phone else 17, DeepUi.PAPER)
+	short.name = "Short"
+	short.add_theme_font_override("font", DeepUi.bold_font())
+	DeepUi.wrap(page, "The run is won all the same. Ride the lift home.", 12 if phone else 16, DeepUi.MUTED)
+
 static func below(page: VBoxContainer, view: Dictionary) -> void:
 	## The mine the party would dig into, or one further down pointed at: its name and words, its
 	## numbers (said once, here), the gems found in it, its creatures with the boss last.
@@ -952,6 +1131,9 @@ static func below(page: VBoxContainer, view: Dictionary) -> void:
 	var reading: String = str(view.get("read", ""))
 	var key: String = reading if not reading.is_empty() else str(view.get("pick", ""))
 	if key.is_empty():
+		if bool(view.get("sealed", false)):
+			_sealed(page, view)
+			return
 		DeepUi.wrap(page, "There is nowhere further down. Ride the lift home.", 12 if phone else 16, DeepUi.PAPER)
 		return
 	var preview: bool = not reading.is_empty() and reading != str(view.get("pick", ""))
@@ -1003,20 +1185,38 @@ static func below(page: VBoxContainer, view: Dictionary) -> void:
 	facts.custom_minimum_size.x = width
 	DeepUi.gap(page, DeepUi.pt(4) if phone else 10.0)
 	var skills: Array = view.get("unseen", []).slice(0, RIFT_GEMS) if endless else by_color(mine.get("batch", []))
+	var apart: int = skills.filter(func(k: Variant) -> bool: return gem_state(view, str(k)) == "found").size()
+	var unknown: int = skills.filter(func(k: Variant) -> bool: return gem_state(view, str(k)) == "unknown").size()
 	if not phone:
+		## The line over the gems as it was; how many are not in the vault or unknown at its right,
+		## where the hover hint stood (it gives way first, so the page never widens).
 		var gems_head := DeepUi.section(page, "", gems_line(key, skills.size()), DeepUi.ACCENT, 13)
 		gems_head.name = "GemsHead"
-		DeepUi.label(gems_head, "Hover a stone to read it", 13, DeepUi.MUTED)
+		var counts: String = states_line(apart, unknown)
+		var aside := DeepUi.label(gems_head, counts if not counts.is_empty() else "Hover a stone to read it", 13, DeepUi.PAPER if not counts.is_empty() else DeepUi.MUTED)
+		aside.name = "GemStates"
+		if not counts.is_empty():
+			aside.add_theme_font_override("font", DeepUi.bold_font())
+		## As wide as its words where the line leaves room, never wider: a long line cuts it short.
+		var said_w: float = aside.get_theme_font("font").get_string_size(aside.text, HORIZONTAL_ALIGNMENT_LEFT, -1, aside.get_theme_font_size("font_size")).x
+		var head_label: Label = gems_head.get_child(0) as Label
+		var head_w: float = head_label.get_combined_minimum_size().x if head_label != null else 0.0
+		aside.clip_text = true
+		aside.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		aside.custom_minimum_size.x = clampf(width - head_w - 44.0, 1.0, ceilf(said_w) + 2.0)
+		aside.size_flags_horizontal = Control.SIZE_SHRINK_END
+		aside.tooltip_text = aside.text
+		aside.mouse_filter = Control.MOUSE_FILTER_PASS
 		DeepUi.gap(page, 6)
 	else:
 		## The phone keeps its stones alone, under the same line.
-		var said := DeepUi.label(page, gems_line(key, skills.size()), 11, DeepUi.ACCENT)
+		var said := DeepUi.label(page, gems_line(key, skills.size(), apart, unknown), 11, DeepUi.ACCENT)
 		said.name = "GemsHead"
 		said.add_theme_font_override("font", DeepUi.bold_font())
 		said.custom_minimum_size.x = width
 		said.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		DeepUi.gap(page, DeepUi.pt(2))
-	_gem_grid(page, skills, width)
+	_gem_grid(page, skills, width, view)
 	DeepUi.gap(page, DeepUi.pt(3) if phone else 8.0)
 	if not phone:
 		var met_any: bool = false
@@ -1028,11 +1228,23 @@ static func below(page: VBoxContainer, view: Dictionary) -> void:
 		DeepUi.gap(page, 4)
 	_creatures(page, key, view, width)
 
-static func gems_line(key: String, count: int) -> String:
-	## "Found here · 12 gems · Poison and growth": the line over a mine's gems.
+static func states_line(apart: int, unknown: int) -> String:
+	## "2 not in your vault · 5 unknown": how many of the gems shown the looker does not keep.
+	var parts: Array = []
+	if apart > 0:
+		parts.append("%d not in your vault" % apart)
+	if unknown > 0:
+		parts.append("%d unknown" % unknown)
+	return " · ".join(parts)
+
+static func gems_line(key: String, count: int, apart: int = 0, unknown: int = 0) -> String:
+	## "Found here · 12 gems · Poison and growth": the line over a mine's gems; the phone puts how
+	## many are not kept in it ("· 2 not in your vault · 5 unknown"), the desk at its right.
+	var states: String = states_line(apart, unknown)
+	states = (" · " + states) if not states.is_empty() else ""
 	if DeepContent.is_endless(key):
-		return "Every gem can turn up · from the mines you passed by"
-	var line: String = "Found here · %s" % DeepUi.plural(count, "gem")
+		return "Every gem can turn up%s · from the mines you passed by" % states
+	var line: String = "Found here · %s" % DeepUi.plural(count, "gem") + states
 	if KNOWN_FOR.has(key):
 		line += " · " + str(KNOWN_FOR[key])
 	return line
@@ -1092,18 +1304,42 @@ static func _stone_of(skill_key: String) -> Dictionary:
 		_stones[skill_key] = stone
 	return _stones[skill_key]
 
-static func _gem_tip(skill_key: String) -> Control:
+static func _gem_tip(skill_key: String, state: String = "kept", wanted: int = 0) -> Control:
+	## A gem's hover card: its name and kind, what it does; for one never found, only its kind.
 	var stone: Dictionary = _stone_of(skill_key)
 	var def: Dictionary = DeepContent.skill(skill_key)
 	var box := Plates.plate(300.0)
-	Plates.head(box, str(def.get("name", skill_key)), "%s %s" % [str(def.get("rarity", "COMMON")).capitalize(), str(DeepContent.color(str(def.get("color", ""))).get("name", "")).to_lower()],
-		DeepUi.color(str(def.get("color", ""))).lightened(0.25))
-	StoneCard.skill_lines(box, stone, 13, 290.0)
+	var kind: String = "%s %s" % [str(def.get("rarity", "COMMON")).capitalize(), str(DeepContent.color(str(def.get("color", ""))).get("name", "")).to_lower()]
+	var hue: Color = DeepUi.color(str(def.get("color", ""))).lightened(0.25)
+	if state == "unknown":
+		Plates.head(box, UNKNOWN_WORD, kind, hue)
+		DeepUi.wrap(box, "Find it to read it.", 14, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_LEFT, 290.0).add_theme_font_override("font", DeepUi.bold_font())
+		DeepUi.wrap(box, "Its name and what it does are written here the first time one is appraised.", 12, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, 290.0)
+	else:
+		Plates.head(box, str(def.get("name", skill_key)), kind, hue)
+		StoneCard.skill_lines(box, stone, 13, 290.0)
+		if state == "found":
+			DeepUi.label(box, "Found before · not in your vault", 12, DeepUi.MUTED).add_theme_font_override("font", DeepUi.bold_font())
+	if wanted > 0:
+		DeepUi.stat(box, "flag", "A commission pays %d for one brought home" % wanted, DeepUi.GOLD_HI, 12)
 	return box
 
-static func _gem_grid(page: VBoxContainer, skills: Array, width: float) -> void:
+static func _shadow_material(rim: Color) -> ShaderMaterial:
+	if _shadow_shader == null:
+		_shadow_shader = Shader.new()
+		_shadow_shader.code = SHADOW_SHADER
+	var material := ShaderMaterial.new()
+	material.shader = _shadow_shader
+	material.set_shader_parameter("rim", rim)
+	material.set_shader_parameter("body", Color(0.0, 0.0, 0.01, 1.0))
+	material.set_shader_parameter("reach", 4.0)
+	return material
+
+static func _gem_grid(page: VBoxContainer, skills: Array, width: float, view: Dictionary = {}) -> void:
 	## The gems found there, as their stones, six to a row. On the desk each has its name
-	## and rarity under it; on the phone the stone alone, a hold reading it.
+	## and rarity under it; on the phone the stone alone, a hold reading it. A gem in the
+	## looker's vault is drawn whole, one found before and let go dim, one never found as its
+	## cut in shadow (Unknown); a gem a commission wants wears the gold flag and its sum.
 	var phone: bool = DeepUi.phone
 	var columns: int = 6
 	var grid := GridContainer.new()
@@ -1115,33 +1351,88 @@ static func _gem_grid(page: VBoxContainer, skills: Array, width: float) -> void:
 	page.add_child(grid)
 	var cell_w: float = floorf((width - (DeepUi.pt(4) if phone else 8.0) * float(columns - 1)) / float(columns))
 	var edge: float = minf(cell_w, DeepUi.pt(48)) if phone else 84.0
+	var wanted: Dictionary = view.get("wanted", {})
 	for skill in skills:
 		var skill_key: String = str(skill)
 		var def: Dictionary = DeepContent.skill(skill_key)
 		var rarity: String = str(def.get("rarity", "COMMON"))
+		var hue: Color = DeepUi.color(str(def.get("color", "")))
+		var state: String = gem_state(view, skill_key)
+		var pays: int = int(wanted.get(skill_key, 0))
 		var tile := VBoxContainer.new()
 		tile.name = "Gem_" + skill_key
+		tile.set_meta("gem_state", state)
 		tile.add_theme_constant_override("separation", 0)
 		tile.custom_minimum_size = Vector2(cell_w, 0)
 		tile.mouse_filter = Control.MOUSE_FILTER_PASS
 		grid.add_child(tile)
-		var holder := CenterContainer.new()
+		## The stone stands in the middle of its cell; the flag hangs at its top right.
+		var holder := Control.new()
 		holder.custom_minimum_size = Vector2(cell_w, edge)
 		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tile.add_child(holder)
+		var at := Vector2((cell_w - edge) * 0.5, 0.0)
 		if Thumbs.headless():
-			DeepUi.icon(holder, GemIcons.emblem(skill_key), edge * 0.6, DeepUi.color(str(def.get("color", ""))))
+			var mark := DeepUi.icon(holder, GemIcons.emblem(skill_key), edge * 0.6, UNSEEN if state == "unknown" else hue)
+			mark.position = at + Vector2(edge * 0.2, edge * 0.2)
+			if state == "found":
+				mark.modulate = Color(1, 1, 1, 0.4)
+		elif state == "unknown":
+			## Lit from behind in its own color, as an unmet creature is.
+			var glow := DeepUi.glow(holder, hue, 0.3, 1.25)
+			glow.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+			glow.size = Vector2(edge, edge) * 1.25
+			glow.position = at - Vector2(edge, edge) * 0.125
+			var shadow := TextureRect.new()
+			shadow.name = "Shadow"
+			shadow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			shadow.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			shadow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			shadow.material = _shadow_material(hue.lightened(0.3))
+			shadow.position = at
+			shadow.size = Vector2(edge, edge)
+			holder.add_child(shadow)
+			var stone: Dictionary = _stone_of(skill_key)
+			var shot: Texture2D = Thumbs.request(Thumbs.gem_key(stone), "gem", {"stone": stone}, func(texture: Texture2D) -> void:
+				if is_instance_valid(shadow):
+					shadow.texture = texture)
+			if shot != null:
+				shadow.texture = shot
 		else:
 			var thumb := Thumbs.GemThumb.new(_stone_of(skill_key), edge)
 			thumb.live_on_hover = false
 			## The sheet is the only one up: a stone's close look would put it away.
 			thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			thumb.position = at
+			thumb.size = Vector2(edge, edge)
+			if state == "found":
+				thumb.modulate = Color(0.78, 0.8, 0.9, 0.42)
 			holder.add_child(thumb)
+		if pays > 0:
+			var flag := PanelContainer.new()
+			flag.name = "CommissionFlag"
+			var style := DeepUi.poster_box(DeepUi.GOLD_HI, Color(0, 0, 0, 0), 0.0, DeepUi.pt(2) if phone else 3.0, 0.0)
+			style.content_margin_left = DeepUi.pt(2) if phone else 5.0
+			style.content_margin_right = DeepUi.pt(3) if phone else 6.0
+			style.content_margin_top = 0.0
+			style.content_margin_bottom = 0.0
+			flag.add_theme_stylebox_override("panel", style)
+			flag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var line := DeepUi.hbox(flag, int(DeepUi.pt(2)) if phone else 3)
+			DeepUi.icon(line, "flag", DeepUi.glyph_px(10) if phone else 12.0, DeepUi.INK)
+			var sum := DeepUi.label(line, str(pays), 11 if phone else 12, DeepUi.INK)
+			sum.add_theme_font_override("font", DeepUi.bold_font())
+			holder.add_child(flag)
+			flag.size = flag.get_combined_minimum_size()
+			flag.position = Vector2(minf(cell_w - flag.size.x, at.x + edge - flag.size.x * 0.6), 0.0)
 		if not phone:
-			DeepUi.fit_label(tile, str(def.get("name", skill_key)), 15, DeepUi.PAPER, cell_w)
+			var named: String = UNKNOWN_WORD if state == "unknown" else str(def.get("name", skill_key))
+			DeepUi.fit_label(tile, named, 15, DeepUi.PAPER if state == "kept" else DeepUi.MUTED, cell_w)
 			var kind := DeepUi.label(tile, rarity.to_upper(), 11, StoneCard._rarity_color(rarity), HORIZONTAL_ALIGNMENT_CENTER)
 			kind.add_theme_font_override("font", DeepUi.caps_font())
-		Tips.attach(tile, func() -> Control: return _gem_tip(skill_key), {"tone": DeepUi.color(str(def.get("color", "")))})
+			if state == "found":
+				kind.modulate = Color(1, 1, 1, 0.7)
+		Tips.attach(tile, func() -> Control: return _gem_tip(skill_key, state, pays), {"tone": hue})
 
 static func _creature_keys(view: Dictionary, key: String) -> Array:
 	## The creatures shown for a mine: its ordinary ones (up to six), its Wardens, its boss last.

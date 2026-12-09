@@ -55,7 +55,7 @@ func _run() -> void:
 	app.home._roster_view = "sockets"
 	app.home.open("delvers", true)
 	await _capture("full_sockets")
-	for page in ["wheel", "oven", "contract"]:
+	for page in ["wheel", "oven", "flux"]:
 		app.home._market_view = page
 		app.home.open("market", true)
 		await _capture("market_" + page)

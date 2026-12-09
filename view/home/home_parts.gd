@@ -1,6 +1,6 @@
 extends RefCounted
 ## Pieces the workshop pages share: a stone under a lamp, a stone under the loupe, a share bar,
-## rows of skill marks, the contract bench's funnel and outcome ring, a Birthstone card, and the
+## rows of skill marks, a Birthstone card, and the
 ## small count a tab carries when something there wants looking at.
 
 const GemView = preload("res://view/gems/gem_view.gd")
@@ -148,7 +148,7 @@ static func odds_bar(parent: Node, parts: Array) -> Control:
 
 class OddsBar extends Control:
 	## Shares as one bar: a segment each, in its own color, the larger ones named under the bar
-	## and every one named on hover. What a Geode prints its odds with, and a contract its colors.
+	## and every one named on hover. What a Geode prints its odds with.
 	var parts: Array = []
 	const BAR: float = 12.0
 	## False when a key under the bar names the parts instead (`odds_bar`, on the phone).
@@ -318,93 +318,6 @@ class MarkRows extends Control:
 			var font: Font = DeepUi.bold_font()
 			var words: String = "+%d" % (marks.size() - shown)
 			draw_string(font, Vector2(cell.position.x, cell.get_center().y + 5.0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, DeepUi.PAPER if _hover == -2 else DeepUi.MUTED)
-
-class Funnel extends Control:
-	## The contract bench's lines from its places down to the one they make: faint and dotted
-	## while a place is empty, lit in the grade's color once a stone is on it, and once the
-	## contract can be signed, light running down every line toward the middle.
-	var filled: int = 0
-	var count: int = 5
-	var tone: Color
-	var signable: bool = false
-	var pitch: float = 164.0
-	var _clock: float = 0.0
-
-	func _init(on: int, places: int, color: Color, can_sign: bool, apart: float) -> void:
-		filled = on
-		count = places
-		tone = color
-		signable = can_sign
-		pitch = apart
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _process(delta: float) -> void:
-		_clock += delta
-		queue_redraw()
-
-	func _point(index: int, t: float) -> Vector2:
-		## A line leaves its place straight down and curves in to the middle.
-		var top := Vector2(size.x * 0.5 + (float(index) - float(count - 1) * 0.5) * pitch, 0.0)
-		var bottom := Vector2(size.x * 0.5, size.y)
-		return top.bezier_interpolate(top + Vector2(0, size.y * 0.75), bottom - Vector2(0, size.y * 0.4), bottom, t)
-
-	func _draw() -> void:
-		var glow: Texture2D = DeepUi.glow_texture()
-		for index in range(count):
-			var points := PackedVector2Array()
-			for step in range(21):
-				points.append(_point(index, float(step) / 20.0))
-			if index >= filled:
-				for step in range(0, 20, 2):
-					draw_line(points[step], points[step + 1], Color(DeepUi.LINE_HI, 0.9), 2.0, true)
-				continue
-			draw_polyline(points, Color(tone, 0.22), 7.0, true)
-			draw_polyline(points, Color(tone.lightened(0.2), 0.85), 2.0, true)
-			if signable:
-				var t: float = fposmod(_clock * 0.9 + float(index) * 0.17, 1.0)
-				var spot: float = 24.0
-				draw_texture_rect(glow, Rect2(_point(index, t) - Vector2(spot, spot) * 0.5, Vector2(spot, spot)), false, Color(tone.lightened(0.4), 0.9 * sin(t * PI)))
-		draw_circle(Vector2(size.x * 0.5, size.y), 4.0, Color(tone, 0.9) if filled > 0 else DeepUi.LINE_HI)
-
-class Outcome extends Control:
-	## Where the one comes out of a contract: a brass ring lit round a fifth at a time as the
-	## bench fills, in the grade it promises, a stone's shape inside with a question for a
-	## heart. Once the contract can be signed, it breathes.
-	var tone: Color
-	var fill: float = 0.0
-	var signable: bool = false
-	var _clock: float = 0.0
-
-	func _init(color: Color, share: float, can_sign: bool) -> void:
-		tone = color
-		fill = clampf(share, 0.0, 1.0)
-		signable = can_sign
-		custom_minimum_size = Vector2(150, 132)
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _process(delta: float) -> void:
-		_clock += delta
-		queue_redraw()
-
-	func _draw() -> void:
-		var glow: Texture2D = DeepUi.glow_texture()
-		var centre: Vector2 = size * 0.5
-		var radius: float = minf(size.x, size.y) * 0.42
-		var breath: float = 0.5 + 0.5 * sin(_clock * 2.4) if signable else 0.0
-		var halo: float = radius * (3.0 + 0.35 * breath)
-		draw_texture_rect(glow, Rect2(centre - Vector2(halo, halo) * 0.5, Vector2(halo, halo)), false, Color(tone, 0.1 + 0.25 * fill + 0.15 * breath))
-		draw_circle(centre, radius, Color(0.02, 0.025, 0.035, 0.92))
-		draw_arc(centre, radius, 0, TAU, 72, Color("b8a47a"), 4.0, true)
-		draw_arc(centre, radius - 6.0, 0, TAU, 72, Color("5a4a30"), 2.0, true)
-		if fill > 0.0:
-			draw_arc(centre, radius + 7.0, -PI * 0.5, -PI * 0.5 + TAU * fill, 64, Color(tone, 0.95), 3.0, true)
-		var mark: float = radius * 1.15
-		draw_texture_rect(GemIcons.texture("gem", GemIcons.baked_size(mark)), Rect2(centre - Vector2(mark, mark) * 0.5, Vector2(mark, mark)), false, Color(tone, 0.22 + 0.45 * fill + 0.2 * breath))
-		var font: Font = DeepUi.display_font()
-		var size_px: int = int(radius * 0.62)
-		var width: float = font.get_string_size("?", HORIZONTAL_ALIGNMENT_LEFT, -1, size_px).x
-		draw_string(font, centre + Vector2(-width * 0.5, size_px * 0.36), "?", HORIZONTAL_ALIGNMENT_LEFT, -1, size_px, Color(DeepUi.PAPER, 0.45 + 0.5 * fill))
-
 
 class BirthstoneCard extends PanelContainer:
 	## A character's Birthstone at the end of a rail: the stone, its name, and every tier as

@@ -45,6 +45,7 @@ func _init() -> void:
 	_test_rooms_nov13()
 	_test_gemcutter_and_health()
 	_test_unready()
+	_test_keystones()
 	print("Descent/profile: %d assertions, %d failures" % [checks, failures.size()])
 	for failure in failures:
 		printerr("FAIL: " + str(failure))
@@ -767,7 +768,9 @@ func _test_dice_rooms() -> void:
 		if str(offer.kind) == "oddity":
 			drawn[str(state.chamber.oddity)] = true
 		else:
-			check(state.chamber.vein.spots.all(func(s: Dictionary) -> bool: return str(s.kind) in ["stone", "ore", "nothing"]), "a vein holds stones, pyrite or dust (seed %d)" % seed_value)
+			## And, on a run with keystones, the mine's key rock: one of the six at most.
+			check(state.chamber.vein.spots.all(func(s: Dictionary) -> bool: return str(s.kind) in ["stone", "ore", "nothing", "keystone"])
+				and state.chamber.vein.spots.filter(func(s: Dictionary) -> bool: return str(s.kind) == "keystone").size() <= 1, "a vein holds stones, pyrite or dust (seed %d)" % seed_value)
 	check(not drawn.has("SMITHY") and not drawn.has("CARVER") and not drawn.has("FIELD_MEDIC") and drawn.size() > 5, "chance never draws a room's card (%s)" % ", ".join(drawn.keys()))
 	## The Vat is an oddity card: drawn at an oddity like any other, its dip still works.
 	var vat: Dictionary = DeepDescent.new_run(config(142, true))
@@ -846,6 +849,13 @@ func _advance_once(state: Dictionary) -> void:
 			if DeepDescent.in_battle(state):
 				resolve_fight(state)
 			elif str(state.chamber.kind) in DeepDescent.ROCK_ROOMS:
+				## A keystone first (docs/RUN_SHAPE.md "Keystones and laws"): everyone's word on one
+				## that is out, else the key rock until it is.
+				for unit in state.players:
+					## While the rest of its bill would leave half their health: this walker has Wardens to fight.
+					var keyed: Dictionary = DeepDescent.keystone_move(state, str(unit.id), int(unit.max_hp) / 2)
+					if not keyed.is_empty() and cmd(state, str(unit.id), str(keyed.kind), keyed).ok:
+						return
 				## The rock never runs out of swings, only the arm does: swing until the rock
 				## refuses the next blow, then put the pick down.
 				for unit in state.players:
@@ -1405,29 +1415,55 @@ func _test_absent() -> void:
 	check(wiped.phase == "over", "and the run ends without the one who dropped, everyone down or not (%s)" % wiped.phase)
 
 func _test_twins() -> void:
-	## Swap puts the newcomer where the held stone stood; fuse feeds it to the held stone for
-	## the crucible's fee; a twin of a stone in the bag is a twin all the same.
+	## Swap keeps the newcomer where the held stone stood, toss keeps the held one; the one let
+	## go is thrown away, or sold at a stall. A twin is never fused (owner, December 9, 2026).
+	## A twin of a stone in the bag is a twin all the same.
 	var state: Dictionary = DeepDescent.new_run(config(65, false))
 	var a: Dictionary = DeepDescent.player(state, "a")
 	var better: Dictionary = stone("GUARD", 6, 3, 3, "g2")
 	a.haul.append(better)
 	var noticed: Dictionary = cmd(state, "a", "socket", {"stone_id": "a_mend", "index": 3})
 	check(noticed.ok and str(a.get("twin", {}).get("stone", "")) == "g2", "a twin is noticed after any command")
-	check(not cmd(state, "a", "twin", {"choice": "keep"}).ok, "a twin is swapped, tossed or fused: nothing else")
-	check(cmd(state, "a", "twin", {"choice": "swap"}).ok and a.rail[1] is Dictionary and str(a.rail[1].id) == "g2" and not DeepStone.rail_stones(a).any(func(s: Dictionary) -> bool: return str(s.id) == "a_guard") and not a.haul.any(func(s: Dictionary) -> bool: return str(s.id) == "a_guard"),
+	check(not noticed.event.twins[0].has("fee"), "and the question names no fee: there is nothing to pay for")
+	check(not cmd(state, "a", "twin", {"choice": "keep"}).ok, "a twin is swapped or tossed: nothing else")
+	a.ore = 500
+	var fuse_try: Dictionary = cmd(state, "a", "twin", {"choice": "fuse"})
+	check(not fuse_try.ok and int(a.ore) == 500 and str(a.get("twin", {}).get("stone", "")) == "g2", "a twin is never fused, pyrite or not: %s" % str(fuse_try.get("error", "")))
+	var ore_before: int = int(a.ore)
+	var swapped: Dictionary = cmd(state, "a", "twin", {"choice": "swap"})
+	check(swapped.ok and a.rail[1] is Dictionary and str(a.rail[1].id) == "g2" and not DeepStone.rail_stones(a).any(func(s: Dictionary) -> bool: return str(s.id) == "a_guard") and not a.haul.any(func(s: Dictionary) -> bool: return str(s.id) == "a_guard"),
 		"swapped, the newcomer takes the socket and the held stone is gone")
-	## Fused: the held stone grows by the fire's chance, its cut averaged down, for the fee.
+	check(int(a.ore) == ore_before and not swapped.event.has("sold") and str(swapped.event.get("dropped", "")) == "a_guard", "away from a stall the held one is thrown away, for nothing")
+	## At a stall the one let go goes on the scales instead.
 	var third: Dictionary = stone("GUARD", 6, 1, 3, "g3")
 	a.haul.append(third)
 	cmd(state, "a", "socket", {"stone_id": "a_mend", "index": 2})
 	check(str(a.get("twin", {}).get("stone", "")) == "g3" and str(a.twin.other) == "g2", "the next twin is asked about once the first is settled")
-	a.ore = 0
-	check(not cmd(state, "a", "twin", {"choice": "fuse"}).ok, "fusing wants the crucible's pyrite")
-	a.ore = DeepOddities.fuse_cost() + 5
-	var fused: Dictionary = cmd(state, "a", "twin", {"choice": "fuse"})
-	check(fused.ok and int(a.ore) == 5 and str(a.rail[1].id) == "g2" and int(a.rail[1].carat) == 6 and int(a.rail[1].cut) == 3 and not a.haul.any(func(s: Dictionary) -> bool: return str(s.id) == "g3"),
-		"fused, the held stone stays where it is, no heavier, with the better cut, and the fee is paid: %s" % str(fused.get("error", "")))
-	check(fused.event.has("fused") and int(fused.event.paid) == DeepOddities.fuse_cost(), "and the event says what came of it")
+	var phase_was: String = str(state.phase)
+	var chamber_was: Variant = state.get("chamber", {})
+	state.phase = "chamber"
+	state.chamber = {"kind": "merchant", "depth": 3, "settled": false}
+	var price: int = DeepDescent.sale_price(state, third)
+	check(price > 0 and DeepDescent.twin_sale(state, a, third) == price, "at a stall a twin let go fetches what the scales pay (%d)" % price)
+	ore_before = int(a.ore)
+	var sold: Dictionary = cmd(state, "a", "twin", {"choice": "toss"})
+	check(sold.ok and str(a.rail[1].id) == "g2" and not a.haul.any(func(s: Dictionary) -> bool: return str(s.id) == "g3") and int(a.ore) == ore_before + price and int(sold.event.get("sold", 0)) == price,
+		"tossed at a stall, the newcomer is sold and the held one stays: %s" % str(sold.get("error", "")))
+	## A copy of a vault stone is never sold (that would spend the vault's own), nor a fragile one.
+	var copy_twin: Dictionary = stone("STRIKE", 9, 4, 3, "s2")
+	a.haul.append(copy_twin)
+	DeepDescent.check_twins(state, a)
+	check(str(a.get("twin", {}).get("other", "")) == "a_strike" and DeepDescent.twin_sale(state, a, a.rail[0]) == 0, "the held copy of a vault stone fetches nothing")
+	ore_before = int(a.ore)
+	var lent_out: Dictionary = cmd(state, "a", "twin", {"choice": "swap"})
+	check(lent_out.ok and int(a.ore) == ore_before and not a.get("vault_spent", []).has("STRIKE"), "swapped at a stall, a vault copy is let go for nothing and the vault keeps its stone")
+	var fragile_twin: Dictionary = stone("STRIKE", 3, 1, 3, "s3")
+	fragile_twin.fragile = true
+	check(DeepDescent.twin_sale(state, a, fragile_twin) == 0, "a fragile twin is never sold")
+	state.chamber.settled = true
+	check(DeepDescent.twin_sale(state, a, a.rail[0]) == 0, "nor anything once the stall has packed up")
+	state.phase = phase_was
+	state.chamber = chamber_was
 	## Two read stones of one skill in the bag are twins too; a raw one keeps its secret.
 	var bagged: Dictionary = stone("CRUSH", 4, 2, 3, "c1")
 	var bagged_twin: Dictionary = stone("CRUSH", 5, 2, 3, "c2")
@@ -2653,8 +2689,12 @@ func _test_bestiary() -> void:
 	check(int(tick.met) == 3 and int(tick.slain) == 1 and int(tick.lost) == 1 and int(tick.mines.QUARRY) == 6, "three ticks met, one slain, the fight lost to them once: %s" % str(tick))
 	check(int(fight.bestiary.RAIL_RAT.met) == 1 and int(fight.bestiary.RAIL_RAT.slain) == 1, "a rat called in is met when the fight ends: %s" % str(fight.bestiary.RAIL_RAT))
 	check(int(fight.bestiary.MAGPIE.met) == 1 and int(fight.bestiary.MAGPIE.slain) == 0 and int(fight.bestiary.MAGPIE.lost) == 0, "a magpie that fled is neither slain nor a winner: %s" % str(fight.bestiary.MAGPIE))
-	## A whole run writes it down, and the run's results carry it home.
-	var state: Dictionary = DeepDescent.new_run(config(202, true))
+	## A whole run writes it down, and the run's results carry it home. A run without keystones:
+	## this is the bestiary's count of one walked run, and it wants its walker to beat the first
+	## Warden as it always has (the key rock's price and Momentum on the Foreman change that fight).
+	var plain_run: Dictionary = config(202, true)
+	plain_run.keystones = false
+	var state: Dictionary = DeepDescent.new_run(plain_run)
 	var guard: int = 0
 	while str(state.phase) != "over" and guard < 600:
 		guard += 1
@@ -3274,3 +3314,309 @@ func _test_gemcutter_and_health() -> void:
 	## The Dead Man's Kit's brass pays about what a fight does (owner, December 7, 2026).
 	var brass: Dictionary = DeepContent.oddity("LOUPE_CABINET").choices[1]
 	check(DeepOddities.choice_text(brass, 5) == "Gain 35 pyrite." and DeepOddities.ore_amount(brass.action, 12) == 49, "the Kit's brass: 25 pyrite and 2 a floor")
+
+# --- keystones -----------------------------------------------------------------------------
+
+func key_config(seed_value: int, strong: bool = true) -> Dictionary:
+	## A run that sets out with keystones, whatever the pack's switch says.
+	var made: Dictionary = config(seed_value, strong)
+	made.keystones = true
+	return made
+
+func _key_vein(seed_value: int) -> Dictionary:
+	## A keystone run standing in a plain vein of the Quarry.
+	var state: Dictionary = DeepDescent.new_run(key_config(seed_value))
+	DeepDescent._enter(state, {"kind": "vein", "id": ""}, DeepDescent.streams_of(state))
+	return state
+
+func _free_key_rock(state: Dictionary, who: String) -> Dictionary:
+	## Swings at the key rock until it gives the keystone up; the last swing's result.
+	var at: int = int(DeepDescent.key_rock(state).spot)
+	var last: Dictionary = {}
+	for _swing in range(12):
+		last = cmd(state, who, "strike", {"spot": at})
+		if not last.ok or bool(last.event.get("through", false)):
+			break
+	return last
+
+func _to_boss_hall(state: Dictionary) -> void:
+	## Sets the party down in the hall of this mine's dead boss, camp done.
+	var bottom: int = DeepDescent.bottom_of(state)
+	state.phase = "landing"
+	state.depth = bottom
+	state.chamber = {}
+	state.records.deepest = bottom
+	state.records.wardens = state.schedule.wardens.duplicate()
+	state.records.boss = true
+	state.landing = {"depth": bottom, "warden_next": true, "cleared": true, "respites": {}}
+	for unit in state.players:
+		unit.choice = ""
+		unit.via = ""
+
+func _push_into(state: Dictionary, mine_key: String) -> bool:
+	for unit in state.players:
+		if not cmd(state, str(unit.id), "choose", {"choice": "descend", "via": mine_key}).ok:
+			return false
+	return str(state.mine) == mine_key
+
+func _test_keystones() -> void:
+	## Three keystones open the Rift (December 8, 2026, docs/RUN_SHAPE.md "Keystones and laws").
+	## The pack's switch is on since their screens went in (view/run/parts/keystones.gd); a run
+	## set out without them (its config says so, or it was saved before them) plays as runs always did.
+	check(bool(DeepContent.constant("keystones_on", false)), "the pack's keystones switch is on")
+	var off_config: Dictionary = config(5, true)
+	off_config.keystones = false
+	var off: Dictionary = DeepDescent.new_run(off_config)
+	DeepDescent._enter(off, {"kind": "vein", "id": ""}, DeepDescent.streams_of(off))
+	check(not off.has("keystones") and not DeepDescent.keystones_on(off) and DeepDescent.keystone_slots(off).is_empty() and DeepDescent.party_laws(off).is_empty()
+		and DeepDescent.rift_open(off) and not DeepDescent.rift_lost(off) and DeepDescent.key_rock(off).is_empty()
+		and off.chamber.vein.spots.all(func(sp: Dictionary) -> bool: return str(sp.kind) in ["stone", "ore", "nothing"]), "a run without keystones has no key rock, no laws, and an open Rift")
+	check(not cmd(off, "a", "keystone", {"choice": "take"}).ok, "and nothing to take")
+	## Every mine above the Rift keeps one, each with a name; four have their law written.
+	var named: Array = []
+	for key in DeepContent.mines_in_order():
+		var kept: Dictionary = DeepContent.keystone(str(key))
+		if DeepContent.is_endless(str(key)):
+			check(kept.is_empty(), "the Rift keeps no keystone")
+		else:
+			named.append(str(kept.get("name", "")))
+			check(not str(kept.get("name", "")).is_empty() and (str(kept.get("law", "")).is_empty() or not DeepContent.law(str(kept.law)).is_empty()), "%s keeps a keystone with a name, and a law the pack has written or none yet" % str(key))
+	check(named.size() == 6 and named.has("The Drill Keystone") and named.has("The Crown Keystone") and DeepContent.validate().is_empty(), "six keystones, and the pack validates")
+	## All six laws are written (round 9, December 8, 2026), each keystone its own.
+	var written: Dictionary = {}
+	for key in DeepContent.mines_in_order():
+		var law_key: String = str(DeepContent.keystone(str(key)).get("law", ""))
+		if not law_key.is_empty():
+			written[law_key] = str(key)
+	check(written.size() == 6 and str(written.get("SHATTER", "")) == "GLASS_VEINS" and str(written.get("FINALE", "")) == "GEODE" and written.keys().all(func(k: Variant) -> bool: return not DeepContent.law(str(k)).is_empty()),
+		"six laws, one a keystone: Shatter is the Prism's and Finale the Crown's (%s)" % str(written))
+	check(str(DeepContent.law("HOT_IRON").name) == "Cinders" and DeepContent.law_number("SEEP", "pct", 0) == 25 and DeepContent.law_text("SEEP").contains("a quarter")
+		and DeepContent.law_number("SHATTER", "times", 0) == 2 and not DeepContent.skill("SHATTER").is_empty(), "Cinders by name, Seep at a quarter, Shatter doubling; the gem called Shatter is still a gem")
+	## Whatever the pack's numbers are today (Seep's share was 20% and is a quarter, said in words).
+	check(DeepContent.law_text("MOMENTUM").contains("%d Strength" % DeepContent.law_number("MOMENTUM", "strength", 0)) and DeepContent.law_number("SEEP", "pct", 0) > 0 and DeepContent.law_number("ROT", "share", 0) == 3
+		and DeepContent.section("laws").keys().all(func(k: Variant) -> bool: return not DeepContent.law_text(str(k)).is_empty() and not DeepContent.law_text(str(k)).contains("{")), "a law's text carries its numbers: %s" % DeepContent.law_text("MOMENTUM"))
+	## A keystone run starts with the door empty: the Quarry's place known, two not chosen yet.
+	var fresh: Dictionary = DeepDescent.new_run(key_config(5))
+	var door: Array = DeepDescent.keystone_slots(fresh)
+	check(DeepDescent.keystones_on(fresh) and door.size() == 3 and str(door[0].mine) == "QUARRY" and str(door[0].name) == "The Drill Keystone" and str(door[0].law) == "MOMENTUM" and str(door[0].state).is_empty()
+		and str(door[1].mine).is_empty() and str(door[2].mine).is_empty() and DeepDescent.keystone_due(fresh), "the door has three places: the Quarry's, and two not chosen yet")
+	check(DeepDescent.keystones_missing(fresh) == ["QUARRY"] and not DeepDescent.rift_open(fresh) and not DeepDescent.rift_lost(fresh) and DeepDescent.party_laws(fresh).is_empty(), "short of the Quarry's, but nothing lost yet")
+	## KR_VEIN: while the keystone is in the rock every mine charts a plain vein in the light,
+	## in every stretch that has room for one, and the top of the mine still opens on fights with
+	## a second within reach.
+	var mines_ok: int = 0
+	var tops: int = 0
+	var shown: int = 0
+	var stretches: int = 0
+	for seed in range(1, 41):
+		var run: Dictionary = DeepDescent.new_run(key_config(seed))
+		var bottom: int = DeepDescent.bottom_of(run)
+		var any: bool = false
+		for _stretch in range(12):
+			var nodes: Dictionary = run.map.nodes
+			stretches += 1
+			if nodes.values().any(func(n: Dictionary) -> bool: return str(n.kind) == "vein" and not bool(n.hidden)):
+				shown += 1
+				any = true
+			if int(run.map.from) == 0 and run.map.rows[0].all(func(id: Variant) -> bool: return str(nodes[str(id)].kind) == "fight") and DeepDescent._first_fights_hold(nodes, run.map.rows):
+				tops += 1
+			if int(run.map.to) >= bottom:
+				break
+			## On to the next stretch: stand on this one's landing and chart from there.
+			run.depth = int(run.map.to)
+			var streams: Dictionary = DeepDescent.streams_of(run)
+			DeepDescent._chart(run, streams)
+			run.rng = DeepRng.save(streams)
+		if any and str(run.get("key_veins", "")) == "QUARRY|1":
+			mines_ok += 1
+	check(mines_ok == 40 and tops == 40, "every one of 40 Quarries charts a plain vein in the light, its top still fights first (%d mines, %d tops)" % [mines_ok, tops])
+	check(shown * 4 >= stretches * 3, "and most stretches have one: %d of %d" % [shown, stretches])
+	## A stretch that is all stall and bench goes without, unless it is the mine's last and the
+	## mine has shown none: then a room gives way.
+	var tight: Dictionary = {"n1": {"id": "n1", "depth": 15, "kind": "merchant", "hidden": false, "next": []}, "n2": {"id": "n2", "depth": 15, "kind": "carver", "hidden": true, "next": []}}
+	var hat := RandomNumberGenerator.new()
+	hat.seed = 3
+	check(not DeepDescent._chart_vein(tight, [["n1", "n2"]], 1, false, hat) and str(tight.n1.kind) == "merchant" and str(tight.n2.kind) == "carver", "a stretch that is all stall and bench is left as it is")
+	check(DeepDescent._chart_vein(tight, [["n1", "n2"]], 1, false, hat, true) and str(tight.n2.kind) == "vein" and not bool(tight.n2.hidden) and str(tight.n1.kind) == "merchant",
+		"the mine's last stretch with none shown makes room: the bench gives way before the stall, and the vein is lit")
+	## The key rock: one of a plain vein's six, never in a motherlode.
+	var wants: Dictionary = {}
+	var places: Dictionary = {}
+	var single: bool = true
+	for seed in range(1, 201):
+		var dug: Dictionary = _key_vein(seed)
+		var keyed: Array = dug.chamber.vein.spots.filter(func(sp: Dictionary) -> bool: return str(sp.kind) == "keystone")
+		if keyed.size() != 1 or dug.chamber.vein.spots.size() != DeepDescent.VEIN_SPOTS or str(keyed[0].glint) != "key" or str(keyed[0].mine) != "QUARRY":
+			single = false
+			continue
+		wants[int(keyed[0].hardness) - 1] = int(wants.get(int(keyed[0].hardness) - 1, 0)) + 1
+		places[int(keyed[0].index)] = true
+	check(single and places.size() == DeepDescent.VEIN_SPOTS, "every plain vein has exactly one key rock, and over 200 veins it turns up in every place")
+	check(wants.size() == 4 and wants.has(3) and wants.has(4) and wants.has(5) and wants.has(6) and int(wants[3]) > int(wants[5]) and int(wants[4]) > int(wants[6]) and int(wants[3]) + int(wants[4]) > 2 * (int(wants[5]) + int(wants[6])),
+		"after the crack it wants 3, 4, 5 or 6 more swings, likeliest first: %s" % str(wants))
+	var lode: Dictionary = DeepDescent.new_run(key_config(7))
+	DeepDescent._enter(lode, {"kind": "motherlode", "id": ""}, DeepDescent.streams_of(lode))
+	check(DeepDescent.key_rock(lode).is_empty(), "a motherlode never holds the keystone")
+	## Cracking it, the bill, and freeing it.
+	var state: Dictionary = _key_vein(11)
+	var a: Dictionary = DeepDescent.player(state, "a")
+	var b: Dictionary = DeepDescent.player(state, "b")
+	var rock: Dictionary = DeepDescent.key_rock(state)
+	var hardness: int = int(state.chamber.vein.spots[int(rock.spot)].hardness)
+	check(not bool(rock.cracked) and int(rock.left) == -1 and DeepDescent.keystone_bill(state, "a").is_empty(), "before the first swing nothing is known of it")
+	var hp: int = int(a.hp)
+	var haul: int = a.haul.size()
+	var ore: int = int(a.ore)
+	var crack: Dictionary = cmd(state, "a", "strike", {"spot": int(rock.spot)})
+	check(crack.ok and not bool(crack.event.through) and bool(crack.event.keystone.cracked) and int(crack.event.keystone.left) == hardness - 1 and int(crack.event.hp_cost) == 0
+		and DeepDescent.keystone_state(state, "QUARRY") == "cracked", "the first swing cracks it and shows the keystone: %d more to free it" % (hardness - 1))
+	var bill: Dictionary = DeepDescent.keystone_bill(state, "a")
+	var owed: Array = range(1, hardness)
+	check(int(bill.swings) == hardness - 1 and bill.costs == owed and int(bill.total) == (hardness - 1) * hardness / 2 and not bool(bill.floor) and int(bill.pays) == int(bill.total),
+		"the bill is said up front: the vein's own price, still climbing: %s" % str(bill.costs))
+	check(DeepDescent.keystone_bill(state, "b").costs == range(0, hardness - 1), "and it is each striker's own price: b has not swung yet")
+	var freed: Dictionary = _free_key_rock(state, "a")
+	check(freed.ok and bool(freed.event.through) and bool(freed.event.keystone.freed) and str(freed.event.result.kind) == "keystone" and int(a.hp) == hp - int(bill.total)
+		and a.haul.size() == haul and int(a.ore) == ore, "the last swing frees it, paid for swing by swing, and the rock gave nothing else")
+	check(DeepDescent.keystone_state(state, "QUARRY") == "freed" and str(DeepDescent.keystone_pending(state).mine) == "QUARRY" and state.phase == "chamber" and DeepDescent.keystone_bill(state, "a").is_empty(),
+		"freed, it waits on the party's word")
+	var other: int = (int(rock.spot) + 1) % DeepDescent.VEIN_SPOTS
+	check(not cmd(state, "b", "strike", {"spot": other}).ok, "no more swings until the party has said")
+	check(cmd(state, "a", "stop_mining", {}).ok and cmd(state, "b", "stop_mining", {}).ok and state.phase == "chamber", "putting the picks down does not close the room over a keystone")
+	check(not cmd(state, "a", "keystone", {"choice": "keep"}).ok, "the word is take or leave")
+	## A party of two: one says, the room waits; a split is a coin toss.
+	var solo_take: Dictionary = state.duplicate(true)
+	var said: Dictionary = cmd(state, "a", "keystone", {"choice": "leave"})
+	check(said.ok and not said.event.has("decided") and DeepDescent.keystone_state(state, "QUARRY") == "freed", "one word of two decides nothing yet")
+	check(cmd(state, "a", "keystone", {"choice": "take"}).ok and str(DeepDescent.keystone_pending(state).votes.a) == "take", "and may be changed until the last has spoken")
+	var both: Dictionary = cmd(state, "b", "keystone", {"choice": "take"})
+	check(both.ok and bool(both.event.decided.taken) and str(both.event.decided.name) == "The Drill Keystone" and str(both.event.decided.law) == "MOMENTUM" and not both.event.decided.has("toss")
+		and DeepDescent.keystone_state(state, "QUARRY") == "taken" and DeepDescent.keystone_pending(state).is_empty(), "both take it: it is the party's")
+	check(state.phase == "tunnels" and bool(both.event.get("finished", false)), "and with the picks already down the ways on open")
+	check(DeepDescent.party_keystones(state) == ["QUARRY"] and DeepDescent.party_laws(state) == ["MOMENTUM"] and not DeepDescent.keystone_due(state)
+		and DeepDescent.rift_open(state) and DeepDescent.keystones_missing(state).is_empty(), "taken, its law is the party's and nothing is missing so far")
+	## Its law binds the next fight, both sides; a run that carries none starts fights with none.
+	DeepDescent._enter(state, {"kind": "fight", "id": ""}, DeepDescent.streams_of(state))
+	check(state.chamber.battle.get("laws", []) == ["MOMENTUM"] and DeepBattle.law(state.chamber.battle, "MOMENTUM"), "the next fight is under Momentum")
+	var lawless: Dictionary = DeepDescent.new_run(key_config(11))
+	DeepDescent._enter(lawless, {"kind": "fight", "id": ""}, DeepDescent.streams_of(lawless))
+	check(not lawless.chamber.battle.has("laws"), "a party carrying no keystone fights under no law")
+	## No more key rocks in a mine whose keystone is out.
+	var after: Dictionary = solo_take.duplicate(true)
+	cmd(after, "a", "keystone", {"choice": "take"})
+	cmd(after, "b", "keystone", {"choice": "take"})
+	DeepDescent._enter(after, {"kind": "vein", "id": ""}, DeepDescent.streams_of(after))
+	check(DeepDescent.key_rock(after).is_empty(), "a mine whose keystone is taken shows no more key rocks")
+	## Left in the rock: no law, no more key rocks, and the Rift is lost for the run.
+	var left: Dictionary = solo_take.duplicate(true)
+	cmd(left, "a", "keystone", {"choice": "leave"})
+	var gone: Dictionary = cmd(left, "b", "keystone", {"choice": "leave"})
+	check(gone.ok and not bool(gone.event.decided.taken) and DeepDescent.keystone_state(left, "QUARRY") == "left" and DeepDescent.party_laws(left).is_empty()
+		and DeepDescent.rift_lost(left) and not DeepDescent.rift_open(left), "both leave it: it stays in the rock, and the Rift stays shut")
+	DeepDescent._enter(left, {"kind": "vein", "id": ""}, DeepDescent.streams_of(left))
+	check(DeepDescent.key_rock(left).is_empty(), "and the mine shows no more key rocks")
+	## A split word is a coin toss, said as one.
+	var takes: int = 0
+	for flip in range(12):
+		var split: Dictionary = solo_take.duplicate(true)
+		split.rng = DeepRng.save(DeepRng.streams(900 + flip))
+		cmd(split, "a", "keystone", {"choice": "take"})
+		var tossed: Dictionary = cmd(split, "b", "keystone", {"choice": "leave"})
+		var how: Dictionary = tossed.event.decided.get("toss", {})
+		if str(how.get("how", "")) != "toss" or (str(how.get("won", "")) == "take") != bool(tossed.event.decided.taken):
+			takes = -100
+		if bool(tossed.event.decided.taken):
+			takes += 1
+	check(takes > 0 and takes < 12, "one each way is a coin toss, and it falls both ways over twelve (%d taken)" % takes)
+	## The fallen are not asked, and someone gone does not hold the room.
+	var carried: Dictionary = solo_take.duplicate(true)
+	DeepDescent.player(carried, "b").downed = true
+	check(not cmd(carried, "b", "keystone", {"choice": "leave"}).ok, "a downed lapidary has no word on it")
+	var alone: Dictionary = cmd(carried, "a", "keystone", {"choice": "take"})
+	check(alone.ok and bool(alone.event.decided.taken), "and the one standing decides alone")
+	var absent: Dictionary = solo_take.duplicate(true)
+	cmd(absent, "a", "keystone", {"choice": "take"})
+	DeepDescent.set_connected(absent, "b", false)
+	var moved: Dictionary = DeepDescent.settle_absent(absent)
+	check(not moved.is_empty() and bool(moved.keystone.taken) and DeepDescent.keystone_state(absent, "QUARRY") == "taken", "when the one still to speak leaves, the rest have said")
+	## Nobody left standing to say: what was said decides, and with nothing said it is taken.
+	var nobody: Dictionary = solo_take.duplicate(true)
+	DeepDescent.player(nobody, "b").downed = true
+	DeepDescent.set_connected(nobody, "a", false)
+	var kept: Dictionary = DeepDescent.settle_absent(nobody)
+	check(not kept.is_empty() and bool(kept.keystone.taken) and bool(kept.get("finished", false)) and nobody.phase == "tunnels", "a freed keystone nobody is left standing to speak for is taken, and the room closes")
+	## A swing at the key rock is never refused: at worst it leaves the striker on 1 health.
+	var thin: Dictionary = _key_vein(12)
+	var ta: Dictionary = DeepDescent.player(thin, "a")
+	var trock: Dictionary = DeepDescent.key_rock(thin)
+	var plain_spot: int = (int(trock.spot) + 1) % DeepDescent.VEIN_SPOTS
+	ta.strikes = 5
+	ta.hp = 3
+	check(not cmd(thin, "a", "strike", {"spot": plain_spot}).ok and int(ta.hp) == 3, "an ordinary rock refuses a swing that would finish you")
+	var bled: Dictionary = cmd(thin, "a", "strike", {"spot": int(trock.spot)})
+	check(bled.ok and int(ta.hp) == 1 and int(bled.event.hp_cost) == 2 and int(ta.strikes) == 6, "the key rock takes what it can and leaves 1 health")
+	var tbill: Dictionary = DeepDescent.keystone_bill(thin, "a")
+	check(bool(tbill.floor) and int(tbill.pays) == 0 and int(tbill.total) > 0, "from 1 health the bill says so: it will cost nothing more")
+	var dry: Dictionary = _free_key_rock(thin, "a")
+	check(dry.ok and bool(dry.event.keystone.freed) and int(ta.hp) == 1, "and it can still be freed")
+	## Walked away from, cracked: the next plain vein has a fresh key rock.
+	var walked: Dictionary = _key_vein(13)
+	cmd(walked, "a", "strike", {"spot": int(DeepDescent.key_rock(walked).spot)})
+	cmd(walked, "a", "stop_mining", {})
+	cmd(walked, "b", "stop_mining", {})
+	check(walked.phase == "tunnels" and DeepDescent.keystone_state(walked, "QUARRY") == "cracked" and DeepDescent.keystone_due(walked), "a cracked key rock can be walked away from")
+	DeepDescent._enter(walked, {"kind": "vein", "id": ""}, DeepDescent.streams_of(walked))
+	check(not DeepDescent.key_rock(walked).is_empty() and not bool(DeepDescent.key_rock(walked).cracked), "and the next plain vein holds it again, uncracked")
+	## The Rift's door. Three taken: the way down from the last boss opens. One short: the won
+	## run ends in that boss's hall, and the cage up is free.
+	var run3: Dictionary = DeepDescent.new_run(key_config(61))
+	run3.keystones["QUARRY"] = {"state": "taken", "by": "a", "depth": 3}
+	_to_boss_hall(run3)
+	var second: String = str(DeepDescent.fork_offers(run3)[0])
+	check(DeepDescent.fork_offers(run3).size() == 2 and _push_into(run3, second), "the first fork is as it was: two mines, and the party goes into one")
+	check(DeepDescent.keystone_slots(run3).size() == 3 and str(DeepDescent.keystone_slots(run3)[1].mine) == second and DeepDescent.keystones_missing(run3) == [second]
+		and DeepDescent.party_laws(run3) == ["MOMENTUM"], "its keystone is now asked for, and the Quarry's law came along")
+	run3.keystones[second] = {"state": "taken", "by": "b", "depth": 4}
+	_to_boss_hall(run3)
+	var third: String = str(DeepDescent.fork_offers(run3)[0])
+	check(_push_into(run3, third) and DeepDescent.run_slot(run3) == 3, "on into the third mine")
+	_to_boss_hall(run3)
+	var short: Dictionary = run3.duplicate(true)
+	check(DeepDescent.fork_offers(short).is_empty() and DeepDescent.next_mine(short).is_empty() and DeepDescent.keystones_missing(short) == [third] and DeepDescent.rift_lost(short)
+		and DeepDescent.run_won(short), "one keystone short, there is no way down from the last boss: the run is won here")
+	var sealed: Dictionary = cmd(short, "a", "choose", {"choice": "descend"})
+	check(not sealed.ok and str(sealed.error).contains("sealed") and str(sealed.error).contains(str(DeepContent.keystone(third).name)), "going down is refused, and the refusal names the keystone: %s" % str(sealed.get("error", "")))
+	check(DeepDescent.lift_cost(short) == 0 and cmd(short, "a", "choose", {"choice": "lift"}).ok and cmd(short, "b", "choose", {"choice": "lift"}).ok
+		and short.phase == "over" and short.outcome == "conquered", "the cage up is free, and riding it ends the run conquered")
+	check(DeepDescent.results(short).keystones.size() == 3 and str(DeepDescent.results(short).keystones[2].state).is_empty(), "the results carry the door as the run left it")
+	run3.keystones[third] = {"state": "taken", "by": "a", "depth": 6}
+	var rift: String = DeepDescent.endless_mine()
+	check(DeepDescent.rift_open(run3) and DeepDescent.fork_offers(run3) == [rift] and _push_into(run3, rift), "with all three the way down opens, into the Rift")
+	check(DeepDescent.keystone_slots(run3).size() == 3 and DeepDescent.party_keystones(run3).size() == 3 and not DeepDescent.keystone_due(run3) and DeepDescent.rift_open(run3),
+		"in the Rift the door stays as it was filled, and no keystone is due")
+	var laws_below: Array = DeepDescent.party_laws(run3)
+	check(laws_below.has("MOMENTUM") and laws_below.size() == [second, third].filter(func(k: String) -> bool: return not str(DeepContent.keystone(k).law).is_empty()).size() + 1,
+		"every written law of the three binds the Rift's fights: %s" % str(laws_below))
+	DeepDescent._enter(run3, {"kind": "vein", "id": ""}, DeepDescent.streams_of(run3))
+	check(DeepDescent.key_rock(run3).is_empty(), "and the Rift's veins hold no key rock")
+	## Saves: a run saved before keystones loads and plays without them; a keystone run
+	## saved over a cracked rock picks up where it was.
+	var old_config: Dictionary = config(14, true)
+	old_config.keystones = false
+	var old: Dictionary = JSON.parse_string(JSON.stringify(DeepDescent.new_run(old_config)))
+	DeepDescent._enter(old, {"kind": "vein", "id": ""}, DeepDescent.streams_of(old))
+	check(not DeepDescent.keystones_on(old) and DeepDescent.key_rock(old).is_empty() and cmd(old, "a", "strike", {"spot": 0}).ok, "a save from before keystones loads and mines as it did")
+	var saved: Dictionary = _key_vein(15)
+	var srock: Dictionary = DeepDescent.key_rock(saved)
+	cmd(saved, "a", "strike", {"spot": int(srock.spot)})
+	var loaded: Dictionary = JSON.parse_string(JSON.stringify(saved))
+	check(DeepDescent.keystones_on(loaded) and DeepDescent.key_rock(loaded) == DeepDescent.key_rock(saved) and DeepDescent.keystone_bill(loaded, "a").costs.size() == int(DeepDescent.key_rock(saved).left)
+		and DeepDescent.keystone_state(loaded, "QUARRY") == "cracked", "a keystone run saved over a cracked rock loads with its bill")
+	var resumed: Dictionary = _free_key_rock(loaded, "a")
+	check(resumed.ok and bool(resumed.event.keystone.freed) and cmd(loaded, "a", "keystone", {"choice": "take"}).ok and cmd(loaded, "b", "keystone", {"choice": "take"}).ok
+		and DeepDescent.party_laws(loaded) == ["MOMENTUM"], "and is freed and taken as if it had never been put down")
+	## A run picked up from its checkpoint asks the word again.
+	var asked: Dictionary = solo_take.duplicate(true)
+	cmd(asked, "a", "keystone", {"choice": "take"})
+	DeepDescent.forget_votes(asked)
+	check(DeepDescent.keystone_pending(asked).votes.is_empty() and DeepDescent.keystone_state(asked, "QUARRY") == "freed", "a resumed run asks the party's word on a freed keystone again")

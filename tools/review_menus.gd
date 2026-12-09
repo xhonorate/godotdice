@@ -91,7 +91,7 @@ func _init() -> void:
 	search.release_focus()
 	_key(KEY_4)
 	await _settle()
-	for entry in [["The Wheel", "wheel"], ["The Oven", "oven"], ["Trade-up contract", "contract"]]:
+	for entry in [["The Wheel", "wheel"], ["The Oven", "oven"], ["The Flux", "flux"]]:
 		var label: Label = _find_label(app.home, str(entry[0]))
 		await _click(label)
 		check(app.home._market_view == str(entry[1]), "Market opens " + str(entry[0]))

@@ -1,5 +1,5 @@
 extends CanvasLayer
-## A Geode cracked on the bench, or a contract's five stones made into one (docs/GOLD.md §3.3).
+## A Geode cracked on the bench (docs/GOLD.md §3.3).
 ##
 ## The stone a Geode holds was rolled when the shelf was stocked and is on the tray, already
 ## read, by the time this opens: everything here is the showing, and skipping it loses nothing.
@@ -10,11 +10,6 @@ extends CanvasLayer
 ## rises out of it into a ring of rays, its grade is called, and it is read out line by line,
 ## weighed against the one of its skill already kept. The choice is made right there: keep it,
 ## sell it or turn it in, or leave it waiting in the vault.
-##
-## A contract plays the same ending from another start (`fuse`): five stones circle in to the
-## middle of the bench and come out as one. A twin fused down the mine (`twin`, November 5,
-## 2026) is the same two-stone swirl, and before the sheet its weight rolls up from the heavier
-## of the two to what the fire made.
 ##
 ## A click or Space strikes; a held click, finger or Space strikes all three; Escape skips to the
 ## stone's card, and at the end takes the gentlest way out (the stone waits in the vault,
@@ -40,19 +35,14 @@ const RARITIES: Array = ["COMMON", "UNCOMMON", "RARE", "LEGENDARY", "MYTHIC"]
 const PAUSES: Dictionary = {"name": 0.55, "carat": 0.45, "cut": 0.4, "clarity": 0.45, "inclusions": 0.45,
 	"inclusion": 0.6, "grade": 0.8, "worth": 0.5, "compare": 0.5}
 const STAGE := Vector2(560, 420)
-## A twin's two stones circle in for this long, and its weight rolls up over this long.
-const TWIN_LIFE: float = 1.8
-const ROLL: float = 0.6
 
 static var _open: CanvasLayer = null
 
 var geode: Dictionary = {}
-var given: Array = []
 var stone: Dictionary = {}
 var owned: Dictionary = {}
 ## Each a choice: {label, glyph, tone, caption, call, primary, dismiss, price}.
 var actions: Array = []
-var mode: String = "geode"
 var new_skill: bool = false
 var wanted: String = ""
 var closed: Callable = Callable()
@@ -67,7 +57,6 @@ var _stage: Control
 ## is still hidden, and slid back into its place as the card comes in.
 var _slide: Control
 var _art: Art
-var _swirl: Swirl
 var _view: Control
 var _lamp: TextureRect
 var _card: PanelContainer
@@ -80,9 +69,6 @@ var _foot: VBoxContainer
 var _skip: Label
 var _choices: Control
 var _flash: ColorRect
-## A twin's weight, rolling up under the stone from the heavier that went in.
-var _carat_label: Label = null
-var _carat_from: int = 1
 var _tone: Color = DeepUi.ACCENT
 var _tier_tone: Color = DeepUi.ACCENT
 var _tweens: Array = []
@@ -103,15 +89,6 @@ static func is_open() -> bool:
 
 static func open(shelf_geode: Dictionary, made: Dictionary, opts: Dictionary = {}, when_closed: Callable = Callable()) -> CanvasLayer:
 	return _show("geode", shelf_geode, [], made, opts, when_closed)
-
-static func fuse(inputs: Array, made: Dictionary, opts: Dictionary = {}, when_closed: Callable = Callable()) -> CanvasLayer:
-	return _show("contract", {}, inputs, made, opts, when_closed)
-
-static func twin(inputs: Array, made: Dictionary, opts: Dictionary = {}, when_closed: Callable = Callable()) -> CanvasLayer:
-	## A twin fused into the stone it matches: `inputs` the held stone then the newcomer, `made`
-	## what came out. opts: owned (the held stone as it was, read beside the result), from_carat
-	## (where the weight starts rolling from), paid, actions.
-	return _show("twin", {}, inputs, made, opts, when_closed)
 
 static func current() -> CanvasLayer:
 	return _open if is_open() else null
@@ -135,13 +112,13 @@ static func _show(kind: String, shelf_geode: Dictionary, inputs: Array, made: Di
 
 # --- building -------------------------------------------------------------------------------------
 
-func build(kind: String, shelf_geode: Dictionary, inputs: Array, made: Dictionary, opts: Dictionary = {}) -> void:
+func build(_kind: String, shelf_geode: Dictionary, _inputs: Array, made: Dictionary, opts: Dictionary = {}) -> void:
 	## Everything the ceremony will show, laid out from the start and hidden, so nothing moves
-	## as it is revealed. `finish()` shows it all at once; `play()` plays it out.
+	## as it is revealed. `finish()` shows it all at once; `play()` plays it out. Only a Geode
+	## is cracked here now (`_kind` is "geode"): a twin is no longer fused down the mine, and
+	## `_inputs` went with its fire (December 9, 2026).
 	layer = 62
-	mode = kind
 	geode = shelf_geode
-	given = inputs
 	stone = made.duplicate(true)
 	stone.appraised = true
 	stone.inclusions_revealed = true
@@ -152,7 +129,7 @@ func build(kind: String, shelf_geode: Dictionary, inputs: Array, made: Dictionar
 	_finale = bool(opts.get("finale", false))
 	_spotlight = bool(opts.get("spotlight", false))
 	_opts = opts
-	_tone = theme_tone(geode) if mode == "geode" else DeepUi.ACCENT
+	_tone = theme_tone(geode)
 	_tier_tone = DeepUi.tier_color(str(DeepStone.grade(stone).tier))
 	_root = Control.new()
 	DeepUi.use_theme(_root)
@@ -179,12 +156,9 @@ func build(kind: String, shelf_geode: Dictionary, inputs: Array, made: Dictionar
 		centre.offset_bottom = -(DeepUi.safe_bottom + Appraisal.PHONE_EDGE)
 	var column := DeepUi.vbox(centre, int(DeepUi.pt(3)) if DeepUi.phone else 10)
 	_column = column
-	var titles: Dictionary = {"geode": geode_name(geode), "contract": "The contract", "twin": "Two of a kind"}
-	var subtitles: Dictionary = {"geode": "Strike it. Three blows open it.", "contract": "Five stones go in; one comes out.",
-		"twin": "Two stones go into the fire. One comes out, with the best of both."}
 	## The moment's banner: a Facet name in paper over a hard shadow of the rock's color.
-	_title = DeepUi.facet_name(column, str(opts.get("title", titles.get(mode, "The contract"))), 32 if DeepUi.phone else 40, DeepUi.PAPER, _tone.darkened(0.2), HORIZONTAL_ALIGNMENT_CENTER)
-	_subtitle = DeepUi.label(column, str(opts.get("subtitle", subtitles.get(mode, ""))), 12 if DeepUi.phone else 16, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
+	_title = DeepUi.facet_name(column, str(opts.get("title", geode_name(geode))), 32 if DeepUi.phone else 40, DeepUi.PAPER, _tone.darkened(0.2), HORIZONTAL_ALIGNMENT_CENTER)
+	_subtitle = DeepUi.label(column, str(opts.get("subtitle", "Strike it. Three blows open it.")), 12 if DeepUi.phone else 16, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
 	var row := DeepUi.hbox(column, int(DeepUi.pt(10)) if DeepUi.phone else 26)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_stage = Control.new()
@@ -199,40 +173,12 @@ func build(kind: String, shelf_geode: Dictionary, inputs: Array, made: Dictionar
 	_slide.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_stage.add_child(_slide)
 	_lamp = DeepUi.glow(_slide, _tier_tone, 0.0, 1.2)
-	if mode == "geode":
-		_art = Art.new(geode, _tone)
-		_art.bench = true
-		_art.drifting = false
-		_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_slide.add_child(_art)
-	else:
-		_swirl = Swirl.new(given, TWIN_LIFE if mode == "twin" else Swirl.LIFE)
-		_swirl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		_swirl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_slide.add_child(_swirl)
-	if mode == "twin":
-		## The weight, under the stone once it is out: it rolls up from the heavier of the two.
-		_carat_from = int(opts.get("from_carat", stone.get("carat", 1)))
-		_carat_label = Label.new()
-		_carat_label.text = "%d ct" % _carat_from
-		_carat_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		## A big number: the display face, leaning, over a hard ink shadow.
-		_carat_label.add_theme_font_override("font", DeepUi.display_font())
-		DeepUi.set_text_size(_carat_label, 34)
-		_carat_label.add_theme_color_override("font_color", DeepUi.PAPER)
-		DeepUi.name_look(_carat_label, 34, DeepUi.INK)
-		_carat_label.anchor_left = 0.5
-		_carat_label.anchor_right = 0.5
-		_carat_label.anchor_top = 0.5
-		_carat_label.anchor_bottom = 0.5
-		_carat_label.offset_left = -120
-		_carat_label.offset_right = 120
-		_carat_label.offset_top = 118
-		_carat_label.offset_bottom = 164
-		_carat_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_carat_label.visible = false
-		_slide.add_child(_carat_label)
+	_art = Art.new(geode, _tone)
+	_art.bench = true
+	_art.drifting = false
+	_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_slide.add_child(_art)
 	_view = GemView.new()
 	_view.anchor_left = 0.5
 	_view.anchor_right = 0.5
@@ -272,18 +218,12 @@ func build(kind: String, shelf_geode: Dictionary, inputs: Array, made: Dictionar
 		DeepUi.label(fanfare, "Your first %s" % DeepUi.skill_name(stone), 12 if DeepUi.phone else 14, DeepUi.GOOD)
 	if not wanted.is_empty():
 		DeepUi.stat(card_box, "flag", wanted, DeepUi.GOOD, 13)
-	var sheet_opts: Dictionary = {"skill_text": true, "owned_picture": false}
-	if mode == "twin":
-		## Read beside the stone as it was before the fire, not beside a vault's stone.
-		sheet_opts = {"skill_text": false, "owned_picture": false, "found_heading": "Out of the fire", "owned_heading": "Before", "owned_note": "the one you held"}
-	_sheet = Appraisal.Sheet.new(stone, owned, Appraisal.phone_sheet(sheet_opts))
+	_sheet = Appraisal.Sheet.new(stone, owned, Appraisal.phone_sheet({"skill_text": true, "owned_picture": false}))
 	_sheet_scroll = Appraisal.phone_scroll(card_box, _sheet)
-	if mode == "twin" and int(opts.get("paid", 0)) > 0:
-		DeepUi.stat(card_box, "ore", "%d pyrite paid" % int(opts.get("paid", 0)), DeepUi.ORE, 12)
 	var foot := DeepUi.vbox(column, 6)
 	foot.custom_minimum_size.y = DeepUi.pt(40) if DeepUi.phone else 80.0
 	_foot = foot
-	_skip = DeepUi.label(foot, ("Tap the Geode to strike · hold for all three" if mode == "geode" else "Tap to skip ahead") if DeepUi.phone else ("Click the Geode or press Space to strike · hold for all three" if mode == "geode" else "Click or press Space to skip ahead"), 13, DeepUi.DIM, HORIZONTAL_ALIGNMENT_CENTER)
+	_skip = DeepUi.label(foot, "Tap the Geode to strike · hold for all three" if DeepUi.phone else "Click the Geode or press Space to strike · hold for all three", 13, DeepUi.DIM, HORIZONTAL_ALIGNMENT_CENTER)
 	_choices = Appraisal.choices(foot, actions, close)
 	_choices.visible = false
 	_flash = ColorRect.new()
@@ -361,14 +301,6 @@ func play() -> void:
 	_dim.modulate.a = 0.0
 	_track(create_tween()).tween_property(_dim, "modulate:a", 1.0, 0.22)
 	DeepUi.pop_in(_stage, 0.0, 0.9, 0.38)
-	if mode in ["contract", "twin"]:
-		_phase = "fusing"
-		_swirl.begin()
-		DeepAudio.play("altar_hum", {"volume": 0.7})
-		var beat := _track(create_tween())
-		beat.tween_interval(_swirl.life)
-		beat.tween_callback(_split)
-		return
 	_phase = "ready"
 	_art.wobble = true
 
@@ -467,12 +399,7 @@ func _split() -> void:
 	rise.parallel().tween_property(_view, "scale", Vector2.ONE, 0.6).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	rise.parallel().tween_method(func(spin: float) -> void: _view.call("set_spin", spin), 9.0, 0.5, 1.6).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	rise.tween_callback(_grade)
-	if mode == "twin":
-		## Its weight rolls up under it before a line of the sheet is read.
-		rise.tween_callback(_roll_carat)
-		rise.tween_interval(ROLL + 0.5)
-	else:
-		rise.tween_interval(0.6)
+	rise.tween_interval(0.6)
 	rise.tween_callback(_after_rise)
 
 func _after_rise() -> void:
@@ -505,33 +432,6 @@ func _handoff() -> void:
 	elif then.is_valid():
 		then.call()
 	close()
-
-func _roll_carat() -> void:
-	## The weight counts up from the heavier stone that went in to what came out, and says by
-	## how much; a stone no heavier for it says so plainly.
-	if _carat_label == null:
-		return
-	var to: int = int(stone.get("carat", 1))
-	_carat_label.text = "%d ct" % _carat_from
-	_carat_label.modulate.a = 0.0
-	_carat_label.visible = true
-	_carat_label.pivot_offset = _carat_label.size * 0.5
-	var roll := _track(create_tween())
-	roll.tween_property(_carat_label, "modulate:a", 1.0, 0.15)
-	roll.tween_method(func(value: float) -> void: _carat_label.text = "%d ct" % int(round(value)), float(_carat_from), float(to), ROLL).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	roll.tween_callback(func() -> void:
-		_carat_label.text = "%d ct" % to
-		var gain: int = to - _carat_from
-		if gain > 0:
-			_carat_label.add_theme_color_override("font_color", DeepUi.GOOD)
-			DeepUi.pulse(_carat_label, 1.3, 0.4)
-			DeepAudio.play("keep", {"volume": 0.8})
-			if _root.is_inside_tree():
-				var at: Vector2 = _carat_label.global_position + _carat_label.size * 0.5 - _root.global_position
-				DeepUi.burst(_root, at, DeepUi.GOOD, 26, 220.0, 0.7, 5.0)
-				DeepUi.float_text(_root, at - Vector2(0, 58), "+%d ct" % gain, DeepUi.GOOD, 24, 50.0, 1.4)
-		elif _root.is_inside_tree():
-			DeepUi.float_text(_root, _carat_label.global_position + _carat_label.size * 0.5 - _root.global_position - Vector2(0, 58), "no heavier", DeepUi.MUTED, 18, 40.0, 1.2))
 
 func _grade() -> void:
 	## The grade, called in its color.
@@ -577,7 +477,7 @@ func finish() -> void:
 	if _done:
 		return
 	if _finale:
-		if _phase in ["ready", "fusing"] and not GemView.headless() and is_inside_tree():
+		if _phase == "ready" and not GemView.headless() and is_inside_tree():
 			DeepAudio.reveal_stone(stone)
 		_done = true
 		close()
@@ -599,14 +499,6 @@ func finish() -> void:
 		_art.split = 1.0
 		_art.light = _tier_tone
 		_art.wobble = false
-	if _swirl != null:
-		_swirl.visible = false
-	if _carat_label != null:
-		_carat_label.visible = true
-		_carat_label.modulate.a = 1.0
-		_carat_label.text = "%d ct" % int(stone.get("carat", 1))
-		if int(stone.get("carat", 1)) > _carat_from:
-			_carat_label.add_theme_color_override("font_color", DeepUi.GOOD)
 	_view.modulate.a = 1.0
 	_view.scale = Vector2.ONE
 	_view.call("set_spin", 0.5)
@@ -616,7 +508,7 @@ func finish() -> void:
 	_flash.color.a = 0.0
 	if _root.is_inside_tree():
 		_rays.set("offset", _stage.global_position + _stage.size * 0.5 - _root.size * 0.5)
-	if _phase in ["ready", "fusing", "opening"] and not GemView.headless() and is_inside_tree():
+	if _phase in ["ready", "opening"] and not GemView.headless() and is_inside_tree():
 		DeepAudio.reveal_stone(stone)
 	var grade: Dictionary = DeepStone.grade(stone)
 	_title.text = DeepStone.name(stone)
@@ -715,52 +607,3 @@ func _dismiss() -> void:
 				run.call()
 			return
 	close()
-
-# --- a contract's five stones -------------------------------------------------------------------------
-
-class Swirl extends Control:
-	## Five stones circling in to the middle of the bench until they meet in a flash.
-	const LIFE: float = 2.2
-	var stones: Array = []
-	## How long the circling takes: a twin's two stones meet sooner than a contract's five.
-	var life: float = LIFE
-	var _clock: float = -1.0
-	var _thumbs: Array = []
-
-	func _init(inputs: Array, seconds: float = LIFE) -> void:
-		stones = inputs
-		life = maxf(0.1, seconds)
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _ready() -> void:
-		for stone in stones:
-			var thumb := Thumbs.GemThumb.new(stone, 72.0)
-			thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			add_child(thumb)
-			_thumbs.append(thumb)
-		_place()
-
-	func begin() -> void:
-		_clock = 0.0
-
-	func _process(delta: float) -> void:
-		if _clock >= 0.0:
-			_clock += delta
-			_place()
-			queue_redraw()
-
-	func _place() -> void:
-		var t: float = clampf(_clock / life, 0.0, 1.0) if _clock >= 0.0 else 0.0
-		var reach: float = minf(size.x, size.y) * 0.38 * (1.0 - t * t)
-		for i in range(_thumbs.size()):
-			var angle: float = TAU * float(i) / float(maxi(1, _thumbs.size())) + t * TAU * 1.5
-			var thumb: Control = _thumbs[i]
-			thumb.position = size * 0.5 + Vector2.from_angle(angle) * reach - Vector2(36, 36)
-			thumb.modulate.a = 1.0 - smoothstep(0.85, 1.0, t)
-
-	func _draw() -> void:
-		if _clock < 0.0:
-			return
-		var t: float = clampf(_clock / life, 0.0, 1.0)
-		var glow: float = minf(size.x, size.y) * (0.2 + 0.6 * t)
-		draw_texture_rect(DeepUi.glow_texture(), Rect2(size * 0.5 - Vector2.ONE * glow, Vector2.ONE * glow * 2.0), false, Color(DeepUi.ACCENT_HI, 0.25 + 0.5 * t))

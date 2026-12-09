@@ -251,6 +251,30 @@ static func constant(name: String, fallback: Variant) -> Variant:
 		return constants[name]
 	return fallback
 
+static func law(key: String) -> Dictionary:
+	## A keystone's law (December 8, 2026, docs/RUN_SHAPE.md "Keystones and laws"): one rule that
+	## binds players and creatures alike. {} for none.
+	return entry("laws", key)
+
+static func law_number(key: String, name: String, fallback: int) -> int:
+	## A number a law is written with (Seep's percent, Rot's share), or the fallback.
+	var def: Dictionary = law(key)
+	return int(def.get(name, fallback)) if def.has(name) else fallback
+
+static func law_text(key: String) -> String:
+	## A law's one sentence, its numbers written in ("{pct}" reads the law's `pct`).
+	var def: Dictionary = law(key)
+	var text: String = str(def.get("text", ""))
+	for field in def:
+		if def[field] is float or def[field] is int:
+			text = text.replace("{%s}" % str(field), str(int(def[field])))
+	return text
+
+static func keystone(mine_key: String) -> Dictionary:
+	## The keystone a mine keeps: {name, law}, or {} for a mine with none (the Rift).
+	var found: Variant = mine(mine_key).get("keystone", {})
+	return found if found is Dictionary else {}
+
 static func cuts() -> Array:
 	var found: Variant = pack().get("cuts", [])
 	return found if found is Array else []
@@ -750,6 +774,13 @@ static func _validate_mine(def: Variant, p: Dictionary) -> Array:
 			errors.append("%s is not a warden" % str(def.unmade))
 	if def.get("wardens", []).is_empty():
 		errors.append("needs at least one warden")
+	## Its keystone, where it keeps one: a name, and a law the pack has written (or none yet).
+	if def.has("keystone"):
+		var stone: Variant = def.keystone
+		if not stone is Dictionary or str(stone.get("name", "")).is_empty():
+			errors.append("its keystone needs a name")
+		elif not str(stone.get("law", "")).is_empty() and not p.get("laws", {}).has(str(stone.law)):
+			errors.append("its keystone names unknown law " + str(stone.law))
 	## The smaller Wardens an endless mine remembers between its bosses.
 	for key in def.get("remembered_wardens", []):
 		if not p.creatures.has(str(key)):

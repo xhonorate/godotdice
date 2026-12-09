@@ -66,6 +66,7 @@ func _init() -> void:
 	await _worn_home(app)
 	await _run(app)
 	await _worn_run(app)
+	await _keystones(app)
 	print("Fit (phone): %d assertions, %d failures" % [checks, failures.size()])
 	for failure in failures:
 		printerr("FAIL: " + str(failure))
@@ -112,28 +113,50 @@ func _workshop(app: Control) -> void:
 		home.set_meta("market_tab", tab)
 		home.open("market")
 		await _fits(screen, "the market's %s" % tab)
-	## The Wheel's, the Oven's and the contract's own pages (November 9, 2026: they ran off the
-	## phone's right edge), with a stone picked and without, and a contract with five on it.
+	## The Wanted cards in every state: one waiting in the haul, one paid, one open.
+	var waiting_stone: Dictionary = {}
+	for stone in app.profile.tray:
+		if bool(stone.get("appraised", false)):
+			waiting_stone = stone
+	if not waiting_stone.is_empty() and app.profile.daily.get("commissions", []).size() >= 3:
+		var then: Array = app.profile.daily.commissions.duplicate(true)
+		var from: Variant = waiting_stone.get("provenance", {})
+		waiting_stone.provenance = {"run": "fit_run", "source": "vein", "mine": "QUARRY", "depth": 6}
+		app.profile.daily.commissions[0] = {"id": "fitp_ready", "skill": str(waiting_stone.skill), "need": {"kind": "pure", "value": 0}, "reward": 99999, "done": false}
+		app.profile.daily.commissions[1] = app.profile.daily.commissions[1].duplicate()
+		app.profile.daily.commissions[1].done = true
+		app.profile.daily.commissions[1].paid = 12345
+		home.set_meta("market_tab", "commissions")
+		home.open("market")
+		await _fits(screen, "the market's commissions, waiting in the haul, paid, and open")
+		app.profile.daily.commissions = then
+		waiting_stone.provenance = from
+	## The Wheel's, the Oven's and the Flux's own pages (November 9, 2026: they ran off the
+	## phone's right edge), with a stone picked and without, and the Flux just after a go.
 	var kept: Array = home.profile.get("vault", {}).keys()
-	for kind in ["wheel", "oven"]:
+	for kind in ["wheel", "oven", "flux"]:
 		for pick in ["", str(kept[0]) if not kept.is_empty() else ""]:
 			home._market_view = kind
 			home._rework_pick = pick
 			home.open("market", true)
 			await _fits(screen, "the market's %s%s" % [kind, " with a stone picked" if not pick.is_empty() else ""])
+	if not kept.is_empty():
+		var grown: String = str(kept[0])
+		var before: Dictionary = DeepProfile.owned(home.profile, grown).duplicate(true)
+		var was_used: bool = DeepEconomy.rework_used(home.profile, "carat")
+		home.profile.daily["rework_carat"] = true
+		home._market_view = "flux"
+		home._rework_pick = grown
+		home._rework_done = {"kind": "carat", "skill": grown, "before": before, "now": mini(DeepStone.carat_max(), int(before.get("carat", 1)) + 1), "broke": false}
+		home.open("market", true)
+		await _fits(screen, "the market's flux just after a go")
+		home._rework_done = {"kind": "carat", "skill": grown, "before": before, "now": int(before.get("carat", 1)), "broke": true}
+		home._rework_pick = ""
+		home.open("market", true)
+		await _fits(screen, "the market's flux after a stone shattered")
+		home.profile.daily["rework_carat"] = was_used
+		home._rework_done = {}
 	home._rework_pick = ""
-	home._market_view = "contract"
-	home._contract = []
-	home.open("market", true)
-	await _fits(screen, "the contract bench, empty")
-	for tier in DeepEconomy.CONTRACT_TIERS:
-		var five: Array = DeepEconomy.cheapest_contract(home.profile, str(tier))
-		if five.size() >= DeepEconomy.contract_size():
-			home._contract = five
-			home.open("market", true)
-			await _fits(screen, "the contract bench with five on it")
-			break
-	home._contract = []
 	home._market_view = "main"
 	home.open("bestiary")
 	await _fits(screen, "the bestiary")
@@ -333,6 +356,10 @@ func _fork_cases(profile: Dictionary) -> Array:
 			run.records.deepest = bottom
 			run.records.boss = true
 			run.landing = {"depth": bottom, "warden_next": true, "cleared": true, "respites": {}}
+			## Its keystone taken on the way down (docs/RUN_SHAPE.md "Keystones and laws"), so the
+			## Rift's door is open at the last fork; the door sealed is `_keystone_door`'s.
+			if DeepDescent.keystones_on(run):
+				run.keystones[str(run.mine)] = {"state": "taken", "by": "p0", "depth": 3}
 			var unlocked: Array = DeepProfile.grant_conquest(mine, str(run.mine), 0, DeepDescent.run_slot(run))
 			if party:
 				run.players[1].choice = "descend"
@@ -1025,6 +1052,327 @@ func _worn_run(app: Control) -> void:
 
 # --- the checks ---------------------------------------------------------------------------------
 
+# --- the keystones (docs/RUN_SHAPE.md "Keystones and laws", December 8, 2026) ----------------------
+
+func _keystones(app: Control) -> void:
+	## The keystones' screens, each on the page: the Rift's door on the strip, a vein with its key
+	## rock (cracked, its bill said), the freed keystone's card alone and in a party, a fight under
+	## the law, the law's plate, and the conquest sheet with the door open and sealed.
+	var Keystones: Script = load("res://view/run/parts/keystones.gd")
+	var Marks: Script = load("res://view/run/keystone_marks.gd")
+	app._depart(9017)
+	await process_frame
+	await process_frame
+	var descent: Control = app.descent
+	var me_id: String = app.session.local_id
+	check(DeepDescent.keystones_on(app.session.run), "a run sets out with keystones (the pack's switch is on)")
+	var room: Dictionary = app.session.run.duplicate(true)
+	room.phase = "chamber"
+	room.chamber = {"kind": "vein", "depth": int(room.get("depth", 1)), "settled": false}
+	DeepDescent._dig_vein(room, DeepDescent.streams_of(room), false)
+	var rock: Dictionary = DeepDescent.key_rock(room)
+	check(not rock.is_empty() and not bool(rock.cracked), "the first vein of a mine has its key rock")
+	descent.show_state(room)
+	await _fits(screen, "a vein with its key rock")
+	## The strip: the Rift's mark, three sockets (this mine's cut to its keystone, two blanks), 0 of 3.
+	var door: Control = descent.find_child("KeystonePlate", true, false)
+	var sockets: Array = door.find_children("Socket*", "TextureRect", true, false) if door != null else []
+	check(door != null and door.is_visible_in_tree() and sockets.size() == 3 and str(sockets[0].get_meta("mine", "")) == str(room.mine)
+		and str(sockets[1].get_meta("mine", "x")).is_empty() and str(sockets[2].get_meta("mine", "x")).is_empty(), "the strip shows the Rift's door: this mine's socket and two blanks")
+	var count: Label = door.find_child("Count", true, false) if door != null else null
+	check(count != null and count.text == "0 of 3", "the door counts 0 of 3 (%s)" % (count.text if count != null else "none"))
+	var tip: String = Keystones.tracker_tip(room)
+	check(tip.contains(str(DeepContent.keystone(str(room.mine)).name)) and tip.contains(Keystones.HELPER) and tip.contains("chosen at the fork"), "the door's words name the keystone, its law with the helper line, and the places not chosen")
+	check(not tip.to_lower().contains(" key ") and not tip.contains("Click"), "the door's words say keystone, never key")
+	## Before its first swing the key rock gives nothing away.
+	var plain := VBoxContainer.new()
+	screen.add_child(plain)
+	check(descent._pick_chip(plain, "spot:%d" % int(rock.spot)) and _said_in(plain).contains("Dark rock") and not _said_in(plain).to_lower().contains("keystone"), "the key rock's plate says nothing of a keystone before it is struck")
+	plain.free()
+	## Cracked: the line over the room, and the bill.
+	room.players[0].strikes = 5
+	check(DeepDescent.command(room, me_id, {"kind": "strike", "spot": int(rock.spot)}).ok, "a swing cracks the key rock")
+	descent.show_state(room)
+	await _fits(screen, "the key rock cracked")
+	var left: int = int(DeepDescent.key_rock(room).left)
+	check(descent._cross_sub.text == Keystones.stuck_words(left) and descent._cross_sub.text.begins_with("A keystone is stuck fast"), "the room says the keystone is stuck fast and how many swings free it (%s)" % descent._cross_sub.text)
+	var bill: Dictionary = DeepDescent.keystone_bill(room, me_id)
+	var said := VBoxContainer.new()
+	screen.add_child(said)
+	check(descent._pick_chip(said, "spot:%d" % int(rock.spot)), "the cracked rock has a plate")
+	var words: String = _said_in(said)
+	check(words.contains(str(DeepContent.keystone(str(room.mine)).name)) and words.contains("Stuck fast") and words.contains(Keystones.bill_words(bill)) and words.contains("1 HP"),
+		"its plate says the keystone, the swings left, each price and the whole, and the 1 HP floor: %s" % words)
+	await _fits(said, "the cracked key rock's plate")
+	said.free()
+	if DeepUi.phone:
+		var tag: Control = descent.find_child("KeystoneTag", true, false)
+		check(tag != null and tag.is_visible_in_tree() and _said_in(tag).contains("Stuck fast"), "the phone pins the bill over the rock")
+	## Freed: the card.
+	var sent: Array = []
+	var heard := func(command: Dictionary) -> void: sent.append(command)
+	descent.command.connect(heard)
+	var guard: int = 0
+	while DeepDescent.keystone_pending(room).is_empty() and guard < 8:
+		guard += 1
+		DeepDescent.command(room, me_id, {"kind": "strike", "spot": int(rock.spot)})
+	check(not DeepDescent.keystone_pending(room).is_empty(), "the last swing frees the keystone and the room waits on the party")
+	descent.show_state(room)
+	await _fits(screen, "the freed keystone's card")
+	var card: Control = descent.find_child("KeystoneCard", true, false)
+	check(card != null and card.is_visible_in_tree(), "the freed keystone's card is up")
+	if card != null:
+		var law: String = str(DeepContent.keystone(str(room.mine)).law)
+		var sentence: Label = card.find_child("Sentence", true, false)
+		var helper: Label = card.find_child("Helper", true, false)
+		var take: Button = card.find_child("Take", true, false)
+		var leave: Button = card.find_child("Leave", true, false)
+		var freed: Label = card.find_child("Freed", true, false)
+		check(sentence != null and sentence.text == DeepContent.law_text(law) and helper != null and helper.text == Keystones.HELPER, "the card says the law from the pack, and the helper line under it")
+		check(freed != null and freed.text.contains("1 OF 3") and _said_in(card).contains(str(DeepContent.law(law).name)), "the card says which of the three it is and the law's name")
+		check(take != null and leave != null and take.text == "Take the keystone" and _said_in(leave).contains("Leave it in the rock") and _said_in(leave).contains(Keystones.LEAVE_NOTE), "its two answers: take it, or leave it in the rock (the Rift stays shut)")
+		check(not _said_in(card).to_upper().contains("A LAW") and card.find_child("Votes", true, false) == null, "no other words on it: no law banner, and alone no votes")
+		var plate: Control = card.find_child("Plate", true, false)
+		check(plate != null and Rect2(Vector2.ZERO, Vector2(screen.size)).grow(1.0).encloses(plate.get_global_rect()), "the card stands on the screen")
+		if leave != null:
+			leave.pressed.emit()
+			check(sent.size() == 1 and str(sent[0].get("kind", "")) == "keystone" and str(sent[0].get("choice", "")) == "leave", "Leave it in the rock sends the keystone command: %s" % str(sent))
+		if take != null:
+			take.pressed.emit()
+			check(sent.size() == 2 and str(sent[1].get("choice", "")) == "take", "Take the keystone sends it too: %s" % str(sent))
+	descent.command.disconnect(heard)
+	## In a party the votes stand under the answers, as at a fork.
+	var shared: Dictionary = room.duplicate(true)
+	var mate: Dictionary = shared.players[0].duplicate(true)
+	mate.id = "p_mate"
+	mate.name = "Guest With A Long Name"
+	mate.seat = 1
+	shared.players.append(mate)
+	shared.chamber.vein.keystone.votes["p_mate"] = "leave"
+	descent.show_state(shared)
+	await _fits(screen, "the freed keystone's card in a party")
+	var voted: Control = descent.find_child("KeystoneCard", true, false)
+	var votes: Control = voted.find_child("Votes", true, false) if voted != null else null
+	## The room is dimmed down to the dock's own edge: on the phone, where a party's seat tabs
+	## stand on the dock with the floor showing between them, behind the tabs as well.
+	var shade: Control = voted.find_child("Shade", true, false) if voted != null else null
+	var seat_tabs: Control = descent._run_dock._tab_bar
+	if DeepUi.phone:
+		check(shade != null and seat_tabs != null and seat_tabs.is_visible_in_tree() and shade.get_global_rect().end.y >= seat_tabs.get_global_rect().end.y - 1.0,
+			"the card's dim reaches behind the party's seat tabs (%.0f, the tabs end at %.0f)" % [shade.get_global_rect().end.y if shade != null else -1.0, seat_tabs.get_global_rect().end.y if seat_tabs != null else -1.0])
+	check(votes != null and _said_in(votes).contains("leave it") and _said_in(votes).contains("thinking") and _said_in(votes).contains("coin toss"), "a party's card shows who has said what, and how a tie goes")
+	## Taken: the card goes, the door fills, the law binds.
+	check(DeepDescent.command(room, me_id, {"kind": "keystone", "choice": "take"}).ok and DeepDescent.keystone_state(room, str(room.mine)) == "taken", "the word is taken by the rules")
+	descent.show_state(room)
+	await _frames(2)
+	check(descent.find_child("KeystoneCard", true, false) == null or not descent.find_child("KeystoneCard", true, false).is_visible_in_tree(), "the card goes once the party has spoken")
+	door = descent.find_child("KeystonePlate", true, false)
+	count = door.find_child("Count", true, false) if door != null else null
+	sockets = door.find_children("Socket*", "TextureRect", true, false) if door != null else []
+	check(count != null and count.text == "1 of 3" and sockets.size() == 3 and str(sockets[0].get_meta("state", "")) == "taken", "the door holds it: 1 of 3")
+	## A fight under the law: a pill for it beside the turn, and its plate.
+	var laws: Array = DeepDescent.party_laws(room)
+	check(laws.size() == 1, "the taken keystone's law binds the party (%s)" % str(laws))
+	var fight: Dictionary = room.duplicate(true)
+	fight.chamber = {"kind": "fight", "depth": int(fight.get("depth", 1)), "settled": false}
+	DeepDescent._start_fight(fight, DeepDescent.streams_of(fight), false, "")
+	check(DeepDescent.battle(fight).get("laws", []) == laws, "the fight is handed the party's laws")
+	descent.show_state(fight)
+	await _fits(screen, "a fight under a law")
+	for law in laws:
+		var pill: Control = descent._battle.law_pill(str(law))
+		check(pill != null and pill.is_visible_in_tree() and _said_in(pill) == str(DeepContent.law(str(law)).name), "the law has its pill beside the turn, by its name from the pack")
+		var plate_said: Control = Keystones.law_plate(str(law))
+		screen.add_child(plate_said)
+		check(_said_in(plate_said).contains(str(DeepContent.law(str(law)).name)) and _said_in(plate_said).contains(DeepContent.law_text(str(law)).left(12)) and _said_in(plate_said).contains(Keystones.HELPER.left(20)), "the pill's plate says the law in full with the helper line")
+		await _fits(plate_said, "a law's plate")
+		plate_said.free()
+	## Three laws at once (every keystone taken): the pills still fit beside the turn.
+	var all_laws: Array = DeepContent.section("laws").keys()
+	DeepDescent.battle(fight).laws = all_laws.slice(0, 3)
+	descent.show_state(fight)
+	await _fits(screen, "a fight under three laws")
+	check(descent._battle.find_children("LawPill_*", "PanelContainer", true, false).filter(func(p: Node) -> bool: return not p.is_queued_for_deletion()).size() == mini(3, all_laws.size()), "a pill for each law in force")
+	## The drawings: the six and the blank, every one its own shape.
+	var shapes: Dictionary = {}
+	for key in ["QUARRY", "SEEPS", "GLASS_VEINS", "WARRENS", "FURNACE", "GEODE", Marks.BLANK]:
+		var image: Image = Marks.raster(str(key), "socket", 32)
+		shapes[image.get_data().hex_encode().md5_text()] = key
+		check(Marks.texture(str(key), "held", 32) != null and not image.is_invisible(), "the %s keystone is drawn" % ("blank" if str(key).is_empty() else str(key)))
+	check(shapes.size() == 7, "the six keystones and the blank are seven different shapes (%d)" % shapes.size())
+	for key in DeepContent.section("mines"):
+		if not DeepContent.keystone(str(key)).is_empty():
+			check(Marks.known(str(key)), "%s's keystone has a drawing" % str(key))
+	await _keystone_door(app)
+	await _rift_door(app)
+
+func _rift_door(app: Control) -> void:
+	## The Rift's door in the last boss hall (round 11, KD_A, December 9, 2026): the hall has it,
+	## its places in route order; sealed, the hall's line says so, and a press on it sends nothing
+	## and changes nothing in the run; open, a press is the party's word to go in; and the scene's
+	## words, at their fullest, keep to the screen (the room's camera is the scene's own here).
+	var Rooms: Script = load("res://view/run/parts/rooms.gd")
+	var descent: Control = app.descent
+	var me_id: String = app.session.local_id
+	for sealed in [true, false]:
+		var run: Dictionary = DeepDescent.new_run({"seed": 4242, "players": [{"id": me_id, "character": "ARDOR", "name": "Player"}], "keystones": true})
+		for stage in range(DeepDescent.run_mines()):
+			var bottom: int = int(DeepDescent.mine_of(run).get("depth", 16))
+			run.keystones[str(run.mine)] = {"state": "left" if sealed and stage == DeepDescent.run_mines() - 1 else "taken", "by": me_id, "depth": 3}
+			run.phase = "landing"
+			run.depth = bottom
+			run.records.deepest = bottom
+			run.records.boss = true
+			run.landing = {"depth": bottom, "warden_next": true, "cleared": true, "respites": {}}
+			if stage < DeepDescent.run_mines() - 1:
+				DeepDescent._push_on(run, DeepDescent.streams_of(run), str(DeepDescent.fork_offers(run)[0]))
+		var what: String = "the Rift's door, %s" % ("sealed" if sealed else "open")
+		var place: Dictionary = descent._place_of(run)
+		var door_slots: Array = place.door.get("slots", []) if place.get("door", null) is Dictionary else []
+		check(door_slots.map(func(s: Dictionary) -> String: return str(s.mine)) == DeepDescent.keystone_slots(run).map(func(s: Dictionary) -> String: return str(s.mine)) and door_slots.size() == 3,
+			"%s: the last boss hall has the door, its places in route order (%s)" % [what, str(door_slots)])
+		descent.show_state(run)
+		await process_frame
+		await process_frame
+		## A boss's hall stands its head in the middle (round 12, DOOR_HALL).
+		check(not descent._head_right, "%s: the hall's head stands in the middle" % what)
+		if sealed:
+			var line: String = descent._cross_sub.text
+			check(line == Rooms.sealed_line(run) and line.contains("one keystone short") and not line.contains("nowhere further down"), "%s: the hall says the door is sealed: %s" % [what, line])
+		var sent: Array = []
+		var heard := func(command: Dictionary) -> void: sent.append(command)
+		descent.command.connect(heard)
+		var before: String = JSON.stringify(run)
+		descent._rift_door_pressed()
+		descent.command.disconnect(heard)
+		if sealed:
+			check(sent.is_empty() and JSON.stringify(run) == before, "%s: a press on it sends nothing and changes nothing in the run (%s)" % [what, str(sent)])
+		else:
+			check(sent.size() == 1 and str(sent[0].get("kind", "")) == "choose" and str(sent[0].get("choice", "")) == "descend" and str(sent[0].get("via", "")) == DeepDescent.endless_mine(),
+				"%s: a press on it is the party's word to go into the Rift (%s)" % [what, str(sent)])
+	descent.show_state(app.session.run)
+	await process_frame
+	## The scene's words over a door and a camera of their own, at their fullest.
+	var Door: Script = load("res://view/battle/rift_door.gd")
+	var Scene: Script = load("res://view/run/rift_scene.gd")
+	var biome: Dictionary = load("res://view/battle/biomes.gd").for_depth("GLASS_VEINS", 22, "warden", -1)
+	var cam := Camera3D.new()
+	screen.add_child(cam)
+	cam.look_at_from_position(Vector3(0.0, 2.4, 6.0), Vector3(0.0, 2.0, -19.0), Vector3.UP)
+	var canvas := Vector2(screen.size)
+	var strip: float = DeepUi.pt(34) if DeepUi.phone else 58.0
+	for kind in ["open", "sealed"]:
+		var door: Node3D = Door.new()
+		screen.add_child(door)
+		door.position = Vector3(0, 0, -19.0)
+		door.build(biome, ["QUARRY", "SEEPS", "GLASS_VEINS"].map(func(m: String) -> Dictionary: return {"mine": m, "state": "left" if kind == "sealed" and m == "GLASS_VEINS" else "taken"}), 7)
+		var scene: Control = Scene.new()
+		screen.add_child(scene)
+		scene.setup(kind, door, cam, func(p: Vector3) -> Vector2: return cam.unproject_position(p), [], ["The Prism Keystone"] if kind == "sealed" else [], Rect2(Vector2(0, strip), canvas - Vector2(0, strip)))
+		scene.seek(scene._open_at + 1.4 if kind == "open" else scene._stamp_at + 0.8)
+		await _fits(scene, "the Rift door's %s words" % kind)
+		for part in ([scene._title_box] if kind == "open" else [scene._stamp, scene._line]):
+			var box: Rect2 = (part as Control).get_global_rect()
+			check((part as Control).modulate.a > 0.9 and Rect2(Vector2.ZERO, canvas).encloses(box), "the Rift door's %s words stand on the screen (%s)" % [kind, str(box)])
+		scene.free()
+		door.free()
+	cam.free()
+
+func _keystone_door(_app: Control) -> void:
+	## The conquest sheet with the Rift's door open (all three taken: the Rift on offer, its plate
+	## holding them) and sealed (one left in its rock: no way down, the page says what is short).
+	var Sheet: Script = load("res://view/inspect/conquest_sheet.gd")
+	for sealed in [false, true]:
+		var run: Dictionary = DeepDescent.new_run({"seed": 4242, "players": [{"id": "p0", "character": "ARDOR", "name": "Player"}], "keystones": true})
+		for stage in range(DeepDescent.run_mines()):
+			var bottom: int = int(DeepDescent.mine_of(run).get("depth", 16))
+			run.keystones[str(run.mine)] = {"state": "left" if sealed and stage == DeepDescent.run_mines() - 1 else "taken", "by": "p0", "depth": 3}
+			run.phase = "landing"
+			run.depth = bottom
+			run.records.deepest = bottom
+			run.records.boss = true
+			run.landing = {"depth": bottom, "warden_next": true, "cleared": true, "respites": {}}
+			if stage < DeepDescent.run_mines() - 1:
+				DeepDescent._push_on(run, DeepDescent.streams_of(run), str(DeepDescent.fork_offers(run)[0]))
+		var view: Dictionary = Sheet.view_of(run, {}, {}, "p0")
+		var what: String = "the Rift's door, %s" % ("sealed" if sealed else "open")
+		check(bool(view.sealed) == sealed and view.keystones.size() == 3 and view.offers.is_empty() == sealed, "%s: the sheet reads the door (%s)" % [what, Sheet.door_words(view)])
+		var holder := Control.new()
+		holder.size = Vector2(screen.size)
+		screen.add_child(holder)
+		var stage_box := Control.new()
+		var width: float = float(DeepUi.PHONE_CANVAS.x) - DeepUi.safe_left - DeepUi.safe_right
+		var map_size := Vector2(width * 0.44, float(DeepUi.PHONE_CANVAS.y) - DeepUi.safe_bottom - DeepUi.pt(7) - (DeepUi.display_font().get_height(int(DeepUi.pt(24))) + DeepUi.pt(6)) - DeepUi.pt(46) - DeepUi.pt(16))
+		stage_box.position = Vector2(DeepUi.safe_left, DeepUi.pt(44))
+		stage_box.custom_minimum_size = map_size
+		stage_box.size = map_size
+		holder.add_child(stage_box)
+		var page := DeepUi.vbox(holder, 0)
+		page.position = Vector2(DeepUi.safe_left + map_size.x + DeepUi.pt(12), DeepUi.pt(44))
+		page.custom_minimum_size.x = width - map_size.x - DeepUi.pt(12) - DeepUi.pt(18)
+		Sheet.map(stage_box, view)
+		Sheet.below(page, view)
+		await _fits(holder, what)
+		var rift: Control = stage_box.find_child("Mine_" + DeepDescent.endless_mine(), true, false)
+		var sockets: Array = rift.find_children("Socket*", "TextureRect", true, false) if rift != null else []
+		check(sockets.size() == 3 and sockets.filter(func(s: Node) -> bool: return str(s.get_meta("state", "")) == "taken").size() == (2 if sealed else 3), "%s: the Rift's plate holds the door's three sockets" % what)
+		var cut: Array = []
+		for word in (rift.find_children("*", "Label", true, false) if rift != null else []):
+			var l: Label = word
+			if l.clip_text and l.autowrap_mode == TextServer.AUTOWRAP_OFF and l.get_theme_font("font").get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.get_theme_font_size("font_size")).x > l.size.x + 2.0:
+				cut.append(l.text)
+		check(cut.is_empty(), "%s: no word on the Rift's plate is cut short: %s" % [what, str(cut)])
+		if sealed:
+			check(page.find_child("Sealed", true, false) != null and _said_in(page).contains(Sheet.missing_words(view)) and Sheet.door_words(view).begins_with("Sealed") and Sheet.missing_words(view).contains("Keystone"),
+				"%s: the page says the Rift is sealed and which keystone the party is short of" % what)
+			check(page.find_children("Socket*", "TextureRect", true, false).size() == 3, "%s: the page shows the door" % what)
+		else:
+			check(view.offers == [DeepDescent.endless_mine()] and Sheet.door_words(view) == "3 of 3 keystones" and page.find_child("Sealed", true, false) == null, "%s: the way down is offered as it always was" % what)
+		holder.free()
+		## What the kill opened, said quietly on the sheet: never "The Rift is open" beside a sealed
+		## door, whatever the profile's own record of the Rift now holds; the Hazard it raised is said.
+		var opened: String = Sheet.opened_line(view.merged({"unlocked": [{"mine": DeepDescent.endless_mine()}, {"tier": 1}], "purse": 0}, true))
+		check(opened.contains("%s is open" % DeepContent.mine_name(DeepDescent.endless_mine())) != sealed and opened.contains("Hazard 1 is open"),
+			"%s: the sheet %s the Rift is open (%s)" % [what, "does not say" if sealed else "says", opened])
+		## The run's end page after that win: over a sealed Rift, the door's sockets as the run
+		## left them and what it was short of stand on the strip of what the run was.
+		var RunEnd: Script = load("res://view/run/parts/run_end.gd")
+		var descent: Control = _app.descent
+		var over: Dictionary = run.duplicate(true)
+		over.phase = "over"
+		over.outcome = "conquered"
+		descent._end_shown = true
+		descent._over_tab = "run"
+		descent.show_state(over)
+		await _fits(screen, "the end of a run won, %s" % what)
+		var line: Control = descent.find_child("OverDoor", true, false)
+		var words: Label = descent.find_child("OverDoorWords", true, false) as Label
+		if sealed:
+			check(line != null and line.is_visible_in_tree() and line.find_children("Socket*", "TextureRect", true, false).size() == 3
+				and line.find_children("Socket*", "TextureRect", true, false).filter(func(s: Node) -> bool: return str(s.get_meta("state", "")) == "taken").size() == 2,
+				"%s: the end page shows the door, two keystones in it and one socket empty" % what)
+			check(words != null and words.is_visible_in_tree() and words.text == RunEnd.sealed_words(over) and words.text == "Rift sealed · one keystone short", "%s: and says what the run was short of (%s)" % [what, words.text if words != null else "nothing"])
+			if words != null:
+				check(words.get_theme_font("font").get_string_size(words.text, HORIZONTAL_ALIGNMENT_LEFT, -1, words.get_theme_font_size("font_size")).x <= words.size.x + 2.0, "%s: its words are not cut short" % what)
+		else:
+			check((line == null or not line.is_visible_in_tree()) and RunEnd.sealed_words(over).is_empty(), "%s: the end page of a run that opened the door says nothing of a seal" % what)
+		descent._end_shown = false
+	_app.descent.show_state(_app.session.run)
+	await _frames(2)
+
+func _said_in(node: Node) -> String:
+	## Every word a control shows, joined: its own text and its labels'.
+	var parts: PackedStringArray = []
+	if node is Label or node is Button:
+		parts.append(str(node.get("text")))
+	elif node is RichTextLabel:
+		parts.append((node as RichTextLabel).get_parsed_text())
+	for child in node.get_children():
+		var more: String = _said_in(child)
+		if not more.is_empty():
+			parts.append(more)
+	return " ".join(parts)
+
 func _fits(node: Node, what: String) -> void:
 	## Twice round the loop, so every container has sorted its children.
 	await process_frame
@@ -1292,8 +1640,9 @@ func check(condition: bool, message: String) -> void:
 		failures.append(message)
 
 func _haul_phases(app: Control, view: Node) -> void:
-	## The haul's table coming home, through every phase: laid out, cracked with every fate on,
-	## settled, and its report. The profile is put back as it was after.
+	## The haul's table coming home, through every phase: laid out, cracked with every fate on and
+	## its summary, a stone's pane, and settled on the way into the workshop. The profile is put
+	## back as it was after.
 	var home: Control = app.home
 	var keep: Dictionary = {"tray": app.profile.tray.duplicate(true), "vault": app.profile.vault.duplicate(true), "gold": app.profile.gold, "records": app.profile.records.duplicate(true)}
 	app.profile.gold = 999999
@@ -1304,11 +1653,9 @@ func _haul_phases(app: Control, view: Node) -> void:
 	var table: Control = home.find_child("HaulTable", true, false)
 	if table != null:
 		table.crack_all()
-		await _fits(view, "the haul's table after the crack, every fate on")
+		await _fits(view, "the haul's table after the crack, every fate on, its summary")
 		table.focus_on(str(table.order[table.order.size() - 1]))
 		await _fits(view, "the haul's pane on its last stone")
-		table.settle()
-		await _fits(view, "the haul's report")
 	app.profile.erase("haul")
 	app.profile.erase("haul_report")
 	app.profile.erase("homecoming")

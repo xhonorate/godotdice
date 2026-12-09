@@ -25,6 +25,7 @@ func _init() -> void:
 	_test_tally_pace_and_creatures()
 	_test_tally_stats()
 	_test_settled_pace()
+	_test_laws()
 	print("Battle: %d assertions, %d failures" % [checks, failures.size()])
 	for failure in failures:
 		printerr("FAIL: " + str(failure))
@@ -1293,3 +1294,267 @@ func _test_settled_pace() -> void:
 	check(fired3.size() >= 3 and str(fired3[0].unit) == "a" and not bool(fired3[0].get("unopposed", false)), "the first seat's blow wins the fight, played in full")
 	check(seat_b.size() == 2 and bool(seat_b[0].get("unopposed", false)) and not bool(seat_b[1].get("unopposed", false)) and int(DeepBattle.player(state3, "b").block) > 0,
 		"the second seat's rail still resolves: its attack unplayed, its guard played and kept (%s)" % str(seat_b.map(func(e: Dictionary) -> bool: return bool(e.get("unopposed", false)))))
+
+# --- laws ----------------------------------------------------------------------------------
+
+func _law_fight(laws: Array) -> Dictionary:
+	## A delver and a Cave Tick under these laws, both stripped to round numbers: the blows
+	## are thrown by hand, so each law is read on its own.
+	var r: Dictionary = rngs(71)
+	var context: Dictionary = {"depth": 1}
+	if not laws.is_empty():
+		context.laws = laws
+	var state: Dictionary = DeepBattle.begin([player("a", [stone("STRIKE")])], ["CAVE_TICK"], context, r.dice, r.creatures)
+	for unit in [DeepBattle.player(state, "a"), DeepBattle.enemy(state, "e0")]:
+		_bare(unit)
+	return state
+
+func _bare(unit: Dictionary, hp: int = 100, block: int = 0) -> void:
+	unit.hp = hp
+	unit.max_hp = maxi(hp, 100)
+	unit.block = block
+	unit.statuses = {}
+	unit.erase("creature_stacks")
+
+func _sides(state: Dictionary, way: String) -> Array:
+	## [who throws, who takes]: the delver at the creature, or the creature at the delver.
+	var a: Dictionary = DeepBattle.player(state, "a")
+	var e: Dictionary = DeepBattle.enemy(state, "e0")
+	return [a, e] if way == "player" else [e, a]
+
+func _law_notes(hit: Dictionary, key: String) -> Array:
+	return hit.get("laws", []).filter(func(n: Dictionary) -> bool: return str(n.get("law", "")) == key)
+
+func _test_laws() -> void:
+	## A keystone's law binds players and creatures alike (December 8, 2026): every check below
+	## is made twice, the delver's blow on the creature and the creature's on the delver, and
+	## asks for the same numbers both ways.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for way in ["player", "creature"]:
+		## No keystone, no law: a blow is a blow.
+		var plain: Dictionary = _law_fight([])
+		var ends: Array = _sides(plain, way)
+		ends[1].block = 6
+		var bare_hit: Dictionary = DeepBattle._damage(plain, ends[0], ends[1], 12, rng)
+		check(not plain.has("laws") and not DeepBattle.law(plain, "ROT") and int(bare_hit.absorbed) == 6 and int(bare_hit.hp_loss) == 6 and not bare_hit.has("laws")
+			and ends[1].statuses.is_empty() and ends[0].statuses.is_empty(), "%s: without a keystone no law acts: 12 into 6 Block is 6 stopped and 6 taken, and nothing else" % way)
+		## Momentum: a hit that takes health gives whoever landed it 1 Strength.
+		var m: Dictionary = _law_fight(["MOMENTUM"])
+		ends = _sides(m, way)
+		var through: Dictionary = DeepBattle._damage(m, ends[0], ends[1], 5, rng)
+		check(DeepBattle.law(m, "MOMENTUM") and int(through.hp_loss) == 5 and int(ends[0].statuses.get("strength", 0)) == 1 and _law_notes(through, "MOMENTUM").size() == 1
+			and str(_law_notes(through, "MOMENTUM")[0].unit) == str(ends[0].id) and int(_law_notes(through, "MOMENTUM")[0].amount) == 1, "%s: Momentum gives whoever landed a hit past Block 1 Strength, and says so" % way)
+		ends[1].block = 10
+		var stopped: Dictionary = DeepBattle._damage(m, ends[0], ends[1], 5, rng)
+		check(int(stopped.hp_loss) == 0 and int(ends[0].statuses.get("strength", 0)) == 1 and _law_notes(stopped, "MOMENTUM").is_empty(), "%s: a hit Block stops whole gives nothing" % way)
+		var partly: Dictionary = DeepBattle._damage(m, ends[0], ends[1], 7, rng)
+		check(int(partly.absorbed) == 5 and int(partly.hp_loss) == 2 and int(ends[0].statuses.get("strength", 0)) == 2, "%s: one that gets partly through does" % way)
+		## Spikes answer a blow; an answer is no hit, so it earns nothing.
+		ends[1].statuses.spikes = 3
+		var spiked: Dictionary = DeepBattle._damage(m, ends[0], ends[1], 4, rng)
+		check(spiked.has("spikes") and int(spiked.spikes.hp_loss) == 3 and int(ends[1].statuses.get("strength", 0)) == 0 and int(ends[0].statuses.get("strength", 0)) == 3,
+			"%s: Spikes that draw blood are an answer, not a hit: no Strength for them" % way)
+		## Rot: a third of every hit is laid on as Poison instead, past any Block.
+		var rot: Dictionary = _law_fight(["ROT"])
+		ends = _sides(rot, way)
+		var open_hit: Dictionary = DeepBattle._damage(rot, ends[0], ends[1], 12, rng)
+		check(int(open_hit.raw) == 8 and int(open_hit.hp_loss) == 8 and int(ends[1].statuses.get("poison", 0)) == 4 and int(ends[1].hp) == 92
+			and _law_notes(open_hit, "ROT").size() == 1 and str(_law_notes(open_hit, "ROT")[0].unit) == str(ends[1].id) and int(_law_notes(open_hit, "ROT")[0].amount) == 4,
+			"%s: under Rot a hit for 12 lands 8 and leaves 4 Poison" % way)
+		_bare(ends[1], 100, 5)
+		var walled: Dictionary = DeepBattle._damage(rot, ends[0], ends[1], 12, rng)
+		check(int(walled.absorbed) == 5 and int(walled.hp_loss) == 3 and int(ends[1].statuses.get("poison", 0)) == 4, "%s: Block meets only the 8, and the 4 Poison goes past it" % way)
+		_bare(ends[1])
+		var small: Dictionary = DeepBattle._damage(rot, ends[0], ends[1], 2, rng)
+		check(int(small.hp_loss) == 2 and int(ends[1].statuses.get("poison", 0)) == 0 and _law_notes(small, "ROT").is_empty(), "%s: a hit for 2 has no third to hold back" % way)
+		## A Ward turns the Poison away as it would any, and the share is lost with it.
+		ends[1].statuses.ward = 1
+		var warded: Dictionary = DeepBattle._damage(rot, ends[0], ends[1], 12, rng)
+		check(int(warded.hp_loss) == 8 and int(ends[1].statuses.get("poison", 0)) == 0 and int(ends[1].statuses.get("ward", 0)) == 0 and bool(_law_notes(warded, "ROT")[0].warded),
+			"%s: a Ward stops Rot's Poison and is spent on it" % way)
+		## The stacks are plain on either side: a creature's weight is in the blow already.
+		_bare(ends[1])
+		rot.creature_damage_pct = 250
+		DeepBattle._damage(rot, ends[0], ends[1], 12, rng)
+		check(DeepBattle.tick_amount(rot, ends[1], int(ends[1].statuses.get("poison", 0)), "poison") == 4, "%s: Rot's 4 Poison hurts for 4 wherever the fight is" % way)
+		## Cinders (HOT_IRON): a hit Block stops Burns whoever threw it for a third of what was stopped.
+		var brand: Dictionary = _law_fight(["HOT_IRON"])
+		ends = _sides(brand, way)
+		ends[1].block = 12
+		var seared: Dictionary = DeepBattle._damage(brand, ends[0], ends[1], 12, rng)
+		check(int(seared.absorbed) == 12 and int(seared.hp_loss) == 0 and int(ends[0].statuses.get("burn", 0)) == 4 and _law_notes(seared, "HOT_IRON").size() == 1
+			and str(_law_notes(seared, "HOT_IRON")[0].unit) == str(ends[0].id) and int(_law_notes(seared, "HOT_IRON")[0].amount) == 4, "%s: 12 stopped by Block Burns the attacker for 4" % way)
+		ends[1].block = 2
+		var grazed: Dictionary = DeepBattle._damage(brand, ends[0], ends[1], 9, rng)
+		check(int(grazed.absorbed) == 2 and int(ends[0].statuses.get("burn", 0)) == 4 and _law_notes(grazed, "HOT_IRON").is_empty(), "%s: 2 stopped has no third: no Burn" % way)
+		var bare_blow: Dictionary = DeepBattle._damage(brand, ends[0], ends[1], 9, rng)
+		check(int(bare_blow.absorbed) == 0 and int(ends[0].statuses.get("burn", 0)) == 4, "%s: and a hit on no Block burns nobody" % way)
+		brand.creature_damage_pct = 250
+		check(DeepBattle.tick_amount(brand, ends[0], 4, "burn") == 4, "%s: the Burn hurts for its stacks on either side" % way)
+		## All three on one blow: 12 into 6 Block. Rot holds 4 back, Block stops 6 of the 8, 2 land.
+		var all: Dictionary = _law_fight(["MOMENTUM", "ROT", "HOT_IRON"])
+		ends = _sides(all, way)
+		ends[1].block = 6
+		var blow: Dictionary = DeepBattle._damage(all, ends[0], ends[1], 12, rng)
+		check(int(blow.absorbed) == 6 and int(blow.hp_loss) == 2 and int(ends[1].statuses.get("poison", 0)) == 4 and int(ends[0].statuses.get("burn", 0)) == 2
+			and int(ends[0].statuses.get("strength", 0)) == 1 and blow.laws.size() == 3, "%s: three laws on one blow each do their part" % way)
+		## Shatter (the Prism Keystone's law, not the gem of that name): a hit that breaks Block
+		## lands double what gets past it.
+		var sh: Dictionary = _law_fight(["SHATTER"])
+		ends = _sides(sh, way)
+		ends[1].block = 6
+		var broke: Dictionary = DeepBattle._damage(sh, ends[0], ends[1], 10, rng)
+		check(int(broke.absorbed) == 6 and int(broke.hp_loss) == 8 and int(broke.raw) == 14 and int(ends[1].block) == 0 and int(ends[1].hp) == 92 and _law_notes(broke, "SHATTER").size() == 1
+			and str(_law_notes(broke, "SHATTER")[0].unit) == str(ends[1].id) and int(_law_notes(broke, "SHATTER")[0].amount) == 4, "%s: 10 into 6 Block breaks it, and the 4 that get past land as 8" % way)
+		var bare: Dictionary = DeepBattle._damage(sh, ends[0], ends[1], 10, rng)
+		check(int(bare.absorbed) == 0 and int(bare.hp_loss) == 10 and _law_notes(bare, "SHATTER").is_empty(), "%s: a hit into no Block breaks nothing and is not doubled" % way)
+		ends[1].block = 20
+		var chipped: Dictionary = DeepBattle._damage(sh, ends[0], ends[1], 10, rng)
+		check(int(chipped.absorbed) == 10 and int(chipped.hp_loss) == 0 and int(ends[1].block) == 10 and _law_notes(chipped, "SHATTER").is_empty(), "%s: a hit the Block stops, or only chips, is unchanged" % way)
+		var exact: Dictionary = DeepBattle._damage(sh, ends[0], ends[1], 10, rng)
+		check(int(exact.absorbed) == 10 and int(exact.hp_loss) == 0 and int(ends[1].block) == 0 and _law_notes(exact, "SHATTER").is_empty(), "%s: a hit exactly the Block's size breaks it and doubles nothing" % way)
+		## An answer is no hit: Spikes that break the attacker's Block are not doubled.
+		ends[0].block = 3
+		ends[1].statuses.spikes = 5
+		var answered: Dictionary = DeepBattle._damage(sh, ends[0], ends[1], 4, rng)
+		check(answered.has("spikes") and int(answered.spikes.absorbed) == 3 and int(answered.spikes.hp_loss) == 2, "%s: Spikes that break Block land what they land, undoubled" % way)
+		## The order inside one hit (the ruling): Rot sets its third aside, the rest meets Block, a
+		## broken Block doubles what gets through, Cinders burns for a third of what was stopped,
+		## Momentum if health was lost. 12 into 6 Block: 4 held back, 8 meet 6, 2 get through as 4.
+		var order: Dictionary = _law_fight(["ROT", "SHATTER", "HOT_IRON", "MOMENTUM"])
+		ends = _sides(order, way)
+		ends[1].block = 6
+		var ruled: Dictionary = DeepBattle._damage(order, ends[0], ends[1], 12, rng)
+		check(int(ruled.absorbed) == 6 and int(ruled.hp_loss) == 4 and int(ruled.raw) == 10 and int(ends[1].statuses.get("poison", 0)) == 4 and int(ends[0].statuses.get("burn", 0)) == 2
+			and int(ends[0].statuses.get("strength", 0)) == 1 and int(_law_notes(ruled, "SHATTER")[0].amount) == 2 and int(_law_notes(ruled, "ROT")[0].amount) == 4 and ruled.laws.size() == 4,
+			"%s: Rot's third, then Block, then Shatter's double, then Cinders and Momentum (%d lost, %d Poison, %d Burn)" % [way, int(ruled.hp_loss), int(ends[1].statuses.get("poison", 0)), int(ends[0].statuses.get("burn", 0))])
+		## Finale: the biggest hit a side landed this turn lands again, once, when that side is done.
+		var side: String = "player" if way == "player" else "enemy"
+		var other_side: String = "enemy" if way == "player" else "player"
+		var fin: Dictionary = _law_fight(["FINALE"])
+		fin.turn = 3
+		ends = _sides(fin, way)
+		DeepBattle._damage(fin, ends[0], ends[1], 5, rng)
+		ends[1].block = 4
+		DeepBattle._damage(fin, ends[0], ends[1], 9, rng)
+		DeepBattle._damage(fin, ends[0], ends[1], 9, rng)
+		DeepBattle._damage(fin, ends[0], ends[1], 2, rng)
+		check(int(ends[1].hp) == 100 - 5 - 5 - 9 - 2 and int(fin.finale[side].size) == 9 and int(fin.finale[side].amount) == 9 and not fin.finale.has(other_side), "%s: the book keeps the biggest hit of the turn, the first of two alike" % way)
+		ends[1].block = 3
+		var echo: Dictionary = DeepBattle._finale(fin, side, rng)
+		check(str(echo.get("kind", "")) == "finale" and str(echo.side) == side and str(echo.unit) == str(ends[0].id) and str(echo.target) == str(ends[1].id) and int(echo.amount) == 9 and int(echo.echoes) == 9
+			and int(echo.hit.absorbed) == 3 and int(echo.hit.hp_loss) == 6 and int(ends[1].hp) == 79 - 6, "%s: the echo throws the same 9 again, and it meets the Block that stands now" % way)
+		check(_law_notes(echo.hit, "FINALE").size() == 1 and str(_law_notes(echo.hit, "FINALE")[0].unit) == str(ends[0].id) and str(_law_notes(echo.hit, "FINALE")[0].target) == str(ends[1].id)
+			and int(_law_notes(echo.hit, "FINALE")[0].amount) == 9 and int(_law_notes(echo.hit, "FINALE")[0].thrown) == 9, "%s: and says so: who threw it, at whom, how much" % way)
+		check(DeepBattle._finale(fin, side, rng).is_empty() and DeepBattle._finale(fin, other_side, rng).is_empty() and not fin.has("echoing"), "%s: one echo a side, and the echo is never itself echoed" % way)
+		## Last turn's biggest hit is not this turn's.
+		DeepBattle._damage(fin, ends[0], ends[1], 7, rng)
+		fin.turn = 4
+		check(DeepBattle._finale(fin, side, rng).is_empty(), "%s: a hit from the turn before is not echoed" % way)
+		## An answer is no hit: Spikes are never the biggest hit of anyone's turn.
+		ends[1].statuses.spikes = 50
+		DeepBattle._damage(fin, ends[0], ends[1], 3, rng)
+		check(not fin.finale.has(other_side) and int(fin.finale[side].size) == 3, "%s: Spikes that answer a hit are not in the book" % way)
+		## The echo is a hit like any other: under Momentum it earns Strength again.
+		var fm: Dictionary = _law_fight(["FINALE", "MOMENTUM"])
+		ends = _sides(fm, way)
+		DeepBattle._damage(fm, ends[0], ends[1], 6, rng)
+		var again: Dictionary = DeepBattle._finale(fm, side, rng)
+		check(int(again.hit.hp_loss) == 6 and int(ends[0].statuses.get("strength", 0)) == 2 and _law_notes(again.hit, "MOMENTUM").size() == 1, "%s: the echo carries the other laws: 1 Strength for the hit, 1 for its echo" % way)
+		## Without the keystone nothing is kept and nothing echoes.
+		var quiet: Dictionary = _law_fight(["MOMENTUM"])
+		ends = _sides(quiet, way)
+		DeepBattle._damage(quiet, ends[0], ends[1], 6, rng)
+		check(not quiet.has("finale") and DeepBattle._finale(quiet, side, rng).is_empty(), "%s: no Finale without its keystone" % way)
+	## Seep: at the end of every turn everyone loses a quarter of the health they have, first.
+	var pct: int = DeepContent.law_number("SEEP", "pct", 0)
+	var seep: Dictionary = _law_fight(["SEEP"])
+	var sa: Dictionary = DeepBattle.player(seep, "a")
+	var se: Dictionary = DeepBattle.enemy(seep, "e0")
+	sa.hp = 80
+	se.hp = 46
+	sa.statuses.poison = 3
+	var ticked: Dictionary = DeepBattle._tick(seep, rng)
+	var seeps: Array = ticked.get("ticks", []).filter(func(t: Dictionary) -> bool: return str(t.kind) == "seep")
+	check(pct == 25 and int(sa.hp) == 80 - 20 - 3 and int(se.hp) == 46 - 11 and seeps.size() == 2 and int(seeps[0].amount) == 20 and int(seeps[1].amount) == 11
+		and str(seeps[0].laws[0].law) == "SEEP", "Seep takes a quarter of everyone's health, rounded down, before Poison ticks (delver %d, creature %d)" % [int(sa.hp), int(se.hp)])
+	check(str(ticked.ticks[0].kind) == "seep" and str(ticked.ticks[1].kind) == "poison", "Seep is the first tick on a unit, Poison after it")
+	sa.hp = 3
+	se.hp = 1
+	sa.statuses = {}
+	var low: Dictionary = DeepBattle._tick(seep, rng)
+	check(int(sa.hp) == 3 and int(se.hp) == 1 and low.is_empty(), "it never takes the last point: nothing from 3 health or less")
+	sa.hp = 80
+	se.hp = 46
+	var none: Dictionary = _law_fight([])
+	DeepBattle.player(none, "a").hp = 80
+	DeepBattle._tick(none, rng)
+	check(int(DeepBattle.player(none, "a").hp) == 80, "and without the keystone nothing seeps")
+	## Where the echo goes when the one it hit is gone: a delver's at the creature they aim at,
+	## a creature's at the first delver standing.
+	var r2: Dictionary = rngs(73)
+	var two: Dictionary = DeepBattle.begin([player("a", [stone("STRIKE")])], ["CAVE_TICK", "CAVE_TICK"], {"depth": 1, "laws": ["FINALE"]}, r2.dice, r2.creatures)
+	var ta: Dictionary = DeepBattle.player(two, "a")
+	var first: Dictionary = DeepBattle.enemy(two, "e0")
+	var second: Dictionary = DeepBattle.enemy(two, "e1")
+	_bare(ta)
+	_bare(first, 8)
+	_bare(second)
+	ta.target = "e1"
+	DeepBattle._damage(two, ta, first, 20, rng)
+	var moved: Dictionary = DeepBattle._finale(two, "player", rng)
+	check(int(first.hp) <= 0 and str(moved.get("target", "")) == "e1" and int(moved.amount) == 20 and int(moved.echoes) == 8 and int(second.hp) == 80,
+		"a kill's echo goes at the creature its owner aims at, thrown as it was first thrown (20), though it only had 8 to take")
+	var r3: Dictionary = rngs(74)
+	var pair: Dictionary = DeepBattle.begin([player("a", [stone("STRIKE")]), player("b", [stone("GUARD")], "VESPER")], ["CAVE_TICK"], {"depth": 1, "laws": ["FINALE"]}, r3.dice, r3.creatures)
+	var pa: Dictionary = DeepBattle.player(pair, "a")
+	var pb: Dictionary = DeepBattle.player(pair, "b")
+	var tick_foe: Dictionary = DeepBattle.enemy(pair, "e0")
+	_bare(pa, 6)
+	_bare(pb)
+	_bare(tick_foe)
+	DeepBattle._damage(pair, tick_foe, pb, 4, rng)
+	DeepBattle._damage(pair, tick_foe, pa, 9, rng)
+	var onto: Dictionary = DeepBattle._finale(pair, "enemy", rng)
+	check(bool(pa.get("downed", false)) and str(onto.get("target", "")) == "b" and int(onto.amount) == 9 and int(pb.hp) == 100 - 4 - 9, "a creature's echo of a blow that downed its target goes at the first delver standing")
+	## A whole turn through the step machine, under Rot, Shatter and Finale: the party's echo
+	## comes after the rail and before the creatures act, theirs after they act and before the
+	## tick, and the forecast counted the party's.
+	var fr: Dictionary = rngs(72)
+	var fore: Dictionary = DeepBattle.begin([player("a", [stone("STRIKE", 8)])], ["CAVE_TICK"], {"depth": 1, "laws": ["ROT", "SHATTER", "FINALE"]}, fr.dice, fr.creatures)
+	var fa: Dictionary = DeepBattle.player(fore, "a")
+	var fe: Dictionary = DeepBattle.enemy(fore, "e0")
+	_bare(fe, 500, 3)
+	land_on(fe, "Gorge")
+	hand(fa, [6, 6, 1, 2, 3])
+	var seen: Dictionary = DeepBattle.forecast(fore, "a")
+	check(not fore.has("finale") and int(fe.hp) == 500 and int(fe.block) == 3, "the forecast leaves the fight and Finale's book alone")
+	var law_events: Array = run_turn(fore, fr)
+	var landed: int = 0
+	var shattered: int = 0
+	for event in fires(law_events):
+		for effect in event.effects:
+			if str(effect.kind) == "damage":
+				landed += int(effect.raw)
+				shattered += _law_notes(effect, "SHATTER").size()
+	for event in birthstones(law_events):
+		for entry in event.tiers:
+			for effect in entry.effects:
+				if str(effect.kind) == "damage":
+					landed += int(effect.raw)
+	var echoes: Array = law_events.filter(func(e: Dictionary) -> bool: return str(e.kind) == "finale")
+	var order_of: Array = kinds(law_events)
+	var ours: Array = echoes.filter(func(e: Dictionary) -> bool: return str(e.side) == "player")
+	var theirs: Array = echoes.filter(func(e: Dictionary) -> bool: return str(e.side) == "enemy")
+	check(ours.size() == 1 and theirs.size() == 1 and str(ours[0].unit) == "a" and str(theirs[0].unit) == "e0" and str(theirs[0].target) == "a", "a turn under Finale has one echo for the party and one for the creatures (%s)" % str(order_of))
+	if ours.size() == 1 and theirs.size() == 1:
+		var our_at: int = law_events.find(ours[0])
+		var their_at: int = law_events.find(theirs[0])
+		var moves_at: Array = range(law_events.size()).filter(func(i: int) -> bool: return str(law_events[i].kind) == "enemy_move")
+		var tick_at: int = order_of.find("tick")
+		check(our_at > order_of.rfind("gem_fire") and not moves_at.is_empty() and our_at < int(moves_at[0]) and their_at > int(moves_at[-1]) and (tick_at < 0 or their_at < tick_at),
+			"the party's echo lands after its rail and before the creatures act; theirs after they act and before the tick")
+		check(landed > 0 and shattered >= 1 and int(seen.totals.damage) == landed + int(ours[0].hit.raw) and int(seen.finale.amount) == int(ours[0].amount) and str(seen.finale.target) == "e0",
+			"the forecast counts what lands under Rot and Shatter, and the party's echo with it: %d forecast, %d landed and %d echoed" % [int(seen.totals.damage), landed, int(ours[0].hit.raw)])
+		check(int(fe.statuses.get("poison", 0)) > 0 and int(fa.statuses.get("poison", 0)) > 0, "and Rot rode every one of those hits, the echoes too")

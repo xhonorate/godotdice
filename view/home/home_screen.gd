@@ -164,7 +164,7 @@ var _vault_stage: Control = null
 var browse: Dictionary = {}
 ## The tray stone being looked at, at home or in the vault's Unappraised view.
 var _appraise_pick: String = ""
-## Market: the page shown (main, wheel, oven, contract), and what is on each bench.
+## Market: the page shown (main, wheel, oven, flux), and what is on each bench.
 var _market_view: String = "main"
 var _rework_pick: String = ""
 ## The Wheel's or the Oven's last result, kept on its page until another stone is picked or
@@ -173,10 +173,6 @@ var _rework_done: Dictionary = {}
 ## Where the reworked stone's tile stood in the picker, so its new grade does not move it
 ## until the page is left: {kind, skill, at, sort}.
 var _rework_hold: Dictionary = {}
-var _contract: Array = []
-var _contract_from: String = "all"
-var _contract_sure: bool = false
-var _commission_sure: String = ""
 ## The case stone whose Buy is asking again: it would replace a finer, heavier or worn stone of
 ## its skill (December 5, 2026).
 var _case_sure: String = ""
@@ -954,8 +950,6 @@ func _reset_views(tab_name: String) -> void:
 		"market":
 			_market_view = "main"
 			_rework_pick = ""
-			_contract_sure = false
-			_commission_sure = ""
 			_case_sure = ""
 		"bestiary":
 			_bestiary_leaf = 0
@@ -1279,7 +1273,7 @@ func place_status(key: String) -> Dictionary:
 			line = "%d of %d gems" % [kept, known] + (" · %d to appraise" % waiting if waiting > 0 else "")
 		"market":
 			var ready: int = DeepEconomy.ready_count(profile)
-			line = "%s ready to collect" % DeepUi.plural(ready, "commission") if ready > 0 else "Geodes · Wheel · Oven"
+			line = "%s in your haul" % DeepUi.plural(ready, "commission stone") if ready > 0 else "Geodes · Wheel · Oven · Flux"
 		"bestiary":
 			var met: int = DeepBestiary.known_count(profile)
 			var fresh: int = DeepBestiary.fresh_count(profile)
