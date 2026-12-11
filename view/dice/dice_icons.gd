@@ -200,14 +200,29 @@ class Face extends Control:
 			return
 		var font: Font = DeepUi.bold_font()
 		var font_size := text_size(size.y)
+		var squeeze: float = narrowed(font_size)
 		var measured := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 		var baseline := size.y * _middle + (font.get_ascent(font_size) - font.get_descent(font_size)) * 0.5
-		var at := Vector2((size.x - measured.x) * 0.5, baseline)
+		var at := Vector2((size.x - measured.x * squeeze) * 0.5, baseline)
+		## A number longer than two characters (a d100's 100) is set as tall as two and narrowed
+		## across to stand in their room, as the solid cuts it (dice_style.gd `numeral_squeeze`).
+		draw_set_transform(at, 0.0, Vector2(squeeze, 1.0))
 		if picker:
 			## Sized to the box, the number may cross the outline: a dark edge keeps it whole.
 			var rim: Color = Color(0.03, 0.04, 0.06, 0.92) if _ink.get_luminance() > 0.45 else Color(_fill, 0.9)
-			draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 3, rim)
-		draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, _ink)
+			draw_string_outline(font, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 3, rim)
+		draw_string(font, Vector2.ZERO, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, _ink)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	func narrowed(font_size: int) -> float:
+		## How narrow its text is drawn across: 1, or for more than two characters (a picker's
+		## aside) as narrow as it takes to stand in two digits' room at `font_size`.
+		if picker or text.length() <= 2:
+			return 1.0
+		var font: Font = DeepUi.bold_font()
+		var wide: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		var room: float = font.get_string_size("00", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		return minf(1.0, room / maxf(1.0, wide))
 
 	func text_size(edge: float) -> int:
 		## The size its text is drawn at on a face `edge` tall: a share of the face, less for a
@@ -221,7 +236,9 @@ class Face extends Control:
 			while want > PICKER_FLOOR and font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, want).x > edge - 2.0:
 				want -= 1
 			return want
-		var scale: float = _font_scale * minf(1.0, 1.4 / maxf(1.0, text.length()))
+		## Sized for two characters at most: a longer number is narrowed instead (`narrowed`), so a
+		## d100's 100 stands as tall as its 60.
+		var scale: float = _font_scale * minf(1.0, 1.4 / maxf(1.0, mini(text.length(), 2)))
 		var drawn: int = maxi(7, int(edge * scale))
 		return maxi(drawn, DeepUi.min_text()) if readable else drawn
 
@@ -235,7 +252,7 @@ class Face extends Control:
 		if text.is_empty():
 			return true
 		var font: Font = DeepUi.bold_font()
-		var wide: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x + 1.0
+		var wide: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x * narrowed(font_size) + 1.0
 		var foot: float = edge * _middle + (font.get_ascent(font_size) - font.get_descent(font_size)) * 0.5
 		## Digits and a "d" stand about this much of the size over the baseline.
 		var top: float = foot - float(font_size) * 0.72

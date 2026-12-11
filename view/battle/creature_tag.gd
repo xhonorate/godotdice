@@ -1378,6 +1378,11 @@ func _relayout() -> void:
 		named = maxf(named, _flag.get_combined_minimum_size().x)
 	var sides: float = _content_left() + _content_right()
 	var wide: float = maxf(WARDEN_WIDTH if _warden else MIN_WIDTH, sides + maxf(_pills.get_combined_minimum_size().x, named) + 2.0)
+	## The width its chips run across: the whole tag's, even while it is shrunk to its bar (UI
+	## audit, December 9, 2026: under the bar alone they stacked two a row, three rows down over
+	## the creature, and jumped back into one row as the ledger turned to another).
+	var chips_wide: float = wide
+	full_width = wide
 	if boss_bar and boss_width > 0.0:
 		## The boss bar: the width the screen gives it, between the safe edges.
 		wide = maxf(boss_width, sides + named + 2.0)
@@ -1431,8 +1436,15 @@ func _relayout() -> void:
 		var line_h: float = _name.get_combined_minimum_size().y
 		_chips.position = Vector2(_content_left() + name_part + head_gap, _pad_y() + maxf(0.0, (line_h - _chips.size.y) * 0.5))
 	else:
-		_chips.position = Vector2(_bar_px(8.0), tall + _bar_px(6.0))
-		_chips.custom_minimum_size.x = maxf(60.0, size.x)
+		## Under a stub at the ledger's edge, under its die too: the stub is shorter than the die.
+		var chips_top: float = tall
+		if _bar_covered:
+			for spot in _spots:
+				chips_top = maxf(chips_top, (spot[0] as Vector2).y + float(spot[1]) * 0.92)
+		_chips.position = Vector2(_bar_px(8.0), chips_top + _bar_px(6.0))
+		## (A stub at the ledger's edge keeps its chips to its own width: the whole tag's would
+		## run them under the ledger.)
+		_chips.custom_minimum_size.x = maxf(60.0, maxf(size.x, chips_wide) if _bar_only and not _bar_covered else size.x)
 		_chips.reset_size()
 	if _result.visible:
 		_place_result()
@@ -1449,10 +1461,33 @@ func set_boss_width(wide: float) -> void:
 func set_bar_only(on: bool) -> void:
 	## The phone's target while the ledger reads it (F3): the tag shrinks to its bar with a lit
 	## edge; the ledger keeps the words. The boss bar never shrinks.
-	on = on and DeepUi.phone and not boss_bar
+	_bar_target = on and DeepUi.phone and not boss_bar
+	_apply_bar()
+
+## Why it stands as its bar alone: the phone's target the ledger reads (F3), or a tag the ledger
+## would stand over in a room of four or more creatures (F-P1 B, the owner, December 10, 2026),
+## its stub at the ledger's edge, on both layouts.
+var _bar_target: bool = false
+var _bar_covered: bool = false
+## The tag's width laid whole, whatever it stands as now: what the screen measures a tag against
+## the ledger by, so a stub that would fit whole does not grow, cover and shrink again.
+var full_width: float = MIN_WIDTH
+
+func set_covered(on: bool) -> void:
+	_bar_covered = on and not boss_bar
+	_apply_bar()
+
+func is_covered() -> bool:
+	return _bar_covered
+
+func _apply_bar() -> void:
+	var on: bool = _bar_target or _bar_covered
 	if on == _bar_only:
 		return
 	_bar_only = on
+	## The desk's move chips go with the name: the stub is its die and its bar.
+	if not DeepUi.phone:
+		_pills.visible = not on
 	if _finger_down and on:
 		## A finger is on the head going hidden: Godot drops that press, and its lift will not
 		## come here. The press is over, and no hold grows from it (December 5, 2026).

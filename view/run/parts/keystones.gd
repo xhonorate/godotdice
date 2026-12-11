@@ -28,6 +28,9 @@ const NUMBER_WORDS: Array = ["no", "one", "two", "three", "four", "five", "six",
 
 ## The freed keystone's card, while it is up, and what it was built for.
 var _card: Control = null
+## How long a freed keystone's card waits before it rises: the last swing's pick lands and the
+## keystone comes out of the rock first.
+const CARD_WAIT := 1.0
 ## The cracked key rock's bill, pinned over it on the phone.
 var _tag: PanelContainer = null
 
@@ -144,7 +147,7 @@ static func tracker(parent: Node, run: Dictionary, edge: float = -1.0) -> HBoxCo
 	rift.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var slots: Array = DeepDescent.keystone_slots(run)
 	for place in range(slots.size()):
-		socket(row, slots[place], edge, place)
+		Tips.says(socket(row, slots[place], edge, place), slot_words(run, slots[place], place))
 	var held: int = DeepDescent.party_keystones(run).size()
 	var count := DeepUi.label(row, "%d of %d" % [held, slots.size()], 11 if phone else 13, DeepUi.GOLD_HI if held >= slots.size() and not slots.is_empty() else Color("c9c4ff"))
 	count.name = "Count"
@@ -365,8 +368,14 @@ func sync_card() -> void:
 	plate.name = "Plate"
 	_place_card(true)
 	if fresh and not DeepUi.headless():
-		DeepUi.pop_in(plate, 0.0, 0.94, 0.26)
-		DeepAudio.play("grade_exquisite", {"volume": 0.6})
+		## It waits for the pick to land and the keystone to come out of the rock whole
+		## (VeinFace._free_key; playtest, December 9, 2026), then rises over the room.
+		DeepUi.pop_in(plate, CARD_WAIT, 0.94, 0.26)
+		shade.modulate.a = 0.0
+		var after := veil.create_tween()
+		after.tween_interval(CARD_WAIT)
+		after.tween_callback(func() -> void: DeepAudio.play("grade_exquisite", {"volume": 0.6}))
+		after.tween_property(shade, "modulate:a", 1.0, 0.2)
 
 func _place_card(again: bool) -> void:
 	if card() == null:

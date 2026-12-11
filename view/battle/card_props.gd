@@ -103,8 +103,9 @@ func _process(delta: float) -> void:
 	for entry in _flickers:
 		var light: Light3D = entry.light
 		var speed: float = float(entry.speed)
-		var flicker: float = sin(_clock * 9.0 * speed) * 0.5 + sin(_clock * 13.7 * speed) * 0.3 + sin(_clock * 23.0 * speed) * 0.2
-		light.light_energy = float(entry.energy) * (1.0 + float(entry.depth) * flicker)
+		## Slow and shallow (December 9, 2026, as the room's lights in chamber.gd): a lamp breathes.
+		var flicker: float = sin(_clock * 2.6 * speed) * 0.6 + sin(_clock * 4.1 * speed + 1.1) * 0.3 + sin(_clock * 6.7 * speed) * 0.1
+		light.light_energy = float(entry.energy) * (1.0 + 0.6 * float(entry.depth) * flicker)
 	for entry in _spinners:
 		(entry.node as Node3D).rotate_object_local(entry.axis, float(entry.speed) * delta)
 	for key in _lamps:

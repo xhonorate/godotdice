@@ -44,6 +44,7 @@ const ResonanceCount = preload("res://view/battle/resonance_count.gd")
 const ShaftMap = preload("res://view/run/shaft_map.gd")
 const Roster = preload("res://view/home/roster.gd")
 const VitalsRing = preload("res://view/battle/vitals_ring.gd")
+const PassiveTag = preload("res://view/battle/passive_tag.gd")
 const VitalsBar = preload("res://view/battle/vitals_bar.gd")
 const ResonanceMeter = preload("res://view/battle/resonance_meter.gd")
 const ResonanceAurora = preload("res://view/battle/resonance_aurora.gd")
@@ -59,8 +60,9 @@ const GameMenu = preload("res://view/menu/game_menu.gd")
 ## The field of view the camera prefers; it widens on its own when a tall creature and its
 ## plate would not fit under the top of the screen, and narrows back when they would.
 ## What Sleight does, on its button. See `DeepBattle.shift_face`.
-## Broken into lines by hand: the engine's tooltip never wraps, and one line ran off the screen.
-const SHIFT_TIP: String = "Sleight, once a turn: turn one die over.\nThe face underneath is the other parity (its mirror face,\na 2 on a d6 to its 5, or the nearest face of the other parity it has).\nRight-click a die to turn it, hold it, or pick it and press F.\nA die whose faces are all even or all odd can't turn."
+## A line a sentence: the plate wraps its own lines now, and a break made mid-sentence for the
+## engine's old tooltip (which never wrapped) left "face," alone on a line (UI audit, lane I).
+const SHIFT_TIP: String = "Sleight, once a turn: turn one die over.\nThe face underneath is the other parity: its mirror face (a 2 on a d6 to its 5), or the nearest face of the other parity it has.\nRight-click a die to turn it, hold it, or pick it and press F.\nA die whose faces are all even or all odd can't turn."
 const BASE_FOV: float = 58.0
 
 signal command(cmd: Dictionary)
@@ -1084,6 +1086,12 @@ func _build_page(page: Page) -> void:
 	_status_row = _hp_bar.shield_badge
 	var whose: Page = page
 	Tips.attach(_hp_bar, func() -> Control: return _vitals_plate(whose))
+	## Their passive, named on a tag under the health number; what it does is on its own plate.
+	_hp_bar.passive_tag.explain(func() -> Control:
+		return Plates.passive(DeepBattle.player(state, local_id if whose.mine else whose.id), state, whose.mine), _dock)
+	_hp_bar.passive_tag.gui_input.connect(_hurry_input)
+	if DeepUi.phone:
+		columns.minimum_size_changed.connect(func() -> void: _fit_passive(whose))
 	## The rail: the socket cards, level with the dice.
 	var left := DeepUi.vbox(columns, 2)
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1177,7 +1185,10 @@ func _build_page(page: Page) -> void:
 		_reroll_button = DeepUi.icon_button(buttons, "reroll", "Reroll", _reroll, 15 if DeepUi.phone else 17, DeepUi.INFO)
 		DockLook.dress_quiet(_reroll_button, DeepUi.pt(5) if DeepUi.phone else 8.0, DeepUi.pt(2.5) if DeepUi.phone else 5.0)
 		_reroll_button.custom_minimum_size = Vector2(REROLL_WIDTH, BUTTONS_ROW)
-		_reroll_button.tooltip_text = "Reroll the selected dice  [R]"
+		## Its word says what it does: no plate on the desk, its key on it (the owner's I-P2 B,
+		## December 10, 2026). The phone's round key has no word, so its plate stays (`_sync_hud`).
+		_reroll_button.tooltip_text = ""
+		DockLook.key_cap(_reroll_button, "R")
 		## The rerolls left: green diamonds while one is still to spend, the slate's own line once
 		## it is spent.
 		var pips := Control.new()
@@ -1233,6 +1244,8 @@ func _build_page(page: Page) -> void:
 		_flip_button.add_theme_constant_override("h_separation", int(DeepUi.pt(2)) if DeepUi.phone else 4)
 		_flip_button.custom_minimum_size = Vector2(BUTTONS_ROW, BUTTONS_ROW)
 		_flip_button.tooltip_text = SHIFT_TIP
+		## Its face is a mark and a count, not a word: it keeps its plate, and wears its key.
+		DockLook.key_cap(_flip_button, "F")
 		_flip_button.visible = false
 		_flip_button.gui_input.connect(_flip_pressed_greyed)
 		## Lock in: the fight's one green action, the display face in capitals.
@@ -1241,7 +1254,8 @@ func _build_page(page: Page) -> void:
 		DeepUi.set_text_size(_lock_button, 15 if DeepUi.phone else 30)
 		_lock_button.add_theme_font_override("font", DeepUi.display_font())
 		_lock_button.custom_minimum_size = Vector2(LOCK_WIDTH, BUTTONS_ROW)
-		_lock_button.tooltip_text = "Lock in this hand  [Space]"
+		_lock_button.tooltip_text = ""
+		DockLook.key_cap(_lock_button, "Space")
 		page.resolve_plate = _build_resolve_plate(buttons)
 		_buttons_height = buttons.get_combined_minimum_size().y
 	else:
@@ -1710,11 +1724,40 @@ func _vitals_plate(page: Page) -> Control:
 	if int(unit.get("statuses", {}).get("regeneration", 0)) > 0:
 		words += "Regeneration is the pale green pill: it heals %s at the end of the turn, after Poison, then a stack less each turn. " % DeepUi.number(int(unit.get("statuses", {}).get("regeneration", 0)))
 	words += "A blow being counted hatches in red what it will take."
-	var passive: String = passive_words(unit)
-	if not passive.is_empty():
-		words += "
-" + passive
+	## A teammate's page: their health, not "your" (UI audit, December 9, 2026, lane I).
+	if not page.mine:
+		words = words.replace("your health", "their health").replace("your next turn", "their next turn").replace("gets past yours", "gets past theirs")
 	return Plates.words(str(unit.get("name", "")), words, DeepContent.character_title(str(unit.get("character", ""))), DeepUi.HP)
+
+func _sync_passive(page: Page, unit: Dictionary) -> void:
+	## The passive's tag on a slab: whose it is, and whether it is used for this turn (a Sleight
+	## turned over). Its plate, if it is up, says the new moment.
+	var passive: Dictionary = unit.get("passive", {})
+	page.hp_bar.set_passive(passive, page.face.tint, str(passive.get("kind", "")) == "free_flip" and int(unit.get("flips", 0)) <= 0)
+	var now: String = Plates.passive_now(unit, state, page.mine)
+	if str(page.hp_bar.passive_tag.get_meta("now", "")) != now:
+		page.hp_bar.passive_tag.set_meta("now", now)
+		Tips.refresh(page.hp_bar.passive_tag)
+	_fit_passive(page)
+
+func _fit_passive(page: Page) -> void:
+	## On the phone the slab is as much wider as the passive's name needs, where the dock has it
+	## to spare; a dock with a die or a button more than most keeps the mark alone. Resonance's
+	## plate is counted whether or not it is up, so the slab never changes width as it comes in.
+	if not DeepUi.phone or page.root == null or page.hp_bar == null or size.x <= 0.0:
+		return
+	page.block.fit_ring()
+	var needs: float = page.root.get_combined_minimum_size().x + _dock.get_theme_stylebox("panel").get_minimum_size().x
+	if page.meter != null and not page.meter.box.visible:
+		needs += DeepUi.pt(ResonanceMeter.WIDTH_PT)
+	page.hp_bar.fit_passive(needs, size.x)
+
+func _passive_pays(id: String, seconds: float = PassiveTag.PAY_SECONDS) -> void:
+	## A passive pays: its tag goes gold where its player's slab is up, so the name called out
+	## over the dock and the one on the slab are seen to be the same thing.
+	var page: Page = _page_for(id)
+	if page != null and page.hp_bar != null and is_instance_valid(page.hp_bar) and _is_shown(id):
+		page.hp_bar.passive_tag.pay(seconds)
 
 func _sync_pips(left: int, total: int) -> void:
 	var pips: Control = _page.reroll_pips
@@ -1833,12 +1876,19 @@ func _forget_fight() -> void:
 	_lit_move = ""
 	_close_die_window()
 	for page in _all_pages():
+		if page.hp_bar != null and is_instance_valid(page.hp_bar):
+			page.hp_bar.passive_tag.settle()
 		page.outcomes.clear()
 		page.birth_outcome = {}
 		## The last fight's "dealt" count goes with it: no turn_begin clears it before turn 1.
 		page.turn_dealt = 0
+		## And its Resonance, light and all: the screen stays up between fights, so the last
+		## fight's glow would otherwise open the next one, easing away.
+		_open_resonance(page, 0)
 		## And the worn stone's own pieces, which keep what a fight has grown (made again at the next sync).
 		_drop_act(page)
+	if _aurora != null:
+		_aurora.settle()
 	## A new fight opens on the reader's own page.
 	_shown_id = ""
 	_firing_id = ""
@@ -2087,10 +2137,10 @@ func _sync_foes_pill() -> void:
 	## The last one down: the room is cleared, not "0 creatures".
 	if living_foes == 0:
 		foe_label.text = "Cleared"
+	## (An Elite's own chip beside it says "Elite", and the phone's turn card reads it too: said
+	## once, not "Elite · 3 creatures" beside "Elite": UI audit, December 9, 2026, P-h.)
 	if bool(state.get("warden", false)):
 		foe_label.text = ("Final boss · " if bool(context.get("boss", false)) else "Warden · ") + foe_label.text
-	elif bool(state.get("elite", false)):
-		foe_label.text = "Elite · " + foe_label.text
 
 ## The process frame from which a fight's creature tags and ledger are built, and whether the
 ## frame after the opening one has been asked to build them (`_tags_wait`).
@@ -2162,7 +2212,8 @@ func _sync() -> void:
 	else:
 		if _reroll_button.has_theme_color_override(&"font_disabled_color"):
 			_reroll_button.remove_theme_color_override("font_disabled_color")
-		_reroll_button.tooltip_text = "All or Nothing: reroll every die  [R]" if whole_bowl else "Reroll the selected dice  [R]"
+		## (Only the phone's round key, which has no word, keeps a plate: I-P2 B.)
+		_reroll_button.tooltip_text = ("All or Nothing: reroll every die" if whole_bowl else "Reroll the selected dice") if DeepUi.phone else ""
 	_reroll_cross(not roller.is_empty())
 	var flips: int = int(unit.get("flips", 0))
 	## Unlocking is only offered while there is something left to do with the hand.
@@ -2171,15 +2222,20 @@ func _sync() -> void:
 	## A hand can only be taken back while planning: past that a greyed "Unlock" promised it could.
 	## In capitals, as the Poster's one green action reads.
 	_lock_button.text = (("Unlock" if planning else "Locked in") if locked else "Lock in").to_upper()
-	_lock_button.tooltip_text = "Locked in: no rerolls or turns left to spend." if locked and spent else "Lock in your hand  [Space]"
+	## Its word says what it does (I-P2 B); a greyed LOCKED IN still says why it cannot be taken back.
+	_lock_button.tooltip_text = "Locked in: no rerolls or turns left to spend." if locked and spent else ""
 	## A worn stone may name the two buttons its own way while there is something to press (a
 	## Blackjack's Hit and Stand): the keys and what they do stay the same.
 	var renamed: Dictionary = _local_page.act.button_words() if _local_page.act != null and is_instance_valid(_local_page.act) else {}
 	if planning and not locked and not downed and roller.is_empty():
+		## A stone's own words for them (Hit, Stand, Pull) do not say what they do: their plates do.
 		if renamed.has("reroll"):
 			_reroll_button.text = str(renamed.reroll)
+			if _reroll_button.tooltip_text.is_empty():
+				_reroll_button.tooltip_text = "All or Nothing: reroll every die" if whole_bowl else "Reroll the selected dice"
 		if renamed.has("lock"):
 			_lock_button.text = str(renamed.lock).to_upper()
+			_lock_button.tooltip_text = "Lock in your hand"
 		if renamed.has("reroll_icon") and GemIcons.known(str(renamed.reroll_icon)):
 			_reroll_button.icon = GemIcons.texture(str(renamed.reroll_icon), GemIcons.baked_size(30.0))
 	## The phone's Reroll is a round key: its mark and pips, no word (D2; its plate, a hold, says
@@ -2228,8 +2284,9 @@ func _sync() -> void:
 		## The fight is over: there is nothing left to hurry.
 		_hint.text = ""
 	elif locked:
-		var waiting: Array = state.get("players", []).filter(func(p: Dictionary) -> bool: return not bool(p.get("locked", false)) and not bool(p.get("downed", false)))
-		_hint.text = "Waiting for %s" % ", ".join(waiting.map(func(p: Dictionary) -> String: return str(p.name))) if not waiting.is_empty() else "Everyone is in."
+		## No waiting line (the owner, December 10, 2026, B-R6 and P-AU): the mates' tabs say who is
+		## still choosing by the mark on each (an hourglass, a check once they are in).
+		_hint.text = ""
 	else:
 		## Only what the dock cannot say otherwise: no instructions, no key hints. A word a
 		## press asked for (`_note_hint`) holds the line for its moment first.
@@ -2439,6 +2496,7 @@ func _sync_page(page: Page, unit: Dictionary, planning: bool) -> void:
 	if page.hp_bar != null:
 		var alone: bool = state.get("players", []).size() <= 1
 		page.hp_bar.set_name_tag("" if DeepUi.phone and alone else str(unit.get("name", "")))
+		_sync_passive(page, unit)
 	var act: Control = _act_for(page, unit)
 	if rolled != _rolled_hand:
 		_rolled_hand = rolled
@@ -2744,15 +2802,9 @@ const SLAB_PILLS: Array = ["poison", "burn", "regeneration"]
 
 func _player_effects(unit: Dictionary) -> Array:
 	## A player's buffs and troubles over their tab. Block rides the health bars instead.
-	## A player's passive is not a chip: it is said on their face's plate and their tab's.
+	## A player's passive is not a chip: it has a tag of its own on their slab (passive_tag.gd),
+	## and their tab's plate says it.
 	return EffectChips.for_player(unit, state).filter(func(e: Dictionary) -> bool: return str(e.key) != "block")
-
-static func passive_words(unit: Dictionary) -> String:
-	## "Second Wind: heal Resonance for each unused reroll...", or "" for none.
-	var passive: Dictionary = unit.get("passive", {})
-	if str(passive.get("text", "")).is_empty():
-		return ""
-	return "%s: %s" % [str(passive.get("name", DeepContent.character_title(str(unit.get("character", ""))))), str(passive.text)]
 
 func _seat_status(unit: Dictionary) -> Array:
 	## What a player is doing, as the one mark on their tab: [glyph, tone, words].
@@ -2924,7 +2976,9 @@ class SeatTab extends BoxContainer:
 	const TAB_LEAN: float = 0.12
 	## How wide a tab's face is at the least; wider in a party.
 	const WIDTH: float = 150.0
-	const PARTY_WIDTH: float = 268.0
+	## (282 since the UI audit, December 9, 2026: at 268 a nineteen-letter name, "Mara the
+	## Unyielding", was cut short beside its health, its mark and its Resonance.)
+	const PARTY_WIDTH: float = 282.0
 	## How far a plate's chips may run beside it on the desk before they fold into a "+N".
 	const CHIPS_ROOM: float = 440.0
 	## The chips beside a tab, numbered (the owner, November 16, 2026: marks with no numbers were
@@ -3143,7 +3197,7 @@ class SeatTab extends BoxContainer:
 		if not str(passive.get("text", "")).is_empty():
 			lines.append("%s: %s" % [str(passive.get("name", character)), str(passive.text)])
 		lines.append(DeepUi.touch_words(click_hint if not click_hint.is_empty() else ("Your rail and dice." if mine else "Click to see their rail and dice. Right-click for their bag.")))
-		face.tooltip_text = "\n".join(lines)
+		Tips.head_first(face, "\n".join(lines))
 		## A player who is down is greyed out, tab, face and all: that is the whole mark.
 		var down: bool = bool(unit.get("downed", false))
 		face.modulate = Color(0.5, 0.52, 0.58, 0.9) if down else Color.WHITE
@@ -3357,7 +3411,7 @@ class DelverBlock extends Control:
 		if DeepUi.phone:
 			## The vitals, and the ground and its rule past them (the phone pass D1: the row's one
 			## gutter is counted from the rule, which once leaned out into it).
-			custom_minimum_size = ring.custom_minimum_size + Vector2(DeepUi.pt(1.5) + DeepUi.pt(10) + DeepUi.pt(3), 0)
+			fit_ring()
 			size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		else:
 			custom_minimum_size = Vector2(ROW_W, 0)
@@ -3373,7 +3427,9 @@ class DelverBlock extends Control:
 			rule.draw_colored_polygon(PackedVector2Array([Vector2(lean, 0), Vector2(lean + thick, 0), Vector2(thick, h), Vector2(0, h)]), DockLook.PAPER))
 		add_child(rule)
 		add_child(ring)
-		ring.minimum_size_changed.connect(place)
+		ring.minimum_size_changed.connect(func() -> void:
+			fit_ring()
+			place())
 		if with_chips and not DeepUi.phone:
 			## On the phone the chips run over the dock in the reader's tab (`SeatTab.chips`).
 			chips = EffectChips.Row.new(18.0)
@@ -3385,6 +3441,14 @@ class DelverBlock extends Control:
 		item_rect_changed.connect(place)
 		if dock != null:
 			dock.item_rect_changed.connect(place)
+
+	func fit_ring() -> void:
+		## The phone's slab is as wide as the vitals and the ground and rule past them: wider with
+		## the passive's name under the health (`VitalsRing.set_passive`).
+		if DeepUi.phone:
+			var want: Vector2 = ring.custom_minimum_size + Vector2(DeepUi.pt(1.5) + DeepUi.pt(10) + DeepUi.pt(3), 0)
+			if not custom_minimum_size.is_equal_approx(want):
+				custom_minimum_size = want
 
 	func _ready() -> void:
 		## The row is laid into the dock after this block is laid into the row.
@@ -3836,6 +3900,24 @@ func _show_resonance(value: int, page: Page = null) -> void:
 	else:
 		on.resonance_value.text = DeepUi.number(value)
 
+func _open_resonance(page: Page, value: int) -> void:
+	## A turn or a fight opens: the count stands at `value` with nothing played, sparks still in
+	## the air go nowhere, and the plate's colors and fire start from it rather than easing
+	## down from what the last turn ended on (the bar's light: `_aurora.settle`).
+	if page == null:
+		return
+	page.resonance_token += 1
+	page.resonance_shown = value
+	page.ring_value = value
+	var plate_tab: SeatTab = _tab_of(local_id if page.mine else page.id)
+	if plate_tab != null:
+		plate_tab.show_resonance(value, _party())
+	if page.meter != null and is_instance_valid(page.meter):
+		page.meter.set_value(value, false)
+		page.meter.settle()
+	elif page.resonance_value != null and is_instance_valid(page.resonance_value):
+		page.resonance_value.text = DeepUi.number(value)
+
 func _charge_resonance(amount: int) -> void:
 	## The battery empties into the counter at turn start; never one particle per stack. Only
 	## the reader's own battery is played out like this.
@@ -4213,8 +4295,11 @@ func _sync_rail(unit: Dictionary, planning: bool) -> void:
 				var card_state: String = "awake" if lit and not fired else ("asleep" if quiet or blocked else "rest")
 				if front:
 					card_state = "hollow"
+				## (Whether its trigger took two lines: the phone's Unlit tab then hangs under the card
+				## rather than standing in its foot, F-P2.)
+				var trigger: Node = card.get_node_or_null("Trigger")
 				card_look(card.get_parent(), {"gem": DeepStone.color(stone), "state": card_state, "spent": fired,
-					"unlit": ring != null and ring.shown == 0, "lit": lit and front})
+					"unlit": ring != null and ring.shown == 0, "lit": lit and front, "two_line": trigger != null and trigger.has_meta("folded_from")})
 			if behind and card is VoidMarks.VoidDisc:
 				## A rider's moon: lit when the hand would fire it, stepped back when it leaves it
 				## dark, and ticked awake with the set gems as the dice land.
@@ -4471,6 +4556,14 @@ func _make_figure(card: Control, slot: Control, tone: Variant = "") -> Label:
 	fire.z_index = 3
 	var placed: Control = card
 	fire.resized.connect(func() -> void: _place_figure(placed))
+	## And whenever the card or its ring is laid anew (UI audit, December 9, 2026: a figure placed
+	## while its card was still laid at nothing stood a card to the left, over the card before
+	## it or the slab, until its own size next changed).
+	if not bool(card.get_meta("figure_wired", false)):
+		## (The card outlives the rings laid in it: wired once.)
+		card.set_meta("figure_wired", true)
+		card.resized.connect(func() -> void: _place_figure(placed))
+	slot.item_rect_changed.connect(func() -> void: _place_figure(placed))
 	return fire
 
 ## A creature's Mirror, as its chip draws it (effect_chips.gd).
@@ -4833,6 +4926,7 @@ func _preview_count(socket: int) -> void:
 	plate.gem_anchor = _gem_card.bind(whose, socket)
 	plate.ceiling = _dock_top
 	plate.keep_clear = _slab_rects
+	plate.slide_clear = _tab_rects
 	add_child(plate)
 	plate.show_sum(tally)
 	_preview = plate
@@ -4988,7 +5082,9 @@ func _birth_plate(page: Page, unit_id: String) -> Control:
 	var stone: Dictionary = DeepStone.birthstone_for(unit)
 	var tint: Color = GemMesh.tint(stone) if not stone.is_empty() else DeepUi.ACCENT
 	var box: VBoxContainer = Plates.plate()
-	Plates.head(box, str(stone.get("name", "Birthstone")), "your Birthstone", tint.lightened(0.3))
+	## A teammate's is theirs, not "your" (UI audit, December 9, 2026, lane I).
+	var whose: String = "your Birthstone" if unit_id == local_id else "%s's Birthstone" % str(unit.get("name", "their"))
+	Plates.head(box, str(stone.get("name", "Birthstone")), whose, tint.lightened(0.3))
 	if not str(stone.get("text", "")).is_empty():
 		DeepUi.effect_text(box, str(stone.get("text", "")), 12, DeepUi.MUTED)
 	## What the stone has come to this run (a Renown's Trophies), said here and on its sheet
@@ -5007,17 +5103,26 @@ func _birth_plate(page: Page, unit_id: String) -> Control:
 		var penalty: bool = bool(tier.get("penalty", false))
 		var row := DeepUi.hbox(box, 8)
 		var tone: Color = (DeepUi.BAD if penalty else DeepUi.GOOD) if active else DeepUi.MUTED
-		DiceIcons.build(row, DeepPatterns.describe(tier.get("trigger", {"kind": "always"}), 0), 16, tone)
+		## Its pictograph 12 points on the phone (16 canvas pixels drew it at 8), as the gems'
+		## plates draw theirs (lane I's Plates.gem).
+		DiceIcons.build(row, DeepPatterns.describe(tier.get("trigger", {"kind": "always"}), 0), int(DeepUi.pt(12)) if DeepUi.phone else 16, tone)
 		var said := DeepUi.vbox(row, 0)
 		said.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var title_row := DeepUi.hbox(said, 6)
 		DeepUi.label(title_row, str(tier.get("name", "")), 12, tone)
 		if active:
-			DeepUi.label(title_row, "FIRES", 9, Color("ffc247")).add_theme_font_override("font", DeepUi.bold_font())
+			## A chip, not a second word run on after the name ("Rank FIRES" read as one).
+			var fires: PanelContainer = DeepUi.chip(title_row, "Fires", Color("ffc247"), 9)
+			fires.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		DeepUi.effect_text(said, str(tier.get("text", "")), 11, DeepUi.PAPER if active else DeepUi.MUTED)
 		var reason: String = str(previewed[index].get("reason", "")) if index < previewed.size() and not active else ""
+		## Its own trigger said again ("Three of a kind.") under words that begin with it says
+		## nothing new; and a long reason wraps (it stood the phone's card 8 px off the screen).
+		var asked: String = DeepPatterns.words(tier.get("trigger", {"kind": "always"}), 0).trim_suffix(".").to_lower()
+		if not asked.is_empty() and reason.trim_suffix(".").to_lower() == asked:
+			reason = ""
 		if not reason.is_empty():
-			DeepUi.label(said, reason, 10, DeepUi.DIM)
+			DeepUi.wrap(said, reason, 10, DeepUi.DIM)
 	Plates.footer(box)
 	return box
 
@@ -5193,6 +5298,8 @@ static func fit_line(row: Node, line: HBoxContainer) -> void:
 	if wide * least <= room:
 		_shrink_line(line, room / wide)
 		return
+	if DeepUi.phone and _squeeze_line(line, room):
+		return
 	## Fold: the marks (a lone mark's own glyph and words) shared out over two lines.
 	var source: Control = line
 	var items: Array = line.get_children()
@@ -5238,6 +5345,37 @@ static func fit_line(row: Node, line: HBoxContainer) -> void:
 		folded = maxf(folded, (half as Control).get_combined_minimum_size().x)
 	if folded > room and not DeepUi.phone:
 		_shrink_line(fold, maxf(least, room / folded))
+
+static func _squeeze_line(line: Control, room: float) -> bool:
+	## The phone, before a trigger folds onto two lines (the owner's F-P3 A, December 10, 2026:
+	## Bulwark's "Σ" stood over its "≤50%" as if they were two things): its words step down
+	## toward the text floor and never under it, then its marks (drawings, not text) to 70%,
+	## the gaps to 1 point. True when the line now fits in `room`.
+	var labels: Array = line.find_children("*", "Label", true, false)
+	var marks: Array = line.find_children("*", "TextureRect", true, false)
+	var boxes: Array = [line] + line.find_children("*", "BoxContainer", true, false)
+	var floor_px: int = DeepUi.min_text()
+	for _step in range(6):
+		if line.get_combined_minimum_size().x <= room:
+			return true
+		var moved: bool = false
+		for said in labels:
+			var px: int = (said as Label).get_theme_font_size(&"font_size")
+			if px > floor_px:
+				(said as Label).add_theme_font_size_override(&"font_size", maxi(floor_px, px - 2))
+				moved = true
+		if moved:
+			continue
+		for box in boxes:
+			if box is BoxContainer and (box as BoxContainer).get_theme_constant(&"separation") > int(DeepUi.pt(1)):
+				(box as BoxContainer).add_theme_constant_override("separation", int(DeepUi.pt(1)))
+		for mark in marks:
+			var edge: Vector2 = (mark as Control).custom_minimum_size
+			if not (mark as Control).has_meta("edge_was"):
+				(mark as Control).set_meta("edge_was", edge)
+			var was: Vector2 = (mark as Control).get_meta("edge_was")
+			(mark as Control).custom_minimum_size = (edge * 0.9).max(was * 0.7)
+	return line.get_combined_minimum_size().x <= room
 
 static func _shrink_line(line: Control, share: float) -> void:
 	## A line drawn smaller about its own middle.
@@ -5939,8 +6077,17 @@ func _ledger_room() -> float:
 func _ledger_top(right: bool) -> float:
 	## The desk's ledger beside the title row on the right (the mockup's), under it on the left.
 	if DeepUi.phone:
-		## Under the boss bar where there is one (F1).
-		return maxf(DeepUi.pt(30), _boss_floor() + DeepUi.pt(4))
+		## Under the boss bar where there is one (F1), and under the title row: its laws' pills are
+		## a finger's least tall, and stood right on the ledger's head (UI audit, December 9, 2026).
+		return maxf(maxf(DeepUi.pt(30), _title_bottom() + DeepUi.pt(3)), _boss_floor() + DeepUi.pt(4))
+	if right and _place_box != null and _enemy_panel != null:
+		## A title row long enough to reach the ledger's column (a Warden's hall under the
+		## keystones' laws: its pills ran under the ledger's head) has it stand under the row, as
+		## on the left (UI audit, December 9, 2026).
+		var row_end: float = _place_box.position.x + _place_box.get_combined_minimum_size().x
+		var panel_x: float = size.x - edge_right(40.0) - _enemy_panel.size.x
+		if row_end + 12.0 > panel_x:
+			return maxf(LEDGER_TOP, _title_bottom() + 16.0)
 	return TITLE_TOP + 6.0 if right else maxf(LEDGER_TOP, _title_bottom() + 16.0)
 
 func _boss_floor() -> float:
@@ -5962,20 +6109,58 @@ func _position_enemy_panel() -> void:
 	var panel_size: Vector2 = _enemy_panel.size
 	var right_x: float = maxf(edge_left(32.0) + left_inset, size.x - edge_right(40.0) - panel_size.x)
 	var left_x: float = minf(edge_left(32.0) + left_inset, right_x)
-	var on_right: bool = _ledger_right(_enemy_panel.enemy_id)
-	## Where the side away from it would stand over another creature's tag and the near side
-	## over none, it stands on the near side: with the run's chart open down the left (the room
-	## narrower) and the target on the right, it stood over the other creature's tag, which could
-	## then not be pressed or pointed at at all (verify-b, November 30, 2026). Four creatures still
-	## have it over an outer one (the owner's October 30 rule). Never while the pointer is on it.
-	if not _ledger_held:
+	## A fight's first reading stands it away from the creature it reads. From then on it stays
+	## on its side and reads whatever is pointed at, acting or targeted there; it crosses only
+	## when the creature it reads (or its tag) stands under it (the owner, December 10, 2026,
+	## F-P4 A: it flew 1150 px every time the pointer crossed the middle of the room). The tags
+	## keep clear of it (`_spread_tags`, F-P1), so another creature's never needs it to move. Never
+	## while the pointer is on it (it went out from under the pointer, December 9).
+	var placed: bool = _enemy_panel.has_meta("placed")
+	var on_right: bool = _enemy_panel.on_right if placed else _ledger_right(_enemy_panel.enemy_id)
+	if not placed:
+		## Its first stand: away from the creature it reads, unless that side would stand over
+		## another creature's tag and the near side over none (verify-b, November 30, 2026: the
+		## chart open down the left; and the phone's four creatures, whose target's tag is its bar
+		## alone under the near side). Worked out afresh until the room's tags are all laid.
 		var away := Rect2(Vector2(right_x if on_right else left_x, _ledger_top(on_right)), panel_size)
 		if _tags_under(away) > 0:
 			var near := Rect2(Vector2(left_x if on_right else right_x, _ledger_top(not on_right)), panel_size)
 			if _tags_under(near) == 0:
 				on_right = not on_right
+	elif not _ledger_held:
+		var here := Rect2(Vector2(right_x if on_right else left_x, _ledger_top(on_right)), panel_size)
+		if _reads_under(_enemy_panel.enemy_id, here):
+			var there := Rect2(Vector2(left_x if on_right else right_x, _ledger_top(not on_right)), panel_size)
+			if not _reads_under(_enemy_panel.enemy_id, there):
+				on_right = not on_right
 	_enemy_panel.position = Vector2(right_x if on_right else left_x, _ledger_top(on_right))
 	_enemy_panel.set_side(on_right)
+	if not placed:
+		## Its first stand holds once the room's tags have stood a moment where they will stand
+		## (they ease in over the first frames, and the phone's target shrinks to its bar).
+		var now: int = Time.get_ticks_msec()
+		if not _enemy_panel.has_meta("placing_since"):
+			_enemy_panel.set_meta("placing_since", now)
+		var laid: bool = _headless or _plates.values().all(func(t: Variant) -> bool: return not (t is Control and is_instance_valid(t)) or not (t as Control).visible or (t as Control).position != Vector2.ZERO)
+		if laid and (_headless or now - int(_enemy_panel.get_meta("placing_since")) >= 700):
+			_enemy_panel.set_meta("placed", true)
+
+func _reads_under(id: String, local_rect: Rect2) -> bool:
+	## Whether a creature (its feet, its head) or its tag stands under a rectangle in this
+	## screen's space: the ledger standing there would cover what it is reading.
+	var creature: CrystalCreature = _creature(id)
+	if creature != null and _camera != null and not _headless:
+		var feet: Vector2 = _to_screen(creature.rest_position)
+		var head: Vector2 = _to_screen(creature.rest_position + Vector3(0, creature.anchor.y, 0))
+		var reach: Rect2 = local_rect.grow(12.0)
+		if reach.has_point(feet) or reach.has_point(head):
+			return true
+	var tag: Variant = _plates.get(id, null)
+	if tag is Control and is_instance_valid(tag) and (tag as Control).is_visible_in_tree():
+		var over: Rect2 = Rect2(global_position + local_rect.position, local_rect.size)
+		if (tag as Control).get_global_rect().intersects(over):
+			return true
+	return false
 
 func _tags_under(local_rect: Rect2) -> int:
 	## How many creatures' tags a rectangle in this screen's space would stand over.
@@ -6006,6 +6191,9 @@ func _inspect_creature(id: String, _move: String = "") -> void:
 	_close_die_window()
 	var window: Control = DieWindow.new()
 	_die_window = window
+	## Beside the ledger, not over its edge (P-m).
+	if _enemy_panel != null and _enemy_panel.visible:
+		window.set("keep_clear", Rect2(_enemy_panel.position, _enemy_panel.size))
 	window.closed.connect(func() -> void:
 		if _die_window == window:
 			_die_window = null
@@ -6441,6 +6629,27 @@ func _spread_tags(placed: Array, ceiling: float) -> void:
 	placed.sort_custom(func(a: Array, b: Array) -> bool: return (a[1] as Vector2).x < (b[1] as Vector2).x)
 	var left_edge: float = 8.0 + TAG_REACH + left_inset + (DeepUi.safe_left if DeepUi.phone else 0.0)
 	var right_room: float = DeepUi.safe_right if DeepUi.phone else 0.0
+	## The ledger's side of the room is not the tags' (the owner, December 10, 2026, F-P1): up to
+	## three creatures, their tags ease over to keep clear of it (A); four or more, a tag it would
+	## stand over shrinks to its bar alone at its edge (B: shifting a crowded row up a row stood
+	## the Silt Slime's tag far from its creature). The row keeps clear of it either way.
+	if _enemy_panel != null and _enemy_panel.visible and _enemy_panel.has_meta("placed"):
+		var ledger := Rect2(_enemy_panel.position, _enemy_panel.size)
+		var gap: float = DeepUi.pt(8) if DeepUi.phone else 16.0
+		if _enemy_panel.on_right:
+			right_room = maxf(right_room, size.x - ledger.position.x + gap)
+		else:
+			left_edge = maxf(left_edge, ledger.end.x + TAG_REACH + gap)
+		var crowd: bool = placed.size() >= 4
+		for entry in placed:
+			var plate: Plate = entry[0]
+			var whole := Rect2(Vector2(float(entry[3]) - plate.full_width * 0.5, (entry[1] as Vector2).y), Vector2(plate.full_width, plate.standing_height()))
+			plate.set_covered(crowd and whole.intersects(ledger.grow(gap)))
+			if plate.is_covered():
+				entry[1] = Vector2(float(entry[3]) - plate.size.x * 0.5, (entry[1] as Vector2).y)
+	else:
+		for entry in placed:
+			(entry[0] as Plate).set_covered(false)
 	for entry in placed:
 		var plate: Plate = entry[0]
 		var goal: Vector2 = entry[1]
@@ -7077,6 +7286,12 @@ func perform(event: Dictionary) -> void:
 		selected.clear()
 		## Anything a turn left held has lapsed by now (`_shown` lets go at planning).
 		_late_hits.clear()
+		## Last turn's Resonance is gone: each count opens where the fight says, and its light
+		## with it, at once (a battery's charge then climbs up from nothing below).
+		for entry in event.get("hands", []):
+			_open_resonance(_page_for(str(entry.get("unit", ""))), int(entry.get("resonance", 0)))
+		if _aurora != null:
+			_aurora.settle()
 		for entry in event.get("hands", []):
 			if str(entry.get("unit", "")) == local_id:
 				_pending_dues = entry.get("dues", {})
@@ -7251,6 +7466,8 @@ func perform(event: Dictionary) -> void:
 		"gem_fire":
 			_gem_fire(event)
 			_jagged_paid(event)
+			if str(event.get("unit", "")) != local_id and not event.get("crowned", []).is_empty():
+				_passive_pays(str(event.get("unit", "")))
 			if str(event.get("unit", "")) == local_id:
 				_crowns_ring(event.get("crowned", []))
 				if int(event.get("backlash", 0)) > 0:
@@ -7296,6 +7513,7 @@ func perform(event: Dictionary) -> void:
 				## once its dice have been seen to land. Unlock takes it back.
 				_later_do(1.3, _lock_if_spent)
 		"flip":
+			_passive_pays(str(event.get("unit", "")))
 			if str(event.get("unit", "")) == local_id:
 				DeepAudio.play("die_settle", {"volume": 0.8})
 				_float_at(_tray_box, "Turned over to %d" % int(event.get("value", 0)), DeepUi.ACCENT_HI, 16)
@@ -7516,7 +7734,7 @@ func _animate_tick(tick: Dictionary) -> void:
 			_rout(tick.get("routed", []))
 	elif target_id == local_id and not hurt and int(tick.get("amount", 0)) <= 0:
 		## Regrowth on a lapidary already whole.
-		_quiet_float(_hp_bar, "Full", DeepUi.MUTED, 15)
+		_quiet_float(_hp_bar, "Full", DeepUi.MUTED, 18)
 	elif target_id == local_id:
 		if not seeping:
 			DeepAudio.play("poison" if hurt else "heal", {"volume": 0.6})
@@ -7772,6 +7990,7 @@ func _second_wind(event: Dictionary) -> void:
 			var face: Control = page.face if shown and page.face != null else _tab_anchor(unit_id)
 			_nothing_pill(face, str(count.get("name", "Second Wind")), str(count.nothing), shown)
 		return
+	_passive_pays(unit_id, DeepBattle.birth_span(count) + PassiveTag.PAY_SECONDS)
 	_hold_vitals(heal)
 	var plate: ResonanceCount = _resonance_plate(unit_id, DeepUi.GOOD, mini(_chain.fired, Tally.TOP_START), shown)
 	plate.gem_anchor = func() -> Control:
@@ -7822,6 +8041,7 @@ func _swell(id: String, title: String, kind: String, amount: int, token: int) ->
 		_swells[id] = held
 	held.total = int(held.total) + amount
 	held.timer = int(held.timer) + 1
+	_passive_pays(id)
 	if held.plate != null and is_instance_valid(held.plate):
 		(held.plate as ResonanceCount).swell(amount)
 	var mark: int = int(held.timer)
@@ -8012,6 +8232,7 @@ func _study(amount: int, title: String) -> void:
 	_study_until = Time.get_ticks_msec() + 900
 	_sync()
 	_later_do(0.3, func() -> void:
+		_passive_pays(local_id)
 		var face: Control = _local_page.face if _local_page != null and _local_page.face != null and _local_page.face.is_visible_in_tree() else _resonance_box
 		var plate := ResonanceCount.new()
 		plate.chain = Tally.Chain.new()
@@ -8298,6 +8519,8 @@ func _count_out(event: Dictionary, shown: bool, color: Color, step: int) -> floa
 	plate.caption = " · ".join(words.filter(func(w: Variant) -> bool: return not str(w).is_empty()))
 	plate.gem_anchor = _gem_card.bind(unit_id, socket) if shown else _tab_anchor.bind(unit_id)
 	plate.keep_clear = _slab_rects
+	if shown:
+		plate.slide_clear = _tab_rects
 	plate.die_anchor = _counted_die.bind(unit_id) if shown else Callable()
 	plate.destination = _tally_destination.bind(event)
 	plate.ceiling = _dock_top
@@ -8496,6 +8719,18 @@ func _slab_rects() -> Array:
 				out.append((part as Control).get_global_rect())
 	return out
 
+func _tab_rects() -> Array:
+	## The party's seat tabs standing up from the dock's top at the desk's left edge, which a gem's
+	## count laid over its socket steps right of (UI audit, December 9, 2026). None alone, and none
+	## on the phone, whose counts already stand clear of its narrower plates.
+	var out: Array = []
+	if DeepUi.phone or _tab_bar == null or not _tab_bar.is_visible_in_tree():
+		return out
+	for tab in _tab_bar.get_children():
+		if tab is SeatTab and (tab as SeatTab).face.is_visible_in_tree():
+			out.append((tab as SeatTab).face.get_global_rect())
+	return out
+
 func _dock_top() -> float:
 	## How low a count's plate may sit: straight on top of the dock and the tab along it. The
 	## buffs and troubles riding over the tab get no room of their own (the owner's call): a
@@ -8682,6 +8917,7 @@ func _crowns_ring(ids: Array) -> void:
 	## landed, and the count goes up by as many.
 	if ids.is_empty() or _headless or not is_inside_tree():
 		return
+	_passive_pays(local_id)
 	var box: Control = _local_page.resonance_box
 	DeepAudio.from(box, "resonance", {"volume": 0.6, "pitch": 1.25})
 	_float_at(box, "+%d" % ids.size(), StreakFx.BULB, 18)
@@ -8930,9 +9166,9 @@ func _animate_effects(effects: Array, origin: Vector3, color: Color, mine: bool,
 					if whole:
 						## Healing someone already whole: said quietly, not cheered as "+0".
 						if target_id == local_id:
-							_quiet_float(_hp_bar, "Full", DeepUi.MUTED, 15)
+							_quiet_float(_hp_bar, "Full", DeepUi.MUTED, 18)
 						elif _is_player(target_id):
-							_quiet_float(_vital_anchor(target_id), "Full", DeepUi.MUTED, 13)
+							_quiet_float(_vital_anchor(target_id), "Full", DeepUi.MUTED, 15)
 						return
 					DeepAudio.play("heal", {"volume": 0.55 + 0.35 * pour})
 					if target_id == local_id:
@@ -11530,6 +11766,11 @@ func _float_at(anchor: Control, text: String, color: Color, size: int = 18) -> v
 		return
 	anchor = _shown_anchor(anchor)
 	var at: Vector2 = anchor.global_position + Vector2(anchor.size.x * 0.5, 0) - global_position
+	## What is said about a player's health stands over the health's own numbers, not over the
+	## middle of the slab between the face and them (UI audit, December 9, 2026, P-i: "Full"
+	## rose far left of the 480 it was about).
+	if anchor is VitalsRing and (anchor as VitalsRing).plate != null and (anchor as VitalsRing).plate.is_visible_in_tree():
+		at.x = (anchor as VitalsRing).plate.get_global_rect().get_center().x - global_position.x
 	## Words said over the rail side of the dock (a socket, the Birthstone, the Resonance line,
 	## the ring of health and the block badge on it), or over a party's tab, start in a lane
 	## just over the dock and whatever stands on it there, and rise from that. Rising from
@@ -11626,6 +11867,10 @@ func _over_tags(at: Vector2, text: String, size: int) -> Vector2:
 	var font: Font = DeepUi.title_font(size)
 	var half: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * 0.5 + 4.0
 	var tall: float = font.get_height(size)
+	## Nothing said in the room rises into the fight's title row (and the run's strip over it):
+	## a Warden's move called over its tag ("Bury") rose onto "Warden · 1 creature", and the
+	## Drill's "Bore" under the strip, cut off (UI audit, December 9, 2026, P-v and P-ae).
+	var ceiling: float = maxf(8.0, _title_bottom() + 4.0)
 	var spot: Vector2 = at
 	for _try in range(4):
 		var path := Rect2(spot.x - half, spot.y - 30.0, half * 2.0, tall + 30.0)
@@ -11634,11 +11879,13 @@ func _over_tags(at: Vector2, text: String, size: int) -> Vector2:
 			if (rect as Rect2).intersects(path):
 				covered = rect if covered.size.x <= 0.0 else covered.merge(rect)
 		if covered.size.x <= 0.0:
+			_float_rise = clampf(spot.y - ceiling, 10.0, 70.0)
 			return spot
 		spot.y = covered.position.y - tall - 6.0
-		if spot.y < 8.0:
+		if spot.y < ceiling + 10.0:
 			_float_rise = 10.0
 			return Vector2(at.x, covered.end.y + 4.0)
+	_float_rise = clampf(spot.y - ceiling, 10.0, 70.0)
 	return spot
 
 ## How light a number on a creature is at the least (its fill's luminance): a dark gem's color on

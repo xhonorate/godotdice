@@ -1007,7 +1007,8 @@ static func landing_every() -> int:
 	return maxi(2, int(DeepContent.constant("landing_every", 4)))
 
 static func is_landing(depth: int) -> bool:
-	## Where a landing would be if nobody rolled for it. A run under way asks `run_is_landing`.
+	## Where a landing could stand if nobody rolled for it: on the beat a Warden's landing is
+	## counted on. A landing is only ever where a Warden or a boss waits (`run_is_landing`).
 	return depth > 0 and depth % landing_every() == 0
 
 static func plan_shaft(rng: RandomNumberGenerator, mine: Dictionary = {}) -> Dictionary:
@@ -1016,7 +1017,8 @@ static func plan_shaft(rng: RandomNumberGenerator, mine: Dictionary = {}) -> Dic
 	## goes with it, so nobody can count steps to the next one. That is the whole point — not
 	## knowing how far the next lift is makes the lantern, and the ore that lights the way,
 	## worth having. The bottom of the mine never moves: its final boss is on the last floor.
-	## An endless mine plans nothing: a lift every fourth floor and a Warden every eighth.
+	## Every landing has a Warden or the boss past it: there is no landing between them.
+	## An endless mine plans nothing: a lift every fourth floor, each with a Warden past it.
 	if mine.is_empty():
 		mine = DeepContent.mine(DeepContent.starter_mine())
 	if bool(mine.get("endless", false)):
@@ -1042,11 +1044,18 @@ static func plan_shaft(rng: RandomNumberGenerator, mine: Dictionary = {}) -> Dic
 		if which >= 0 and which < landings.size() - 1 and not wardens.has(int(landings[which])):
 			wardens.append(int(landings[which]))
 	wardens.append(bottom)
+	## Only the landings before a Warden and before the boss are kept (owner, December 9, 2026:
+	## "the only ones should be the guaranteed landings before wardens/bosses"). The plain ones
+	## between them are laid out and dropped, so the draws, and every landing kept, stand where
+	## they always did.
+	landings = landings.filter(func(at: Variant) -> bool: return wardens.has(int(at)))
 	return {"landings": landings, "wardens": wardens, "boss": bottom}
 
 static func run_is_landing(state: Dictionary, depth: int) -> bool:
 	## Past the bottom of the charted shaft — the Endless — the plain every-fourth rule is
-	## back, because nothing down there was planned in advance.
+	## back, because nothing down there was planned in advance. Every one of those has a Warden
+	## past it too: the Rift's bosses every eighth floor and the Wardens it remembers halfway
+	## between them (`stands_between`), so the Rift has no landing without one either.
 	var listed: Array = state.get("schedule", {}).get("landings", [])
 	if listed.is_empty() or depth > int(listed[listed.size() - 1]):
 		return is_landing(depth)

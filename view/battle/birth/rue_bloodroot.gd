@@ -81,7 +81,7 @@ func _open() -> void:
 	mark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_line_said = words(_line, "", 15, BLOOD_PALE)
 	_line.visible = false
-	place(_line, "over_tray", 0.5)
+	place(inked(_line), "over_tray", 0.5)
 	tip(_line, _price_plate, {"tone": BLOOD_HI})
 	_grown = words(self, "", 12, BLOOD_PALE)
 	_grown.name = "Grown"

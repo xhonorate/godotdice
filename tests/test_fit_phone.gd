@@ -689,12 +689,17 @@ func _run(app: Control) -> void:
 	descent._hold_page("stake", {"result": {"boons": ["PICK_STONE"], "message": "You take the red pebble. Under the loupe it is a Good Clear 2-carat Ember.", "made": [made]}})
 	descent.show_state(staked)
 	await _fits(screen, "the grubstake's result")
+	## The Set key is the green one and the way on beside it the quiet "Into the bag" (the owner,
+	## December 10, 2026, review P-P A): the Set key stands in that key's row.
 	var setter: Button = null
+	var way_on: Button = null
 	for b in descent._page_holder.find_children("*", "Button", true, false):
-		if (b as Button).text.begins_with("Set ") and (b as Button).is_visible_in_tree():
+		if (b as Button).text.to_lower().begins_with("set ") and (b as Button).is_visible_in_tree():
 			setter = b
+		if (b as Button).text == "Into the bag" and (b as Button).is_visible_in_tree():
+			way_on = b
 	var stake_dock: float = (descent._chip.get_parent() as Control).get_global_rect().end.y - descent._run_dock.height()
-	check(setter != null and setter.get_global_rect().end.y <= stake_dock + 1.0 and setter.get_parent().get_parent() == (descent._main_button as Control).get_parent(),
+	check(setter != null and way_on != null and setter.get_global_rect().end.y <= stake_dock + 1.0 and setter.get_parent().get_parent() == way_on.get_parent(),
 		"the grubstake result's Set key stands in Onward's row, over the dock (%s; Onward %s; hold %s)" % [str(setter.get_global_rect()) if setter != null else "no Set key",
 			str((descent._main_button as Control).get_parent()) if descent._main_button != null else "none", str(descent._hold.get("kind", ""))])
 	descent._hold = {}
@@ -1351,7 +1356,7 @@ func _keystone_door(_app: Control) -> void:
 			check(line != null and line.is_visible_in_tree() and line.find_children("Socket*", "TextureRect", true, false).size() == 3
 				and line.find_children("Socket*", "TextureRect", true, false).filter(func(s: Node) -> bool: return str(s.get_meta("state", "")) == "taken").size() == 2,
 				"%s: the end page shows the door, two keystones in it and one socket empty" % what)
-			check(words != null and words.is_visible_in_tree() and words.text == RunEnd.sealed_words(over) and words.text == "Rift sealed · one keystone short", "%s: and says what the run was short of (%s)" % [what, words.text if words != null else "nothing"])
+			check(words != null and words.is_visible_in_tree() and words.text == RunEnd.sealed_words(over) and (words.text.ends_with(" Keystones") or words.text == "1 Keystone"), "%s: and says what the run was short of (%s)" % [what, words.text if words != null else "nothing"])
 			if words != null:
 				check(words.get_theme_font("font").get_string_size(words.text, HORIZONTAL_ALIGNMENT_LEFT, -1, words.get_theme_font_size("font_size")).x <= words.size.x + 2.0, "%s: its words are not cut short" % what)
 		else:

@@ -20,6 +20,7 @@ func _init() -> void:
 	_test_conquest_by_slot()
 	_test_delvers_by_count()
 	_test_old_saves()
+	_test_chart_route()
 	print("Run shape: %d assertions, %d failures" % [checks, failures.size()])
 	for failure in failures:
 		printerr("FAIL: " + str(failure))
@@ -442,3 +443,39 @@ func _test_old_saves() -> void:
 	check(not run.mines_done[0].has("slot"), "and its record carries no place")
 	to_hall(run)
 	check(DeepDescent.fork_offers(run) == [str(DeepContent.mine(next).next)] and not DeepDescent.run_won(run) and DeepDescent.lift_cost(run) > 0, "the chain goes on down past the second mine, and nothing is won")
+
+func _test_chart_route() -> void:
+	## The chart zoomed out (view/run/shaft_map.gd `_route_plan`, December 9, 2026): a run's planned
+	## route, a row a place, and what each mine is to the run as it goes down it.
+	var chart: Control = load("res://view/run/shaft_map.gd").new()
+	root.add_child(chart)
+	chart.size = Vector2(382, 560)
+	var run: Dictionary = DeepDescent.new_run(config(870))
+	var map: Dictionary = DeepDescent.route_map(run)
+	## The run as the screen hands it over, without its lamp and keys (not built in a test's _init).
+	chart.run = run
+	chart.zoomed = true
+	var plan: Dictionary = chart._route_plan()
+	var rift: String = DeepDescent.endless_mine()
+	check(plan.rows.size() == 4 and plan.rows[0] == ["QUARRY"] and plan.rows[1] == map.tiers[1] and plan.rows[2] == map.tiers[2] and plan.rows[3] == [rift], "the chart's route is the Quarry, two mine II, three mine III, and the Rift: %s" % str(plan.rows))
+	check(str(plan.states.QUARRY) == "here" and map.tiers[1].all(func(k: Variant) -> bool: return str(plan.states[str(k)]) == "next")
+		and map.tiers[2].all(func(k: Variant) -> bool: return str(plan.states[str(k)]) == "later") and str(plan.states[rift]) == "rift", "in the Quarry: both mine II are the next fork, every mine III lies further on: %s" % str(plan.states))
+	check(plan.reach.QUARRY == map.tiers[1], "the Quarry leads to both mine II")
+	var rects: Array = plan.rects.values()
+	var apart: bool = true
+	for i in range(rects.size()):
+		for j in range(i + 1, rects.size()):
+			if (rects[i] as Rect2).intersects(rects[j] as Rect2):
+				apart = false
+		if not Rect2(Vector2.ZERO, chart.size).encloses(rects[i]):
+			apart = false
+	check(apart, "no two plates overlap and every plate is inside the panel")
+	var into: String = str(map.tiers[1][1])
+	push_into(run, into)
+	chart.run = run
+	plan = chart._route_plan()
+	var shut: String = str(map.tiers[2][0])
+	check(str(plan.states.QUARRY) == "done" and str(plan.states[into]) == "here" and str(plan.states[str(map.tiers[1][0])]) == "passed"
+		and map.reach[into].all(func(k: Variant) -> bool: return str(plan.states[str(k)]) == "next") and str(plan.states[shut]) == "shut", "down in %s: the Quarry beaten, the other mine II passed by, the two it reaches next, %s out of reach: %s" % [into, shut, str(plan.states)])
+	check(chart._route_look(plan, "QUARRY", into) == "walked" and chart._route_look(plan, "QUARRY", str(map.tiers[1][0])) == "faint" and chart._route_look(plan, into, str(map.reach[into][0])) == "open", "the way walked is a track, the way not taken faint, the ways on open")
+	chart.queue_free()

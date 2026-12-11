@@ -20,9 +20,6 @@ static func look_of(material: String) -> Dictionary:
 const VIEW_DIRECTION := Vector3(0.0, 0.0, 1.0)
 const SPIN_SECONDS := 0.72
 const TURN_PER_PIXEL := 0.011
-## Past this many faces a numeral cut into one of them is too small to read at tray size, so
-## the number it landed on is also written over the settled solid.
-const READOUT_SIDES := 20
 
 ## A creature's action die carries one move a face instead of a number: each face is colored
 ## by what kind of move it is and engraved with the move's mark (face_marks.gd), ivory on
@@ -463,15 +460,15 @@ func configure(new_die: Dictionary, new_roll: Dictionary, is_selected: bool, is_
 	_touch()
 
 func _sync_readout() -> void:
-	## A d24 and up carries its numerals on faces too small to read, so the number it landed
-	## on is written over the solid as well. It is not shown while the solid is still turning,
-	## and never on a view the reader steers: there the face under the eye is the answer.
+	## A die whose rolled numeral comes out under the text floor at the size it is drawn (the d40
+	## and up in the dock, whose faces are too small to hold a readable number) has the number it
+	## landed on written over the solid as well (since December 9, 2026 only by that measure: the
+	## d24 and the d30 used to have it whatever their size). It is not shown while the solid is
+	## still turning, and never on a view the reader steers: there the face under the eye is the
+	## answer. An action die has no number to write: its faces carry moves.
 	if not is_instance_valid(_readout):
 		return
-	## An action die has no number to write: its faces carry moves. A die whose rolled numeral
-	## comes out under the text floor at the size it is drawn (a d20's two digits on the phone's
-	## dock) is written over as well.
-	var wanted: bool = (_frames.size() > READOUT_SIDES or _numeral_px() < float(DeepUi.min_text())) and not interactive and not _marked
+	var wanted: bool = _numeral_px() < float(DeepUi.min_text()) and not interactive and not _marked
 	_readout.visible = wanted
 	if not wanted:
 		return
@@ -744,7 +741,7 @@ func _rebuild() -> void:
 	_touch()
 	var flat_mesh: ArrayMesh = Style.solid_mesh(shape, colors)
 	if worn.is_empty() or _marked:
-		_body.material_override = Style.faces_material(shape, colors, Style.groups_of(faces, built.faces.size(), _frames.size(), _marked), built.surface_frames)
+		_body.material_override = Style.faces_material(shape, colors, Style.groups_of(faces, built.faces.size(), _frames.size(), _marked), Style.shader_planes(shape))
 	else:
 		_body.material_override = Style.material_faces(shape, str(die.get("material", "")), Style.etched_tints(faces, _frames.size()))
 	_shell.mesh = flat_mesh
@@ -787,7 +784,6 @@ func _rebuild() -> void:
 		label.set_meta("ring_alpha", label.outline_modulate.a)
 		label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		_fit_label(label, frame)
-		label.transform = Transform3D(Basis(frame.right, frame.up, frame.normal), Style.face_middle(frame))
 		_pivot.add_child(label)
 		_labels.append(label)
 
@@ -826,8 +822,10 @@ func _mark_sprite(texture: Texture2D, tint: Color, across: float, frame: Diction
 	return sprite
 
 func _fit_label(label: Label3D, frame: Dictionary) -> void:
-	## Sized to its face, one height for every numeral on the die (dice_style.gd `numeral_size`).
+	## Sized to its face, one height for every numeral on the die (dice_style.gd `numeral_size`), and
+	## set square on it, a d100's 100 narrowed to stand in two digits' room (`numeral_place`).
 	label.pixel_size = Style.numeral_size(frame, label.text, _shape(), _frames.size(), DeepUi.phone)
+	label.transform = Style.numeral_place(frame, label.text, _shape(), _frames.size(), DeepUi.phone)
 
 func _relabel(index: int, text: String) -> void:
 	## One face's text changed after the solid was built (a mirror copying a new number).

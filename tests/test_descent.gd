@@ -208,7 +208,7 @@ func _test_open_and_tunnels() -> void:
 			and str(toss.get("votes", {}).get("a", "")) == ways[0] and str(toss.get("kinds", {}).get(str(split.path[0].id), "hidden")) != "hidden"
 	check(took.has(true) and took.has(false), "a split vote goes either way, not always the host's")
 	check(said, "every split vote says who wanted which way and which won")
-	check(DeepDescent.is_landing(4) and DeepDescent.is_landing(8) and not DeepDescent.is_landing(5), "landings every four depths")
+	check(DeepDescent.is_landing(4) and DeepDescent.is_landing(8) and not DeepDescent.is_landing(5), "landings are counted on a beat of four depths")
 	check(DeepDescent.is_warden_depth(8) and DeepDescent.is_warden_depth(12) and DeepDescent.is_warden_depth(16) and not DeepDescent.is_warden_depth(4) and not DeepDescent.is_warden_depth(24),
 		"the Quarry's Wardens at 8 and 12 and its boss on the bottom floor, 16")
 	check(DeepDescent.is_warden_depth(8, "RIFT") and DeepDescent.is_warden_depth(40, "RIFT") and DeepDescent.is_warden_depth(12, "RIFT") and not DeepDescent.is_warden_depth(10, "RIFT"),
@@ -219,6 +219,22 @@ func _test_open_and_tunnels() -> void:
 	var bottom: int = DeepContent.mine_bottom("QUARRY")
 	check(guards.size() == 3 and int(guards[2]) == bottom and int(state.schedule.boss) == bottom, "two Wardens and the boss on the bottom floor: %s" % str(guards))
 	check(guards.all(func(d: int) -> bool: return state.schedule.landings.has(d)), "and every one of them guards a landing")
+	## And there is no other landing (playtest, December 9, 2026: "the only ones should be the
+	## guaranteed landings before wardens/bosses"), in any mine, over many runs.
+	var only_guarded: bool = true
+	var listed: Array = []
+	for seed_value in range(60):
+		for mine_key in ["QUARRY", "SEEPS", "GEODE"]:
+			var planned: Dictionary = DeepDescent.plan_shaft(DeepRng.streams(900 + seed_value).tunnels, DeepContent.mine(mine_key))
+			only_guarded = only_guarded and planned.landings == planned.wardens and planned.landings.size() == DeepContent.mine(mine_key).get("warden_depths", []).size() + 1
+			if seed_value == 0:
+				listed.append("%s %s" % [mine_key, str(planned.landings)])
+	check(only_guarded, "every landing has a Warden or the boss past it, and there are no others: %s" % ", ".join(listed))
+	var rift_run: Dictionary = DeepDescent.new_run(config(31, true))
+	rift_run.mine = "RIFT"
+	rift_run.schedule = DeepDescent.plan_shaft(DeepRng.streams(31).tunnels, DeepContent.mine("RIFT"))
+	var rift_landings: Array = range(1, 41).filter(func(d: int) -> bool: return DeepDescent.run_is_landing(rift_run, d))
+	check(rift_landings == [4, 8, 12, 16, 20, 24, 28, 32, 36, 40] and rift_landings.all(func(d: int) -> bool: return DeepDescent.run_is_warden(rift_run, d)), "the Rift keeps a landing every fourth floor, each with a Warden: %s" % str(rift_landings))
 	check(DeepDescent.warden_key(state, int(guards[0])) == "THE_FOREMAN" and DeepDescent.warden_key(state, int(guards[1])) == "THE_REGENT" and DeepDescent.warden_key(state, bottom) == "THE_DRILL",
 		"warden keys by which landing they guard, and the boss at the bottom")
 	check(DeepDescent.run_is_boss(state, bottom) and not DeepDescent.run_is_boss(state, int(guards[0])), "only the bottom floor is the boss's")
@@ -227,10 +243,10 @@ func _test_lantern_map() -> void:
 	for seed_value in [3, 7, 19, 44, 90]:
 		var state: Dictionary = DeepDescent.new_run(config(seed_value, true))
 		var map: Dictionary = state.map
-		## The first lift is not always four down: it wanders a floor either way.
+		## The first lift is the first Warden's, not always eight down: it wanders a floor either way.
 		var lift_at: int = int(state.schedule.landings[0])
-		check(int(map.from) == 0 and int(map.to) == lift_at and map.rows.size() == lift_at - 1 and lift_at >= 3 and lift_at <= 5,
-			"the first stretch is charted from the top down to the first landing (at %d)" % lift_at)
+		check(int(map.from) == 0 and int(map.to) == lift_at and map.rows.size() == lift_at - 1 and lift_at >= 7 and lift_at <= 9 and DeepDescent.run_is_warden(state, lift_at),
+			"the first stretch is charted from the top down to the first landing, the first Warden's (at %d)" % lift_at)
 		for r in range(map.rows.size()):
 			check(map.rows[r].size() == mini(2 + r, DeepDescent.MAP_WIDEST), "row %d is %d mouths wide" % [r, map.rows[r].size()])
 		var offered: Array = state.offers.map(func(o: Dictionary) -> String: return str(o.id))
@@ -411,12 +427,13 @@ func _test_landing_commands() -> void:
 	check(cmd(state, "a", "socket", {"stone_id": "a_mend", "index": 2}).ok and a.rail[2].id == "a_mend" and a.rail[3] == null, "and moves back to its Green one")
 	check(cmd(state, "a", "swap_die", {"index": 0, "die_id": "a1"}).ok and str(a.dice[0].id) == "a1" and str(a.dice[1].id) == "a0", "two dice in the tray change places")
 	check(not cmd(state, "a", "swap_die", {"index": 0, "die_id": "a1"}).ok, "a die cannot swap with itself")
-	## Walk a strong party straight to the first landing.
+	## Walk a strong party straight to the first landing: the first Warden's (December 9, 2026).
+	var landed_at: int = int(state.schedule.landings[0])
 	var guard: int = 0
-	while state.depth < 4 and guard < 40 and str(state.phase) != "over":
+	while state.depth < landed_at and guard < 80 and str(state.phase) != "over":
 		guard += 1
 		_advance_once(state)
-	check(state.phase == "landing" and state.depth == 4, "the party arrives at the landing at depth 4 (phase %s, depth %d)" % [str(state.phase), int(state.depth)])
+	check(state.phase == "landing" and state.depth == landed_at and bool(state.landing.get("warden_next", false)), "the party arrives at the landing at depth %d, the first Warden's (phase %s, depth %d)" % [landed_at, str(state.phase), int(state.depth)])
 	check(not state.landing.has("stock"), "a landing keeps no stall: merchants are chambers of their own")
 	var raw: Dictionary = DeepForge.roll_stone(DeepRng.streams(1).stones, DeepContent.mine("QUARRY"), 3, 0, {}, "raw1")
 	raw.skill = "VENOM"
@@ -438,7 +455,7 @@ func _test_landing_commands() -> void:
 	check(cmd(state, "a", "station", {"at": "wish"}).ok and str(a.station) == "wish", "a player can be seen standing at the well before they use it")
 	check(not cmd(state, "a", "station", {"at": "roof"}).ok and str(a.station) == "wish", "only at somewhere the landing has")
 	var fare: int = DeepDescent.lift_cost(state)
-	check(fare == 84, "the winch wants ten and a half pyrite a depth a head: %d at depth 4 for two" % fare)
+	check(fare == int(round(10.5 * float(landed_at) * 2.0)), "the winch wants ten and a half pyrite a depth a head: %d at depth %d for two" % [fare, landed_at])
 	a.respite = "rest"
 	b.respite = "rest"
 	check(DeepDescent.at_crossroads(state), "once both have rested the party is at the crossroads")
@@ -557,7 +574,7 @@ func _test_landing_commands() -> void:
 			rode = tie
 	check(told, "every tie says who wanted what and which way the toss sent the party")
 	check(outcomes.has(true) and outcomes.has(false), "a tie at the landing goes either way, not always the first seat's")
-	check(str(rode.get("phase", "")) == "over" and str(rode.get("outcome", "")) == "extracted" and int(rode.get("depth", 0)) == 4, "a toss the lift won: extracted at depth 4")
+	check(str(rode.get("phase", "")) == "over" and str(rode.get("outcome", "")) == "extracted" and int(rode.get("depth", 0)) == landed_at, "a toss the lift won: extracted at depth %d" % landed_at)
 	if not rode.is_empty():
 		check(int(DeepDescent.player(rode, "a").ore) == 0 and int(DeepDescent.player(rode, "b").ore) == 0, "and the winch took the whole fare, the empty pocket's share off the full one")
 		check(not cmd(rode, "a", "choose", {"choice": "descend"}).ok, "nothing more once the run is over")

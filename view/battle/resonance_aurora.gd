@@ -346,6 +346,28 @@ func _process(delta: float) -> void:
 		_surge = maxf(0.0, _surge - delta * 1.4)
 		moving = true
 	_waves = _waves.filter(func(wave: Dictionary) -> bool: return _clock - float(wave.at) < WAVE_SECONDS)
+	var lit: bool = _show()
+	## Nothing lit and nothing easing: nothing to turn.
+	var count: int = value()
+	if not lit and not moving and count <= 0:
+		set_process(false)
+	elif ScreenFx.calm and not moving:
+		set_process(false)
+
+func settle() -> void:
+	## A turn or a fight opens: the light stands where the count does at once (nothing, as a
+	## rule), with no wave still running and no flash, so last turn's glow is never seen easing
+	## away over the new turn's dice (playtest, December 9, 2026).
+	_waves.clear()
+	_flash = 0.0
+	_surge = 0.0
+	_level = _goal_level()
+	_shown_step = float(meter.step()) if meter != null and is_instance_valid(meter) else 0.0
+	_show()
+	_wake()
+
+func _show() -> bool:
+	## Lays the light as it stands; whether any of it is lit.
 	var lit: bool = _level > 0.002
 	_glow.visible = lit and _material != null
 	if rule != null and is_instance_valid(rule):
@@ -353,12 +375,7 @@ func _process(delta: float) -> void:
 	if lit:
 		_paint()
 	_place_halo()
-	## Nothing lit and nothing easing: nothing to turn.
-	var count: int = value()
-	if not lit and not moving and count <= 0:
-		set_process(false)
-	elif ScreenFx.calm and not moving:
-		set_process(false)
+	return lit
 
 func _damped() -> bool:
 	return meter != null and is_instance_valid(meter) and meter.damped

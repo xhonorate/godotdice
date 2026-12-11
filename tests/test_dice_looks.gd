@@ -92,8 +92,16 @@ func _poster() -> void:
 	check(Style.groups_of(DeepDice.make("D3", "looks_d3").faces, 9, 3, false)[5] == 99.0, "a d3's tips are a kind of their own")
 	var faces: ShaderMaterial = Style.faces_material("D6", PackedColorArray([Color("f2ead8")]), PackedFloat32Array([0, 0, 0, 0, 0, 0]), frames)
 	check(int(faces.get_shader_parameter("face_count")) == 6 and faces.shader.code.contains("crease"), "a d6's faces are found per pixel from its six planes, with the crease")
-	var many: Array = Geometry.solid("D24").surface_frames
-	check(int(Style.faces_material("D24", PackedColorArray([Color.WHITE]), PackedFloat32Array(), many).get_shader_parameter("face_count")) == 0, "a solid of more surfaces than the shader holds takes its colors from the mesh")
+	## Every die's faces are found per pixel since December 9, 2026: the d100's hundred, the coin's two.
+	for shape in DeepDice.SHAPES:
+		var planes: Array = Style.shader_planes(str(shape))
+		var shown: int = int(Style.faces_material(str(shape), PackedColorArray([Color.WHITE]), PackedFloat32Array(), planes).get_shader_parameter("face_count"))
+		check(shown == planes.size() and shown <= Style.MAX_FACES, "a %s's faces are found per pixel from its %d planes (%d)" % [shape, planes.size(), shown])
+	check(Style.shader_planes("D2").size() == 2 and Style.shader_planes("D3").size() == 9, "the coin is found from its two faces, the d3 from its sides and its tips")
+	check(int(Style.material_faces("D100", "ruby", Style.etched_tints(DeepDice.make("D100", "looks_ruby100").faces, 100)).get_shader_parameter("face_count")) == 100, "a ruby d100 is cut face by face as a ruby d6 is")
+	## Two vec4s a face in the faces shader, five in the materials': a hundred faces stay inside the
+	## 16 KB uniform block the smallest renderer allows, and no array is held per pixel.
+	check(not faces.shader.code.contains("float sv[") and faces.shader.code.contains("uniform vec4 planes[MAX_FACES]") and Style.MAX_FACES * 16 * 5 < 16384, "the faces' planes are packed and nothing a hundred long is held per pixel")
 	check(not faces.shader.code.contains("dFdxFine"), "nothing the Compatibility renderer lacks")
 	check(is_equal_approx(Style.edge_width(100.0, 1.5), 2.0 / 150.0) and is_equal_approx(Style.edge_width(20.0, 1.0), 1.0 / 20.0), "the edge is 2 px on the dock's die and never under a pixel")
 	## A view knows which dice are flat.
@@ -111,10 +119,10 @@ func _other_shapes() -> void:
 	## The other dice in the Poster style (the owner's picks, December 7, 2026: A, 2A, 3A, 4B, 5A on
 	## the review page 3VWHQYqUjp239WDuuHzw6B): every solid whose faces touch one sphere is rounded,
 	## every face is written and fades by its angle, every numeral on a die is one height.
-	for shape in ["D4", "D8", "D10", "D12", "D16", "D20"]:
+	for shape in ["D3", "D4", "D8", "D10", "D12", "D16", "D20", "D24", "D30", "D40", "D50", "D60", "D100"]:
 		var radius: float = Style.round_radius(shape)
 		var mesh: ArrayMesh = Style.solid_mesh(shape, PackedColorArray([Color.WHITE]))
-		check(radius > 0.0 and mesh == Geometry.rounded(shape, radius, DiceView.ROUND_BANDS), "a %s is drawn rounded (%.3f) and its solid is shared" % [shape, radius])
+		check(radius > 0.0 and mesh == Geometry.rounded(shape, radius, Style.round_bands(shape)), "a %s is drawn rounded (%.3f) and its solid is shared" % [shape, radius])
 		var points: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 		var frames: Array = Geometry.solid(shape).surface_frames
 		var inside: bool = true
@@ -130,18 +138,30 @@ func _other_shapes() -> void:
 		check(inside and touching == frames.size(), "the rounded %s lies inside its planes and touches all %d (%d)" % [shape, frames.size(), touching])
 		check(points.size() < 20000, "and stays a light mesh (%s: %d vertices)" % [shape, points.size()])
 		## Framed closer to stand as large as its sharp solid, and still clear of its picture's edge
-		## mid-throw: its farthest corner, squashed 1.16 wide, plus the hop.
+		## mid-throw: its farthest point, squashed 1.16 wide, plus the hop.
 		var turn: Vector3 = DiceView.tilt_for(shape)
 		var extent: float = DiceView.rest_extent(shape, turn)
 		var closer: float = Style.rest_fill(shape, extent)
-		var corner: float = 0.0
-		for point in Geometry.solid(shape).vertices:
-			corner = maxf(corner, point.length())
-		var reach_all: float = corner * (1.0 - radius / Style._reach(shape)) + radius
+		var reach_all: float = 0.0
+		for point in points:
+			reach_all = maxf(reach_all, point.length())
 		var half: float = extent / (DiceView.FILL * closer) * DiceView.ROOM * 0.5
 		check(closer >= 1.0 and half > reach_all * 1.16 + 0.34, "a thrown %s stays on its picture (%.2f of room for %.2f of reach)" % [shape, half, reach_all * 1.16 + 0.34])
-	for shape in ["D2", "D3", "D24", "D100"]:
-		check(is_zero_approx(Style.round_radius(shape)) and is_equal_approx(Style.rest_fill(shape, 2.0), 1.0), "a %s stays sharp and framed as before" % shape)
+	## The coin (December 9, 2026): its rim rounded into its two faces, as wide as the sharp coin and
+	## framed as it was.
+	var coin: ArrayMesh = Style.solid_mesh("D2", PackedColorArray([Color.WHITE]))
+	var coin_points: PackedVector3Array = coin.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var coin_face: float = Vector3(Geometry.solid("D2").frames[0].centre).y
+	var tallest: float = 0.0
+	var widest: float = 0.0
+	for point in coin_points:
+		tallest = maxf(tallest, absf(point.y))
+		widest = maxf(widest, Vector2(point.x, point.z).length())
+	check(coin == Geometry.rounded("D2", Style.COIN_ROUND, Style.round_bands("D2")) and absf(tallest - coin_face) < 0.001 and absf(widest - 1.0) < 0.001, "the coin is rounded on the planes of its two faces, as wide as before (%.3f, %.3f)" % [tallest, widest])
+	check(is_equal_approx(Style.rest_fill("D2", 2.0), 1.0), "and framed as before")
+	## The d3's faces do not touch one sphere: it is rounded by moving each plane in and growing the
+	## solid back out, and framed by its tips.
+	check(not Geometry.tangential("D3") and Geometry.tangential("D100") and Geometry.inset("D3", Style.round_radius("D3")).faces.size() == 9, "the d3 is cut in from its own nine planes, the d100 scaled from its sphere")
 	check(absf(Style.round_radius("D8") - DiceView.ROUND_RADIUS) < 0.001 and is_equal_approx(Style.rest_fill("D6", 1.36), 1.0), "the d8 rounds as far as the d6, and the d6 keeps its framing")
 	check(Style.round_radius("D20") / Style._reach("D20") < Style.round_radius("D12") / Style._reach("D12") and Style.round_radius("D12") / Style._reach("D12") < Style.round_radius("D4") / Style._reach("D4"), "the d10 to d20 round less, leaving their faces room for larger numerals")
 	## One height a die: a 9 as tall as a 19 on a d20, larger than its face alone gave it.
@@ -150,6 +170,19 @@ func _other_shapes() -> void:
 	var d6: Dictionary = Geometry.solid("D6").frames[0]
 	check(Style.numeral_size(d6, "6", "D6", 6) > Style.numeral_size(d6, "12", "D6", 6), "a d6's numerals are sized one digit wide, a face worked past 9 smaller to fit")
 	check(Style.numeral_size(d20, "17", "D20", 20, true) > Style.numeral_size(d20, "17", "D20", 20) and Style.numeral_size(d20, "17", "D20", 20) > float(d20.inradius) * 1.5 / (96.0 * 1.58), "a d20's numerals are cut larger than its face alone gives them, the phone's a touch more")
+	## A d100 cuts its numerals two digits tall, its 100 narrowed to stand in their room; the phone's
+	## d16 and d30 narrow their two digits to clear their neighbours at the larger size.
+	var d100: Dictionary = Geometry.solid("D100").frames[0]
+	check(is_equal_approx(Style.numeral_size(d100, "100", "D100", 100), Style.numeral_size(d100, "7", "D100", 100)) and Style.numeral_squeeze("100", "D100", 100) < 0.8 and is_equal_approx(Style.numeral_squeeze("99", "D100", 100), 1.0), "a d100's 100 is cut as tall as its 7 and narrowed across")
+	check(Style.numeral_squeeze("16", "D16", 16, true) < 1.0 and is_equal_approx(Style.numeral_squeeze("16", "D16", 16), 1.0) and is_equal_approx(Style.numeral_squeeze("7", "D16", 16, true), 1.0), "the phone narrows a d16's two digits, not its one, and the desk neither")
+	var placed: Transform3D = Style.numeral_place(d100, "100", "D100", 100)
+	check(absf(placed.basis.x.length() - Style.numeral_squeeze("100", "D100", 100)) < 0.001 and is_equal_approx(placed.basis.y.length(), 1.0), "the narrowing is the numeral's own width, its height kept")
+	## The flat pictures say it the same way: a d100's 100 as tall as its 60, narrowed.
+	var flat100: Control = DiceIcons.face(64, 100, Color.WHITE, "D100", true)
+	var flat60: Control = DiceIcons.face(64, 60, Color.WHITE, "D100", true)
+	check(flat100.text_size(64) == flat60.text_size(64) and flat100.narrowed(flat100.text_size(64)) < 1.0 and is_equal_approx(flat60.narrowed(flat60.text_size(64)), 1.0), "a flat d100 face writes 100 as tall as 60, narrowed")
+	flat100.free()
+	flat60.free()
 	## Every face written, fading by its angle.
 	check(is_equal_approx(DiceView.numeral_strength(cos(-DiceView.FLAT_TILT.x)), 1.0) and is_equal_approx(DiceView.numeral_strength(cos(-DiceView.FLAT_TILT_ROUND.x)), 1.0), "the rolled face is written in full at rest")
 	check(is_zero_approx(DiceView.numeral_strength(0.2)), "the d6's lip at rest (facing 0.2) is blank, as approved")

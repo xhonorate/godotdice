@@ -12,6 +12,9 @@ extends Control
 ## the heart beats, a coral frame stands round the bar (review J1). A blow lands on it with
 ## `take_hit` (review J2), and whose slab it is stands on a small ink plate at the foot of the
 ## face (`set_name_tag`, review P2).
+## The delver's passive is named on a tag under the health number (`set_passive`, the owner's
+## passive tag review, December 11, 2026), on the phone as on the desk: the phone's slab is as
+## much wider as the name needs.
 ## It answers the calls the ring did (`set_values`, `set_poison`, `preview`); `set_vitals` gives
 ## it the whole numbers the bar's lines are drawn from.
 
@@ -19,6 +22,7 @@ const Roster = preload("res://view/home/roster.gd")
 const ScreenFx = preload("res://view/battle/screen_fx.gd")
 const DockLook = preload("res://view/battle/dock_look.gd")
 const VitalsBar = preload("res://view/battle/vitals_bar.gd")
+const PassiveTag = preload("res://view/battle/passive_tag.gd")
 
 ## Poison's violet (kept for the callers that read it here).
 const POISON_TONE := DockLook.POISON
@@ -81,6 +85,14 @@ var _badges_up: HBoxContainer
 ## Whose slab it is, on a small ink plate at the foot of the face.
 var _name_tag: PanelContainer
 var _name_label: Label
+## The delver's passive, under the health number.
+var passive_tag: PassiveTag
+## The phone's dock has no room left for the slab the passive's name needs: the mark alone.
+var passive_tight: bool = false:
+	set(value):
+		if passive_tight != value:
+			passive_tight = value
+			_fit_width()
 ## A quarter health or less: the alarm is up, and the heart beating.
 var low: bool = false
 var _beat: Tween = null
@@ -109,6 +121,31 @@ func set_name_tag(words: String) -> void:
 	## Whose slab this is (review P2): their name on an ink plate at the foot of the face.
 	_name_label.text = words
 	_name_tag.visible = not words.is_empty()
+	_place()
+
+func set_passive(passive: Dictionary, tint: Color, spent: bool = false) -> void:
+	## The passive this slab names, in its delver's color; grey once it is used for the turn.
+	passive_tag.show_passive(passive, tint)
+	passive_tag.spent = spent
+	_fit_width()
+
+func passive_extra() -> float:
+	## How much wider the phone's slab stands for the passive's name (nothing on the desk, where
+	## the slab has the room).
+	if not DeepUi.phone or not passive_tag.visible:
+		return 0.0
+	return maxf(0.0, ceilf(passive_tag.full_width() - _bar_w - DeepUi.pt(2)))
+
+func fit_passive(needs: float, room: float) -> void:
+	## Whether the phone's dock has the room for the passive's name: `needs` is what the dock
+	## takes with the slab as wide as it stands now, `room` what the screen has.
+	if DeepUi.phone and passive_tag.visible:
+		passive_tight = needs - (custom_minimum_size.x - _face - _gap - _bar_w) + passive_extra() > room + 0.5
+
+func _fit_width() -> void:
+	var want: float = _face + _gap + _bar_w + (0.0 if passive_tight else passive_extra())
+	if not is_equal_approx(custom_minimum_size.x, want):
+		custom_minimum_size.x = want
 	_place()
 
 func set_slant(share: float) -> void:
@@ -216,6 +253,9 @@ func _init(edge: float = 92.0, character: String = "") -> void:
 	_name_label.clip_text = true
 	_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	passive_tag = PassiveTag.new()
+	add_child(passive_tag)
+	passive_tag.minimum_size_changed.connect(_fit_width)
 	resized.connect(_place)
 	numbers.resized.connect(_place)
 	_badges.resized.connect(_place)
@@ -259,8 +299,9 @@ func _place() -> void:
 	var stacked: bool = _fit_numbers(room)
 	numbers.reset_size()
 	if DeepUi.phone:
-		## The phone's numbers stand over the bar's right end (D4).
-		numbers.position = Vector2(maxf(left, size.x - numbers.size.x - DeepUi.pt(1)), -DeepUi.pt(1)).round()
+		## The phone's numbers stand over the bar's right end (D4), or beside the face with the
+		## passive's tag under them.
+		numbers.position = Vector2(left if passive_tag.visible else maxf(left, size.x - numbers.size.x - DeepUi.pt(1)), -DeepUi.pt(1)).round()
 	else:
 		numbers.position = Vector2(left, -2.0)
 		var most: Vector2 = _max_label.get_combined_minimum_size()
@@ -311,9 +352,37 @@ func _place() -> void:
 	var pills_y: float = bar.position.y - _badges.size.y - (DeepUi.pt(2) if DeepUi.phone else 5.0)
 	_badges.position = Vector2(bar.position.x + bar.size.x - _badges.size.x, pills_y).round()
 	_badges_up.position = Vector2(bar.position.x + bar.size.x - _badges_up.size.x, pills_y - _badges_up.size.y - (DeepUi.pt(1) if DeepUi.phone else 3.0)).round()
+	_place_passive(left, stacked)
 	if not is_equal_approx(custom_minimum_size.y, _stand()):
 		custom_minimum_size.y = _stand()
 	queue_redraw()
+
+func _place_passive(left: float, stacked: bool) -> void:
+	## The passive's tag under the numbers, its left end level with the heart's. Its name gives
+	## way to the pills (a second row of them, or one grown with the text) and to the slab's edge;
+	## the mark always stands.
+	if not passive_tag.visible:
+		return
+	var small: bool = DeepUi.phone
+	var foot: float = plate.position.y + plate.size.y + (DeepUi.pt(0.5) if small else 6.0)
+	if stacked:
+		foot = _max_label.position.y + _max_label.size.y + 1.0
+	var at := Vector2(left - 2.0, foot).round()
+	var tall: float = passive_tag.height()
+	var whole := Rect2(at, Vector2(passive_tag.full_width(), tall))
+	## How far right it may run: the slab leans out past the ring toward its head.
+	var most: float = size.x + (DeepUi.pt(3) if small else number_reach * 0.5)
+	var crowded: bool = passive_tight or whole.end.x > most + 0.5
+	for row in [_badges, _badges_up]:
+		var any: bool = row.get_children().any(func(pill: Node) -> bool: return (pill as Control).visible)
+		if any and Rect2(row.position, row.size).grow_individual(3.0, 0.0, 3.0, 0.0).intersects(whole):
+			crowded = true
+	passive_tag.compact = crowded
+	passive_tag.position = at
+	if small:
+		## A finger's target: the face and the tag together, 28 points tall at the least.
+		var grow: float = maxf(0.0, (DeepUi.pt(DeepUi.FINGER_LEAST) - tall) * 0.5)
+		passive_tag.reach = [Rect2(-at, Vector2(_face, _face)), Rect2(Vector2(0, -grow), Vector2(maxf(passive_tag.size.x, DeepUi.pt(DeepUi.FINGER_LEAST)), tall + grow * 2.0))]
 
 func _sort_pills(room: float) -> void:
 	## The pills showing, in the bar's order, the last ones (block, then poison) nearest the bar's
@@ -350,29 +419,34 @@ func _fit_numbers(room: float) -> bool:
 	var has_max: bool = not _max_label.text.is_empty()
 	_heart.visible = true
 	_max_label.visible = has_max
+	## Measured as the widest the health can read at its most's length, not as it reads now: the
+	## numbers keep one shape all fight (UI audit, December 9, 2026, P-k: "477 / 480" stood on one
+	## line and "480 / 480" on two, the slab changing shape as the health moved).
+	var measure: String = _widest(short(_most)) if _hp <= _most else _hp_label.text
 	if not DeepUi.phone:
 		var reach_desk: float = room + number_reach
 		var beside: float = _heart.custom_minimum_size.x + 6.0
 		var most_w: float = (_max_label.get_combined_minimum_size().x + 6.0) if has_max else 0.0
 		var px: int = _number_px
-		var stack: bool = font.get_string_size(_hp_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, DeepUi.readable(px)).x + beside + most_w + 4.0 > reach_desk
+		var stack: bool = font.get_string_size(measure, HORIZONTAL_ALIGNMENT_LEFT, -1, DeepUi.readable(px)).x + beside + most_w + 4.0 > reach_desk
 		if stack:
 			px = _number_px - 6
-			while px > 20 and font.get_string_size(_hp_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, DeepUi.readable(px)).x + beside + 4.0 > reach_desk:
+			while px > 20 and font.get_string_size(measure, HORIZONTAL_ALIGNMENT_LEFT, -1, DeepUi.readable(px)).x + beside + 4.0 > reach_desk:
 				px -= 2
 		if int(_hp_label.get_meta(&"text_asked", -1)) != px:
 			DeepUi.set_text_size(_hp_label, px)
 		return stack
 	var others: float = _heart.custom_minimum_size.x + (_max_label.get_combined_minimum_size().x if has_max else 0.0) + 12.0
 	var asked: int = _number_px
-	while asked > 16 and font.get_string_size(_hp_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, DeepUi.readable(asked)).x + others > room:
+	while asked > 14 and font.get_string_size(measure, HORIZONTAL_ALIGNMENT_LEFT, -1, DeepUi.readable(asked)).x + others > room:
 		asked -= 2
 	if int(_hp_label.get_meta(&"text_asked", -1)) != asked:
 		DeepUi.set_text_size(_hp_label, asked)
 	## Still too wide at the floor: the heart steps out, then the "/ max"; the slab's plate (a
-	## hover, or a hold on the phone) still says both.
-	var reach: float = room + (DeepUi.pt(12) if DeepUi.phone else 6.0)
-	var wide: float = font.get_string_size(_hp_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, DeepUi.readable(asked)).x
+	## hover, or a hold on the phone) still says both. (The slab's leaning rule gives the top line
+	## only a few points past the room: 12 let "480 / 480" run its last 0 under it, P-aj.)
+	var reach: float = room + (DeepUi.pt(4) if DeepUi.phone else 6.0)
+	var wide: float = font.get_string_size(measure, HORIZONTAL_ALIGNMENT_LEFT, -1, DeepUi.readable(asked)).x
 	if wide + others > reach:
 		_heart.visible = false
 		others -= _heart.custom_minimum_size.x
@@ -384,6 +458,13 @@ func _draw() -> void:
 	## The window's hard shadow, in the slab's own shade.
 	var depth: float = DeepUi.pt(2.5) if DeepUi.phone else 5.0
 	draw_colored_polygon(DockLook.cut_rect(Rect2(Vector2(depth, depth), Vector2(_face, _face)), _face * CUT), field_shadow)
+
+static func _widest(said: String) -> String:
+	## A number's text with every digit its widest, for measuring the room it may come to need.
+	var out: String = ""
+	for c in said:
+		out += "8" if c >= "0" and c <= "9" else c
+	return out
 
 static func short(value: int) -> String:
 	## A number for a pill or the slab: as it is below a hundred thousand, "124k" past that.

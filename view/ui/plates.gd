@@ -100,7 +100,13 @@ static func gem(stone: Dictionary, context: Dictionary, hand: Array, entry: Dict
 	var trigger: Dictionary = skill.get("trigger", {"kind": "always"})
 	var described: Dictionary = entry.get("trigger", DeepPatterns.describe(trigger, int(eff.cut_step)))
 	var fires := DeepUi.hbox(box, 8)
-	DiceIcons.build(fires, described, 16, DeepUi.PAPER)
+	## On the phone the pictograph is drawn in points, beside words in points: at 16 canvas pixels
+	## it stood at 8 points, half the height of the words after it (the UI audit, December 9, 2026).
+	var pictograph: HBoxContainer = DiceIcons.build(fires, described, DeepUi.pt(12) if DeepUi.phone else 16.0, DeepUi.PAPER)
+	if DeepUi.phone:
+		for said_count in pictograph.get_children():
+			if said_count is Label:
+				DeepUi.set_text_size(said_count, 12)
 	var said := DeepUi.vbox(fires, 0)
 	said.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	DeepUi.effect_text(said, str(described.get("words", "")), 12, DeepUi.PAPER)
@@ -142,6 +148,55 @@ static func gem(stone: Dictionary, context: Dictionary, hand: Array, entry: Dict
 		## does not meet it (DeepPatterns.words), at the rung this stone stands on.
 		_this_hand(box, hand, dice, entry, [str(described.get("words", "")), DeepPatterns.words(trigger, int(eff.cut_step))])
 	return box
+
+static func carried_like(unit: Dictionary, stone: Dictionary) -> Dictionary:
+	## The read stone of `stone`'s skill that `unit` carries, on the rail first and then in the bag;
+	## {} when there is none.
+	var skill: String = str(stone.get("skill", ""))
+	if skill.is_empty():
+		return {}
+	for held in DeepStone.rail_stones(unit) + unit.get("haul", []):
+		if held is Dictionary and str(held.get("skill", "")) == skill and str(held.get("id", "")) != str(stone.get("id", "")) \
+				and bool(held.get("appraised", true)) and not DeepStone.is_birthstone(held) and not DeepStone.is_geode(held):
+			return held
+	return {}
+
+static func versus_row(parent: Node, stone: Dictionary, unit: Dictionary, size: int = 12) -> Control:
+	## A ware against the one of its skill you carry (the owner's P-AA, December 10, 2026): its
+	## Carat, Cut and Clarity each with an arrow up in green or down in coral against yours, and
+	## one the same as yours left out. Clarity is up for the one farther from Clear, as the grade
+	## counts it. Nothing for a stone not read, when you carry none of its skill, or when all
+	## three are the same.
+	if not bool(stone.get("appraised", false)):
+		return null
+	var mine: Dictionary = carried_like(unit, stone)
+	if mine.is_empty():
+		return null
+	var theirs: Dictionary = DeepStone.grade(stone).get("breakdown", {})
+	var ours: Dictionary = DeepStone.grade(mine).get("breakdown", {})
+	var against: Array = [["Carat", signi(int(stone.get("carat", 1)) - int(mine.get("carat", 1)))],
+		["Cut", signi(int(stone.get("cut", 0)) - int(mine.get("cut", 0)))],
+		["Clarity", signf(float(theirs.get("clarity_pts", 0.0)) - float(ours.get("clarity_pts", 0.0)))]]
+	if against.all(func(pair: Array) -> bool: return int(pair[1]) == 0):
+		return null
+	var row := HFlowContainer.new()
+	row.name = "Versus"
+	row.add_theme_constant_override("h_separation", int(DeepUi.pt(5)) if DeepUi.phone else 8)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(row)
+	DeepUi.label(row, "Against yours", size, DeepUi.MUTED).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	for pair in against:
+		var way: int = int(pair[1])
+		if way == 0:
+			continue
+		var tone: Color = DeepUi.GOOD if way > 0 else DeepUi.BAD
+		var cell := DeepUi.hbox(row, 2)
+		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		DeepUi.icon(cell, "rise" if way > 0 else "fall", DeepUi.glyph_px(size), tone).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var said := DeepUi.label(cell, str(pair[0]), size, tone)
+		said.add_theme_font_override("font", DeepUi.bold_font())
+		said.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return row
 
 static func _weight_line(box: Control, stone: Dictionary, context: Dictionary, eff: Dictionary) -> void:
 	## What the stone's weight multiplies what it lands by, as one underlined figure; rest the
@@ -607,6 +662,52 @@ static func words(title: String, text: String, small: String = "", tone: Color =
 	head(box, title, small, tone)
 	DeepUi.effect_text(box, text, 12, DeepUi.PAPER)
 	return box
+
+# --- a delver's passive ----------------------------------------------------------------------------
+
+static func passive(unit: Dictionary, battle: Dictionary = {}, mine: bool = true) -> Control:
+	## The plate over the tag on a delver's slab (view/battle/passive_tag.gd): the passive's name,
+	## what it does, and in a fight a gold line with what it is worth this moment.
+	var what: Dictionary = unit.get("passive", {})
+	if str(what.get("text", "")).is_empty():
+		return null
+	var who: String = str(DeepContent.character(str(unit.get("character", ""))).get("name", ""))
+	var box := plate(280.0)
+	head(box, str(what.get("name", "Passive")), "%s's passive" % who if not who.is_empty() else "Passive")
+	DeepUi.effect_text(box, str(what.text), 12, DeepUi.PAPER)
+	var now: String = passive_now(unit, battle, mine)
+	if not now.is_empty():
+		DeepUi.rule(box)
+		DeepUi.effect_text(box, "Now: " + now, 12, DeepUi.ACCENT_HI)
+	return box
+
+static func passive_now(unit: Dictionary, battle: Dictionary, mine: bool = true) -> String:
+	## What a passive is worth this moment, in a line ("" outside a fight, or with nothing to say).
+	if battle.is_empty() or str(battle.get("phase", "")) == "over" or bool(unit.get("downed", false)):
+		return ""
+	match str(unit.get("passive", {}).get("kind", "")):
+		"heal_resonance_per_unused_reroll":
+			var left: int = int(unit.get("rerolls", 0))
+			if left <= 0:
+				return "no rerolls left, so no heal."
+			return "%s left: heals %s Resonance." % [DeepUi.plural(left, "reroll"), ("your" if mine else "their") if left == 1 else "%d×" % left]
+		"block_per_hit":
+			var ring: int = int(unit.get("resonance", 0))
+			return "%s block a hit at Resonance %s." % [DeepUi.number(maxi(1, ring / 2)), DeepUi.number(ring)]
+		"extra_reroll":
+			var extra: int = int(unit.passive.get("amount", 1))
+			var most: int = maxi(int(unit.get("rerolls_max", 0)), int(unit.get("rerolls", 0)))
+			return "%s this turn, %d of them from %s." % [DeepUi.plural(most, "reroll"), extra, str(unit.passive.get("name", "this"))] if most > extra else ""
+		"heal_on_poison_tick":
+			var sick: int = battle.get("enemies", []).filter(func(foe: Dictionary) -> bool:
+				return int(foe.get("hp", 0)) > 0 and int(foe.get("statuses", {}).get("poison", 0)) > 0).size()
+			return "no creature is poisoned." if sick == 0 else ("1 creature is poisoned." if sick == 1 else "%d creatures are poisoned." % sick)
+		"free_flip":
+			return "ready to use." if int(unit.get("flips", 0)) > 0 else "used. Back next turn."
+		"all_or_nothing":
+			var crowns: int = unit.get("hand", []).filter(func(roll: Dictionary) -> bool: return DeepDice.crowned(roll)).size()
+			return "%s in this hand." % (DeepUi.plural(crowns, "crown") if crowns > 0 else "no crowns")
+	return ""
 
 # --- grade ---------------------------------------------------------------------------------------
 

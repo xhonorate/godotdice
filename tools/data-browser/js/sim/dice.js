@@ -4,6 +4,7 @@
 // material. See docs/DICE.md.
 
 import * as C from './content.js';
+import { I } from './numbers.js';
 
 export const TIERS = ['D2', 'D3', 'D4', 'D6', 'D8', 'D10', 'D12', 'D16', 'D20', 'D24', 'D30', 'D40', 'D50', 'D60', 'D100'];
 export const SHAPES = { D2: 2, D3: 3, D4: 4, D6: 6, D8: 8, D10: 10, D12: 12, D16: 16, D20: 20, D24: 24, D30: 30, D40: 40, D50: 50, D60: 60, D100: 100 };
@@ -221,11 +222,38 @@ export function faceValue(f) {
 	return kind === 'doubled' ? value * 2 : value;
 }
 
+// The most this die can show on one face; a die judged against a face it cannot show (the
+// Phial's `top`) keeps that as a floor, and a face worked past it is the top (sim/dice.gd top).
 export function top(die) {
-	if (Number(die.top || 0) > 0) return Number(die.top);
 	let best = 0;
 	for (const f of die.faces || []) best = Math.max(best, faceValue(f));
-	return best;
+	return Math.max(best, Number(die.top || 0));
+}
+
+// What the face a roll lies on counts for: less what an exploding face threw again, unless a gem
+// has since turned the roll to a number of its own (sim/dice.gd landed_value).
+export function landedValue(roll) {
+	const value = I(roll.value);
+	if ('base' in roll && (!('counted' in roll) || value === I(roll.counted))) return I(roll.base);
+	return value;
+}
+
+// A crown: a die showing the highest face it has now. A wild always is, a blank never; a number
+// pushed past the top is not one (sim/dice.gd crowned).
+export function crowned(roll) {
+	const kind = roll.kind || 'plain';
+	if (kind === 'wild') return true;
+	if (kind === 'blank') return false;
+	const shows = landedValue(roll);
+	return shows > 0 && shows === Math.max(1, I(roll.top ?? shows));
+}
+
+// The face a roll lies on was worked `moved` points mid-turn: the roll moves with it, its face's
+// own numbers and what it was thrown at too, and its top is read again (sim/dice.gd refaced).
+export function refaced(roll, die, moved) {
+	roll.value = Math.max(1, I(roll.value) + moved);
+	for (const key of ['base', 'counted', 'shown']) if (key in roll) roll[key] = Math.max(1, I(roll[key]) + moved);
+	roll.top = top(die);
 }
 
 // --- rolling ----------------------------------------------------------------------------
@@ -288,16 +316,18 @@ export function carriesOver(roll) {
 	return ((roll.kind || 'plain') === 'sticky' || Boolean(roll.lock_next)) && !roll.phantom;
 }
 
-export function carried(roll) {
+export function carried(roll, die = null) {
 	const out = { ...roll, held: true, rerolls: 0, phantom: false, climbed: false, shattered: false, carried: true };
 	if (out.lock_next) { out.locked = true; out.lock_next = false; out.locked_by_foe = true; }
+	// Read against the die as it is now (sim/dice.gd roll_hand).
+	if (die) out.top = top(die);
 	return out;
 }
 
 export function rollHand(dice, rng, previous = []) {
 	const kept = new Map();
 	for (const roll of previous) if (carriesOver(roll)) kept.set(roll.die_id, roll);
-	return dice.map((die) => (kept.has(die.id) ? carried(kept.get(die.id)) : rollOne(die, rng)));
+	return dice.map((die) => (kept.has(die.id) ? carried(kept.get(die.id), die) : rollOne(die, rng)));
 }
 
 export function reroll(hand, dice, dieIds, rng) {

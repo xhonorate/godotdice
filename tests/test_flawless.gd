@@ -106,7 +106,7 @@ func counted() -> void:
 	## The count's arithmetic comes out exact, the floor taken once.
 	f = setup()
 	var apex: Dictionary = fire(f, "APEX", [20, 1, 2, 3, 4])
-	check(int(apex.tally.amount) == 60, "a crowned Flawless Apex is 20 x 1.5 x 2: %d" % int(apex.tally.amount))
+	check(int(apex.tally.amount) == 300, "a crowned Flawless Apex at Cut 5 is 20 x 5 x 1.5 x 2: %d" % int(apex.tally.amount))
 	check(apex.tally.adds.is_empty(), "with nothing left over for the count to add")
 	f = setup()
 	check(total_of(fire(f, "CROSSCUT", [1, 3, 5, 7, 9]), "damage") == 2 * total_of(fire(f, "CROSSCUT", [1, 3, 5, 7, 2]), "damage") * 5 / 4, "an all-odd Crosscut deals double")

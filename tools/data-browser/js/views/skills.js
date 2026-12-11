@@ -14,7 +14,7 @@ const state = { search: '', colors: new Set(), rarity: '', sort: { key: 'name', 
 	context: { resonance: 3, pyrite: 60, block: 8, block_lost: 6, healed: 6, enemy_poison: 6 } };
 
 const CONTEXT_FIELDS = [['resonance', 'Resonance', 'Read by Seams and Resonance triggers'], ['pyrite', 'Pyrite', 'Wager and Stake spend it'], ['block', 'Block', 'Mortar, Thrive, Gilded Armor read it'],
-	['block_lost', 'Block lost', 'Riposte reads it'], ['healed', 'Healed this turn', 'Sap reads it'], ['enemy_poison', 'Enemy poison', 'Siphon and Detonate read it']];
+	['block_lost', 'Block lost', 'Payback reads it'], ['healed', 'Healed this turn', 'Sap reads it'], ['enemy_poison', 'Enemy poison', 'Siphon and Detonate read it']];
 
 function filtered() {
 	const q = state.search.trim().toLowerCase();
@@ -228,7 +228,7 @@ function contextSection(ctx) {
 	const wrap = h('div', { class: 'grid grid-2' });
 	wrap.append(card('Rail context the sample assumes', h('div', { class: 'col' },
 		h('div', { class: 'row' }, CONTEXT_FIELDS.map(([k, label, hint]) => field(label, numberInput(state.context[k], (v) => { state.context = { ...state.context, [k]: Math.max(0, v || 0) }; ctx.rerender(); }, { min: 0 }), hint))),
-		note('Skills that read the rail rather than the hand (Resonance triggers, Riposte, Wager, Siphon, Thrive…) take these numbers as given every turn. Set them to what a mid-fight rail plausibly has.', 'plain'))));
+		note('Skills that read the rail rather than the hand (Resonance triggers, Payback, Wager, Siphon, Thrive…) take these numbers as given every turn. Set them to what a mid-fight rail plausibly has.', 'plain'))));
 	wrap.append(card('How the sample is made', h('div', { class: 'col small text-2' },
 		h('p', {}, 'Each estimate rolls the bowl, then spends the rerolls chasing the skill’s own trigger: a pair skill keeps its best set and throws the rest, a straight skill keeps its run, a parity skill keeps its parity, a low-die skill keeps low dice, and so on. Held dice count as held, rerolled dice as rerolled.'),
 		h('p', {}, 'Every skill is judged as the same stone (the carat, clarity and inclusions above) so its rungs and rivals are comparable. Fire rate is the share of hands on which the stone fires; expected effect multiplies each fire by its resolved amounts, with the carat multiplier on scaled kinds and the proc curve on whole-number kinds, and sums across a turn (a Chatoyance stone fires twice).'),

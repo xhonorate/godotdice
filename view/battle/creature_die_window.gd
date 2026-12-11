@@ -182,10 +182,26 @@ static func _first_face(die: Dictionary, move_name: String) -> int:
 			return at
 	return 0
 
+## What it keeps clear of, in its own space: the ledger, which reads the same moves (UI audit,
+## December 9, 2026, P-m: the window's right end stood over the ledger's left edge).
+var keep_clear: Rect2 = Rect2()
+
 func _place() -> void:
-	## Centred across the room, near its top.
+	## Centred across the room, near its top; in the room the ledger leaves, where it has one
+	## and the middle would stand over it.
 	_window.reset_size()
-	_window.position = Vector2(roundf((size.x - _window.size.x) * 0.5), minf(TOP, maxf(8.0, (size.y - _window.size.y) * 0.5)))
+	var x: float = roundf((size.x - _window.size.x) * 0.5)
+	if keep_clear.size.x > 0.0 and keep_clear.intersects(Rect2(Vector2(x, 0.0), Vector2(_window.size.x, size.y))):
+		var gap: float = DeepUi.pt(8) if DeepUi.phone else 16.0
+		var lo: float = (DeepUi.safe_left if DeepUi.phone else 0.0) + gap
+		var hi: float = size.x - (DeepUi.safe_right if DeepUi.phone else 0.0) - gap
+		var left_room: float = keep_clear.position.x - gap - lo
+		var right_room: float = hi - keep_clear.end.x - gap
+		if right_room >= _window.size.x and right_room >= left_room:
+			x = roundf(keep_clear.end.x + gap + (right_room - _window.size.x) * 0.5)
+		elif left_room >= _window.size.x:
+			x = roundf(lo + (left_room - _window.size.x) * 0.5)
+	_window.position = Vector2(x, minf(TOP, maxf(8.0, (size.y - _window.size.y) * 0.5)))
 
 func _process(_delta: float) -> void:
 	## Rich text stands its row tall until it has its width: the window shrinks back once the

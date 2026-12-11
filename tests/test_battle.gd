@@ -863,7 +863,7 @@ func _test_creatures_and_statuses() -> void:
 	if not dmg.is_empty():
 		check(int(dmg[0].absorbed) + int(dmg[0].hp_loss) == int(dmg[0].raw), "damage is split between block and HP")
 		check(int(dmg[0].absorbed) > 0, "block absorbed some of it")
-	check(int(a.block_lost) == int(dmg[0].absorbed) if not dmg.is_empty() else false, "block lost is remembered for Riposte next turn")
+	check(int(a.block_lost) == int(dmg[0].absorbed) if not dmg.is_empty() else false, "block lost is remembered for Payback next turn")
 	check(state.turn == 2 and int(a.block) == 0, "unused block falls away when the next turn begins (%d left)" % int(a.block))
 	## A creature's block soaks one volley of gems, then falls away as it moves.
 	var r6: Dictionary = rngs(46)

@@ -14,8 +14,8 @@ extends "res://view/battle/birth_act.gd"
 ## the dice are thrown again.
 ##
 ## The desktop's strip stands just left of the Birthstone, above the dock (the stone's count
-## plays over the stone itself); the phone's sits under the rail beside the Resonance number,
-## its patches 11 pt.
+## plays over the stone itself); the phone's stands over the Birthstone, above the dock (its
+## count is inside its card there), its patches 11 pt.
 
 const ORDER: Array = ["RED", "BLUE", "GREEN", "VIOLET", "GOLD", "WHITE"]
 const GIFT_MARKS: Dictionary = {"RED": "sword", "BLUE": "shield", "GREEN": "heart", "VIOLET": "drop", "GOLD": "coin", "WHITE": "spark"}
@@ -46,7 +46,11 @@ func _open() -> void:
 	_strip.mouse_filter = Control.MOUSE_FILTER_PASS
 	_strip.visible = false
 	if DeepUi.phone:
-		add_child(_strip)
+		## Over the Birthstone, above the dock (UI audit, December 9, 2026): beside the Resonance
+		## number, which has stood before the dice since the phone pass D1, it lay over the dice and
+		## the Reroll key; and with no Resonance yet, where the put-away number would have been.
+		## The stone's own count stands inside its card on the phone, so nothing is over the stone.
+		place(_strip, "over_stone", 0.5)
 	else:
 		## Just left of the Birthstone, above the dock: the stone's own count stands over it.
 		place(_strip, "over_stone", 0.5, Vector2(-_strip_size().x * 0.5 - u(96.0), 0.0))
@@ -122,7 +126,6 @@ func _sync_act() -> void:
 	_strip.visible = _up()
 	_strip.custom_minimum_size = _strip_size()
 	_strip.size = _strip.custom_minimum_size
-	_keep_beside_number()
 
 func _sew(now_sewn: Array) -> void:
 	## Takes the colors sewn now; a patch newly sewn while the rail plays flashes and ticks.
@@ -135,23 +138,6 @@ func _sew(now_sewn: Array) -> void:
 				step += 1
 				busy(float(SEW_MS) / 1000.0 + 0.1)
 	_sewn = now_sewn
-
-func _tick(_delta: float) -> void:
-	_keep_beside_number()
-
-func _keep_beside_number() -> void:
-	## The phone's strip keeps beside the Resonance number, clear of it, as the dock moves.
-	if not DeepUi.phone or _strip == null:
-		return
-	var number: Rect2 = resonance_rect()
-	if number.size.x <= 0.0:
-		return
-	var wide: Vector2 = _strip_size()
-	var at := Vector2(number.end.x + u(12.0, 8.0), number.get_center().y - wide.y * 0.5)
-	at.x = minf(at.x, size.x - DeepUi.safe_right - wide.x)
-	at.y = minf(at.y, size.y - DeepUi.safe_bottom - wide.y)
-	if not _strip.position.is_equal_approx(at):
-		_strip.position = at
 
 func _event(played: Dictionary) -> void:
 	if unit.is_empty() or str(played.get("unit", "")) != str(unit.get("id", "")):

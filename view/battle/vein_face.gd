@@ -111,6 +111,8 @@ var hazard: bool = false
 var rubble: bool = true
 ## The poster look: the outcrop is the room's own rock, banded (room_look.gd).
 var _rock: Material
+## The color of the rock a keystone's crust is drawn in: the boulders' own.
+var _crust_tone: Color = Color("8a7866")
 var _noise := FastNoiseLite.new()
 var _spots: Array = []
 ## Each boulder, and where its seam was found on its near face.
@@ -166,6 +168,8 @@ func build(biome: Dictionary, spots: Array, seed_value: int, is_hazard: bool, gr
 	_rock = RoomLook.cel(biome, "rock")
 	var rock: Color = Color(biome.rock).lightened(0.12)
 	var dark: Color = Color(biome.rock_dark)
+	## The keystone's crust is the boulders' own rock (`_crust_cells`).
+	_crust_tone = rock.lerp(dark, 0.2)
 	for lie in _layout:
 		_bed(_block(rng, rock, dark, float(lie.size)), lie)
 	if rubble:
@@ -458,6 +462,7 @@ func _nodule(index: int, glint: String, rng: RandomNumberGenerator) -> Dictionar
 		holder.add_child(halo)
 	return {"holder": holder, "lump": lump, "crystals": crystals, "sparks": sparks, "light": light, "glint": glint, "base": light.light_energy,
 		"hover": false, "open": true, "taken": false, "hole": null, "halo": halo, "cracked": false, "key": null,
+		"crust": {}, "shown": -1.0, "target": 0.0, "held": 0, "due_key": null, "due_hollow": null, "picture": null,
 		"breath": rng.randf() * TAU, "period": rng.randf_range(BREATH.x, BREATH.y), "began": -100.0, "next": 1.4, "rest": rng.randf_range(KEY_REST.x, KEY_REST.y)}
 
 func spot_node(index: int) -> Node3D:
@@ -496,8 +501,18 @@ func hollow(index: int, finder: Color) -> void:
 	if index < 0 or index >= _spots.size() or bool(_spots[index].taken):
 		return
 	var spot: Dictionary = _spots[index]
+	if int(spot.get("held", 0)) > 0:
+		## A pick is still on its way down to this rock: it opens when the blow lands (`strike`).
+		spot.due_hollow = finder
+		return
 	spot.taken = true
-	for part in [spot.lump, spot.get("key", null), spot.get("halo", null), spot.get("hole", null)] + spot.crystals:
+	## A keystone freed by the last swing comes out of the rock whole, toward the party, and is
+	## gone into the card that asks the party about it.
+	var key: Variant = spot.get("key", null)
+	if key != null and is_instance_valid(key):
+		_free_key(spot, key)
+		key = null
+	for part in [spot.lump, key, spot.get("halo", null), spot.get("hole", null)] + spot.crystals:
 		if part != null and is_instance_valid(part):
 			part.queue_free()
 	spot.halo = null
@@ -547,13 +562,71 @@ func glow_now(index: int) -> void:
 func is_cracked(index: int) -> bool:
 	return index >= 0 and index < _spots.size() and bool(_spots[index].get("cracked", false))
 
-func crack(index: int, stone: Texture2D) -> void:
+## The keystone in its cracked rock (playtest, December 9, 2026: "it should start out more
+## engrained in the rock, and it should become progressively more exposed as each hit lands"):
+## it comes out of the rock under a crust of the rock's own facets, a glimpse of it through a
+## crack at the swing that cracks it, a few more facets knocked off by every swing after, and
+## all of it on the last, which frees it (`hollow`). CRUST_CELLS facets over it; the share of
+## them gone at the first swing; their colors; how far it starts sunk into the dark of the rock.
+const CRUST_CELLS := 14
+const CRUST_GLIMPSE := 0.18
+const CRUST_ROCK := Color("6c5f57")
+const CRUST_TINT := Color("4d4366")
+const CRUST_INK := Color("17121c")
+const KEY_SUNK := 0.08
+const KEY_SMALL := 0.9
+## How open the dark round it is at the first swing (0.5 once it is out).
+const HOLE_SHUT := 0.22
+
+func hold(index: int) -> void:
+	## A pick is on its way down to this rock: what the state says happened to it waits for the
+	## blow to land (`strike`), so a crack, a chunk knocked away or a keystone freed is seen to
+	## be the pick's doing and not the rock's.
+	if index >= 0 and index < _spots.size():
+		_spots[index].held = int(_spots[index].get("held", 0)) + 1
+
+func crack(index: int, stone: Texture2D, picture: Image = null) -> void:
 	## The key rock cracked open (its first swing): the lump is gone, and the keystone stands in
-	## the dark of the rock, lit from then on. `stone` is its drawing (view/run/keystone_marks.gd).
+	## the dark of the rock, lit from then on, still held fast under its crust (`expose`).
+	## `stone` is its drawing (view/run/keystone_marks.gd), `picture` the image it was baked from.
 	if index < 0 or index >= _spots.size() or bool(_spots[index].taken) or bool(_spots[index].get("cracked", false)):
 		return
 	var spot: Dictionary = _spots[index]
 	spot.cracked = true
+	spot.picture = picture
+	if int(spot.get("held", 0)) > 0:
+		spot.due_key = stone
+		return
+	_open_crack(index, stone)
+
+func expose(index: int, share: float, at_once: bool = false) -> void:
+	## How much of the keystone the swings have knocked free, 0 just cracked to 1 all but out.
+	## Played as chunks falling off it, unless `at_once` (a room built again round a rock
+	## already worked) or a pick still on its way down (it lands first).
+	if index < 0 or index >= _spots.size() or bool(_spots[index].taken):
+		return
+	var spot: Dictionary = _spots[index]
+	spot.target = maxf(float(spot.get("target", 0.0)), clampf(share, 0.0, 1.0))
+	if int(spot.get("held", 0)) == 0 and spot.get("key", null) != null:
+		_uncover(spot, not at_once)
+
+func exposed(index: int) -> float:
+	## How much of the keystone shows now (-1 before it has cracked): a screenshot's handle on it.
+	return float(_spots[index].get("shown", -1.0)) if index >= 0 and index < _spots.size() else -1.0
+
+func crust_left(index: int) -> int:
+	## How many of the keystone's crust facets are still on it (a screenshot's handle on it).
+	if index < 0 or index >= _spots.size():
+		return 0
+	var crust: Dictionary = _spots[index].get("crust", {})
+	var shown: float = float(_spots[index].get("shown", -1.0))
+	if crust.is_empty() or shown < 0.0 or shown >= 1.0:
+		return 0
+	var cells: int = crust.order.size()
+	return cells - clampi(int(round(lerpf(CRUST_GLIMPSE, 1.0, shown) * float(cells))), 1, cells)
+
+func _open_crack(index: int, stone: Texture2D) -> void:
+	var spot: Dictionary = _spots[index]
 	for part in [spot.lump] + spot.crystals:
 		if is_instance_valid(part):
 			part.queue_free()
@@ -582,20 +655,217 @@ func crack(index: int, stone: Texture2D) -> void:
 		key.shaded = false
 		key.pixel_size = 1.0 * fit / float(maxi(1, stone.get_width()))
 		key.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		key.position = Vector3(0, 0.04, 0.2)
+		var home := Vector3(0, 0.04, 0.2)
 		holder.add_child(key)
-		var toward: Vector3 = (VIEW - (holder.position + key.position)).normalized()
+		var toward: Vector3 = (VIEW - (holder.position + home)).normalized()
 		key.basis = Basis.looking_at(-toward, Vector3.UP).rotated(toward, -0.42)
+		key.set_meta("home", home)
+		key.set_meta("toward", toward)
+		key.set_meta("fit", fit)
 		spot.key = key
+		## Its crust: facets of rock drawn over it, cracked open as the swings land.
+		spot.crust = _crust_cells(spot.get("picture", null), stone, index, _crust_tone)
+		spot.shown = -1.0
+		_uncover(spot, false)
+
+func _uncover(spot: Dictionary, played: bool) -> void:
+	## Brings the keystone to `spot.target`: as many of its crust's facets knocked off as the
+	## swings have earned, and the keystone a little nearer the light.
+	var key: Variant = spot.get("key", null)
+	if key == null or not is_instance_valid(key):
+		return
+	var share: float = clampf(float(spot.get("target", 0.0)), 0.0, 1.0)
+	if share <= float(spot.get("shown", -1.0)) + 0.0001:
+		return
+	spot.shown = share
+	var sprite: Sprite3D = key
+	var home: Vector3 = sprite.get_meta("home", sprite.position)
+	var toward: Vector3 = sprite.get_meta("toward", Vector3.BACK)
+	var fit: float = float(sprite.get_meta("fit", 1.0))
+	sprite.texture = _crusted(spot.get("crust", {}), share)
+	var place: Vector3 = home - toward * KEY_SUNK * fit * (1.0 - share)
+	var size: float = lerpf(KEY_SMALL, 1.0, share)
+	## The dark of the rock opens round it as it comes out: just a crack behind it at first.
+	var hole: Variant = spot.get("hole", null)
+	var opening: Vector3 = Vector3.ONE * lerpf(HOLE_SHUT, 0.5, share) * fit
+	if not played:
+		sprite.position = place
+		sprite.scale = Vector3.ONE * size
+		if hole != null and is_instance_valid(hole):
+			(hole as Node3D).scale = opening
+		return
+	if hole != null and is_instance_valid(hole):
+		(hole as Node3D).create_tween().tween_property(hole, "scale", opening, 0.3)
+	## A knock: it jolts as the facets come off and settles a little further out.
+	sprite.scale = Vector3.ONE * size * 1.1
+	var tween := sprite.create_tween().set_parallel(true)
+	tween.tween_property(sprite, "position", place, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(sprite, "scale", Vector3.ONE * size, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func _free_key(spot: Dictionary, key: Sprite3D) -> void:
+	## The last swing: the crust is gone and the keystone comes out of the rock whole, up and
+	## toward the party, bright, and fades into the card that asks about it.
+	var toward: Vector3 = key.get_meta("toward", Vector3.BACK)
+	var home: Vector3 = key.get_meta("home", key.position)
+	var crust: Dictionary = spot.get("crust", {})
+	if crust.has("plain"):
+		key.texture = crust.plain
+	spot.shown = 1.0
+	var tween := key.create_tween().set_parallel(true)
+	tween.tween_property(key, "position", home + toward * 0.5 + Vector3.UP * 0.35, 0.7).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.tween_property(key, "scale", Vector3.ONE * 1.2, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(key, "modulate", Color(1.4, 1.35, 1.6, 1.0), 0.2)
+	tween.chain().tween_property(key, "modulate:a", 0.0, 0.45).set_delay(0.25)
+	tween.chain().tween_callback(key.queue_free)
+
+static func _crust_cells(picture: Image, stone: Texture2D, index: int, tone: Color = CRUST_ROCK) -> Dictionary:
+	## The crust laid over a keystone's drawing: its pixels shared out among CRUST_CELLS facets
+	## (the nearest of so many points strewn over it), each facet's own shade of rock, the ink
+	## between them, and the order they come off in: first a crack across the keystone, then
+	## outward from it. Worked out once a rock; each swing only paints it again (`_crusted`).
+	## The image the drawing was baked from; read back from the texture only when there is none.
+	var source: Image = picture if picture != null else (stone.get_image() if stone != null else null)
+	if source == null or source.is_empty():
+		return {}
+	var base: Image = source.duplicate()
+	if base.is_compressed():
+		base.decompress()
+	base.clear_mipmaps()
+	base.convert(Image.FORMAT_RGBA8)
+	var w: int = base.get_width()
+	var h: int = base.get_height()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = index * 97 + 13
+	## Where the drawing is: the facets are strewn over it, not over the empty corners.
+	var lo := Vector2(w, h)
+	var hi := Vector2.ZERO
+	for y in range(h):
+		for x in range(w):
+			if base.get_pixel(x, y).a > 0.1:
+				lo = Vector2(minf(lo.x, x), minf(lo.y, y))
+				hi = Vector2(maxf(hi.x, x), maxf(hi.y, y))
+	if hi.x <= lo.x or hi.y <= lo.y:
+		return {}
+	var points: Array = []
+	var across: int = 4
+	var down: int = int(ceil(float(CRUST_CELLS) / float(across)))
+	for row in range(down):
+		for col in range(across):
+			if points.size() >= CRUST_CELLS:
+				break
+			var cell := Vector2((float(col) + rng.randf_range(0.2, 0.8)) / float(across), (float(row) + rng.randf_range(0.2, 0.8)) / float(down))
+			points.append(lo + (hi - lo) * cell)
+	## The crack the first swing opens: a line through the middle, leaning as the keystone does.
+	var middle: Vector2 = (lo + hi) * 0.5
+	var along := Vector2(cos(-0.7), sin(-0.7))
+	var order: Array = range(points.size())
+	var off: Dictionary = {}
+	for i in order:
+		var v: Vector2 = Vector2(points[i]) - middle
+		off[i] = absf(v.x * along.y - v.y * along.x) + rng.randf_range(0.0, float(w) * 0.06)
+	order.sort_custom(func(a: int, b: int) -> bool: return float(off[a]) < float(off[b]))
+	var owner := PackedInt32Array()
+	owner.resize(w * h)
+	var seam := PackedByteArray()
+	seam.resize(w * h)
+	for y in range(h):
+		for x in range(w):
+			var at: int = y * w + x
+			if base.get_pixel(x, y).a <= 0.02:
+				owner[at] = -1
+				continue
+			var best: float = INF
+			var next: float = INF
+			var who: int = 0
+			for i in range(points.size()):
+				var d: float = Vector2(x, y).distance_to(points[i])
+				if d < best:
+					next = best
+					best = d
+					who = i
+				elif d < next:
+					next = d
+			owner[at] = who
+			seam[at] = 1 if next - best < 1.6 else 0
+			## The keystone's own outline (a pixel or two in from its edge) stays: the crust lies
+			## inside it, so its shape still reads.
+			for step in [Vector2i(2, 0), Vector2i(-2, 0), Vector2i(0, 2), Vector2i(0, -2), Vector2i(1, 1), Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1)]:
+				var nx: int = clampi(x + step.x, 0, w - 1)
+				var ny: int = clampi(y + step.y, 0, h - 1)
+				if base.get_pixel(nx, ny).a <= 0.02:
+					seam[at] = 2
+					break
+	var shades: Array = []
+	for i in range(points.size()):
+		## Each facet its own shade, lit from the top left as the boulders' faces are.
+		var lit: float = 0.12 - 0.22 * ((Vector2(points[i]) - lo).dot(Vector2(0.6, 0.8)) / maxf(1.0, (hi - lo).length()))
+		shades.append(tone.lerp(CRUST_TINT, 0.12).lightened(clampf(lit + rng.randf_range(-0.06, 0.06), -0.3, 0.3)))
+	var plain := ImageTexture.create_from_image(base)
+	return {"base": base, "w": w, "h": h, "owner": owner, "seam": seam, "order": order, "shades": shades, "plain": plain, "made": {}}
+
+static func _crusted(crust: Dictionary, share: float) -> Texture2D:
+	## The keystone with as much of its crust still on it as `share` leaves (0 just cracked:
+	## a glimpse through the crack; 1: none).
+	if crust.is_empty():
+		return null
+	var order: Array = crust.order
+	var gone: int = clampi(int(round(lerpf(CRUST_GLIMPSE, 1.0, share) * float(order.size()))), 1, order.size())
+	if gone >= order.size():
+		return crust.plain
+	var made: Dictionary = crust.made
+	if made.has(gone):
+		return made[gone]
+	var open: Dictionary = {}
+	for n in range(gone):
+		open[int(order[n])] = true
+	var base: Image = crust.base
+	var image: Image = base.duplicate()
+	var w: int = int(crust.w)
+	var owner: PackedInt32Array = crust.owner
+	var seam: PackedByteArray = crust.seam
+	var shades: Array = crust.shades
+	for y in range(int(crust.h)):
+		for x in range(w):
+			var at: int = y * w + x
+			var who: int = owner[at]
+			if who < 0:
+				continue
+			var was: Color = base.get_pixel(x, y)
+			if open.has(who) or seam[at] == 2:
+				## The keystone itself, and its outline; where its crust still stands next to it,
+				## the broken edge.
+				if seam[at] == 1 and _crust_beside(owner, open, x, y, w, int(crust.h)):
+					image.set_pixel(x, y, Color(CRUST_INK, was.a))
+				continue
+			var rock: Color = CRUST_INK if seam[at] == 1 else shades[who]
+			image.set_pixel(x, y, Color(rock, was.a))
+	image.generate_mipmaps()
+	var built := ImageTexture.create_from_image(image)
+	made[gone] = built
+	return built
+
+static func _crust_beside(owner: PackedInt32Array, open: Dictionary, x: int, y: int, w: int, h: int) -> bool:
+	## Whether a pixel on a seam has a facet still on beside it.
+	for step in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var nx: int = x + step.x
+		var ny: int = y + step.y
+		if nx < 0 or ny < 0 or nx >= w or ny >= h:
+			continue
+		var other: int = owner[ny * w + nx]
+		if other >= 0 and not open.has(other):
+			return true
+	return false
 
 func strike(index: int, fx: Node3D, heavy: bool) -> Vector3:
 	## The pick goes in: the rock bursts, the lump is gone. Returns where the find comes out,
-	## in world space.
+	## in world space. What waited for the blow (`hold`) happens now: the key rock's crack, the
+	## chunks the swing knocked off its keystone, or the rock opened.
 	if index < 0 or index >= _spots.size():
 		return global_position
 	var spot: Dictionary = _spots[index]
 	var holder: Node3D = spot.holder
-	var at: Vector3 = holder.global_position + global_transform.basis.z * 0.3
+	## Out of the tree (a headless check) there is no world to burst in: the spot's own place.
+	var at: Vector3 = holder.global_position + global_transform.basis.z * 0.3 if is_inside_tree() else holder.position
 	var tone: Color = TONES.get(str(spot.glint), TONES.dull)
 	if fx != null and is_instance_valid(fx):
 		fx.sparks(at, tone.lightened(0.3) if spot.glint != "dull" else Color("ffd8a0"), 40 if heavy else 22, 6.0, 0.6, 0.06)
@@ -605,6 +875,19 @@ func strike(index: int, fx: Node3D, heavy: bool) -> Vector3:
 	var tween := holder.create_tween()
 	tween.tween_property(holder, "scale", Vector3.ONE * 1.25, 0.06)
 	tween.tween_property(holder, "scale", Vector3.ONE, 0.2).set_trans(Tween.TRANS_BACK)
+	if int(spot.get("held", 0)) > 0:
+		spot.held = int(spot.held) - 1
+	if int(spot.get("held", 0)) == 0:
+		var due: Variant = spot.get("due_key", null)
+		if due != null and not bool(spot.taken):
+			spot.due_key = null
+			_open_crack(index, due)
+		elif spot.get("key", null) != null:
+			_uncover(spot, true)
+		var opened: Variant = spot.get("due_hollow", null)
+		if opened != null:
+			spot.due_hollow = null
+			hollow(index, opened)
 	return at
 
 func _process(delta: float) -> void:

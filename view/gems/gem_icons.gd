@@ -995,8 +995,65 @@ static func _leaf_veins(base: Vector2, tip: Vector2, width: float, thickness: fl
 			built.append({"op": "sub", "poly": _bar(root, root + along * 0.16 + normal * side * width * (0.95 - 0.15 * float(index)), thickness * 0.85)})
 	return built
 
+static func _dagger(tip: Vector2, foot: Vector2, width: float, grip: float) -> Array:
+	## A dagger from its point to its guard (`foot`), with a grip `grip` long and a round pommel.
+	var along := (tip - foot).normalized()
+	var side := along.orthogonal()
+	var neck := tip - along * width * 1.1
+	var half := side * width * 0.5
+	var pommel := foot - along * (grip + width * 0.2)
+	return [ {"op": "add", "poly": PackedVector2Array([foot + half, neck + half, tip, neck - half, foot - half])},
+		{"op": "add", "poly": _bar(foot - side * width * 1.35, foot + side * width * 1.35, width * 0.62)},
+		{"op": "add", "poly": _bar(foot, foot - along * grip, width * 0.62)},
+		{"op": "add", "circle": [pommel.x, pommel.y, width * 0.48]}]
+
 static func _emblem_shapes(glyph: String) -> Array:
 	match glyph:
+		## The six delvers' passives (the owner's passive tag review, December 11, 2026): each
+		## one's `emblem` in content/deep_cut.json, worn by the tag on the slab
+		## (view/battle/passive_tag.gd). No gem and no Birthstone wears one.
+		"reroll_heart":
+			# Second Wind: the reroll's turning arrow round a heart.
+			var ring := _arc(Vector2(0.5, 0.5), 0.385, 0.105, -PI * 0.36, PI * 1.22)
+			var at := Vector2(0.5, 0.5) + Vector2(cos(PI * 1.22), sin(PI * 1.22)) * 0.385
+			var onward := Vector2(-sin(PI * 1.22), cos(PI * 1.22))
+			var across := onward.orthogonal() * 0.118
+			ring.append({"op": "add", "poly": PackedVector2Array([at + onward * 0.18, at + across - onward * 0.02, at - across - onward * 0.02])})
+			ring.append({"op": "add", "poly": _heart(Vector2(0.5, 0.49), 0.215)})
+			return ring
+		"crossed_daggers":
+			# Riposte: two daggers crossed, one stopping the other.
+			return _dagger(Vector2(0.95, 0.05), Vector2(0.30, 0.70), 0.135, 0.17) + \
+				[ {"op": "sub", "poly": _bar(Vector2(0.22, 0.22), Vector2(0.80, 0.80), 0.235)}] + \
+				_dagger(Vector2(0.05, 0.05), Vector2(0.70, 0.70), 0.135, 0.17)
+		"book_star":
+			# Study: an open book, and a star read out of it.
+			return [ {"op": "add", "poly": _poly([[0.04, 0.46], [0.30, 0.44], [0.475, 0.54], [0.475, 0.94], [0.30, 0.84], [0.04, 0.86]])},
+				{"op": "add", "poly": _poly([[0.96, 0.46], [0.70, 0.44], [0.525, 0.54], [0.525, 0.94], [0.70, 0.84], [0.96, 0.86]])},
+				{"op": "add", "poly": _star(4, 0.23, 0.07, Vector2(0.5, 0.24))}]
+		"drop_heart":
+			# Leech: a drop of poison with a heart in it.
+			return [ {"op": "add", "poly": _drop(Vector2(0.5, 0.02), Vector2(0.5, 0.62), 0.345)},
+				{"op": "sub", "poly": _heart(Vector2(0.5, 0.625), 0.215)}]
+		"split_parity":
+			# Sleight: one die of two parities, a solid half with one pip and an open half with two.
+			return [ {"op": "add", "poly": _rounded(0.06, 0.06, 0.94, 0.94, 0.15)},
+				{"op": "sub", "poly": _poly([[0.82, 0.16], [0.84, 0.84], [0.16, 0.84]])},
+				{"op": "sub", "circle": [0.33, 0.33, 0.105]},
+				{"op": "add", "circle": [0.715, 0.515, 0.075]},
+				{"op": "add", "circle": [0.515, 0.715, 0.075]}]
+		"tipped_cup":
+			# All or Nothing: the cup tipped over, every die out of it at once.
+			var pivot := Vector2(0.32, 0.30)
+			var cup := PackedVector2Array()
+			for corner in [Vector2(0.12, 0.02), Vector2(0.52, 0.02), Vector2(0.60, 0.50), Vector2(0.04, 0.50)]:
+				cup.append(pivot + (corner - pivot).rotated(-0.85))
+			var tipped: Array = [ {"op": "add", "poly": cup},
+				{"op": "sub", "poly": _bar(pivot + (Vector2(0.04, 0.38) - pivot).rotated(-0.85), pivot + (Vector2(0.60, 0.38) - pivot).rotated(-0.85), 0.06)}]
+			tipped.append_array(_tilted_die(Vector2(0.84, 0.42), 0.145, 0.35, [[0.0, 0.0]], 0.05))
+			tipped.append_array(_tilted_die(Vector2(0.58, 0.76), 0.145, -0.30, [[0.0, 0.0]], 0.05))
+			tipped.append_array(_tilted_die(Vector2(0.94, 0.84), 0.145, 0.10, [[0.0, 0.0]], 0.05))
+			return _fitted(tipped, 0.03)
 		"sword":
 			return [ {"op": "add", "poly": _poly([[0.50, 0.02], [0.61, 0.19], [0.61, 0.60], [0.39, 0.60], [0.39, 0.19]])},
 				{"op": "add", "poly": _rect(0.20, 0.60, 0.80, 0.70)},
@@ -1167,6 +1224,15 @@ static func _emblem_shapes(glyph: String) -> Array:
 				[0.34, 0.52], [0.60, 0.30]])},
 				{"op": "add", "poly": _bar(Vector2(0.62, 0.28), Vector2(0.94, 0.44), 0.11)},
 				{"op": "add", "circle": [0.20, 0.95, 0.075]}]
+		"jagged_edge":
+			# Jagged (December 9, 2026): a slab of glassy hide whose top edge is a saw, four teeth
+			# all raked one way and none the same height, a crack down it from the tallest: hit it
+			# and it cuts you back. Its own mark, square and serrated, never a barb (Dread's
+			# thorn), a ring of thorns (Bramble's Thorns), a three-pointed caltrop (Spikes) or the
+			# even points of a crown.
+			return [ {"op": "add", "poly": _poly([[0.05, 0.93], [0.05, 0.62], [0.27, 0.24], [0.27, 0.56], [0.50, 0.08],
+				[0.50, 0.52], [0.72, 0.30], [0.72, 0.58], [0.95, 0.16], [0.95, 0.93]])}] \
+				+ _line([[0.50, 0.30], [0.43, 0.55], [0.54, 0.72], [0.47, 0.96]], 0.055, "sub")
 		"cloud":
 			# A lumpy cloud with three drops falling out of it.
 			return [ {"op": "add", "circle": [0.30, 0.36, 0.22]},

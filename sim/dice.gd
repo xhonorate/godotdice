@@ -294,13 +294,46 @@ static func face_value(f: Dictionary) -> int:
 	return value * 2 if kind == "doubled" else value
 
 static func top(die: Dictionary) -> int:
-	## The most this die can show on one face: what totals measure themselves against.
-	if int(die.get("top", 0)) > 0:
-		return int(die.top)
+	## The most this die can show on one face: what totals measure themselves against. A die
+	## judged against a face it cannot show (`top`: a Shallow die, the Phial) keeps that as a
+	## floor, and a face worked past it is the top from then on: the highest face it has now.
 	var best: int = 0
 	for f in die.get("faces", []):
 		best = maxi(best, face_value(f))
-	return best
+	return maxi(best, int(die.get("top", 0)))
+
+static func landed_value(roll: Dictionary) -> int:
+	## What the face a roll lies on counts for: its value, less what an exploding face threw
+	## again on top of it (`base`), unless a gem has since turned the roll to a number of its
+	## own (`counted` no longer what it was thrown at).
+	var value: int = int(roll.get("value", 0))
+	if roll.has("base") and (not roll.has("counted") or value == int(roll.counted)):
+		return int(roll.base)
+	return value
+
+static func crowned(roll: Dictionary) -> bool:
+	## A crown: a die showing the highest face it has now (`top`). A wild always is, a blank
+	## never. Equal, not at least: a number pushed past the top (a gem's raise, what an
+	## exploding face threw again) is no face of the die, and a die judged against a face it
+	## cannot show (the Phial) has no crown until a face is worked up to it.
+	var kind: String = str(roll.get("kind", "plain"))
+	if kind == "wild":
+		return true
+	if kind == "blank":
+		return false
+	var shows: int = landed_value(roll)
+	return shows > 0 and shows == maxi(1, int(roll.get("top", shows)))
+
+static func refaced(roll: Dictionary, die: Dictionary, moved: int) -> void:
+	## The face this roll lies on was worked `moved` points mid-turn (a Zenith, a Nadir, an
+	## upgrade): the roll moves with it, never below 1, the face's own number (`base`, `shown`)
+	## and what it was thrown at (`counted`) too, so it still reads as the face it lies on; and
+	## its top is read from the die again.
+	roll.value = maxi(1, int(roll.get("value", 0)) + moved)
+	for key in ["base", "counted", "shown"]:
+		if roll.has(key):
+			roll[key] = maxi(1, int(roll[key]) + moved)
+	roll.top = top(die)
 
 # --- rolling ----------------------------------------------------------------------------
 
@@ -381,6 +414,9 @@ static func roll_hand(dice: Array, rng: RandomNumberGenerator, previous: Array =
 			carried.climbed = false
 			carried.shattered = false
 			carried.carried = true
+			## Read against the die as it is now: a face worked or ground since, or the die
+			## grown or shrunk, moves the top it is judged against.
+			carried.top = top(die)
 			if bool(carried.get("lock_next", false)):
 				carried.locked = true
 				carried.lock_next = false

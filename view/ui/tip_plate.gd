@@ -9,6 +9,9 @@ var anchor: Control = null
 var keep: bool = false
 var gap: float = 10.0
 var below: bool = false
+## Something the anchor stands on whose top the plate keeps over as well (a dock): a tag low on a
+## slab would otherwise have its plate across the face beside it.
+var over: Control = null
 ## Stood beside the anchor (to its right, or its left when there is no room), level with
 ## the pointer: the working opened from inside another plate.
 var beside: bool = false
@@ -24,6 +27,8 @@ var _tone: Color = DeepUi.LEDGER_LINE
 var _fading: Tween = null
 var _gone: bool = false
 var _arrow: Control = null
+## How far what is drawn inside the anchor stands out past its top and its foot (`overhang`).
+var _over: Vector2 = Vector2.ZERO
 
 func _init() -> void:
 	set_meta("tip_plate", true)
@@ -46,8 +51,43 @@ func fill(content: Control, tone: Color, width: float) -> void:
 		custom_minimum_size.x = width
 	mouse_filter = Control.MOUSE_FILTER_STOP if keep else Control.MOUSE_FILTER_IGNORE
 	## A plate the pointer may rest on passes nothing through to what is under it.
+	_over = overhang(anchor)
 	reset_size()
 	place()
+
+## The most a mark inside an anchor may stand out past its edge and still count as part of it.
+const OVERHANG_MOST: float = 40.0
+
+static func overhang(control: Control) -> Vector2:
+	## How far what is drawn inside `control` stands out over its top (x) and under its foot (y):
+	## a lit socket's figure sits on the card's top corner, and a plate hung 10 pixels over the
+	## card's own rect covered the very number it explains (the UI audit, December 9, 2026).
+	## Only what stands over or under the control counts, nothing a clipping parent hides, and
+	## never more than OVERHANG_MOST.
+	if control == null or not is_instance_valid(control) or not control.is_inside_tree() or control.clip_contents:
+		return Vector2.ZERO
+	var at: Rect2 = control.get_global_rect()
+	var top: float = 0.0
+	var foot: float = 0.0
+	for node in control.find_children("*", "Control", true, false):
+		var c: Control = node
+		if c.top_level or not c.is_visible_in_tree() or c.size.x < 2.0 or c.size.y < 2.0 or c.modulate.a < 0.05:
+			continue
+		var r: Rect2 = c.get_global_rect()
+		if r.end.x <= at.position.x or r.position.x >= at.end.x or (r.position.y >= at.position.y and r.end.y <= at.end.y):
+			continue
+		var hidden: bool = false
+		var up: Node = c.get_parent()
+		while up != null and up != control:
+			if up is Control and (up as Control).clip_contents:
+				hidden = true
+				break
+			up = up.get_parent()
+		if hidden:
+			continue
+		top = maxf(top, at.position.y - r.position.y)
+		foot = maxf(foot, r.end.y - at.end.y)
+	return Vector2(clampf(top, 0.0, OVERHANG_MOST), clampf(foot, 0.0, OVERHANG_MOST))
 
 static func facet_style(tone: Color, pad: float = 12.0) -> StyleBoxFlat:
 	## A hover card in the Facet look: an opaque ink plate, leaning, a bar of its subject's color
@@ -113,13 +153,18 @@ func place() -> void:
 		global_position = Vector2(clampf(bx, screen.position.x + 8.0, screen.end.x - size.x - 8.0), by).round()
 		return
 	var x: float = at.position.x + (at.size.x - size.x) * 0.5
-	var y: float = at.position.y - size.y - gap
+	## Over (or under) the anchor as drawn, with whatever stands out past its edges (`_over`).
+	var over_top: float = at.position.y - _over.x
+	if over != null and is_instance_valid(over) and over.is_inside_tree():
+		over_top = minf(over_top, over.get_global_rect().position.y)
+	var under_foot: float = at.end.y + _over.y
+	var y: float = over_top - size.y - gap
 	var hang: bool = below or y < screen.position.y + 8.0
 	if hang:
-		y = at.end.y + gap
+		y = under_foot + gap
 		if y + size.y > screen.end.y - 8.0:
 			## No room under it either: over it, as high as it goes.
-			y = maxf(screen.position.y + 8.0, at.position.y - size.y - gap)
+			y = maxf(screen.position.y + 8.0, over_top - size.y - gap)
 	x = clampf(x, screen.position.x + 8.0, maxf(screen.position.x + 8.0, screen.end.x - size.x - 8.0))
 	global_position = Vector2(x, y).round()
 

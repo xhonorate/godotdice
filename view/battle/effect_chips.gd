@@ -58,8 +58,9 @@ const TRAITS: Dictionary = {
 	"acid_armour": ["drop", "Acid Armor", "Whoever hits it takes %d Poison for every hit."],
 	"reroll_all": ["reroll", "Paradox", "Every reroll throws the whole bowl again."],
 	## W4 and W3 (November 13, 2026): a blow that costs its thrower, and the Wardens' dice rules,
-	## pinned by a face until its next action.
-	"jagged": ["thorn", "Jagged", "Every blow it takes costs whoever threw it %d health. No block stops it, and it never takes your last point."],
+	## pinned by a face until its next action. Jagged wears its own serrated mark (December 9,
+	## 2026): the barb it wore read as Thorns, Spikes and a caltrop.
+	"jagged": ["jagged_edge", "Jagged", "Every blow it takes costs whoever threw it %d health. No block stops it, and it never takes your last point."],
 	## The named traits of November 18, 2026 (DeepContent.REMEMBERED_TRAITS): what the Rift rolls,
 	## a Champion carries and a boss takes as it rises.
 	"venomous": ["drop", "Venomous", "Its damaging faces also lay Poison: a quarter of the damage, 5 at most. A face that already lays Poison lays twice as much."],
@@ -284,7 +285,7 @@ static func for_enemy(foe: Dictionary, battle: Dictionary = {}) -> Array:
 	var out: Array = []
 	var block: int = int(foe.get("block", 0))
 	if block > 0:
-		out.append(entry("block", "shield", str(block), false, "Block", "Soaks %d hit damage. When the enemy side acts, Retain can preserve some; the rest falls away." % block, DeepUi.BLOCK))
+		out.append(entry("block", "shield", DeepUi.number(block), false, "Block", "Soaks %s hit damage. When the enemy side acts, Retain can preserve some; the rest falls away." % DeepUi.number(block), DeepUi.BLOCK))
 	## For a creature the colors flip: what helps it is bad for the party.
 	for chip in _statuses(foe.get("statuses", {}), true):
 		out.append(chip)

@@ -276,9 +276,13 @@ func riders() -> void:
 	var crab: Array = DeepCreatures.moves_for(c.foe)
 	check(int(DeepCreatures.move_in(crab, "Pick").effects[1].amount) == 1 and int(DeepCreatures.move_in(crab, "Cave-in").effects[1].amount) == 2 and int(DeepCreatures.move_in(crab, "Blast").effects[1].amount) == 5, "Pick 4 lays 1, Cave-in 7 lays 2, Blast's three hits of 10 lay 5")
 	check(str(c.foe.name) == "The Molten Crabman", "and it is called after it: %s" % str(c.foe.name))
-	## The Regent's blows have no written number: nothing rides them.
+	## A blow with no written number (the Regent's Mirror Image throws your best die) carries
+	## nothing; its Shard Volley's three hits of 5 lay a quarter of the 15, rounded: 4.
 	var r: Dictionary = setup(["THE_REGENT"], {"warden": true, "remembered": true, "extra_trait": "venomous"})
-	check(DeepCreatures.move_in(DeepCreatures.moves_for(r.foe), "Reflection").effects.size() == 1, "a blow with no written size carries nothing")
+	var regent: Array = DeepCreatures.moves_for(r.foe)
+	check(DeepCreatures.move_in(regent, "Mirror Image").effects.size() == 1, "a blow with no written size carries nothing")
+	var volley: Dictionary = DeepCreatures.move_in(regent, "Shard Volley")
+	check(volley.effects.size() == 2 and str(volley.effects[1].kind) == "poison" and int(volley.effects[1].amount) == 4, "Shard Volley's three hits of 5 lay 4 Poison: %s" % str(volley.effects))
 
 func wrathful() -> void:
 	var f: Dictionary = setup(["THE_FOREMAN"], {"warden": true})

@@ -1310,7 +1310,8 @@ func _test_daily_run() -> void:
 		check(DeepStone.rail_stones(unit).all(func(s: Dictionary) -> bool: return not DeepDescent.can_wish(s)), "No Bench's daily rail has only fragile stones that the well refuses")
 		check(bool(DeepDescent.command(bench, str(unit.id), {"kind": "choose", "choice": "descend"}).ok), "No Bench: an empty purse and bag cannot trap a player at the landing")
 		check(int(unit.hp) == health and str(unit.respite).is_empty(), "skipping the No Bench respite gives no healing or other reward")
-	check(str(bench.phase) == "tunnels", "No Bench: the party continues after both players choose a way")
+	## Every landing has a Warden past it (December 9, 2026): the way on from the first is its fight.
+	check(str(bench.phase) == "chamber" and str(bench.get("chamber", {}).get("kind", "")) == "warden", "No Bench: the party goes on to the Warden after both players choose a way (%s)" % str(bench.phase))
 	var terrors: Dictionary = daily_with(["NIGHT_TERRORS"])
 	terrors.phase = "landing"
 	terrors.landing = {"depth": 4, "warden_next": false, "cleared": false, "respites": {}}

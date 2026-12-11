@@ -485,6 +485,31 @@ func set_value(new_value: int, animate: bool = true) -> void:
 		stepped.emit(now_step)
 	_wake()
 
+func settle() -> void:
+	## A turn or a fight opens: the plate's colors stand at its count's step at once, with no
+	## step's ring going out and no fire left burning from last turn's count (playtest,
+	## December 9, 2026: last turn's glow was seen again as the next turn opened).
+	_shown_step = float(step())
+	_shock_left = 0.0
+	_jolt = 0.0
+	if _jolt_tween != null and _jolt_tween.is_valid():
+		_jolt_tween.kill()
+	number.scale = Vector2.ONE
+	## Every flame already in the air goes out with the count, not over its lifetime: the fire
+	## is let go and lit again (`_fit_fire`) if the count still burns.
+	for flames in [_fire, _fire_core] + _bursts:
+		if flames != null and is_instance_valid(flames):
+			flames.queue_free()
+	_fire = null
+	_fire_core = null
+	_bursts.clear()
+	_burst_next = 0
+	_fire_step = -1
+	if _shock != null:
+		_shock.queue_redraw()
+	_paint()
+	_wake()
+
 func set_contributions(by_color: Dictionary) -> void:
 	contributions = by_color
 	box.queue_redraw()

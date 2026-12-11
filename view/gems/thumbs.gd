@@ -44,7 +44,7 @@ static var _disk: String = ""
 ## How many kept photographs make the folder start again (it is not tidied stone by stone).
 const DISK_MOST := 1500
 ## Bumped whenever how a stone or die is drawn changes without its script changing.
-const LOOK_STAMP := "2"
+const LOOK_STAMP := "3"
 
 var _queue: Array = []
 var _gem_stations: Array = []
@@ -376,6 +376,11 @@ class GemThumb extends Control:
 	## Where the rock sits on a raw stone, for the flat stand-in.
 	var _lumps: Array = []
 	var _slotless: bool = false
+	## A Birthstone hangs no further past its picture's edges than BIRTH_HANG: its photograph is
+	## cut tall (Thousand Cuts' marquise) and stood 6 pixels over the top of its card on the
+	## phone's dock (the UI audit, December 9, 2026). Other stones hang over by their weight.
+	var _birth: bool = false
+	const BIRTH_HANG: float = 10.0
 	## The flat stand-in, cut once into meshes in units of its own radius: the stone, and the
 	## rock drawn over its rim. Worked out from the outline on every frame of a fade, it was
 	## most of what a page of stones cost while waiting for their pictures.
@@ -441,6 +446,7 @@ class GemThumb extends Control:
 		_outline = GemMesh.girdle(stone)
 		_lumps = [] if appraised else GemRock.layout(stone)
 		_slotless = bool(stone.get("appraised", false)) and DeepStone.is_slotless(stone)
+		_birth = DeepStone.is_birthstone(stone)
 		## A Void gem (the Hollow's mark, or the Void inclusion) wears the Hollow look wherever it
 		## is pictured, not only on the fight's dock and the merchant's counter (November 16,
 		## 2026): a card, a plate, the bag, the rail, a reward.
@@ -557,6 +563,15 @@ class GemThumb extends Control:
 			busy = true
 			if _hover_time > 0.3:
 				_start_live()
+		if _live != null and is_instance_valid(_live):
+			## The turning stone stands where the photograph stood, as large as it is drawn lifted,
+			## and the photograph is drawn out as it fades in (`_draw`): one stone, never two (the
+			## owner, December 9, 2026: the live stone sat over the flat one, a size apart, and the
+			## flat one was never taken away once the page stopped redrawing).
+			_live.pivot_offset = _live.size * 0.5
+			_live.scale = Vector2.ONE * (1.0 + 0.07 * _hover)
+			if _live.modulate.a < 1.0:
+				busy = true
 		queue_redraw()
 		if not busy:
 			set_process(false)
@@ -613,16 +628,19 @@ class GemThumb extends Control:
 		var halo: float = edge * _span * (1.25 + 0.25 * _hover)
 		draw_texture_rect(DeepUi.glow_texture(), Rect2(centre - Vector2(halo, halo) * 0.5, Vector2(halo, halo)), false,
 			Color(_hue, (0.10 + 0.22 * _brilliance) * (1.0 + _hover)))
-		var live_shown: bool = _live != null and is_instance_valid(_live) and _live.modulate.a > 0.99
+		## How far the live stone has faded in over the photograph: the photograph goes as it comes.
+		var live_in: float = clampf(_live.modulate.a, 0.0, 1.0) if _live != null and is_instance_valid(_live) else 0.0
+		var live_shown: bool = live_in > 0.99
 		if _slotless:
 			for arc in range(6):
 				var angle: float = TAU * float(arc) / 6.0
 				draw_arc(centre, edge * 0.47, angle, angle + TAU / 9.0, 12, Color(DeepUi.VOID, 0.7), 1.5, true)
+		var most: float = (edge + 2.0 * BIRTH_HANG) * lift if _birth else INF
 		if _fade < 1.0 and not live_shown:
-			_draw_outline(centre, edge * 0.42 * _span * lift, 1.0 - _fade)
+			_draw_outline(centre, minf(edge * 0.42 * _span * lift, most * 0.5), (1.0 - _fade) * (1.0 - live_in))
 		if _texture != null and not live_shown:
-			var reach: float = edge * (float(_texture.get_width()) / GEM_EDGE) * lift
-			draw_texture_rect(_texture, Rect2(centre - Vector2(reach, reach) * 0.5, Vector2(reach, reach)), false, Color(1, 1, 1, _fade))
+			var reach: float = minf(edge * (float(_texture.get_width()) / GEM_EDGE) * lift, most)
+			draw_texture_rect(_texture, Rect2(centre - Vector2(reach, reach) * 0.5, Vector2(reach, reach)), false, Color(1, 1, 1, _fade * (1.0 - live_in)))
 		if glint:
 			## A travelling star of light: the thing a practised eye spots across the room.
 			var phase: float = fmod(_clock * 0.55, 1.0)

@@ -742,7 +742,7 @@ cost nothing. The owner marked every call on the review page
 (https://claude.ai/artifact/XatLhfzHmBf1socNM5DiYU, db `tune1`); what was approved is built.
 Content numbers, one new move and one new option.
 
-- **The Mirror Regent.** Reflection throws back half the damage it took since its last action
+- **The Mirror Regent.** (Replaced by Shard Volley on December 9, 2026: section 17.) Reflection throws back half the damage it took since its last action
   (`pct` of `taken_since`, 50), was all of it. It was beaten by 69% of the first stones that
   reached it, where every other Warden of the first five mines is beaten by 93 to 99%; played as
   a what-if, 90%. Its Hall of Mirrors is as the owner kept it on November 16.
@@ -924,3 +924,24 @@ Nothing a creature does changed; how it is shown did (docs/POSTER.md).
   with coral top bars, kit tabs a die. The close look on the busiest Warden (two dice) fits at
   1600x900, at the smallest window and on the phone (pictures in
   `build/poster_impl/lanes/verify-b/shots/foes/inspect_warden_*.png`).
+
+## 17. The Mirror Regent's Shard Volley (December 9, 2026)
+
+Reflection is gone (playtest, December 9, 2026: it "tends to oneshot players unexpectedly"). It hit
+every delver with half of everything the whole party had dealt the Regent since its last action,
+weighed again by the mine (`pct` of `taken_since`, 50, then the mine's damage weight and its depth's
+bonus): a party that nearly killed it in one turn took up to 113 x 1.3 + 4 = 151 each before Block
+from the 228-health Regent at depth 12 of the first mine, and thousands from the Rift's remembered Regent. The balance
+runs' worst Regent blows before Block were 141 in the Quarry (p99 90) and 4,783 in the Rift (p99 1,801),
+against a delver's 65 to 80 health.
+
+- **Shard Volley** takes its three faces (of eight): 3 hits of 5 damage to every delver (`damage`,
+  `heroes`, 5, `repeat` 3), weighed like any blow (the mine's damage weight, the depth's bonus,
+  Strength, enrage): 10 a hit, 30 a volley before Block at the first mine's depth 12. Its
+  mark is the prism with the x3 corner; the rig turns both mirrors on the party with a burst of glass
+  off each for each hit (`view/creatures/rigs/quarry_wardens.gd`).
+- **Mirror** (two faces), **Hall of Mirrors** (two) and **Mirror Image** (one) are as they were. The
+  tip now points at the Mirror: "While its Mirror is up, half of every blow you land comes back at you."
+- `taken_since` stays a term (`sim/creatures.gd` context, `DeepRules`); no creature reads it now.
+- Tests: `tests/test_bestiary.gd` (three hits of 5 whatever it took, 7 each in a mine half as hard
+  again), `tests/test_phases.gd` (a Venomous remembered Regent's volley lays 4 Poison, a quarter of 15).

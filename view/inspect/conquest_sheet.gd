@@ -706,8 +706,12 @@ static func _stamp(parent: Control, at: Vector2, width: float) -> void:
 	stamp.name = "PassedBy"
 	var said := DeepUi.label(stamp, "PASSED BY", 11 if DeepUi.phone else 14, Color("c3cbe0"), HORIZONTAL_ALIGNMENT_CENTER)
 	said.add_theme_font_override("font", DeepUi.caps_font())
+	var size := Vector2(width, DeepUi.pt(18) if DeepUi.phone else 30.0)
+	## Tilted about its middle: turned about its corner, its far end rose 9 pixels into the tag
+	## line over it ("Gold-lined · steals pyrite", the UI audit, December 9, 2026).
+	stamp.pivot_offset = size * 0.5
 	stamp.rotation = deg_to_rad(-3.0)
-	_put(parent, stamp, at, Vector2(width, DeepUi.pt(18) if DeepUi.phone else 30.0))
+	_put(parent, stamp, at, size)
 
 static func _seats(parent: Control, view: Dictionary, key: String, at: Vector2) -> float:
 	## The party's picks on a plate: a dot in each seat's color. Returns the width used.
@@ -855,7 +859,8 @@ static func _plate_foot(plate: Control, view: Dictionary, key: String, state: St
 		"offer":
 			_strip(plate, "Click to pick", "", DeepUi.SLATE_LOW, tone.lightened(0.45), band)
 		"passed":
-			_stamp(plate, Vector2(34, size.y - 46), size.x - 68)
+			## In the band the other feet stand in (`band`, 28 tall), a pixel either side.
+			_stamp(plate, Vector2(34, size.y - 41), size.x - 68)
 		"here":
 			_strip(plate, "You are here", "", CLEARED_HI, DeepUi.INK, band)
 
@@ -1513,6 +1518,10 @@ static func _creatures(page: VBoxContainer, key: String, view: Dictionary, width
 			mark.clip_text = true
 		else:
 			var words := said if tag.is_empty() else "%s · %s" % [said, tag if tag.begins_with("d") else tag.to_upper()]
+			## A creature not met yet whose line does not fit its tile says only what it is there, as
+			## the phone does: "??? · WARDEN" stood cut to "??? · WAR..." (the UI audit, December 9, 2026).
+			if not known and not tag.is_empty() and DeepUi.text_face(DeepUi.readable(13)).get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, DeepUi.readable(13)).x > tile_w:
+				words = tag if tag.begins_with("d") else tag.to_upper()
 			DeepUi.fit_label(tile, words, 13, DeepUi.BAD.lightened(0.2) if boss else (DeepUi.PAPER if known else DeepUi.MUTED), tile_w)
 		var called: String = {"warden": "A Warden", "boss": "Its final boss", "unmade": "The Rift's own"}.get(role, "A Warden" if warden else "")
 		tile.tooltip_text = (str(def.get("name", creature_key)) if known else "Not met yet") + ("\n" + called if not called.is_empty() else "")

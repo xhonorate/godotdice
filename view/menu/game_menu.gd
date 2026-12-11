@@ -24,6 +24,8 @@ signal quit_requested
 ## The host of a party run opens a line for the party to come back on: "lan" or "steam".
 signal reopen_requested(kind: String)
 signal invite_requested
+## The host sends a player of the party home (the Lobby page's Send home).
+signal kick_requested(player_id: String)
 
 const QUALITY: Array = [["Auto", 0], ["High", 3], ["Medium", 2], ["Low", 1]]
 const SPEEDS: Array = [["1×", 1.0], ["2×", 2.0], ["4×", 4.0]]
@@ -177,8 +179,8 @@ func reshow(new_context: Dictionary) -> void:
 	## The world behind the menu moved (the line opened, someone came back): the first page
 	## says so; any other page is left as it is.
 	context = new_context
-	if visible and _page == "main":
-		_show("main")
+	if visible and _page in ["main", "lobby"]:
+		_show(_page)
 
 func close() -> void:
 	if not visible:
@@ -274,10 +276,11 @@ func _show(page: String) -> void:
 			leave_requested.emit())
 		"quit": _page_confirm("door", "Quit to the desktop?", _quit_text(), "Quit", false, func() -> void: quit_requested.emit())
 		"rejoin": _page_rejoin()
+		"lobby": _page_lobby()
 		"invite": _page_confirm("party", "Join a friend's party?", _invite_text(), "Join", false, func() -> void:
 			close()
 			join_requested.emit(_invite))
-	if page in ["settings", "controls", "soundtrack"]:
+	if page in ["settings", "controls", "soundtrack", "lobby"]:
 		_focus_first.call_deferred()
 	_enter()
 
@@ -526,7 +529,11 @@ func _page_main() -> void:
 	var host: bool = bool(context.get("host", true))
 	var tone: Color = _tone()
 	var family: Dictionary = DeepUi.family(tone)
-	var cards: bool = (in_run and host and context.has("party")) or bool(context.get("host_lost", false))
+	## The host of a party run has a Lobby row (the owner's L-1 B, December 10, 2026: the party's
+	## card on this page ran the phone's menu off the screen, and its two columns looked bad);
+	## a card stands here only for a guest whose host's game has gone.
+	var lobby: bool = in_run and host and context.has("party")
+	var cards: bool = bool(context.get("host_lost", false))
 	var parts: Array = []
 	var work: VBoxContainer
 	if DeepUi.phone:
@@ -545,8 +552,16 @@ func _page_main() -> void:
 	_focus.call_deferred(resume)
 	DeepUi.menu_button(work, "gear", "Settings", func() -> void: _show("settings"))
 	DeepUi.menu_button(work, "book", "How to play" if DeepUi.phone else "Controls", func() -> void: _show("controls"))
+	if lobby:
+		var away: int = context.party.get("away", []).size()
+		var row := DeepUi.menu_button(work, "party", "Lobby" + (" · %d away" % away if away > 0 else ""), func() -> void: _show("lobby"))
+		row.name = "LobbyRow"
 	DeepUi.gap(work, DeepUi.pt(2) if DeepUi.phone else 10)
 	_main_ways(work, in_run, host)
+	## The phone's card keeps to the screen with the Lobby row in it: the room kept under the rows
+	## for the longest second press's words gives that row its height.
+	if lobby and DeepUi.phone and _foot != null:
+		_foot.custom_minimum_size.y = maxf(0.0, _foot.custom_minimum_size.y - DeepUi.pt(DeepUi.PHONE_PRIMARY_TALL + 6))
 	## The field is laid by its box, which tells the sheet how tall it must be.
 	if not parts.is_empty():
 		(parts[2] as Control).custom_minimum_size.y = (parts[0] as Control).get_combined_minimum_size().y
@@ -621,6 +636,13 @@ func _menu_field(field: Control, family: Dictionary, cards: bool) -> void:
 		var version := DeepUi.label(column, "v%s" % str(ProjectSettings.get_setting("application/config/version", "")), 14, family.ink)
 		version.add_theme_font_override("font", DeepUi.bold_font())
 
+func _phone_row_holds(words: String) -> bool:
+	## Whether a phone menu row (`DeepUi.menu_button`, the card's work column) holds `words` on one
+	## line at its size: the column less the row's ends, its mark and the gap after it.
+	var px: int = DeepUi.readable(DeepUi.PHONE_PRIMARY_TEXT)
+	var room: float = DeepUi.pt(PHONE_MENU_CARD - 28) - DeepUi.pt(14 + 12 + 8) - DeepUi.glyph_px(20)
+	return DeepUi.display_font().get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x <= room
+
 func _main_ways(work: VBoxContainer, in_run: bool, host: bool) -> void:
 	## The menu's ways out (each asking for a second press in place) and the foot that says what
 	## the one asking does.
@@ -628,7 +650,11 @@ func _main_ways(work: VBoxContainer, in_run: bool, host: bool) -> void:
 	if in_run:
 		if host:
 			var daily: bool = bool(context.get("daily", false))
-			var words: String = ("Leave the dig" if daily else "Leave the run") if DeepUi.phone else ("Abandon the dig" if daily else "Abandon expedition")
+			## One set of words on both forms (the owner's I-P4 B, December 10, 2026): the phone says
+			## the desk's where its row holds them at the text floor, its own shorter words only where not.
+			var words: String = "Abandon the dig" if daily else "Abandon expedition"
+			if DeepUi.phone and not _phone_row_holds(words):
+				words = "Leave the dig" if daily else "Leave the run"
 			var calm := _way(work, "abandon", words, _abandon_text())
 			if str(context.get("phase", "")) in ["salvage", "over"]:
 				calm.disabled = true
@@ -712,7 +738,8 @@ func _resume(work: VBoxContainer) -> Button:
 			var key := DeepUi.label(cap, "ESC", 15, DeepUi.GO_HI)
 			key.add_theme_font_override("font", DeepUi.bold_font())
 			DeepUi.gap(words, 26.0)
-	b.tooltip_text = "Back to the game (Esc)" if not DeepUi.phone else ""
+	## No plate: the row says what it does and wears its key (the owner's I-P2 B, December 10, 2026).
+	b.tooltip_text = ""
 	return b
 
 func _way(work: VBoxContainer, key: String, words: String, said: String) -> Button:
@@ -746,6 +773,9 @@ func _arm(key: String) -> void:
 			return
 		_act(key))
 	calm.get_parent().add_child(armed)
+	## The Lobby page's column is too narrow for the note beside the words: the foot says it.
+	if _page == "lobby" and armed.get_node_or_null("Words/Note") != null:
+		armed.get_node("Words/Note").visible = false
 	calm.get_parent().move_child(armed, calm.get_index() + 1)
 	calm.visible = false
 	pair[1] = armed
@@ -916,6 +946,13 @@ func _party_card(parent: Node, party: Dictionary) -> void:
 		_wrap_stat(DeepUi.stat(box, "party", "Everyone is here.", DeepUi.GOOD, size))
 	else:
 		_wrap_stat(DeepUi.stat(box, "party", "Away: %s" % ", ".join(away), DeepUi.MUTED, size))
+	_line_back(box, party)
+
+func _line_back(box: Node, party: Dictionary) -> void:
+	## The line a party run's players come back on, and its keys: open it on Steam (a run picked up
+	## again from its checkpoint has none), the lobby's code to copy and the invite list, or the
+	## address on this network.
+	var size: int = 12 if DeepUi.phone else 15
 	match str(party.get("status", "")):
 		"local":
 			DeepUi.wrap(box, "Open the party and they can come back to their seats, wherever the run has got to.", 12 if DeepUi.phone else 14, DeepUi.PAPER)
@@ -938,6 +975,92 @@ func _party_card(parent: Node, party: Dictionary) -> void:
 				DeepUi.quiet_button(row, "copy", "Copy", func() -> void: DisplayServer.clipboard_set(lan), false, 13 if DeepUi.phone else 15)
 			else:
 				DeepUi.stat(box, "check", "The party is open.", DeepUi.GOOD, size)
+
+func _page_lobby() -> void:
+	## The party's own page (the owner's L-1 B, December 10, 2026, from the round-2 prototype): each
+	## player a plate with their picture, name, delver and whether they are on the line, and Send
+	## home on every plate but yours; the line they come back on; and closing the party, which
+	## asks again in its own row. Opened from the host's Lobby row on the first page.
+	var phone: bool = DeepUi.phone
+	var party: Dictionary = context.get("party", {})
+	var members: Array = party.get("members", [])
+	var work := _wide(DeepUi.tone_of("blue"), "party", "Lobby", func() -> void: _show("main"), "Back to the menu (Esc)")
+	var columns := DeepUi.hbox(work, int(DeepUi.pt(16)) if phone else 40)
+	columns.name = "Columns"
+	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var left := DeepUi.vbox(columns, int(DeepUi.pt(5)) if phone else 10)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.size_flags_stretch_ratio = 1.6
+	var right := DeepUi.vbox(columns, int(DeepUi.pt(5)) if phone else 10)
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var players := _group(left, "The party · %d of %d" % [members.size(), maxi(4, members.size())])
+	players.add_theme_constant_override("separation", int(DeepUi.pt(5)) if phone else 10)
+	for member in members:
+		_member_plate(players, member, bool(party.get("can_kick", false)))
+	var line := _group(right, "The line back")
+	line.add_theme_constant_override("separation", int(DeepUi.pt(5)) if phone else 10)
+	_line_back(line, party)
+	DeepUi.spacer(right, false)
+	_ways = {}
+	_way(right, "close_party", "Close the party", _close_text())
+	_foot = DeepUi.wrap(right, "", 12 if phone else 14, DeepUi.CORAL_TEXT)
+	_foot.name = "WayFoot"
+	_foot.custom_minimum_size.y = _text_height(_foot_words(_close_text()), _foot, DeepUi.pt(300) if phone else 340.0)
+
+func _close_text() -> String:
+	return "Everyone goes back to their own workshop."
+
+func _member_plate(parent: Node, member: Dictionary, can_kick: bool) -> void:
+	## One player of the party: their picture (the delver's, or the Birthstone they wear where the
+	## delver has no face, as the seat tabs and party plates show them), name, delver and whether
+	## they are on the line; Send home on everyone's but yours, while a run lets it.
+	var phone: bool = DeepUi.phone
+	var Roster: Script = load("res://view/home/roster.gd")
+	var id: String = str(member.get("id", ""))
+	var mine: bool = bool(member.get("me", false))
+	var character: String = str(member.get("character", DeepContent.starter_character()))
+	var stone: Dictionary = member.get("stone", {})
+	var tone: Color = Roster.stone_tone(stone) if not stone.is_empty() else DeepUi.INFO
+	var plate := PanelContainer.new()
+	plate.name = "Member_" + id
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.add_theme_stylebox_override("panel", Plates.pan(tone, int(DeepUi.pt(6)) if phone else 10, DeepUi.SLATE, int(DeepUi.pt(2)) if phone else 4))
+	parent.add_child(plate)
+	var row := DeepUi.hbox(plate, int(DeepUi.pt(8)) if phone else 14)
+	var edge: float = DeepUi.pt(34) if phone else 56.0
+	var face: Control = Roster.Portrait.new(character, Vector2(edge, edge), false, false, false, stone)
+	face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	face.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(face)
+	var words := DeepUi.vbox(row, 0)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var top := DeepUi.hbox(words, 6)
+	if mine:
+		DeepUi.you_badge(top)
+	var named := DeepUi.label(top, str(member.get("name", "")), 14 if phone else 18, DeepUi.PAPER)
+	named.name = "Name"
+	named.add_theme_font_override("font", DeepUi.semibold_font())
+	named.clip_text = true
+	named.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	named.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	named.custom_minimum_size.x = DeepUi.pt(60) if phone else 100.0
+	named.tooltip_text = str(member.get("name", ""))
+	var under := DeepUi.hbox(words, 8)
+	DeepUi.label(under, Roster.named(character, stone), 11 if phone else 13, DeepUi.MUTED).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var state: Array = ["skull", "Down", DeepUi.BAD] if bool(member.get("down", false)) else (["hourglass", "Away", DeepUi.MUTED] if bool(member.get("away", false)) else ["check", "Here", DeepUi.GOOD])
+	DeepUi.pill(under, str(state[0]), str(state[1]), state[2], 11 if phone else 12).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if mine:
+		var host := DeepUi.chip(row, "Host", DeepUi.ACCENT, 11 if phone else 12)
+		host.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		return
+	var send := DeepUi.quiet_button(row, "door", "Send home", func() -> void: kick_requested.emit(id), false, 13 if phone else 15)
+	send.name = "SendHome_" + id
+	send.add_theme_color_override("icon_normal_color", DeepUi.BAD)
+	send.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	send.custom_minimum_size.y = DeepUi.pt(FINGER_BAND) if phone else 44.0
+	send.disabled = not can_kick
+	send.tooltip_text = "Send %s back to their own workshop." % str(member.get("name", "")) if can_kick else "A run keeps its party: players are sent home from the workshop."
 
 static func _wrap_stat(row: HBoxContainer) -> void:
 	## A stat's words wrapped on the phone's narrow card; the desk's stay on one line.

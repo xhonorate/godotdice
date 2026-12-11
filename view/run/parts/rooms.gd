@@ -308,9 +308,13 @@ func _light_trade_ins(goods: Dictionary) -> void:
 		return
 	if goods.is_empty():
 		_screen._run_dock.unspotlight()
+		_screen._light_dock_dice([])
 		return
 	var shape: String = str(goods.get("die", {}).get("shape", "D6"))
-	_screen._run_dock.spotlight({"die": _screen.me().get("dice", []).filter(func(d: Dictionary) -> bool: return str(d.get("shape", "")) == shape).map(func(d: Dictionary) -> String: return str(d.get("id", "")))})
+	var trade_ins: Array = _screen.me().get("dice", []).filter(func(d: Dictionary) -> bool: return str(d.get("shape", "")) == shape).map(func(d: Dictionary) -> String: return str(d.get("id", "")))
+	_screen._run_dock.spotlight({"die": trade_ins})
+	## And lit as the dice the trade would change, one of them (December 9, 2026).
+	_screen._light_dock_dice(trade_ins)
 
 # --- the altar ------------------------------------------------------------------------------------
 
@@ -1410,9 +1414,18 @@ func _page_oddity_result(content: VBoxContainer) -> void:
 	## The Cut or Clarity the work moved, lit on the stone's grade line at its new value.
 	var verdict: Dictionary = result.get("verdict", {}) if result.get("verdict", null) is Dictionary else {}
 	var worked_id: String = str(reworked.get("stone", {}).get("id", "")) if not reworked.is_empty() and not bool(reworked.broke) else ""
+	## Two readings stand side by side on the desk: stacked, with what you have now under them
+	## (the Gemcutter's better loupe, three stones read), the page ran under the dock and took
+	## Onward with it (UI audit, December 9, 2026). The phone reads them a step at a time.
+	var reading_row: Node = content
+	if readings.size() > 1 and not DeepUi.phone:
+		var pair := DeepUi.hbox(content, 14)
+		pair.alignment = BoxContainer.ALIGNMENT_CENTER
+		pair.name = "Readings"
+		reading_row = pair
 	for stone in readings:
 		var worked: Dictionary = verdict if not worked_id.is_empty() and str(stone.get("id", "")) == worked_id else {}
-		var reading: PanelContainer = _result_reading(content, stone, worked)
+		var reading: PanelContainer = _result_reading(reading_row, stone, worked, PAIRED_READING if reading_row != content else 0.0)
 		if laddered and _screen._fresh and not _screen._headless:
 			## Read out once the ladder has landed, not before: it would give the answer away.
 			reading.modulate.a = 0.0
@@ -1453,12 +1466,32 @@ func _page_oddity_result(content: VBoxContainer) -> void:
 					gone.create_tween().tween_property(gone, "modulate:a", 1.0, 0.3).set_delay(0.4))
 	for die in result.get("dice_lost", []):
 		DeepUi.stat(content, "die", "Gone until the run ends: %s." % DeepDice.describe(die), DeepUi.BAD, 15).alignment = BoxContainer.ALIGNMENT_CENTER
-	var go: Button = _screen._main(DeepUi.go_button(content, "descend", "Onward", _screen._release))
+	## A read stone the room made yours (an idol's, the collector's, a crucible's fused gem left
+	## loose) is offered to the rail beside Onward, as every read stone that becomes yours down
+	## the mine is (`DescentScreen.set_keys`, `_offer_find`; December 9, 2026). One reworked or
+	## tumbled where it stood is not new, and keeps its place.
+	var offered: Array = result.get("made", []) + (result.get("changed", []) if _choice_kind(oddity, str(result.get("choice", ""))) == "fuse" else [])
+	## Only what came loose into the bag: a fused gem that stayed in its socket has nothing to ask.
+	## Kept with the page, so a key used keeps its place greyed when the page is drawn again.
+	if not _screen._hold.has("offered"):
+		var bag: Array = _screen.me().get("haul", [])
+		_screen._hold["offered"] = offered.map(func(stone: Dictionary) -> String: return str(stone.get("id", ""))) 			.filter(func(id: String) -> bool: return bag.any(func(held: Variant) -> bool: return held is Dictionary and str(held.get("id", "")) == id))
+	var loose: Array = _screen._hold.get("offered", [])
+	offered = offered.filter(func(stone: Dictionary) -> bool: return loose.has(str(stone.get("id", ""))))
+	var foot := DeepUi.hbox(content, int(DeepUi.pt(8)) if DeepUi.phone else 14)
+	foot.name = "ResultFoot"
+	foot.alignment = BoxContainer.ALIGNMENT_CENTER
+	var setters: HBoxContainer = _screen.set_keys(foot, offered, true)
+	var go: Button = _screen.way_on_key(foot, setters)
 	go.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	go.custom_minimum_size.x = 240
-	_screen._enter(go, 0.4)
+	go.custom_minimum_size.x = DeepUi.pt(150) if DeepUi.phone else 240.0
+	_screen._enter(foot, 0.4)
 
-func _result_reading(parent: Node, stone: Dictionary, worked: Dictionary = {}) -> PanelContainer:
+## A desk reading's lines when two stand side by side (`_page_oddity_result`), so the pair keeps
+## inside the room beside an open bag.
+const PAIRED_READING: float = 460.0
+
+func _result_reading(parent: Node, stone: Dictionary, worked: Dictionary = {}, lines_width: float = 0.0) -> PanelContainer:
 	## A read stone a room's work made or changed, as it now is (review cards F4 and F5): its
 	## picture and name, what it does and when it fires at its own Cut (the shared line every
 	## reveal shows, StoneCard.skill_lines), what is frozen in it now and what each does, a Void
@@ -1476,7 +1509,7 @@ func _result_reading(parent: Node, stone: Dictionary, worked: Dictionary = {}) -
 	row.add_child(picture)
 	## The phone's lines run wider than the desk's (its room has width to spare, not height),
 	## but no wider than reads as one card (F5 round 4: at 560 points it spanned the room).
-	var width: float = DeepUi.pt(440) if phone else 540.0
+	var width: float = lines_width if lines_width > 0.0 else (DeepUi.pt(440) if phone else 540.0)
 	var box := DeepUi.vbox(row, int(DeepUi.pt(2)) if phone else 5)
 	box.custom_minimum_size.x = width
 	_reading_lines(box, stone, width, worked)
@@ -1637,6 +1670,13 @@ func _page_oddity(content: VBoxContainer, headed: bool = true) -> void:
 		var card: PanelContainer = _screen._offer_card(row, _screen.DEEP_TONE if improved else tone, press, int(DeepUi.pt(7)) if DeepUi.phone else 16)
 		if improved:
 			card.set_meta("improved", true)
+		## Work on dice pointed at lights on the dock every die it could be done to (December 9,
+		## 2026); its ask, once open, the one picked.
+		var works_on: Array = dice_changed(choice, unit)
+		if not works_on.is_empty():
+			card.mouse_entered.connect(func() -> void: _screen._light_dock_dice(works_on))
+			card.mouse_exited.connect(func() -> void: _screen._light_dock_dice([]))
+			card.tree_exiting.connect(func() -> void: _screen._light_dock_dice([]))
 		## A Geode's card on the phone is a wide one, its rock beside its words: stacked in the
 		## narrow card it stood taller than the room (November 9, 2026).
 		var wide_geode: bool = DeepUi.phone and str(choice.get("action", {}).get("kind", "")) == "geode_buy"
@@ -1954,6 +1994,8 @@ func _ask_spec(choice: Dictionary, unit: Dictionary, tone: Color, room_key: Stri
 			if is_improved(choice):
 				spec.ready = true
 				spec.text = (str(spec.text) + "\n" + _every_die_words(action, unit)).strip_edges()
+				## The dice it goes on, lit on the dock while the ask is up (`_light_ask`).
+				spec.dice_changed = dice_changed(choice, unit)
 		"ore":
 			## How much goes down the well: anything from the least it takes to the most it
 			## takes, or to all you carry.
@@ -2141,6 +2183,32 @@ func _every_die_words(action: Dictionary, unit: Dictionary) -> String:
 			return "It goes on the highest face of each of your %s." % DeepUi.plural(dice.size(), "die", "dice")
 	return ""
 
+func dice_changed(choice: Dictionary, unit: Dictionary) -> Array:
+	## The ids of the dice a piece of work could change, lit on the dock while it is pointed at
+	## (December 9, 2026): every die it could be done to when one is picked (the smith's hammer
+	## and file, the anvil's stamp, the carver's chisel and needle, the vat, the Hollow's mouth),
+	## every die it goes on when it is done to all of them at once (a voucher's stamp, its etch).
+	## [] for work on no die.
+	var action: Dictionary = choice.get("action", {})
+	var needs: String = str(choice.get("needs", ""))
+	var dice: Array = unit.get("dice", [])
+	var pattern: String = str(_screen.run.get("chamber", {}).get("offer", {}).get("pattern", ""))
+	var out: Array = []
+	if needs in ["die", "die_face", "die_faces", "chisel", "gem_and_die"]:
+		for die in dice:
+			if not _work_refusal(action, die).is_empty():
+				continue
+			if str(action.get("kind", "")) == "pattern" and not pattern.is_empty() and not DeepDice.pattern_allows(pattern, str(die.get("shape", "D6"))):
+				continue
+			out.append(str(die.get("id", "")))
+	elif needs.is_empty() and is_improved(choice):
+		match str(action.get("kind", "")):
+			"pattern":
+				out = dice.filter(func(d: Dictionary) -> bool: return not pattern.is_empty() and DeepDice.pattern_allows(pattern, str(d.get("shape", "D6")))).map(func(d: Dictionary) -> String: return str(d.get("id", "")))
+			"etch":
+				out = dice.map(func(d: Dictionary) -> String: return str(d.get("id", "")))
+	return out
+
 func _every_die_refused(choice: Dictionary, unit: Dictionary) -> String:
 	## Why a voucher's every-die stamp could not be done at all ("" when it could).
 	var action: Dictionary = choice.get("action", {})
@@ -2280,13 +2348,23 @@ func _page_well(content: VBoxContainer) -> void:
 		if more_hp > 0:
 			gains.append("+%d max HP" % more_hp)
 		DeepUi.stat(content, "heart_plus" if more_hp > 0 else "heart", " · ".join(gains), DeepUi.GOOD, 22).alignment = BoxContainer.ALIGNMENT_CENTER
-	var go: Button = _screen._main(DeepUi.go_button(content, "check" if not made.is_empty() else "descend", "Take it" if not made.is_empty() else "Onward", _screen._release))
+	## A read stone the well sent back is offered to the rail beside Take it, as every read stone
+	## that becomes yours down the mine is (`DescentScreen.set_keys`; December 9, 2026).
+	var foot := DeepUi.hbox(content, int(DeepUi.pt(8)) if DeepUi.phone else 14)
+	foot.name = "WellFoot"
+	foot.alignment = BoxContainer.ALIGNMENT_CENTER
+	var setters: HBoxContainer = _screen.set_keys(foot, made, true)
+	var go: Button = _screen.way_on_key(foot, setters)
 	go.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	go.custom_minimum_size.x = 240
+	go.custom_minimum_size.x = DeepUi.pt(150) if DeepUi.phone else 240.0
 	if suspense <= 0.0:
 		if _screen._fresh:
 			_well_answer(tier)
 		return
+	## Its keys wait for the answer with Take it.
+	var waiting: Array = setters.get_children().filter(func(key: Node) -> bool: return key is Button and not (key as Button).disabled)
+	for key in waiting:
+		(key as Button).disabled = true
 	## The breath before: the page and the scrim wait, and a line over the room says only
 	## that something is coming.
 	_screen._scrim.visible = false
@@ -2324,7 +2402,11 @@ func _page_well(content: VBoxContainer) -> void:
 				DeepUi.burst(medal, medal.size * 0.5, DeepUi.color(color), 20, 420.0, 1.3, 7.0))
 	reveal.tween_property(content, "modulate:a", 1.0, 0.35)
 	reveal.tween_interval(0.5)
-	reveal.tween_callback(func() -> void: go.disabled = false)
+	reveal.tween_callback(func() -> void:
+		go.disabled = false
+		for key in waiting:
+			if is_instance_valid(key):
+				(key as Button).disabled = false)
 
 static func _well_counted(well: Dictionary) -> String:
 	## What the well counted the throw at, when that is news: a stone's worth in pyrite, or

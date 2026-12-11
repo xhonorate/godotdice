@@ -237,7 +237,7 @@ func attacks() -> void:
 	f.player.block_lost = 40
 	f.foe.block = 10
 	cast(f, "RIPOSTE", [1, 2, 3, 4, 5], true)
-	check(int(f.player.block) == 20, "Riposte gives a quarter of the 80 HP actually lost")
+	check(int(f.player.block) == 20, "Payback gives a quarter of the 80 HP actually lost")
 	f = setup()
 	f.foe.block = 4
 	cast(f, "SHATTER")
@@ -247,19 +247,34 @@ func attacks() -> void:
 	cast(f, "SHATTER", [5, 5, 5, 2, 2], true)
 	## What it deals lands on the Block still standing, like any blow.
 	check(int(f.foe.hp) == 1000 and int(f.foe.block) == 150 - 22 - 22 and int(f.player.block) == 22, "Flawless Shatter strips what it strips, deals exactly that amount and hands it over: hp %d, its block %d, mine %d" % [int(f.foe.hp), int(f.foe.block), int(f.player.block)])
-	## Flawless Apex doubles when the roll it reads is a crown: its die on its own top face (or
-	## past it, a face that has climbed). Every die here tops out at 20.
+	## Apex deals the highest roll times its Cut (owner, December 9, 2026): x1 at Cut 1 to x5 at
+	## Cut 5, and its card says so.
+	for cut in range(5):
+		f = setup()
+		cast(f, "APEX", [20, 1, 2, 3, 4], false, cut)
+		check(int(f.foe.hp) == 1000 - 20 * (cut + 1), "Apex at Cut %d deals 20 x %d: %d" % [cut + 1, cut + 1, 1000 - int(f.foe.hp)])
+		check(DeepStone.text(f.player.rail[0]) == "Deal damage equal to your highest roll ×%d." % (cut + 1), "and its card reads x%d: %s" % [cut + 1, DeepStone.text(f.player.rail[0])])
+	## Flawless Apex doubles when the roll it reads is a crown: its die on the highest face it
+	## has. Every die here tops out at 20, so a 21 pushed past it is no crown (December 9, 2026).
 	for value in [19, 20, 21]:
 		f = setup()
 		cast(f, "APEX", [value, 1, 2, 3, 4], true)
-		check(int(f.foe.hp) == 1000 - int(value * 1.5 * (2 if value >= 20 else 1)), "Apex doubles only when its roll is a crown: %d" % value)
+		check(int(f.foe.hp) == 1000 - int(value * 5 * 1.5 * (2 if value == 20 else 1)), "Apex doubles only when its roll is a crown: %d" % value)
+	## A face that has climbed to 21 is the die's top now, and a crown.
+	f = setup()
+	equip(f, "APEX", true)
+	rolls(f, [21, 1, 2, 3, 4])
+	f.player.hand[0].top = 21
+	f.player.firing_target = f.player.target
+	DeepBattle.resolve_gem(f.state, f.player, 0, {"dry": true}, f.rng.dice)
+	check(int(f.foe.hp) == 1000 - int(21 * 5 * 1.5 * 2), "a face climbed to 21 is its die's top: doubled")
 	f = setup()
 	equip(f, "APEX", true)
 	rolls(f, [19, 6, 2, 3, 4])
 	f.player.hand[1].top = 6
 	f.player.firing_target = f.player.target
 	DeepBattle.resolve_gem(f.state, f.player, 0, {"dry": true}, f.rng.dice)
-	check(int(f.foe.hp) == 1000 - int(19 * 1.5), "another die on its top face does not double it: only the roll it reads counts")
+	check(int(f.foe.hp) == 1000 - int(19 * 5 * 1.5), "another die on its top face does not double it: only the roll it reads counts")
 	f = setup()
 	f.foe.statuses.poison = 9
 	f.state.enemies[1].statuses.ward = 1

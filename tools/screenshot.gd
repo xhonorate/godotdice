@@ -375,7 +375,7 @@ func _init() -> void:
 					await process_frame
 				app.descent._open_landing("wish" if target == "landing_well" else "appraise")
 			break
-		if target == "lift" and phase == "landing" and not str(app.session.local_player().get("respite", "")).is_empty():
+		if target == "lift" and phase == "landing" and DeepDescent.at_crossroads(run):
 			break
 		if target == "merchant" and phase == "chamber" and str(run.chamber.get("kind", "")) == "merchant":
 			break
@@ -425,6 +425,10 @@ func _init() -> void:
 				if target in DeepDescent.CARD_ROOMS and str(offer.kind) != "landing":
 					## The shot wants a smithy or a carver: the next tunnel is one.
 					offer.kind = target
+				if target in ["landing", "landing_well", "landing_bench", "lift", "over", "lift_ride"] and int(run.depth) >= 1 and str(offer.kind) != "landing":
+					## The shot wants the first landing, the first Warden's since December 9, 2026 (about
+					## eight floors down, past the first fight): the quickest rooms to it, not a fight a floor.
+					offer.kind = "oddity"
 				if target in ["merchant", "appraisal_run"] and int(run.depth) >= 1 and str(offer.kind) != "landing":
 					## The shot wants a stall: the next tunnel is one, and there is ore to spend and
 					## raw stones to look at.
@@ -437,7 +441,7 @@ func _init() -> void:
 			"chamber":
 				if DeepDescent.in_battle(run):
 					var b: Dictionary = DeepDescent.battle(run)
-					if target in ["hoard", "tunnels"]:
+					if target in ["hoard", "tunnels", "landing", "landing_well", "landing_bench", "lift", "over", "lift_ride"]:
 						## The shot wants the Warden dead (or the delver alive past the first
 						## landing): every creature comes in at a scratch.
 						for foe in b.enemies:

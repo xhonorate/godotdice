@@ -93,6 +93,10 @@ func _init() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
+	## Over the room's tags, a lit one (a stall's ware being traded, z 1) included: it drew on
+	## top of the sheet's border (UI audit, December 9, 2026, lane P, P-a). Under the strip (5)
+	## and the toasts (20).
+	z_index = 3
 	scrim = ColorRect.new()
 	scrim.color = Color(0.01, 0.012, 0.02, 0.6)
 	scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -181,16 +185,20 @@ func close() -> void:
 		if leaving != null and is_instance_valid(leaving):
 			leaving.queue_free()
 		return
-	## Out over a beat: the block shrinks a touch and fades, the scrim lifts with it.
-	_fade = create_tween().set_parallel(true)
+	## Out over a beat: the block shrinks a touch and fades, the scrim lifts with it. The block
+	## goes on a tween of its own: one opened again inside the beat kills `_fade`, and a block
+	## left on that tween stood half faded behind the next one for good (UI audit, December 9,
+	## 2026: Never mind, then another card at once). Its buttons stop taking presses as it goes.
+	_fade = create_tween()
 	_fade.tween_property(scrim, "modulate:a", 0.0, 0.12)
 	if leaving != null and is_instance_valid(leaving):
 		leaving.pivot_offset = leaving.size * 0.5
-		_fade.tween_property(leaving, "modulate:a", 0.0, 0.12)
-		_fade.tween_property(leaving, "scale", Vector2.ONE * 0.97, 0.12)
-	_fade.chain().tween_callback(func() -> void:
-		if leaving != null and is_instance_valid(leaving):
-			leaving.queue_free()
+		leaving.propagate_call("set_mouse_filter", [Control.MOUSE_FILTER_IGNORE])
+		var out: Tween = leaving.create_tween().set_parallel(true)
+		out.tween_property(leaving, "modulate:a", 0.0, 0.12)
+		out.tween_property(leaving, "scale", Vector2.ONE * 0.97, 0.12)
+		out.chain().tween_callback(leaving.queue_free)
+	_fade.tween_callback(func() -> void:
 		if spec.is_empty():
 			visible = false
 			scrim.visible = false)
@@ -440,8 +448,14 @@ func _build() -> void:
 	## Said while there is still a slot to fill, and quietly: in red over a valid pick it read as
 	## the pick being refused (review card X13, the Tumbler's "Dimmed: nobody has read it yet").
 	var shared: String = _shared_refusal()
-	if not shared.is_empty() and spec.get("slots", []).any(func(slot: Dictionary) -> bool: return _empty(slot)):
-		DeepUi.stat(box, "cross_out", "Dimmed on the dock: " + shared, DeepUi.MUTED, 12 if DeepUi.phone else 13).alignment = BoxContainer.ALIGNMENT_CENTER
+	if not shared.is_empty():
+		var dimmed := DeepUi.stat(box, "cross_out", "Dimmed on the dock: " + shared, DeepUi.MUTED, 12 if DeepUi.phone else 13)
+		dimmed.alignment = BoxContainer.ALIGNMENT_CENTER
+		## Every slot filled, it is not said but keeps its room: gone, the sheet (stood on its
+		## foot) grew shorter and its head dropped 26 pixels under the pointer (UI audit,
+		## December 9, 2026, lane P, P-a).
+		if not spec.get("slots", []).any(func(slot: Dictionary) -> bool: return _empty(slot)):
+			dimmed.modulate.a = 0.0
 	## The chisel's wear and its words stand over the die it cuts (review card M3, round 3).
 	if spec.has("chisel"):
 		_chisel_wear(box, tone)

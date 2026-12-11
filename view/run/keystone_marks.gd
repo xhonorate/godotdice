@@ -53,6 +53,9 @@ const SHADE: Array = [[32.2, -6, 70, -6, 70, 30.5, 32.2, 30.5], [32.2, 30.5, 35.
 const EDGE: Array = [28.5, 30.5, 30.4, 30.5, 30.4, 59, 28.5, 57]
 
 static var _cache: Dictionary = {}
+## The images the textures were baked from, kept for whatever draws over one (a cracked key
+## rock's crust, view/battle/vein_face.gd): read back from a texture, they would stall the GPU.
+static var _images: Dictionary = {}
 static var _parts: Dictionary = {}
 
 static func _poly(flat: Array) -> PackedVector2Array:
@@ -296,7 +299,13 @@ static func texture(mine: String, state: String = "held", edge: int = 64, flat: 
 	image.generate_mipmaps()
 	var built := ImageTexture.create_from_image(image)
 	_cache[tag] = built
+	_images[tag] = image
 	return built
+
+static func image(mine: String, state: String = "held", edge: int = 64) -> Image:
+	## The picture `texture` bakes, as an image (shared: copy it before drawing on it).
+	texture(mine, state, edge)
+	return _images.get("%s|%s|%d|%s" % [mine, state, clampi(edge, 8, 256), ""], null)
 
 static func mark(parent: Node, mine: String, edge: float, state: String = "held", flat: Color = Color(0, 0, 0, 0)) -> TextureRect:
 	## Places one keystone, `edge` px square: baked a size up and drawn down with mipmaps, so a
@@ -316,3 +325,4 @@ static func mark(parent: Node, mine: String, edge: float, state: String = "held"
 static func release() -> void:
 	## Drops the baked textures so nothing outlives the interface.
 	_cache.clear()
+	_images.clear()

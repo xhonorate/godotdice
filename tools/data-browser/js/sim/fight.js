@@ -143,12 +143,17 @@ export function colorsFired(unit) {
 
 export const allOrNothing = (unit) => (unit.passive || {}).kind === 'all_or_nothing';
 
-// A die showing its own top face, read the way the hand counts crowns: a wild always is.
-export function isCrown(roll) {
-	const kind = roll.kind || 'plain';
-	if (kind === 'wild') return true;
-	if (kind === 'blank') return false;
-	return (I(roll.value)) >= Math.max(1, I(roll.top ?? roll.value ?? 1));
+// A die showing the highest face it has, read the way the hand counts crowns: a wild always is.
+export const isCrown = (roll) => Dice.crowned(roll);
+
+// Every roll read against its die as it is now, after a die grew or shrank mid-turn (sim/battle.gd _retop).
+function retop(unit) {
+	for (const roll of unit.hand || []) {
+		if (roll.phantom) continue;
+		const die = (unit.dice || []).find((d) => String(d.id) === String(roll.die_id));
+		if (die) roll.top = Dice.top(die);
+	}
+	touchHand(unit);
 }
 
 function crownIds(hand) {
@@ -918,6 +923,7 @@ function birthstoneEffect(state, unit, effect, dry, replay, rng = null) {
 				}
 				grown.push(String(die.id || ''));
 			}
+			if (!dry) retop(unit);
 			out.dice = grown;
 			if (!grown.length) out.nothing = true;
 			break;
@@ -1197,16 +1203,11 @@ function joinRail(state, unit, at, stone) {
 	if (unit.initial_rail && at <= unit.initial_rail.length) unit.initial_rail.splice(at, 0, null);
 }
 
-// One face a point higher or lower (never below 1), and the die's top kept honest (sim/battle.gd _ratchet_face).
+// One face a point higher or lower (never below 1); the top follows the faces (sim/battle.gd _ratchet_face).
 function ratchetFace(die, at, step) {
 	const faces = die.faces || [];
 	if (at < 0 || at >= faces.length) return;
 	faces[at].value = Math.max(1, I(faces[at].value ?? 1) + step);
-	if ('top' in die) {
-		let physical = 0;
-		for (const face of faces) if ((face.kind || 'plain') !== 'blank') physical = Math.max(physical, I(face.value));
-		die.top = step > 0 ? Math.max(I(die.top), physical) : Math.min(I(die.top), Math.max(1, physical));
-	}
 }
 
 // A die as it was before the fight first laid a hand on it, kept to be given back (diceAfterFight).
@@ -1292,14 +1293,8 @@ export function selfEffect(state, unit, effect, socket, previousSocket, dry, rng
 				for (const die of unit.dice) {
 					if (die.id !== roll.die_id) continue;
 					die.faces.forEach((face, index) => { if (effect.all_faces || index === (roll.face ?? -1)) face.value = (I(face.value)) + amount; });
-					roll.value = roll.value + amount;
-					if ('base' in roll) roll.base = roll.base + amount;
-					if ('top' in die) {
-						let physical = 0;
-						for (const face of die.faces) if ((face.kind || 'plain') !== 'blank') physical = Math.max(physical, I(face.value));
-						die.top = Math.max(I(die.top), physical);
-					}
-					roll.top = Dice.top(die);
+					// The top follows the faces (Dice.top), a Phial's floor and all.
+					Dice.refaced(roll, die, amount);
 					changed.push(die.id);
 				}
 			}
@@ -1449,9 +1444,7 @@ export function selfEffect(state, unit, effect, socket, previousSocket, dry, rng
 						const kept = (unit.fight_dice || {})[String(die.id)];
 						if (kept) ratchetFace(kept.was, at, step);
 					}
-					roll.value = Math.max(1, I(roll.value) + step);
-					if ('base' in roll) roll.base = Math.max(1, I(roll.base) + step);
-					roll.top = Dice.top(die);
+					Dice.refaced(roll, die, step);
 					turned.push(String(die.id));
 					break;
 				}
@@ -1589,7 +1582,10 @@ export function selfEffect(state, unit, effect, socket, previousSocket, dry, rng
 			for (const die of unit.dice) if (!smallest || Dice.top(die) < Dice.top(smallest)) smallest = die;
 			if (dry || !smallest) { out.nothing = true; break; }
 			let drops = (I(smallest.drops)) + 1;
-			if (drops >= DROPS_PER_SIZE) drops = Dice.resize(smallest, effect.shrink ? -1 : 1) === '' ? 0 : DROPS_PER_SIZE;
+			if (drops >= DROPS_PER_SIZE) {
+				drops = Dice.resize(smallest, effect.shrink ? -1 : 1) === '' ? 0 : DROPS_PER_SIZE;
+				if (drops === 0) retop(unit);
+			}
 			smallest.drops = drops;
 			break;
 		}
@@ -2574,7 +2570,7 @@ export function beginTurn(state, unit, roll) {
 	// A Sticky face that was showing is not thrown again, nor a die a creature locked.
 	const kept = new Map();
 	for (const r of unit.hand) if (Dice.carriesOver(r)) kept.set(r.die_id, r);
-	unit.hand = unit.dice.map((die, index) => (kept.has(die.id) ? Dice.carried(kept.get(die.id)) : roll(die, index)));
+	unit.hand = unit.dice.map((die, index) => (kept.has(die.id) ? Dice.carried(kept.get(die.id), die) : roll(die, index)));
 	// What a Flawless Bind took last turn joins this throw, each die with a stream past the bowl's.
 	(unit.bound_next || []).forEach((shape, index) => {
 		const taken = roll(Dice.make(String(shape), `${unit.id}_bound${I(state.turn)}_${index}`), 32 + index);

@@ -469,6 +469,17 @@ func _glowing(color: Color, energy: float = 1.6, roughness: float = 0.15) -> Sta
 	m.rim = 0.4
 	return m
 
+## How the room's lights flicker (the owner, December 9, 2026: "the light flickering effects are a bit
+## jarring"): slow and shallow. A biome's `flicker` is scaled by FLICKER_SHARE and held under
+## FLICKER_MOST (a lava room's 0.42 swung its lamps by 42%, several times a second), and the wobble's
+## quickest part turns about once a second (`_process`), so a lamp breathes rather than strobes.
+const FLICKER_SHARE: float = 0.35
+const FLICKER_MOST: float = 0.12
+
+static func flicker_depth(amount: float) -> float:
+	## How far a light of a biome's `flicker` swings either way, as a share of its energy.
+	return minf(maxf(0.0, amount) * FLICKER_SHARE, FLICKER_MOST)
+
 func _light(at: Vector3, color: Color, energy: float, reach: float, flicker: float = 0.0, flare: float = 0.0, optional: bool = true) -> OmniLight3D:
 	var lamp: bool = flare > 0.0
 	if lamp:
@@ -486,7 +497,7 @@ func _light(at: Vector3, color: Color, energy: float, reach: float, flicker: flo
 	light.position = at
 	add_child(light)
 	if flicker > 0.0:
-		_flickers.append({"light": light, "base": energy, "amount": flicker, "speed": _rng.randf_range(6.0, 11.0), "phase": _rng.randf_range(0.0, 100.0)})
+		_flickers.append({"light": light, "base": energy, "amount": flicker_depth(flicker), "speed": _rng.randf_range(1.1, 1.9), "phase": _rng.randf_range(0.0, 100.0)})
 	if flare > 0.0:
 		flares.append({"node": light, "color": color, "strength": flare, "size": 1.0})
 	if optional:
@@ -998,7 +1009,7 @@ func _lights() -> void:
 	## coordinates): a room is built ahead of the party, down the tunnel, and only then moved to
 	## the origin, and a lamp aimed in the world's space ended some 60 m behind it.
 	_key_light.transform = _aimed(Vector3(1.2, 4.6, 6.0), ARENA + Vector3(0, 0.6, 0))
-	_flickers.append({"light": _key_light, "base": _key_light.light_energy, "amount": float(biome.get("flicker", 0.1)) * 0.25, "speed": 5.0, "phase": 3.0})
+	_flickers.append({"light": _key_light, "base": _key_light.light_energy, "amount": flicker_depth(float(biome.get("flicker", 0.1))) * 0.25, "speed": 0.9, "phase": 3.0})
 	## Rim lights behind the arc: they outline the creatures and glow through the fog.
 	var colors: Array = biome.get("lights", [biome.accent])
 	var energy: float = float(biome.get("light_energy", 3.0))
@@ -1251,7 +1262,7 @@ func _process(delta: float) -> void:
 		if not is_instance_valid(light):
 			continue
 		var t: float = _clock * float(f.speed) + float(f.phase)
-		var wobble: float = sin(t) * 0.5 + sin(t * 2.3 + 1.1) * 0.3 + sin(t * 5.7) * 0.2
+		var wobble: float = sin(t) * 0.6 + sin(t * 1.7 + 1.1) * 0.3 + sin(t * 2.9) * 0.1
 		light.light_energy = float(f.base) * (1.0 + float(f.amount) * wobble) * (lamp if light == _key_light else 1.0)
 	for f in _floaters:
 		var node: Node3D = f.node

@@ -157,6 +157,10 @@ static func marked_picture(parent: Node, stone: Dictionary, size: float, tooltip
 	var holder := Control.new()
 	holder.custom_minimum_size = Vector2(size, size)
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	## As wide as the picture, centred, in a card wider than it (a name under it): stretched to
+	## the card's width, the picture stood at its left under a centred name and the Clarity mark
+	## floated off at the card's right edge (the UI audit, December 9, 2026).
+	holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	parent.add_child(holder)
 	var thumb := Thumbs.GemThumb.new(stone, size)
 	if interactive:

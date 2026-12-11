@@ -262,8 +262,11 @@ func heavy_blows() -> void:
 	check(DeepCreatures.heavy_moves(DeepContent.creature("THE_GARDENER")) == ["Ram"], "a Warden's only attack is its heavy blow")
 	var mole: Array = DeepCreatures.heavy_moves(DeepContent.creature("PIT_MOLE"))
 	check(mole.has("Erupt") and mole.has("Rake") and not mole.has("Claw"), "a Pit Mole's Erupt and Rake are heavy, its Claw is not")
+	## A blow sized by the fight (Mirror Image throws the party's high die) is never heavy; the
+	## Regent's Shard Volley (December 9, 2026: it replaced Reflection, which was sized by what it
+	## took) is its one written attack, and so its heavy blow.
 	var regent: Array = DeepCreatures.heavy_moves(DeepContent.creature("THE_REGENT"))
-	check(regent.is_empty(), "blows sized by the fight (what it took, the party's high die) are never heavy")
+	check(regent == ["Shard Volley"], "blows sized by the fight are never heavy; the Regent's Shard Volley is: %s" % str(regent))
 	check(DeepCreatures.move_weight({"kind": "attack", "effects": [{"kind": "damage", "amount": 2, "repeat": 10}]}) == 20, "a blow's weight is its damage times its hits")
 	for key in DeepContent.section("creatures"):
 		var definition: Dictionary = DeepContent.creature(str(key))

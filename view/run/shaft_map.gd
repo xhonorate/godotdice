@@ -14,6 +14,7 @@ const WardenPlate = preload("res://view/run/warden_plate.gd")
 const Plates = preload("res://view/ui/plates.gd")
 const Tips = preload("res://view/ui/tips.gd")
 const Biomes = preload("res://view/battle/biomes.gd")
+const ConquestSheet = preload("res://view/inspect/conquest_sheet.gd")
 
 const STEP := 84.0
 const NODE := 16.0
@@ -135,7 +136,7 @@ func _ready() -> void:
 	## An ink key on the gold head band (board tunnels_chart's "All mines"), its mark in gold.
 	DeepUi.ledger_button(_zoom, DeepUi.INK, DeepUi.LEDGER_LINE, 6)
 	Tips.attach(_zoom, func() -> Control: return Plates.words("This stretch" if zoomed else "All mines",
-		"Back to the stretch you are in, and the ways on from here." if zoomed else "Zoom out: every mine down the shaft, the way the party came, and where it stands now.", "lantern" if zoomed else "map", DeepUi.ACCENT))
+		"Back to the stretch you are in, and the ways on from here." if zoomed else ("Zoom out: the run's route, the mines beaten, the one underfoot, and the forks still ahead." if _routed() else "Zoom out: every mine down the shaft, the way the party came, and where it stands now."), "lantern" if zoomed else "map", DeepUi.ACCENT))
 	_hall_hot = Control.new()
 	_hall_hot.name = "WardenHot"
 	_hall_hot.visible = false
@@ -510,7 +511,12 @@ func _spot_at(at: Vector2) -> Dictionary:
 	var best_distance: float = INF
 	for spot in _live_spots + _static_spots:
 		var distance: float = at.distance_to(spot.at)
-		if distance <= float(spot.radius) + 6.0 and distance < best_distance:
+		## A plate of the route answers anywhere on it, after anything smaller on it (a crown).
+		if spot.has("rect"):
+			distance = 50.0 if (spot.rect as Rect2).has_point(at) else INF
+		elif distance > float(spot.radius) + 6.0:
+			continue
+		if distance < best_distance:
 			best = spot
 			best_distance = distance
 	return best
@@ -738,7 +744,10 @@ func _paint_back() -> void:
 	if run.is_empty():
 		return
 	if zoomed:
-		_paint_mines()
+		if _routed():
+			_paint_route()
+		else:
+			_paint_mines()
 		return
 	_fit_step()
 	var map: Dictionary = _map()
@@ -759,7 +768,10 @@ func _draw() -> void:
 		return
 	if zoomed:
 		_head_drawn = {"depth": -1}
-		_draw_mines_live()
+		if _routed():
+			_draw_route_live()
+		else:
+			_draw_mines_live()
 		_draw_header({}, int(run.get("depth", 0)))
 		return
 	_fit_step()
@@ -854,6 +866,8 @@ func _draw_header(map: Dictionary, depth: int) -> void:
 	## How far the lamp sees, as a dashed gold line across the chart under the last floor it
 	## shows, the lantern and its words at the line's right end (board tunnels_chart).
 	var line_y: float = _y(float(reach) + 0.45)
+	## Where the reach's strip starts when it stands on the head's row (INF when it does not).
+	var strip_left: float = INF
 	if reach < int(map.to) and line_y > HEAD_BAND + 10.0 and line_y < _bottom() - 4.0:
 		var fade: float = _fade(line_y)
 		var font: Font = DeepUi.bold_font()
@@ -879,6 +893,7 @@ func _draw_header(map: Dictionary, depth: int) -> void:
 		var mark: float = float(px) * 1.15
 		var tall: float = float(px) * 1.5
 		var strip := Rect2(Vector2(_right_at(HEAD_BAND) - EDGE - width - mark - 30.0, HEAD_BAND + 6.0), Vector2(width + mark + 20.0, tall))
+		strip_left = strip.position.x
 		_canvas.draw_colored_polygon(_lean_box(strip, tall * DeepUi.LEAN_STRIP), DeepUi.GOLD)
 		_glyph("lantern", Vector2(strip.position.x + 8.0 + mark * 0.5, strip.get_center().y), mark, Color(DeepUi.INK, flicker))
 		_canvas.draw_string(font, Vector2(strip.position.x + 13.0 + mark, _baseline(font, strip.get_center().y, px)), shown, HORIZONTAL_ALIGNMENT_LEFT, -1, px, DeepUi.INK)
@@ -893,9 +908,22 @@ func _draw_header(map: Dictionary, depth: int) -> void:
 		if not guard.is_empty():
 			var said: String = "%s · depth %d" % [guard, ahead]
 			var tone_w: Color = DeepUi.CHAMBER_colorS.warden
+			var face: Font = DeepUi.text_face(small)
+			## Clear of the reach's strip on the same row (UI audit, December 9, 2026: on the phone's
+			## short chart "The Crabman · depth 8" ran into "SEES TO 3"): the depth goes first, then
+			## the name is trimmed.
+			var room_w: float = minf(size.x - 56.0, strip_left - 38.0 - 8.0)
+			## And clear of the zoom key where it hangs down past the head band onto this row (the
+			## phone's key is a finger tall: it stood over the top of "depth 8").
+			if _zoom != null and _zoom.visible and _zoom.position.y + _zoom.size.y > 52.0:
+				room_w = minf(room_w, _zoom.position.x - 38.0 - 8.0)
+			if face.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, small).x > room_w:
+				said = guard
+			while said.length() > 2 and face.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, small).x > room_w:
+				said = said.left(said.length() - 2) + "…"
 			_glyph("crown", Vector2(26, 62), 14.0, tone_w)
-			_canvas.draw_string(DeepUi.text_face(small), Vector2(38, 67), said, HORIZONTAL_ALIGNMENT_LEFT, size.x - 56, small, tone_w.lightened(0.2))
-			var said_w: float = minf(size.x - 56, DeepUi.text_face(small).get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, small).x)
+			_canvas.draw_string(face, Vector2(38, 67), said, HORIZONTAL_ALIGNMENT_LEFT, room_w, small, tone_w.lightened(0.2))
+			var said_w: float = minf(room_w, face.get_string_size(said, HORIZONTAL_ALIGNMENT_LEFT, -1, small).x)
 			_head_drawn = {"depth": ahead, "rect": Rect2(Vector2(16, 52), Vector2(said_w + 28, 22))}
 
 func _draw_depths() -> void:
@@ -1231,7 +1259,6 @@ func _mine_bands() -> Array:
 	var top: float = TOP + 2.0
 	var foot: float = size.y - 16.0
 	var band_h: float = (foot - top) / float(maxi(1, keys.size()))
-	var every: int = DeepDescent.landing_every()
 	var out: Array = []
 	for index in range(keys.size()):
 		var key: String = str(keys[index])
@@ -1242,8 +1269,11 @@ func _mine_bands() -> Array:
 		var wardens: Array = DeepContent.mine(key).get("warden_depths", []).duplicate()
 		if bottom > 0:
 			wardens.append(bottom)
-			for d in range(every, bottom, every):
-				landings.append(d)
+			## A landing stands only before a Warden or the boss (December 9, 2026): no plain
+			## lifts between them (`DeepDescent.plan_shaft`).
+			for d in wardens:
+				if int(d) < bottom:
+					landings.append(int(d))
 		var beaten: Array = []
 		var boss: bool = false
 		var deepest: int = 0
@@ -1404,6 +1434,463 @@ func _draw_mines_live() -> void:
 		_glyph("lantern", at + Vector2(0, -19), 12.0, Color(DeepUi.ACCENT_HI, flicker))
 		_spots.append({"at": at, "radius": 12.0, "text": "The party is here: depth %d of %s." % [int(run.get("depth", 0)), DeepContent.mine_name(str(entry.key))]})
 
+# --- every mine, as the run's route (December 9, 2026) -------------------------------------------
+##
+## Zoomed out on a run that chooses its mines at forks (every run since December 2026; the owner:
+## "the All mines view needs to be updated for the new paradigm of branching mine selection"): the
+## run's planned route as the next-mine screen draws it (DeepDescent.route_map, ConquestSheet.map):
+## a row a place in the run, the Quarry at the top, the two mine II under it, the three mine III,
+## the Rift at the foot; each mine a plate, joined by rails to the mines it leads to. The way the
+## run went is a gold track, the ways still open dashed, the ways shut faint. The mine underfoot
+## carries its depth track and the party's lantern; a beaten mine its check and its track walked;
+## one still to come says what it is to the run ("NEXT FORK", "VIA THE SEEPS"); one the run can no
+## longer reach is greyed under a lock. Everything is written on it, so a finger reads it too.
+
+## What each plate says under its name, on the desk and (shorter) on the phone.
+const ROUTE_WORDS: Dictionary = {"done": "BEATEN", "next": "NEXT FORK", "passed": "PASSED BY", "shut": "OUT OF REACH", "rift": "AHEAD", "sealed": "SEALED"}
+const ROUTE_WORDS_PHONE: Dictionary = {"done": "BEATEN", "next": "NEXT", "later": "LATER", "passed": "PASSED", "shut": "CLOSED", "rift": "AHEAD", "sealed": "SEALED"}
+
+var _route_key: Array = []
+var _route_laid: Dictionary = {}
+
+func _routed() -> bool:
+	## A run that chooses its mines at forks shows its route; one from before them keeps the
+	## shaft of every mine in a row (`_paint_mines`).
+	return DeepDescent.branching(run)
+
+func _route_plan() -> Dictionary:
+	## {rows, reach, states, rects, here, here_row}: the route as this run stands on it, and where
+	## each mine's plate goes in the panel. Worked out again when the run or the panel changes.
+	var key: Array = [_run_serial, size]
+	if key == _route_key:
+		return _route_laid
+	_route_key = key
+	var here: String = str(run.get("mine", ""))
+	var been: Array = DeepDescent.visited_mines(run)
+	var rift: String = DeepDescent.endless_mine()
+	var offers: Array = [] if DeepContent.is_endless(here) else DeepDescent.fork_offers(run)
+	var rows: Array = []
+	var reach: Dictionary = {}
+	## The planned route; for a run not drawn that way (one off it, or set down deeper for a test)
+	## the mines it went through and the ones its next fork offers, each joined to the next.
+	var map: Dictionary = DeepDescent.route_map(run) if DeepDescent.on_route(run) else {}
+	if not map.is_empty():
+		for row in map.tiers:
+			rows.append((row as Array).duplicate())
+		reach = map.reach.duplicate(true)
+	else:
+		for mine in been:
+			if not DeepContent.is_endless(str(mine)):
+				rows.append([str(mine)])
+		if not offers.is_empty() and not DeepContent.is_endless(str(offers[0])):
+			rows.append(offers.duplicate())
+		for index in range(rows.size() - 1):
+			for from in rows[index]:
+				reach[str(from)] = rows[index + 1].duplicate()
+	## A mine the route names no ways from (the Quarry: both mine II lie under it) leads to the
+	## whole next row; every mine of the last row leads to the Rift.
+	for index in range(rows.size() - 1):
+		for from in rows[index]:
+			if not reach.has(str(from)):
+				reach[str(from)] = rows[index + 1].duplicate()
+	if not rift.is_empty() and not rows.is_empty():
+		for from in rows[rows.size() - 1]:
+			reach[str(from)] = [rift]
+		rows.append([rift])
+	## What the party can still get to from where it stands.
+	var reachable: Dictionary = {}
+	var frontier: Array = [here]
+	while not frontier.is_empty():
+		var at: String = str(frontier.pop_back())
+		for to in reach.get(at, []):
+			if not reachable.has(str(to)):
+				reachable[str(to)] = true
+				frontier.append(str(to))
+	var here_row: int = 0
+	for index in range(rows.size()):
+		if rows[index].has(here):
+			here_row = index
+	var states: Dictionary = {}
+	for index in range(rows.size()):
+		for mine in rows[index]:
+			var named: String = str(mine)
+			var state: String = "shut"
+			if named == here:
+				state = "here"
+			elif been.has(named):
+				state = "done"
+			elif DeepContent.is_endless(named):
+				state = "sealed" if DeepDescent.rift_lost(run) else "rift"
+			elif offers.has(named):
+				state = "next"
+			elif reachable.has(named):
+				state = "later"
+			elif index <= here_row:
+				state = "passed"
+			states[named] = state
+	## The plates: a row a place, numbered down a column at the left; a row of one mine (the
+	## Quarry, the Rift) narrower than the panel, a row of several shares it.
+	var phone: bool = DeepUi.phone
+	var top: float = TOP + (8.0 if phone else 14.0)
+	var foot: float = size.y - EDGE - (10.0 if phone else 16.0)
+	var count: int = maxi(1, rows.size())
+	var gap: float = clampf((foot - top) * 0.07, 10.0 if phone else 14.0, 30.0)
+	var row_h: float = minf((foot - top - gap * float(count - 1)) / float(count), 70.0 if phone else 100.0)
+	var used: float = row_h * float(count) + gap * float(count - 1)
+	var y: float = top + maxf(0.0, (foot - top - used) * 0.5)
+	var column: float = DeepUi.caps_font().get_string_size("III", HORIZONTAL_ALIGNMENT_LEFT, -1, _caps(13)).x + (14.0 if phone else 18.0)
+	var rects: Dictionary = {}
+	var numerals: Array = []
+	for index in range(rows.size()):
+		var row: Array = rows[index]
+		var left: float = _left_at(y) + column
+		var right: float = _right_at(y + row_h) - EDGE - (6.0 if phone else 10.0)
+		var across: float = right - left
+		var space: float = 6.0 if phone else 9.0
+		var wide: float = across * 0.62 if row.size() == 1 else (across - space * float(row.size() - 1)) / float(row.size())
+		var x: float = left + (across - wide * float(row.size()) - space * float(row.size() - 1)) * 0.5
+		for mine in row:
+			rects[str(mine)] = Rect2(Vector2(x, y), Vector2(wide, row_h))
+			x += wide + space
+		numerals.append({"y": y + row_h * 0.5, "text": "∞" if DeepContent.is_endless(str(row[0])) else ConquestSheet.slot_numeral(index + 1), "row": index})
+		y += row_h + gap
+	_route_laid = {"rows": rows, "reach": reach, "states": states, "rects": rects, "here": here, "here_row": here_row, "numerals": numerals}
+	## A row whose plates cannot all say their line the desk's long way says it the short way, all
+	## of it alike ("LATER" beside "VIA THE SEEPS" read as two different things).
+	var short: Dictionary = {}
+	if not phone:
+		var caps: Font = DeepUi.caps_font()
+		for index in range(rows.size()):
+			for mine in rows[index]:
+				var rect: Rect2 = rects[str(mine)]
+				var state: String = str(states.get(str(mine), ""))
+				var room: float = rect.size.x - _route_pad(rect) * 2.0 - (float(_caps(11)) + 4.0 if state in ["done", "shut", "sealed"] else 0.0)
+				if caps.get_string_size(_route_said(_route_laid, str(mine), state), HORIZONTAL_ALIGNMENT_LEFT, -1, _caps(9)).x > room:
+					short[index] = true
+	_route_laid.short = short
+	return _route_laid
+
+func _route_pad(rect: Rect2) -> float:
+	## How far a plate's words stand in from its leaning ends.
+	return (6.0 if DeepUi.phone else 7.0) + rect.size.y * 0.05
+
+func _route_track(mine: String, state: String) -> Dictionary:
+	## How deep a mine of the route goes and how far the run went in it: {bottom, landings,
+	## wardens, beaten, boss, deepest}, for the one underfoot and the ones beaten.
+	var every: int = DeepDescent.landing_every()
+	if state == "here":
+		var bottom: int = DeepDescent.bottom_of(run)
+		var schedule: Dictionary = run.get("schedule", {})
+		var landings: Array = []
+		var wardens: Array = []
+		if bottom > 0:
+			for d in range(every, bottom, every):
+				landings.append(d)
+		if not schedule.get("landings", []).is_empty():
+			landings = schedule.landings.filter(func(d: Variant) -> bool: return int(d) < bottom or bottom <= 0)
+		if not schedule.get("wardens", []).is_empty():
+			wardens = schedule.wardens.duplicate()
+		return {"bottom": bottom, "landings": landings, "wardens": wardens, "beaten": run.get("records", {}).get("wardens", []),
+			"boss": bool(run.get("records", {}).get("boss", false)), "deepest": int(run.get("depth", 0))}
+	for record in run.get("mines_done", []):
+		if record is Dictionary and str(record.get("mine", "")) == mine:
+			var tuning: Dictionary = DeepDescent.slot_tuning(int(record.get("slot", 1)))
+			var bottom: int = int(tuning.get("depth", DeepContent.mine_bottom(mine)))
+			## Its lifts stood before its Wardens (docs/MINES.md, December 9, 2026): the crowns
+			## mark them.
+			var landings: Array = []
+			var wardens: Array = tuning.get("warden_depths", DeepContent.mine(mine).get("warden_depths", [])).duplicate()
+			if bottom > 0 and not wardens.has(bottom):
+				wardens.append(bottom)
+			return {"bottom": bottom, "landings": landings, "wardens": wardens, "beaten": record.get("wardens", []),
+				"boss": bool(record.get("boss", false)), "deepest": int(record.get("deepest", bottom))}
+	return {}
+
+func _route_via(plan: Dictionary, mine: String) -> String:
+	## The mine II a mine further down is reached through: "the Seeps", or "either" for both.
+	var from: Array = []
+	for parent in plan.reach.keys():
+		if plan.reach[parent].has(mine) and not DeepContent.is_endless(str(parent)):
+			from.append(str(parent))
+	if from.size() > 1:
+		return "either"
+	return DeepContent.mine_name(str(from[0])).trim_prefix("The ") if from.size() == 1 else ""
+
+func _route_said(plan: Dictionary, mine: String, state: String) -> String:
+	## A plate's line under its name.
+	if state == "here":
+		var tight: bool = DeepUi.phone
+		for index in plan.get("short", {}).keys():
+			if plan.rows[int(index)].has(mine):
+				tight = true
+		return "HERE · %d" % int(run.get("depth", 0)) if tight else "HERE · DEPTH %d" % int(run.get("depth", 0))
+	var short: bool = DeepUi.phone
+	for index in plan.get("short", {}).keys():
+		if plan.rows[int(index)].has(mine):
+			short = true
+	if state == "later":
+		var via: String = _route_via(plan, mine)
+		return "LATER" if short or via.is_empty() else "VIA %s" % via.to_upper()
+	return str((ROUTE_WORDS_PHONE if short else ROUTE_WORDS).get(state, ""))
+
+func _route_tip(plan: Dictionary, mine: String, state: String) -> String:
+	## What pointing at a plate (or holding it) says.
+	var named: String = DeepContent.mine_name(mine)
+	var place: String = DeepContent.mine_name(str(plan.here))
+	match state:
+		"here":
+			return "%s: the party is here, at depth %d." % [named, int(run.get("depth", 0))]
+		"done":
+			return "%s: beaten on the way down." % named
+		"next":
+			return "%s: on offer at the next fork, once %s's final boss falls." % [named, place]
+		"later":
+			var via: String = _route_via(plan, mine)
+			return "%s: a fork further down offers it, %s." % [named, "through either mine before it" if via == "either" else "only through %s" % ("the " + via if not via.begins_with("The") else via)]
+		"passed":
+			return "%s: passed by. The run went another way." % named
+		"shut":
+			return "%s: out of reach. The way to it was the mine the run passed by." % named
+		"rift":
+			return "The Rift: after the last mine's final boss. It has no bottom."
+		"sealed":
+			return "The Rift: sealed for this run. A keystone was left behind."
+	return named
+
+func _route_look(plan: Dictionary, from: String, to: String) -> String:
+	## A rail's look: walked (the way the run went), open (a way it can still take), or faint.
+	var a: String = str(plan.states.get(from, ""))
+	var b: String = str(plan.states.get(to, ""))
+	var walked: Array = ["done", "here"]
+	if a in walked and b in walked:
+		return "walked"
+	if a in ["here", "next", "later"] and b in ["next", "later", "rift"]:
+		return "open"
+	return "faint"
+
+func _rail_points(a: Rect2, b: Rect2) -> PackedVector2Array:
+	## A rail from the foot of one plate to the head of the next, eased in and out as the next-mine
+	## screen's are (ConquestSheet `_Rails`).
+	var start := Vector2(a.get_center().x, a.end.y - 2.0)
+	var finish := Vector2(b.get_center().x, b.position.y + 2.0)
+	var bend: float = (finish.y - start.y) * 0.55
+	var points := PackedVector2Array()
+	for step in range(25):
+		var t: float = float(step) / 24.0
+		var u: float = 1.0 - t
+		points.append(start * u * u * u + (start + Vector2(0, bend)) * 3.0 * u * u * t + (finish - Vector2(0, bend)) * 3.0 * u * t * t + finish * t * t * t)
+	return points
+
+func _dashes(points: PackedVector2Array, tone: Color, width: float, on: float, off: float) -> void:
+	var drawing: bool = true
+	var left: float = on
+	for index in range(1, points.size()):
+		var from: Vector2 = points[index - 1]
+		var to: Vector2 = points[index]
+		var seg: float = from.distance_to(to)
+		var done: float = 0.0
+		while done < seg:
+			var step: float = minf(left, seg - done)
+			if drawing:
+				_canvas.draw_line(from.lerp(to, done / seg), from.lerp(to, (done + step) / seg), tone, width, true)
+			done += step
+			left -= step
+			if left <= 0.0:
+				drawing = not drawing
+				left = on if drawing else off
+
+func _paint_route() -> void:
+	## The still layer, zoomed out on a run's route: the rails, then the plates over their ends.
+	var plan: Dictionary = _route_plan()
+	var phone: bool = DeepUi.phone
+	var width: float = 4.0 if phone else 6.0
+	var rift: String = DeepDescent.endless_mine()
+	for from in plan.reach.keys():
+		for to in plan.reach[from]:
+			if not plan.rects.has(str(from)) or not plan.rects.has(str(to)):
+				continue
+			var points: PackedVector2Array = _rail_points(plan.rects[str(from)], plan.rects[str(to)])
+			var into_rift: bool = str(to) == rift
+			match _route_look(plan, str(from), str(to)):
+				"walked":
+					## A track: a dark bed, the bright line in it, and ties across it.
+					var tone: Color = Color("b3a8ff") if into_rift else DeepUi.GOLD_HI
+					_canvas.draw_polyline(points, Color("3a2f8a") if into_rift else DeepUi.GOLD_SHADOW, width + 3.0, true)
+					_canvas.draw_polyline(points, tone, width * 0.55, true)
+					var walked: float = 0.0
+					for index in range(1, points.size()):
+						var seg: Vector2 = points[index] - points[index - 1]
+						walked += seg.length()
+						if walked >= width * 2.2:
+							walked = 0.0
+							var across: Vector2 = seg.normalized().orthogonal() * (width * 0.75)
+							_canvas.draw_line(points[index] - across, points[index] + across, tone.darkened(0.25), maxf(1.5, width * 0.25), true)
+				"open":
+					_dashes(points, Color("8b7dff", 0.75) if into_rift else Color("c3cbe4", 0.7), width * 0.5, 9.0, 7.0)
+				_:
+					_dashes(points, Color("5a6480", 0.45), maxf(1.5, width * 0.3), 3.0, 7.0)
+	## The places' numerals down the left.
+	for entry in plan.numerals:
+		var said: String = str(entry.text)
+		var font: Font = DeepUi.caps_font()
+		var px: int = _caps(13)
+		var lit: bool = int(entry.row) <= int(plan.here_row)
+		_canvas.draw_string(font, Vector2(_left_at(float(entry.y)) + (8.0 if phone else 10.0), _baseline(font, float(entry.y), px)), said, HORIZONTAL_ALIGNMENT_LEFT, -1, px,
+			DeepUi.ACCENT if int(entry.row) == int(plan.here_row) else (DeepUi.PAPER if lit else DeepUi.MUTED))
+	for mine in plan.rects.keys():
+		_route_plate(plan, str(mine))
+
+func _route_plate(plan: Dictionary, mine: String) -> void:
+	## One mine's plate on the route: its fill and frame say how the run stands to it, its name
+	## and line are written on it, a beaten one and the one underfoot carry their depth track.
+	var phone: bool = DeepUi.phone
+	var state: String = str(plan.states.get(mine, ""))
+	var rect: Rect2 = plan.rects[mine]
+	var tone: Color = ConquestSheet.tone_of(mine)
+	var fill: Color = ConquestSheet.GONE_FILL
+	var line: Color = Color("2c3245")
+	var line_w: float = 1.5
+	var name_ink: Color = ConquestSheet.GONE_TEXT
+	var said_ink: Color = ConquestSheet.GONE_TEXT
+	match state:
+		"done":
+			fill = ConquestSheet.CLEARED_FILL
+			line = ConquestSheet.CLEARED_HI
+			line_w = 2.0
+			name_ink = Color("fff1c8")
+			said_ink = ConquestSheet.CLEARED_HI
+		"here":
+			fill = DeepUi.SLATE.lerp(tone, 0.42)
+			line = DeepUi.ACCENT
+			line_w = 3.0
+			name_ink = DeepUi.PAPER
+			said_ink = DeepUi.ACCENT
+		"next":
+			fill = DeepUi.SLATE_LOW.lerp(tone, 0.3)
+			line = tone.lightened(0.15)
+			line_w = 2.0
+			name_ink = tone.lightened(0.6)
+			said_ink = tone.lightened(0.4)
+		"later":
+			fill = DeepUi.SLATE_LOW.lerp(tone, 0.16)
+			line = tone.darkened(0.25)
+			name_ink = tone.lightened(0.35).lerp(DeepUi.MUTED, 0.3)
+			said_ink = DeepUi.MUTED
+		"rift":
+			fill = Color("2f2766").lerp(tone, 0.3)
+			line = tone.lightened(0.3)
+			line_w = 2.0
+			name_ink = Color("e4dcff")
+			said_ink = Color("c9c4ff")
+		"sealed":
+			said_ink = Color("ff9d8f")
+	var lean: float = rect.size.y * 0.1
+	var plate: PackedVector2Array = _lean_box(rect, lean)
+	var under := PackedVector2Array()
+	for point in plate:
+		under.append(point + Vector2(3.0, 3.0))
+	_canvas.draw_colored_polygon(under, DeepUi.INK_DEEP)
+	_canvas.draw_colored_polygon(plate, fill)
+	if state in ["done", "here", "next", "rift"]:
+		_dots_over(plate, 0.3)
+	var ring: PackedVector2Array = plate.duplicate()
+	ring.append(plate[0])
+	_canvas.draw_polyline(ring, line, line_w, true)
+	## Its name and its line, inside the lean; a mark at the right of the line.
+	var pad: float = _route_pad(rect)
+	var room: float = rect.size.x - pad * 2.0
+	var named: String = DeepContent.mine_name(mine)
+	if plan.rows.any(func(row: Array) -> bool: return row.has(mine) and row.size() >= 2):
+		named = named.trim_prefix("The ")
+	var face: Font = DeepUi.bold_font()
+	var name_px: int = _fit_px(face, named, _text(11) if phone else _text(14), room)
+	var caps: Font = DeepUi.caps_font()
+	var said: String = _route_said(plan, mine, state)
+	var mark: String = {"done": "check", "shut": "lock", "sealed": "lock"}.get(state, "")
+	var mark_w: float = float(_caps(11)) + 4.0 if not mark.is_empty() else 0.0
+	var said_px: int = _fit_px(caps, said, _caps(11) if phone else _caps(10), room - mark_w)
+	said_px = maxi(said_px, _caps(9) if not phone else said_px)
+	var track: Dictionary = _route_track(mine, state) if state in ["done", "here"] else {}
+	var endless_here: bool = state == "here" and DeepContent.is_endless(mine)
+	var tracked: bool = (not track.is_empty() or endless_here) and (state == "here" or not phone) and rect.size.y >= (40.0 if phone else 56.0)
+	## The phone's plate is a name and one line tall: the mine underfoot gives its line to the
+	## track, where the lantern says where the party is (and its frame that it is here).
+	if phone and tracked:
+		said = ""
+	## The words stand at the top when a track runs along the foot, in the middle without one.
+	var block: float = float(name_px) * 1.05 + float(said_px) * 1.2
+	var first: float = rect.position.y + pad * 0.6 + float(name_px) * 0.95 if tracked else rect.get_center().y - block * 0.5 + float(name_px) * 0.9
+	var x0: float = rect.position.x + pad
+	_canvas.draw_string(face, Vector2(x0, first), named, HORIZONTAL_ALIGNMENT_LEFT, room, name_px, name_ink)
+	var second: float = first + float(said_px) * 1.35
+	if not said.is_empty():
+		if not mark.is_empty():
+			_glyph(mark, Vector2(x0 + float(_caps(11)) * 0.5, second - float(said_px) * 0.35), float(_caps(11)), said_ink)
+		_canvas.draw_string(caps, Vector2(x0 + mark_w, second), said, HORIZONTAL_ALIGNMENT_LEFT, room - mark_w, said_px, said_ink)
+	_static_spots.append({"rect": rect, "at": rect.get_center(), "radius": 0.0, "text": _route_tip(plan, mine, state)})
+	if not tracked:
+		return
+	## The depth track along its foot: lifts as ticks, Wardens and the boss as crowns, lit as far
+	## down as the run went.
+	var ty: float = rect.end.y - (7.0 if phone else 11.0)
+	var tx0: float = rect.position.x + pad
+	var tx1: float = rect.end.x - pad - lean * 0.5
+	_canvas.draw_line(Vector2(tx0, ty), Vector2(tx1, ty), Color(0, 0, 0, 0.6), 4.0)
+	_canvas.draw_line(Vector2(tx0, ty), Vector2(tx1, ty), Color(DeepUi.LINE_HI, 0.35), 1.5)
+	if endless_here:
+		## No bottom: the track fades on into the dark.
+		for k in range(6):
+			_canvas.draw_circle(Vector2(lerpf(tx1 - 40.0, tx1, float(k) / 5.0), ty), 1.6, Color(DeepUi.MUTED, 1.0 - float(k) / 6.0))
+		return
+	var bottom: int = maxi(1, int(track.bottom))
+	var at_x := func(depth: float) -> float: return lerpf(tx0, tx1, clampf(depth / float(bottom), 0.0, 1.0))
+	if int(track.deepest) > 0:
+		_canvas.draw_line(Vector2(tx0, ty), Vector2(at_x.call(float(track.deepest)), ty), Color(DeepUi.GOLD_HI if state == "done" else DeepUi.ACCENT, 0.9), 2.5)
+	for d in track.landings:
+		var lx: float = at_x.call(float(d))
+		_canvas.draw_line(Vector2(lx, ty - 3.5), Vector2(lx, ty + 3.5), Color(DeepUi.CHAMBER_colorS.get("landing", DeepUi.GOOD), 0.75), 1.5)
+	for d in track.wardens:
+		var depth: int = int(d)
+		var last: bool = depth == bottom
+		var won: bool = bool(track.boss) if last else track.beaten.any(func(b: Variant) -> bool: return absi(int(b) - depth) <= (0 if state == "here" else 1))
+		var cx: float = at_x.call(float(depth))
+		var edge: float = (9.0 if last else 7.5) if phone else (12.0 if last else 9.5)
+		_canvas.draw_circle(Vector2(cx, ty), edge * 0.62, Color(0.03, 0.03, 0.05, 0.9))
+		_glyph("crown", Vector2(cx, ty), edge, Color(DeepUi.ACCENT if won else DeepUi.CHAMBER_colorS.warden, 1.0 if won else 0.85))
+		_static_spots.append({"at": Vector2(cx, ty), "radius": edge * 0.7, "text": "%s, depth %d: %s%s." % [DeepContent.mine_name(mine), depth, "the final boss" if last else "a Warden", " (beaten)" if won else ""]})
+
+func _draw_route_live() -> void:
+	## The live layer on the route: the party's lantern on the track of the mine it is in, and
+	## sparks running down the ways it can still take from there.
+	var plan: Dictionary = _route_plan()
+	var here: String = str(plan.here)
+	if not plan.rects.has(here):
+		return
+	var phone: bool = DeepUi.phone
+	var rect: Rect2 = plan.rects[here]
+	for to in plan.reach.get(here, []):
+		if plan.rects.has(str(to)) and _route_look(plan, here, str(to)) == "open":
+			var points: PackedVector2Array = _rail_points(rect, plan.rects[str(to)])
+			for k in range(2):
+				var t: float = fmod(_clock * 0.35 + float(k) * 0.5, 1.0)
+				var at: Vector2 = points[int(t * float(points.size() - 1))]
+				_canvas.draw_colored_polygon(_diamond(at, 3.0 if phone else 3.6), Color(DeepUi.ACCENT, 0.85 * sin(t * PI)))
+	var lean: float = rect.size.y * 0.1
+	var pad: float = _route_pad(rect)
+	if rect.size.y < (40.0 if phone else 56.0):
+		return
+	var ty: float = rect.end.y - (7.0 if phone else 11.0)
+	var tx0: float = rect.position.x + pad
+	var tx1: float = rect.end.x - pad - lean * 0.5
+	var bottom: int = DeepDescent.bottom_of(run)
+	var depth: int = int(run.get("depth", 0))
+	var at := Vector2(lerpf(tx0, tx1, clampf(float(depth) / float(bottom if bottom > 0 else 48), 0.0, 1.0)), ty)
+	var flicker: float = 0.85 + 0.15 * sin(_clock * 9.0) * sin(_clock * 4.3)
+	_canvas.draw_colored_polygon(_diamond(at, 8.0 if phone else 10.0), DeepUi.PAPER)
+	_canvas.draw_colored_polygon(_diamond(at, 6.0 if phone else 7.5), DeepUi.ACCENT)
+	_glyph("lantern", at + Vector2(0, -12.0 if phone else -16.0), 10.0 if phone else 12.0, Color(DeepUi.ACCENT_HI, flicker))
+	_spots.append({"at": at, "radius": 12.0, "text": "The party is here: depth %d of %s." % [depth, DeepContent.mine_name(here)]})
+
 func _kind_words(kind: String) -> String:
 	match kind:
 		"fight": return "a fight"
@@ -1559,8 +2046,35 @@ func _draw_party(at: Vector2, mark: String = "") -> void:
 	var x: float = at.x + half + 12.0
 	if x + wide > _right_at(at.y) - EDGE - 4.0:
 		x = at.x - half - 12.0 - wide
-	if x >= _left_at(at.y) + 2.0:
-		var strip := Rect2(Vector2(x, at.y - half + 2.0), Vector2(wide, tall))
+	var y: float = at.y - half + 2.0
+	## Never over another chamber of the row: beside the party on the side clear of them, or
+	## else under the party's tile, between the rows (UI audit, December 9, 2026, lane P, P-al:
+	## on the phone's narrow chart it stood on the chamber left of the party; over the lantern it
+	## went under the head band).
+	var right_x: float = at.x + half + 12.0
+	var left_x: float = at.x - half - 12.0 - wide
+	var fits := func(at_x: float, at_y: float) -> bool:
+		if at_x < _left_at(at_y) + 2.0 or at_x + wide > _right_at(at_y) - EDGE - 4.0:
+			return false
+		var box := Rect2(Vector2(at_x, at_y), Vector2(wide, tall))
+		for spot in _spots:
+			var c: Vector2 = spot.get("at", Vector2.INF)
+			var r: float = float(spot.get("radius", 0.0))
+			if c.distance_to(at) < 1.0:
+				continue
+			if box.grow(r).has_point(c):
+				return false
+		return true
+	if not fits.call(x, y):
+		if fits.call(right_x, y):
+			x = right_x
+		elif fits.call(left_x, y):
+			x = left_x
+		else:
+			x = clampf(at.x - wide * 0.5, _left_at(at.y) + 2.0, _right_at(at.y) - EDGE - 4.0 - wide)
+			y = at.y + half + 6.0
+	if x >= _left_at(y) + 2.0:
+		var strip := Rect2(Vector2(x, y), Vector2(wide, tall))
 		_canvas.draw_colored_polygon(_lean_box(strip, tall * DeepUi.LEAN_STRIP), Color(DeepUi.GOLD, fade))
 		_canvas.draw_string(font, Vector2(strip.position.x + 8.0, _baseline(font, strip.get_center().y, px)), said, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(DeepUi.INK, fade))
 	_spots.append({"at": at, "radius": 18.0, "text": "The party is here."})

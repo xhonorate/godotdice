@@ -1659,7 +1659,8 @@ func vein(spots: Array, hazard: bool, finders: Dictionary) -> Node3D:
 	if _headless or not has_room():
 		return null
 	var key: String = "vein|%s" % str(place.get("key", ""))
-	if business_key() != key:
+	var fresh: bool = business_key() != key
+	if fresh:
 		var face: Node3D = VeinFace.new()
 		face.position = Chamber.ARENA + Vector3(0, 0, -0.8)
 		## Built where it will rest, before it is handed to the room: `set_business` starts it
@@ -1674,9 +1675,21 @@ func vein(spots: Array, hazard: bool, finders: Dictionary) -> Node3D:
 		if finders.has(index):
 			face.hollow(index, finders[index])
 		elif str(spots[index].get("kind", "")) == "keystone" and bool(spots[index].get("cracked", false)):
-			## The key rock, cracked: its keystone stands in the rock until it is freed.
-			face.crack(index, KeystoneMarks.texture(str(spots[index].get("mine", "")), "held", 128))
+			## The key rock, cracked: its keystone stands in the rock until it is freed, a little
+			## more of it knocked free by every swing (none at the one that cracked it, all of it
+			## at the last, which frees it).
+			var held_by: String = str(spots[index].get("mine", ""))
+			face.crack(index, KeystoneMarks.texture(held_by, "held", 128), KeystoneMarks.image(held_by, "held", 128))
+			face.expose(index, key_shown(spots[index]), fresh)
 	return face
+
+static func key_shown(spot: Dictionary) -> float:
+	## How much of a cracked key rock's keystone its swings have knocked free: 0 at the swing
+	## that cracked it, a step more each swing after, 1 once it is out.
+	var hard: int = int(spot.get("hardness", 2))
+	if hard <= 1:
+		return 1.0
+	return clampf(float(int(spot.get("struck", 1)) - 1) / float(hard - 1), 0.0, 1.0)
 
 func vein_strike(index: int, finder: Color, mine: bool, hazard: bool, through: bool = true) -> Vector3:
 	## A pick goes into the vein at a spot. The rock answers; if the blow went through, the
@@ -1686,7 +1699,10 @@ func vein_strike(index: int, finder: Color, mine: bool, hazard: bool, through: b
 		return Vector3.ZERO
 	var at: Vector3 = face.global_transform * face.spot_point(index)
 	## The pick goes up and comes down, and the rock only answers when it lands. Playing both
-	## at once read as the rock breaking itself while somebody waved a tool at it.
+	## at once read as the rock breaking itself while somebody waved a tool at it. What the
+	## state says of the rock meanwhile (a crack, a keystone's chunks, a hole) waits for it too.
+	if face.has_method("hold"):
+		face.hold(index)
 	var wait: float = 0.0
 	if mine:
 		wait = _swing(at)
@@ -2783,9 +2799,13 @@ func _clear_head() -> void:
 		if label is Label and is_instance_valid(label) and (label as Label).visible and (label as Label).has_meta("tag"):
 			if landing_ways and (label as Label).has_meta("mouth_index"):
 				continue
+			## A chosen tag wears its tick over its top edge: it keeps that much more room (UI
+			## audit, December 9, 2026, lane P, P-at: the tick sat on the waiting line's words).
+			var tag_box: Variant = (label as Label).get_meta("tag")
+			var above: float = 10.0 * (DeepUi.PT if DeepUi.phone else 1.0) if tag_box is FacetTag and (tag_box as FacetTag).picked else 0.0
 			for part in tags_clear:
-				if Rect2((label as Label).position, (label as Label).size).intersects(part as Rect2):
-					(label as Label).position.y = round((part as Rect2).end.y + 4.0)
+				if Rect2((label as Label).position - Vector2(0.0, above), (label as Label).size + Vector2(0.0, above)).intersects(part as Rect2):
+					(label as Label).position.y = round((part as Rect2).end.y + 4.0 + above)
 
 func _clear_stations() -> void:
 	## A landing's ways down are named over their plaques at the back of the hall (review card
@@ -2812,7 +2832,7 @@ func _clear_stations() -> void:
 	var slack: float = DeepUi.pt(4) if DeepUi.phone else 8.0
 	for key in _names:
 		var label: Variant = _names[key]
-		if not (label is Label and is_instance_valid(label) and (label as Label).visible and (label as Label).has_meta("tag")):
+		if not (label != null and is_instance_valid(label) and label is Label and (label as Label).visible and (label as Label).has_meta("tag")):
 			continue
 		if (label as Label).has_meta("mouth_index"):
 			ways.append(label)
@@ -2938,7 +2958,7 @@ func _note_tag_hits() -> void:
 	_tag_hits.clear()
 	for key in _names:
 		var label: Variant = _names[key]
-		if not (label is Label and is_instance_valid(label) and (label as Label).visible and (label as Label).modulate.a > 0.5 and (label as Label).has_meta("tag")):
+		if not (label != null and is_instance_valid(label) and label is Label and (label as Label).visible and (label as Label).modulate.a > 0.5 and (label as Label).has_meta("tag")):
 			continue
 		var box := Rect2((label as Label).position, (label as Label).size)
 		if (label as Label).has_meta("mouth_index"):
@@ -3097,7 +3117,8 @@ func _pick_of(spot: Node3D) -> String:
 	var near: float = INF
 	for id in _picks.keys():
 		var node: Variant = _picks[id].get("node", null)
-		if not node is Node3D or not is_instance_valid(node) or not bool(_picks[id].get("enabled", true)):
+		## Valid first: `is` on a freed node is a script error (a room's furniture swapped out).
+		if node == null or not is_instance_valid(node) or not node is Node3D or not bool(_picks[id].get("enabled", true)):
 			continue
 		if node == spot or (node as Node3D).is_ancestor_of(spot) or spot.is_ancestor_of(node):
 			return str(id)

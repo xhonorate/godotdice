@@ -351,13 +351,13 @@ func _build_head(unit: Dictionary) -> void:
 		_pick = ""
 		_render(), 15, unit.get("haul", []).size())
 	gems.name = "GemsTab"
-	gems.tooltip_text = "Your rail and the stones in your haul"
 	var dice := DeepUi.tab_button(_head, "die", "Dice", tab == "dice", func() -> void:
 		tab = "dice"
 		_pick = ""
 		_render(), 15)
 	dice.name = "DiceTab"
-	dice.tooltip_text = "Your five dice"
+	## The tabs, the sorts and Close say what they do: no plate on them (the owner, December 10,
+	## 2026, review I-P2 B); Close wears its key, Esc, on its face.
 	for b in [gems, dice]:
 		(b as Button).size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		if not phone:
@@ -373,7 +373,6 @@ func _build_head(unit: Dictionary) -> void:
 	var shut := DeepUi.quiet_button(_head, "cross_out", "Close", close, false, 15)
 	shut.name = "Close"
 	shut.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	shut.tooltip_text = "Close the bench (Esc)"
 	DeepUi.voice(shut, "ui_back")
 	if phone:
 		shut.custom_minimum_size = Vector2(DeepUi.pt(80), DeepUi.pt(DeepUi.FINGER_LEAST + 2))
@@ -537,7 +536,6 @@ func _gems_tab(parent: VBoxContainer, unit: Dictionary) -> void:
 			DeepAudio.play("ui_toggle", {"volume": 0.6})
 			_render())
 		seg.name = "Sort_" + key
-		seg.tooltip_text = "Sort the haul by %s" % str(entry[1]).to_lower()
 	var pages: int = DeepUi.pages(haul.size(), _per_page)
 	_haul_page = clampi(_haul_page, 0, pages - 1)
 	if pages > 1:
@@ -547,6 +545,14 @@ func _gems_tab(parent: VBoxContainer, unit: Dictionary) -> void:
 			_render(), 13)
 		pager.name = "Pager"
 		pager.tooltip_text = "Page Up and Page Down turn the pages too"
+	elif not phone:
+		## One page: the line keeps a pager's height all the same, so switching the haul's parts
+		## never moves the switches under the pointer (UI audit, December 9, 2026: Geodes alone
+		## took the pager away and the bar jumped up 18 pixels under the click).
+		var gauge := DeepUi.pager(haul_head, 0, 2, func(_to: int) -> void: pass, 13)
+		haul_head.custom_minimum_size.y = gauge.get_combined_minimum_size().y
+		haul_head.remove_child(gauge)
+		gauge.free()
 	if haul_head.get_child_count() <= 1:
 		haul_head.visible = false
 	## Too wide for one line (the smallest window's larger words): the sort takes a line of its own.
@@ -792,6 +798,10 @@ func _birth_card(parent: Node, unit: Dictionary, wide: float) -> void:
 	named.name = "BirthName"
 	var tiers := BattleScreen.trigger_row(card.words)
 	tiers.custom_minimum_size.y = DeepUi.pt(12) if DeepUi.phone else 20.0
+	## The card's width is the room its tiers fit in (`BattleScreen.fit_line` reads the row's
+	## parent otherwise, here the words' column, not yet as wide as the card): Rue's three tiers
+	## ran past both edges (UI audit, December 9, 2026, lane I).
+	tiers.set_meta("room", wide - (DeepUi.pt(4) if DeepUi.phone else 8.0))
 	BattleScreen.lay_tiers(tiers, unit.get("birthstone", {}).get("tiers", []), [], false)
 	if not DeepUi.phone:
 		var under := DeepUi.label(column, "Always set", 12, DeepUi.DIM, HORIZONTAL_ALIGNMENT_CENTER)
@@ -1157,12 +1167,23 @@ func _slot_card(parent: Node, unit: Dictionary, index: int, tallest: float, inne
 	named.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	named.clip_text = true
 	named.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	## A long name ("Even d8 · sticky") steps its size down to fit the slot, to two thirds at the
+	## least, before it is trimmed: it read "Even d8 · …" (UI audit, December 9, 2026, lane P, P-t).
+	if inner > 0.0:
+		var face: Font = named.get_theme_font("font")
+		var px: int = named.get_theme_font_size("font_size")
+		var least: int = maxi(DeepUi.min_text(), int(round(float(px) * 0.66)))
+		while px > least and face.get_string_size(named.text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x > inner:
+			px -= 1
+		named.add_theme_font_size_override("font_size", px)
 	var range_line := DeepUi.label(box, _range_words(die), 11 if phone else 13, WORDS, HORIZONTAL_ALIGNMENT_CENTER)
 	range_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	range_line.custom_minimum_size.x = 0
-	DeepUi.spacer(box, false)
+	## The faces right under the die's name, the room the slot has to spare above and below them
+	## together: a spacer between them left wide empty bands down every slot (P-t).
 	if not phone:
 		_face_grid(box, die, tallest, inner)
+	DeepUi.spacer(box, false)
 	var slot_index: int = index
 	var data: Dictionary = {"kind": "die", "die_id": id, "from_slot": index} if editable() else {}
 	_wire(card, data, func() -> Control: return Thumbs.DieThumb.new(die, 60),

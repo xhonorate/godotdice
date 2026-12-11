@@ -323,25 +323,36 @@ static func _hazard(home: Control, page: Control, rect: Rect2, shade: Color) -> 
 	plate.name = "Hazard"
 	plate.tooltip_text = MineMap.hazard_list(tier)
 	var box := DeepUi.vbox(plate, 6)
-	var head := DeepUi.hbox(box, 8)
-	var said := DeepUi.label(head, "HAZARD %d" % tier if tier > 0 else "NO HAZARD", 16, DeepUi.INK if tier > 0 else DeepUi.MUTED)
+	var head := DeepUi.hbox(box, 6)
+	var said := DeepUi.label(head, "HAZARD %d" % tier if tier > 0 else "NO HAZARD", 15, DeepUi.INK if tier > 0 else DeepUi.MUTED)
 	said.add_theme_font_override("font", DeepUi.caps_font())
 	var chip_box := StyleBoxFlat.new()
 	chip_box.bg_color = Color("ff7a6b") if tier > 0 else DeepUi.SLATE_HI
 	chip_box.skew = Vector2(0.2, 0)
-	chip_box.content_margin_left = 10
-	chip_box.content_margin_right = 10
+	chip_box.content_margin_left = 8
+	chip_box.content_margin_right = 8
 	said.add_theme_stylebox_override("normal", chip_box)
 	var adds: Dictionary = DeepContent.hazard_tier(tier)
-	var line := DeepUi.label(head, (str(adds.get("name", "")) + (", and %d more" % (tier - 1) if tier > 1 else "")) if tier > 0 else "The ordinary map", 14, DeepUi.PAPER if tier > 0 else DeepUi.MUTED)
+	var line := DeepUi.label(head, (str(adds.get("name", "")) + (" +%d" % (tier - 1) if tier > 1 else "")) if tier > 0 else "The ordinary map", 13, DeepUi.PAPER if tier > 0 else DeepUi.MUTED)
 	line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line.clip_text = true
 	line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	var steps := DeepUi.hbox(box, 4)
+	## The step down and up at the head's right end, slim, and the pips the plate's whole width
+	## under it (December 9, 2026: between the two keys twenty-one diamonds had 9 px each and ran
+	## into each other). The newest rule's line is the phone's short one ("Lean Seams +12").
+	var steps := DeepUi.hbox(head, 2)
+	steps.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	for way in [-1, 1]:
 		var to: int = tier + way
 		var step := DeepUi.icon_button(steps, "prev" if way < 0 else "next", "", Callable(), 14, DeepUi.PAPER)
-		step.custom_minimum_size = Vector2(36, 36)
+		for state in ["normal", "hover", "pressed", "disabled", "focus"]:
+			var worn: StyleBox = step.get_theme_stylebox(state)
+			if worn != null:
+				var slim: StyleBox = worn.duplicate()
+				slim.content_margin_left = 4
+				slim.content_margin_right = 4
+				step.add_theme_stylebox_override(state, slim)
+		step.custom_minimum_size = Vector2(28, 30)
 		step.tooltip_text = ("Hazard %d" % to) if to >= 0 and to <= cap else ("No lower tier" if to < 0 else "Reach the Rift on Hazard %d to open the next" % tier)
 		step.disabled = to < 0 or to > cap
 		step.pressed.connect(func() -> void:
@@ -360,7 +371,7 @@ static func _hazard(home: Control, page: Control, rect: Rect2, shade: Color) -> 
 					return
 				DeepAudio.play("ui_confirm", {"volume": 0.7})
 				home.hazard_chosen.emit(picked))
-			steps.add_child(pips)
+			box.add_child(pips)
 	home.enter(plate, 0.12)
 
 class HazardPips extends Control:
@@ -408,22 +419,33 @@ class HazardPips extends Control:
 	func _draw() -> void:
 		var step: float = _step()
 		var coral := Color("ff7a6b")
+		## Every diamond keeps inside its own step with a gap to the next, however long the
+		## ladder (December 9, 2026: they overlapped): as wide as its step allows, never wider, and
+		## taller than wide when the step is narrow. The party's tier stands taller, not wider;
+		## every fifth a little taller, to count by.
+		var rim: float = 2.0 if step >= 16.0 else 1.5
+		var gap: float = maxf(2.0, step * 0.16)
+		var half_w: float = clampf(step * 0.5 - gap * 0.5 - rim, 1.5, 7.0)
+		var most: float = size.y * 0.5 - rim - 1.0
 		for at in range(DeepContent.hazard_max() + 1):
 			var c := Vector2(step * (float(at) + 0.5), size.y * 0.5)
-			var r: float = minf(step * 0.42, 8.5 if at % 5 == 0 and at > 0 else 7.0)
+			var half_h: float = minf(maxf(half_w, 6.0) + (1.5 if at % 5 == 0 and at > 0 else 0.0), most - 4.0)
 			var edge: Color = (coral if at > 0 else DeepUi.MUTED) if at <= cap else DeepUi.LINE
 			var fill: Color = DeepUi.INK
 			if at == tier:
 				fill = coral if at > 0 else DeepUi.MUTED
 				edge = DeepUi.PAPER
-				r += 1.5
+				half_h = minf(half_h + 4.0, most)
 			elif at > 0 and at < tier:
 				fill = coral.darkened(0.45)
 			if at == _hover and host and at <= cap:
 				edge = edge.lightened(0.4)
-			var by: float = r * 0.28
-			draw_colored_polygon(PackedVector2Array([c + Vector2(by, -r - 2), c + Vector2(r + 2, 0), c + Vector2(-by, r + 2), c + Vector2(-r - 2, 0)]), edge)
-			draw_colored_polygon(PackedVector2Array([c + Vector2(by, -r), c + Vector2(r, 0), c + Vector2(-by, r), c + Vector2(-r, 0)]), fill)
+			## The lean stays inside the diamond's own width, so its tips never reach the next.
+			var by: float = minf(half_h * 0.28, half_w * 0.6)
+			var out_w: float = half_w + rim
+			var out_h: float = half_h + rim * maxf(1.0, half_h / half_w) * 0.8
+			draw_colored_polygon(PackedVector2Array([c + Vector2(by, -out_h), c + Vector2(out_w, 0), c + Vector2(-by, out_h), c + Vector2(-out_w, 0)]), edge)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(by, -half_h), c + Vector2(half_w, 0), c + Vector2(-by, half_h), c + Vector2(-half_w, 0)]), fill)
 
 static func _day_cards(home: Control, page: Control, plan: Dictionary, stone: Dictionary) -> void:
 	## On the day's seam the plate under the strip holds the day's four cards (each named in its

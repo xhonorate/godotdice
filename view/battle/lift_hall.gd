@@ -505,8 +505,9 @@ func wish_drawn(fx: Node3D, tier: int) -> float:
 func _process(delta: float) -> void:
 	_clock += delta
 	if _fire_light != null:
-		var flicker: float = sin(_clock * 9.0) * 0.5 + sin(_clock * 13.7) * 0.3 + sin(_clock * 23.0) * 0.2
-		_fire_light.light_energy = (0.9 if _shut.has("rest") else (2.2 if _taken in ["", "rest"] else 1.4)) * (1.0 + 0.18 * flicker) * (1.3 if _hover == "rest" else 1.0)
+		## Slow and shallow (December 9, 2026, as the fight room's lights in chamber.gd).
+		var flicker: float = sin(_clock * 2.3) * 0.6 + sin(_clock * 3.9 + 1.1) * 0.3 + sin(_clock * 6.1) * 0.1
+		_fire_light.light_energy = (0.9 if _shut.has("rest") else (2.2 if _taken in ["", "rest"] else 1.4)) * (1.0 + 0.07 * flicker) * (1.3 if _hover == "rest" else 1.0)
 	if _bench_lamp != null:
 		_bench_lamp.light_energy = (2.4 if _hover == "appraise" else 1.6) * (1.0 if _taken in ["", "appraise"] else 0.5) * (0.35 if _shut.has("appraise") else 1.0)
 	if _booth_light != null:
@@ -527,6 +528,9 @@ func _process(delta: float) -> void:
 		var spot: Node3D = _labels[key]
 		## Facet tags are opaque: one standing at rest is whole, not see-through, and the one
 		## pointed at lifts and lights instead of only coming up a shade.
-		var shown: float = 0.0 if names_hushed else (1.0 if key == _hover or _offered.has(key) or _waiting.has(key) else 0.0)
+		## A station with nothing in it for this player stands named and greyed (the owner,
+		## November 17, 2026: "stands dim"), not unnamed until pointed at: at full health the
+		## fire had no tag while the other stations did (UI audit, December 9, 2026, lane P, P-q).
+		var shown: float = 0.0 if names_hushed else (1.0 if key == _hover or _offered.has(key) or _waiting.has(key) or _shut.has(key) else 0.0)
 		spot.set_meta("alpha", move_toward(float(spot.get_meta("alpha", 0.0)), shown, delta * 6.0))
 		spot.set_meta("hot", key == _hover and not _greyed(key))

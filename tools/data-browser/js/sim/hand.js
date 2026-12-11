@@ -1,6 +1,6 @@
 // What a hand of rolls contains: a port of sim/hand.gd, field for field.
 
-import { heldForPatterns, preference, sizeOf, TIERS } from './dice.js';
+import { crowned, heldForPatterns, preference, sizeOf, TIERS } from './dice.js';
 import { I } from './numbers.js';
 
 // An Equinox earlier this turn: every die counts as odd and as even, `times` over (a Flawless
@@ -98,7 +98,8 @@ export function analyze(hand, colors = []) {
 		if (value % 2 === 1) odd += weight; else even += weight;
 		if (value * 2 <= faces) { lowDice += weight; lowIds.push(id); }
 		else { highDice += weight; highIds.push(id); highSum += value * weight; }
-		if (value >= top) { crowns += weight; crownIds.push(id); crownTotal += value; crownValues.add(value); }
+		// On the highest face it has now (Dice.crowned): a number pushed past it is not a crown.
+		if (crowned(roll)) { crowns += weight; crownIds.push(id); crownTotal += value; crownValues.add(value); }
 		// A gem may have changed the roll since it was thrown; then what it shows is what it is.
 		const shown = 'shown' in roll && value === I(roll.counted ?? -1) ? I(roll.shown) : value;
 		if (!showing.has(shown)) showing.set(shown, []);

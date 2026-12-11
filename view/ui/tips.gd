@@ -45,7 +45,8 @@ const SHEET_WIDTH: float = 580.0
 
 static func attach(control: Control, build: Callable, opts: Dictionary = {}) -> void:
 	## Wires a control. `opts`: `tone` (the plate's outline color), `keep` (the plate takes the
-	## pointer), `below` (hang it under the control instead of over it), `width` (a fixed
+	## pointer), `below` (hang it under the control instead of over it), `over` (a control whose
+	## top the plate keeps over as well: a dock the thing stands on), `width` (a fixed
 	## plate width). A control wired here has no engine tooltip of its own.
 	if control == null:
 		return
@@ -116,6 +117,23 @@ static func adopt_engine_tooltips(tree: SceneTree) -> void:
 static func _adopt(control: Control) -> void:
 	if not is_instance_valid(control) or control.tooltip_text.is_empty() or bool(control.get_meta("tip_wired", false)):
 		return
+	## A mark inside something that says the same (the strip's pyrite pill and its coin) is the
+	## pill's: its plate stands off the pill, not off the mark, where it hung over the pill's own
+	## foot (the UI audit, December 9, 2026).
+	## The outermost that says the same, within three steps: the pill, not the row of its mark.
+	var outer: Control = null
+	var up: Node = control.get_parent()
+	for _step in range(3):
+		if up is Control and ((up as Control).tooltip_text == control.tooltip_text or str(up.get_meta("tip_said", "")) == control.tooltip_text):
+			outer = up as Control
+		up = up.get_parent() if up != null else null
+	if outer != null:
+		control.tooltip_text = ""
+		if not bool(outer.get_meta("tip_wired", false)):
+			attach(outer, _adopted_build(outer))
+		if _anchor != outer:
+			_enter(outer)
+		return
 	attach(control, _adopted_build(control))
 	_enter(control)
 
@@ -137,10 +155,80 @@ static func _adopted_build(control: Control) -> Callable:
 			words = _unheld(words)
 			if words.is_empty():
 				return null
+		if bool(control.get_meta("tip_head", false)):
+			return headed_plate(words)
 		var Plates = load("res://view/ui/plates.gd")
 		var box: Control = Plates.plate(280.0)
-		DeepUi.effect_text(box, words, 12, DeepUi.PAPER)
+		var rtl: RichTextLabel = DeepUi.effect_text(box, words, 12, DeepUi.PAPER)
+		## Words that do not need the plate's width get a plate as wide as they are: "The menu
+		## (Esc)" stood on a slab a gem card's width, and Reroll's over half the tray's dice (the
+		## UI audit, December 9, 2026). The phone's card has its own width.
+		if not DeepUi.phone:
+			box.custom_minimum_size.x = minf(box.custom_minimum_size.x, words_wide(rtl, words))
 		return box
+
+static func head_first(control: Control, text: Variant = null) -> Control:
+	## A plain tooltip in the one plate form (the owner's I-P1 A, December 10, 2026): the first line
+	## of what the control says is its plate's name, as every plate of a thing in a run has one,
+	## and the rest its words. "Name: words" heads the words with the name; "Name · kind" puts the
+	## kind in small capitals after it; "Name:" alone is the name. `text`, when given, is set as the
+	## control's tooltip (what the plate reads, each time it comes up, as any plain tooltip).
+	if control == null:
+		return control
+	if text is String:
+		control.tooltip_text = text
+	control.set_meta("tip_head", true)
+	return control
+
+static func says(control: Control, text: String) -> Control:
+	## A plain tooltip on a control that takes no pointer of its own (a mark inside a plate): it
+	## takes the pointer as far as passing it on, so its own plate comes up over it.
+	if control == null:
+		return control
+	control.tooltip_text = text
+	if control.mouse_filter == Control.MOUSE_FILTER_IGNORE:
+		control.mouse_filter = Control.MOUSE_FILTER_PASS
+	return control
+
+static func headed_plate(words: String) -> Control:
+	## The plate `head_first` asks for, from the words it says (see there).
+	var lines: Array = Array(words.split("\n"))
+	var first: String = str(lines.pop_front()).strip_edges()
+	var title: String = first
+	var small: String = ""
+	var colon: int = first.find(": ")
+	if colon > 0 and not first.left(colon).contains(" · "):
+		title = first.left(colon)
+		var after: String = first.substr(colon + 2)
+		lines.push_front(after.left(1).to_upper() + after.substr(1))
+	elif first.contains(" · "):
+		title = first.get_slice(" · ", 0)
+		small = first.substr(title.length() + 3)
+	elif first.ends_with(":"):
+		title = first.trim_suffix(":")
+	var Plates = load("res://view/ui/plates.gd")
+	var box: VBoxContainer = Plates.plate(280.0)
+	Plates.head(box, title, small, DeepUi.PAPER)
+	if not lines.is_empty():
+		DeepUi.effect_text(box, "\n".join(lines), 12, DeepUi.PAPER)
+	return box
+
+## Room kept beside words measured by `words_wide`, for the face's rounding.
+const WORDS_SLACK: float = 6.0
+
+static func words_wide(rtl: RichTextLabel, words: String) -> float:
+	## How wide `words` stand in `rtl`'s face, the widest line, with the Resonance mark the kit
+	## sets after the word (DeepUi.push_effect_text).
+	var face: Font = rtl.get_theme_font("normal_font")
+	var px: int = rtl.get_theme_font_size("normal_font_size")
+	if face == null or px <= 0:
+		return INF
+	var mark: float = 13.0 + face.get_string_size(" ", HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	var widest: float = 0.0
+	for line in words.split("\n"):
+		var marks: int = line.to_lower().count("resonan")
+		widest = maxf(widest, face.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x + marks * mark)
+	return ceilf(widest + WORDS_SLACK)
 
 static func _unheld(text: String) -> String:
 	## A desk's tooltip as the phone's card: the card is what a hold opens, so a line telling the
@@ -356,25 +444,35 @@ static func open_sheet(control: Control) -> bool:
 	var sheet := PanelContainer.new()
 	sheet.name = "Sheet"
 	sheet.mouse_filter = Control.MOUSE_FILTER_STOP
+	## On the side of the screen away from the thing held (the owner's I-P3 A, December 10, 2026):
+	## down the right it stood over the very die or key a finger held on the right half.
+	var left: bool = _sheet_left(control, layer)
+	sheet.set_meta("left", left)
 	## An ink card in the Facet look, a bar of the accent down the edge it stands out from.
 	var style := StyleBoxFlat.new()
 	style.bg_color = DeepUi.INK
 	style.border_color = DeepUi.ACCENT
-	style.border_width_left = int(DeepUi.pt(3))
 	style.shadow_color = Color(DeepUi.LEDGER_SHADOW, 0.9)
 	style.shadow_size = 0
-	style.shadow_offset = Vector2(-DeepUi.pt(3), 0)
-	style.content_margin_left = DeepUi.pt(8)
-	style.content_margin_right = DeepUi.safe_right + DeepUi.pt(8)
+	if left:
+		style.border_width_right = int(DeepUi.pt(3))
+		style.shadow_offset = Vector2(DeepUi.pt(3), 0)
+		style.content_margin_left = DeepUi.safe_left + DeepUi.pt(8)
+		style.content_margin_right = DeepUi.pt(8)
+	else:
+		style.border_width_left = int(DeepUi.pt(3))
+		style.shadow_offset = Vector2(-DeepUi.pt(3), 0)
+		style.content_margin_left = DeepUi.pt(8)
+		style.content_margin_right = DeepUi.safe_right + DeepUi.pt(8)
 	style.content_margin_top = DeepUi.pt(6)
 	style.content_margin_bottom = DeepUi.pt(6) + (DeepUi.safe_bottom if room.y <= 0.0 else 0.0)
 	sheet.add_theme_stylebox_override("panel", style)
-	sheet.anchor_left = 1.0
-	sheet.anchor_right = 1.0
+	sheet.anchor_left = 0.0 if left else 1.0
+	sheet.anchor_right = 0.0 if left else 1.0
 	sheet.anchor_top = 0.0
 	sheet.anchor_bottom = 1.0
-	sheet.offset_left = -(SHEET_WIDTH + DeepUi.safe_right)
-	sheet.offset_right = 0.0
+	sheet.offset_left = 0.0 if left else -(SHEET_WIDTH + DeepUi.safe_right)
+	sheet.offset_right = SHEET_WIDTH + DeepUi.safe_left if left else 0.0
 	sheet.offset_top = room.x
 	sheet.offset_bottom = -room.y
 	layer.add_child(sheet)
@@ -411,6 +509,13 @@ static func open_sheet(control: Control) -> bool:
 	sheet.modulate.a = 0.0
 	_fit_sheet(sheet, said, foot, control, room)
 	return true
+
+static func _sheet_left(control: Control, layer: CanvasLayer) -> bool:
+	## Whether the card stands down the left: when what was held is right of the screen's middle.
+	if control == null or not is_instance_valid(control) or not control.is_inside_tree():
+		return false
+	var wide: float = layer.get_viewport().get_visible_rect().size.x if layer != null and layer.get_viewport() != null else float(DeepUi.PHONE_CANVAS.x)
+	return control.get_global_rect().get_center().x > wide * 0.5
 
 static func _fit_sheet(sheet: PanelContainer, said: Control, foot: Control, control: Control, room: Vector2) -> void:
 	## The card is as tall as what it says (November 10, 2026: a gem's two lines stood in a panel
@@ -581,7 +686,9 @@ static func show_sub(from: Control, build: Callable) -> void:
 		panel.add_child(made as Control)
 		panel.reset_size()
 		var view: Vector2 = panel.get_viewport_rect().size
-		panel.position = Vector2(_sheet.global_position.x - panel.size.x - DeepUi.pt(6),
+		## Beside the card, on the side away from the screen's edge it stands on.
+		var beside_x: float = _sheet.global_position.x + _sheet.size.x + DeepUi.pt(6) if bool(_sheet.get_meta("left", false)) else _sheet.global_position.x - panel.size.x - DeepUi.pt(6)
+		panel.position = Vector2(beside_x,
 			clampf(from.global_position.y, DeepUi.safe_top + DeepUi.pt(4), maxf(DeepUi.safe_top, view.y - DeepUi.safe_bottom - panel.size.y - DeepUi.pt(4))))
 		_sheet_sub = panel
 		return
@@ -712,6 +819,8 @@ static func _show(control: Control, by_focus: bool = false) -> void:
 				_anchor = null)
 		_layer_for(control).add_child(_plate)
 	_plate.anchor = control
+	var stands: Variant = opts.get("over", null)
+	_plate.over = stands as Control if is_instance_valid(stands) and stands is Control else null
 	## A plate the focus brought up is not the pointer's: it does not go when the pointer is elsewhere.
 	_plate.by_focus = by_focus
 	_plate.fill(content as Control, Color(opts.get("tone", DeepUi.LEDGER_LINE)), float(opts.get("width", 0.0)))

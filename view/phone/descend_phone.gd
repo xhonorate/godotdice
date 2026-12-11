@@ -230,17 +230,32 @@ class _Pips extends Control:
 	func _init(top_tier: int, now: int) -> void:
 		top = top_tier
 		tier = now
-		custom_minimum_size = Vector2(DeepUi.pt(8.5) * float(maxi(1, top)), DeepUi.pt(12))
+		## No wider than the row can spare beside its words: past a dozen tiers the pips close up
+		## rather than squeeze the tier's name (December 9, 2026).
+		custom_minimum_size = Vector2(minf(DeepUi.pt(8.5) * float(maxi(1, top)), DeepUi.pt(110)), DeepUi.pt(14))
 		size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 	func _draw() -> void:
-		var half: float = DeepUi.pt(3.2)
+		## Each pip keeps inside its own step with a gap to the next (December 9, 2026: the party's,
+		## rimmed, ran into its neighbours): the rim is inside the same width, and it stands taller.
+		var step: float = size.x / float(maxi(1, top))
+		var gap: float = maxf(DeepUi.pt(1), step * 0.2)
+		var half_w: float = clampf(step * 0.5 - gap * 0.5, DeepUi.pt(1), DeepUi.pt(3.2))
+		var rim: float = minf(DeepUi.pt(1), half_w * 0.4)
 		for index in range(top):
-			var centre := Vector2(DeepUi.pt(8.5) * (float(index) + 0.5), size.y * 0.5)
+			var centre := Vector2(step * (float(index) + 0.5), size.y * 0.5)
 			var lit: bool = index < tier
+			var w: float = half_w
+			var h: float = maxf(half_w, DeepUi.pt(3.2))
 			if index == tier - 1:
-				draw_colored_polygon(MineMap.diamond_points(centre, half + DeepUi.pt(1.2)), DeepUi.PAPER)
-			draw_colored_polygon(MineMap.diamond_points(centre, half), DeepUi.BAD if lit else DeepUi.SLATE_HI)
+				_pip(centre, w, h + DeepUi.pt(1.5), DeepUi.PAPER)
+				w -= rim
+				h += DeepUi.pt(1.5) - rim * 1.6
+			_pip(centre, w, h, DeepUi.BAD if lit else DeepUi.SLATE_HI)
+	func _pip(centre: Vector2, w: float, h: float, tone: Color) -> void:
+		## A leaning diamond `w` across and `h` up from its middle, its lean inside its width.
+		var by: float = minf(h * 0.28, w * 0.6)
+		draw_colored_polygon(PackedVector2Array([centre + Vector2(by, -h), centre + Vector2(w, 0), centre + Vector2(-by, h), centre + Vector2(-w, 0)]), tone)
 
 static func _hazard_sheet(home: Control, tier: int) -> void:
 	## Every tier, newest rule each, the party's lit; a tap picks one (the host's choice).

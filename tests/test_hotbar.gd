@@ -12,6 +12,7 @@ const VitalsBar = preload("res://view/battle/vitals_bar.gd")
 const VitalsRing = preload("res://view/battle/vitals_ring.gd")
 const ResonanceMeter = preload("res://view/battle/resonance_meter.gd")
 const ResonanceAurora = preload("res://view/battle/resonance_aurora.gd")
+const Plates = preload("res://view/ui/plates.gd")
 
 var failures: Array = []
 var checks: int = 0
@@ -37,6 +38,9 @@ func _run() -> void:
 	await _review()
 	await _phone()
 	await _review_phone()
+	await _passive_tags(false)
+	await _passive_tags(true)
+	await _passive_plates()
 	viewport.free()
 	print("Hotbar: %d assertions, %d failures" % [checks, failures.size()])
 	for failure in failures:
@@ -305,7 +309,8 @@ func _phone() -> void:
 	var rule_at_bar: float = rule.position.x + lean * (1.0 - (bar_rect.position.y - rule.position.y) / rule.size.y)
 	check(bar_rect.end.x <= rule_at_bar + 0.5 and bar_rect.end.x >= rule_at_bar - DeepUi.pt(3), "the phone's bar runs to the rule (D4: bar to %d, rule at %d)" % [int(bar_rect.end.x), int(rule_at_bar)])
 	var numbers: Rect2 = (ring.plate as Control).get_global_rect()
-	check(absf(numbers.end.x - bar_rect.end.x) <= DeepUi.pt(3) and numbers.end.y <= bar_rect.position.y, "its numbers stand over the bar's right end (%s over %s)" % [str(numbers), str(bar_rect)])
+	var face: Rect2 = ring._window.get_global_rect()
+	check(numbers.position.x >= face.end.x and numbers.position.x <= face.end.x + DeepUi.pt(6) and numbers.end.x <= rule_at_bar and numbers.end.y <= bar_rect.position.y, "its numbers stand beside the face, over the passive's tag (%s by %s)" % [str(numbers), str(face)])
 	check(not ring._name_tag.visible, "a player alone on the phone has no name plate (P1)")
 	check(ring.shield_badge.visible and ring.shield_badge.get_node("Row/Said").get_theme_font_size(&"font_size") >= DeepUi.min_text(), "its pills meet the text floor")
 	var meter: ResonanceMeter = page.meter
@@ -630,3 +635,163 @@ func _review_phone() -> void:
 	battle.free()
 	await process_frame
 	DeepUi.phone = false
+
+# --- the passive's tag (December 11, 2026; db `passive1`, `passive2`) -------------------------------
+
+func delver_fight(character: String, dice: int = 5) -> Dictionary:
+	## The fixture's fight with its reader as `character`, with their sockets and passive.
+	var f: Dictionary = fight()
+	var me: Dictionary = f.state.players[0]
+	var def: Dictionary = DeepContent.character(character)
+	me.character = character
+	me.passive = def.get("passive", {}).duplicate(true)
+	me.sockets = def.get("sockets", []).duplicate()
+	me.birthstone = DeepContent.birthstone_def(character, "")
+	me.flips = 1
+	me.rail.resize(me.sockets.size())
+	for k in range(5, dice):
+		me.dice.append(DeepDice.make("D6", "p0_more%d" % k))
+		var more: Dictionary = me.hand[0].duplicate(true)
+		more.die_id = "p0_more%d" % k
+		me.hand.append(more)
+	return f
+
+func _passive_tags(phone: bool) -> void:
+	DeepUi.phone = phone
+	var was_size: Vector2i = viewport.size
+	viewport.size = Vector2i(1704, 786) if phone else Vector2i(1600, 900)
+	var form: String = "phone" if phone else "desk"
+	for character in DeepContent.section("characters"):
+		var f: Dictionary = delver_fight(str(character))
+		var me: Dictionary = f.state.players[0]
+		var battle: Control = screen_for(f)
+		for _k in range(4):
+			await process_frame
+		var label: String = "%s, %s" % [str(character), form]
+		_tag_fits(battle, label)
+		var ring: VitalsRing = battle._local_page.hp_bar
+		var tag: Control = ring.passive_tag
+		check(tag.visible and tag.label.text == str(me.passive.name) and not tag.compact, "%s: the slab names the passive (%s)" % [label, tag.label.text])
+		check(tag.label.get_theme_font_size(&"font_size") >= DeepUi.min_text(), "%s: at the text floor or over" % label)
+		if phone:
+			## (Only the phone's slab grows for the name; the desk's dock is no wider for it.)
+			check(battle._dock.get_combined_minimum_size().x <= float(viewport.size.x) + 0.5, "%s: the dock fits the screen with it (%d)" % [label, int(battle._dock.get_combined_minimum_size().x)])
+			## A finger's target: the tag and the face beside it.
+			var tall: float = DeepUi.pt(DeepUi.FINGER_LEAST) * 0.5 - 1.0
+			var mid: Vector2 = tag.size * 0.5
+			check(tag._has_point(mid - Vector2(0, tall)) and tag._has_point(mid + Vector2(0, tall)), "%s: the tag reaches a finger's least" % label)
+			check(tag._has_point(ring._window.get_global_rect().get_center() - tag.global_position), "%s: and the face counts as on it" % label)
+		## Every pill at once: the tag never stands under one.
+		me.block = 14
+		me.statuses = {"poison": 5, "burn": 6, "regeneration": 3}
+		battle.show_state(f.state, 1)
+		for _k in range(3):
+			await process_frame
+		_tag_fits(battle, label + ", four pills")
+		check(tag.visible, "%s: the mark stands whatever the pills do" % label)
+		## Health in three figures, its most under it on the desk.
+		me.statuses = {}
+		me.max_hp = 480
+		me.hp = 477
+		battle.show_state(f.state, 1)
+		for _k in range(3):
+			await process_frame
+		_tag_fits(battle, label + ", long numbers")
+		battle.free()
+		await process_frame
+	if phone:
+		## A sixth die on Florin's seven sockets: the dock still fits, the tag its mark alone, and
+		## the slab no wider when Resonance's plate comes in.
+		var crowd: Dictionary = delver_fight("FLORIN", 6)
+		var battle: Control = screen_for(crowd)
+		for _k in range(4):
+			await process_frame
+		var ring: VitalsRing = battle._local_page.hp_bar
+		var was: float = ring.size.x
+		battle._show_resonance(40, battle._local_page)
+		for _k in range(3):
+			await process_frame
+		check(battle._dock.get_combined_minimum_size().x <= float(viewport.size.x) + 0.5, "six dice and seven sockets still fit the phone (%d)" % int(battle._dock.get_combined_minimum_size().x))
+		check(ring.passive_tag.visible and is_equal_approx(ring.size.x, was), "and the slab holds its width as Resonance comes in (%d, %d)" % [int(was), int(ring.size.x)])
+		battle.free()
+		await process_frame
+	viewport.size = was_size
+	DeepUi.phone = false
+
+func _tag_fits(battle: Control, label: String) -> void:
+	## The tag is on the slab, under the health number, off the pills and over the bar.
+	var page: Variant = battle._local_page
+	var ring: VitalsRing = page.hp_bar
+	var tag: Rect2 = ring.passive_tag.get_global_rect()
+	var rule: Rect2 = page.block.rule.get_global_rect()
+	var lean: float = page.block.field.lean
+	## The slab's leaning edge at the tag's foot, where it stands furthest in.
+	var edge: float = rule.position.x + lean * (1.0 - clampf((tag.end.y - rule.position.y) / maxf(1.0, rule.size.y), 0.0, 1.0))
+	check(tag.end.x <= edge + 1.0, "%s: the tag stands on the slab (to %d, edge %d)" % [label, int(tag.end.x), int(edge)])
+	check(tag.position.y >= ring._hp_label.get_global_rect().end.y - (DeepUi.pt(4) if DeepUi.phone else 14.0) and tag.end.y <= ring.bar.get_global_rect().position.y, "%s: under the health number and over the bar (%s)" % [label, str(tag)])
+	if ring._max_label.visible:
+		check(not tag.grow(-1.0).intersects(ring._max_label.get_global_rect().grow(-2.0)), "%s: off the number's most" % label)
+	for pill in [ring.regen_badge, ring.burn_badge, ring.poison_badge, ring.shield_badge]:
+		if pill.visible:
+			check(not tag.intersects(pill.get_global_rect()), "%s: off the %s pill" % [label, str(pill.get_node("Row/Said").text)])
+
+func _passive_plates() -> void:
+	## What the tag's plate says, what it is worth now, and when the tag greys.
+	var f: Dictionary = delver_fight("ARDOR")
+	var me: Dictionary = f.state.players[0]
+	f.state.phase = "planning"
+	me.rerolls = 2
+	check(Plates.passive_now(me, f.state) == "2 rerolls left: heals 2× Resonance.", "Second Wind counts the rerolls left (%s)" % Plates.passive_now(me, f.state))
+	me.rerolls = 1
+	check(Plates.passive_now(me, f.state) == "1 reroll left: heals your Resonance." and Plates.passive_now(me, f.state, false).contains("their Resonance"), "one reroll is the Resonance itself, and whose")
+	me.rerolls = 0
+	check(Plates.passive_now(me, f.state).contains("no heal"), "none left heals nothing")
+	check(Plates.passive_now(me, {}).is_empty(), "nothing is said of now outside a fight")
+	f = delver_fight("VESPER")
+	me = f.state.players[0]
+	me.resonance = 9
+	check(Plates.passive_now(me, f.state) == "4 block a hit at Resonance 9.", "Riposte is half the Resonance (%s)" % Plates.passive_now(me, f.state))
+	me.resonance = 0
+	check(Plates.passive_now(me, f.state).begins_with("1 block"), "and one at the least")
+	f = delver_fight("RUE")
+	me = f.state.players[0]
+	check(Plates.passive_now(me, f.state) == "no creature is poisoned.", "Leech says nobody is poisoned")
+	f.state.enemies[0].statuses = {"poison": 3}
+	check(Plates.passive_now(me, f.state) == "1 creature is poisoned.", "and counts who is (%s)" % Plates.passive_now(me, f.state))
+	f = delver_fight("FLORIN")
+	me = f.state.players[0]
+	var crowns: int = me.hand.filter(func(roll: Dictionary) -> bool: return DeepDice.crowned(roll)).size()
+	check(Plates.passive_now(me, f.state).begins_with(DeepUi.plural(crowns, "crown") if crowns > 0 else "no crowns"), "All or Nothing counts the crowns (%s)" % Plates.passive_now(me, f.state))
+	f = delver_fight("PUCK")
+	me = f.state.players[0]
+	var battle: Control = screen_for(f)
+	await process_frame
+	await process_frame
+	var ring: VitalsRing = battle._local_page.hp_bar
+	check(not ring.passive_tag.spent and Plates.passive_now(me, f.state) == "ready to use.", "Sleight is ready")
+	me.flips = 0
+	battle.show_state(f.state, 1)
+	await process_frame
+	check(ring.passive_tag.spent and Plates.passive_now(me, f.state).begins_with("used"), "and greys once it is used")
+	## The tag's plate is the passive's; the health's no longer says it.
+	var said: Control = Plates.passive(me, f.state)
+	check(_all_words(said).contains(str(me.passive.text).left(20)) and _all_words(said).to_lower().contains("sleight"), "the plate says the passive (%s)" % _all_words(said).left(80))
+	said.free()
+	var health: Control = battle._vitals_plate(battle._local_page)
+	check(not _all_words(health).contains("Sleight"), "and the health's plate does not")
+	health.free()
+	ring.passive_tag.pay()
+	ring.passive_tag.settle()
+	check(not ring.passive_tag.paying and not ring.passive_tag.spent, "a new fight settles the tag")
+	battle.free()
+	await process_frame
+
+func _all_words(node: Node) -> String:
+	var out: String = ""
+	if node is Label:
+		out += (node as Label).text + " "
+	elif node is RichTextLabel:
+		out += (node as RichTextLabel).get_parsed_text() + " "
+	for child in node.get_children():
+		out += _all_words(child)
+	return out

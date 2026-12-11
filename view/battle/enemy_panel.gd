@@ -22,6 +22,7 @@ const Plates = preload("res://view/ui/plates.gd")
 const Sheet = preload("res://view/inspect/creature_ledger.gd")
 const GemIcons = preload("res://view/gems/gem_icons.gd")
 const DockLook = preload("res://view/battle/dock_look.gd")
+const VitalsRing = preload("res://view/battle/vitals_ring.gd")
 
 const WIDTH: float = 374.0
 ## The Poster look (the owner's approved hotbar J1 board, November 27, 2026; the mockup's
@@ -362,8 +363,8 @@ func set_folded(on: bool, quiet: bool = false) -> void:
 		## for it to open.
 		_spine.visible = on
 		_die_chip.visible = not on
-		_ph_hp.visible = not on
-		_block.visible = not on and int(foe.get("block", 0)) > 0
+		_ph_hp.visible = not on and not _bar_says_health()
+		_block.visible = not on and int(foe.get("block", 0)) > 0 and not _bar_says_health()
 	_sync_fold_key()
 	custom_minimum_size.x = DeepUi.pt(200) if on else maxf(_phone_width, width())
 	_fit_phone_name()
@@ -371,6 +372,13 @@ func set_folded(on: bool, quiet: bool = false) -> void:
 	queue_redraw()
 	if not quiet:
 		fold_changed.emit(on)
+
+func _bar_says_health() -> bool:
+	## The phone's Warden or boss has its boss bar right over the ledger with its health and its
+	## block on it (F1): the head leaves them out, as the list leaves out the traits the bar
+	## carries, and the name has the line (UI audit, December 9, 2026: "THE MIRROR REG…" beside
+	## the same "198 / 198" and block the bar showed just over it).
+	return DeepUi.phone and bool(foe.get("warden", false))
 
 func _fit_phone_name() -> void:
 	## The phone head's name steps down from 15 points to the floor until the line holds it
@@ -432,20 +440,21 @@ func _lay_head() -> void:
 	var who_row: Control = _head.get_node("Who")
 	who_row.reset_size()
 	who_row.position = Vector2(left, _px(10 if _compact else 14))
-	var cell: float = _cell()
-	_dice_words.reset_size()
-	if _compact and not DeepUi.phone:
-		## Compact, the head is shorter than the die and its words together: the die takes what
-		## the words leave, so it stands over them and not on them.
-		cell = minf(cell, maxf(24.0, _head_tall() - _px(4) - _dice_words.get_combined_minimum_size().y - _px(6) - _px(2)))
-	var die_w: float = maxf(cell, _dice_words.get_combined_minimum_size().x)
+	## The die alone at the head's right, as tall as the head lets it stand: no "d6 · 6 faces"
+	## under it (the owner, December 10, 2026, F-P5: "we could actually remove the dice words
+	## entirely, they are not really needed"). Compact (a Warden's dense rows), it had stood
+	## about 22 pixels tall over its words; it takes the head's height now.
+	_dice_words.visible = false
+	## (A die view draws its solid at about two thirds of its cell: the cell runs a little past
+	## the compact head so the solid stands as tall as the head's lines, and the room the name
+	## gives up is the solid's, not the cell's empty edge.)
+	var cell: float = _head_tall() - _px(4) if not _compact else _head_tall() + _px(14)
+	var die_w: float = roundf(cell * 0.8)
 	_die_box.size = Vector2(die_w, _head_tall())
 	_die_box.position = Vector2(w - right - die_w, 0.0)
 	if _die_view != null and is_instance_valid(_die_view):
 		_die_view.size = Vector2(cell, cell)
-		_die_view.position = Vector2((die_w - cell) * 0.5, _px(4))
-	_dice_words.size = Vector2(die_w, _dice_words.get_combined_minimum_size().y)
-	_dice_words.position = Vector2(0.0, _head_tall() - _dice_words.size.y - _px(6 if _compact else 8))
+		_die_view.position = Vector2(roundf((die_w - cell) * 0.5), roundf((_head_tall() - cell) * 0.5))
 	var name_top: float = who_row.position.y + who_row.size.y + _px(6)
 	_name_box.position = Vector2(left, name_top)
 	_name_box.size = Vector2(maxf(40.0, w - left - right - die_w - _px(10)), _head_tall() - name_top - _px(6))
@@ -486,6 +495,11 @@ func reset() -> void:
 	_block_of = ""
 	_block_was = 0
 	_drop_books()
+	## The next fight's first reading stands it afresh, away from the creature it reads (F-P4).
+	if has_meta("placed"):
+		remove_meta("placed")
+	if has_meta("placing_since"):
+		remove_meta("placing_since")
 	visible = false
 
 func _drop_books() -> void:
@@ -555,7 +569,10 @@ func show_foe(unit: Dictionary, _battle: Dictionary, whose: String, lit_move: St
 	_bar.show_health(float(hp) / float(max_hp), "", clampf(float(block) / float(max_hp), 0.0, 0.4))
 	_hp.text = "%s / %s" % [DeepUi.number(hp), DeepUi.number(max_hp)]
 	if _ph_row != null:
-		_ph_hp.text = _hp.text
+		## The phone's head is one line: a count past a hundred thousand is written short (877k),
+		## as the slab's is (UI audit, December 9, 2026: "876543 / 987654" left "QUARTZ" of the name).
+		_ph_hp.text = "%s / %s" % [VitalsRing.short(hp), VitalsRing.short(max_hp)]
+		_ph_hp.visible = not folded and not _bar_says_health()
 		_spine_bar.show_health(float(hp) / float(max_hp), "", clampf(float(block) / float(max_hp), 0.0, 0.4))
 	## The same creature's Block dropping: its chip flashes as it drops, as the one on its tag does
 	## (the phone's target shows its tag as a bar alone while the ledger reads it).
@@ -564,8 +581,8 @@ func show_foe(unit: Dictionary, _battle: Dictionary, whose: String, lit_move: St
 		Tag.flash_chip(_block, self, block <= 0)
 	_block_of = enemy_id
 	_block_was = block
-	_block.visible = block > 0 and not folded
-	_block_label.text = DeepUi.number(block)
+	_block.visible = block > 0 and not folded and not _bar_says_health()
+	_block_label.text = VitalsRing.short(block) if _ph_row != null else DeepUi.number(block)
 	_place_block()
 	var key: String = _key
 	if not same or roundi(max_height) != _key_room:

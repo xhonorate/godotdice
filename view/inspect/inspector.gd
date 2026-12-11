@@ -238,7 +238,14 @@ func _frame(tone: Color, fanfare: Dictionary) -> void:
 	_dim = ColorRect.new()
 	## A moment may dim what is behind it deeper (`dim`): a new delver's title on the phone stood
 	## over the hall's banner showing through (December 5, 2026).
-	_dim.color = Color(0.0, 0.0, 0.01, float(fanfare.get("dim", 0.74)))
+	## Every won thing's title stands over the top of the screen, where the run's strip and the
+	## room's banner are: dimmed deeper than a close look, or their words ran into the title (the
+	## UI audit, December 9, 2026: "The Upper Galleries · Warden's APPRAISED" on the phone, "A NEW
+	## DELVER" over a legible "THE BOTTOM OF THE QUARRY" on the desk).
+	var deep: float = 0.74
+	if not fanfare.is_empty():
+		deep = 0.94 if DeepUi.phone else 0.92
+	_dim.color = Color(0.0, 0.0, 0.01, float(fanfare.get("dim", deep)))
 	_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	## A sheet whose buttons are a choice the game waits on (a conquered mine's two ways out)
@@ -341,7 +348,11 @@ func _frame(tone: Color, fanfare: Dictionary) -> void:
 		_book = DeepUi.vbox(right, 0)
 	_book.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	## The way out sits inside the sheet's bottom edge, never on whatever is behind it; a
-	## won thing's one big button stands under the sheet instead.
+	## won thing's one big button stands under the sheet instead, clear of the sheet's 12 pixel
+	## shadow on the desk (it butted against it, the UI audit, December 9, 2026).
+	if not fanfare.is_empty() and not DeepUi.phone:
+		## (An empty spacer: one more of the column's 14 pixel gaps, 16 clear past the shadow.)
+		DeepUi.gap(column, 0)
 	var foot := DeepUi.hbox(sheet if fanfare.is_empty() else column, 12)
 	foot.alignment = BoxContainer.ALIGNMENT_CENTER
 	if fanfare.is_empty():
@@ -602,7 +613,31 @@ func _page(name: String, glyph: String) -> VBoxContainer:
 	_pages.append({"name": name, "glyph": glyph, "box": box})
 	_details = box
 	_draw_tabs()
+	if _pages.size() == 2 and not DeepUi.phone:
+		_settle_book.call_deferred()
 	return box
+
+func _settle_book() -> void:
+	## The sheet stands as tall for every page as for its tallest (the UI audit, December 9,
+	## 2026): centred on the screen, a sheet whose pages differ in height moved its name, its
+	## tabs and the tab just pressed up or down at every turn of a page (18 pixels on a boss).
+	## Measured once the first page has been laid out, each page shown in turn within one frame.
+	## The phone's words scroll in a well of their own height instead.
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	if not is_instance_valid(_book) or _pages.size() < 2:
+		return
+	var open: Array = _pages.map(func(page: Dictionary) -> bool: return (page.box as Control).visible)
+	var tallest: float = 0.0
+	for page in _pages:
+		for other in _pages:
+			(other.box as Control).visible = other == page
+		tallest = maxf(tallest, (page.box as Control).get_combined_minimum_size().y)
+	for index in range(_pages.size()):
+		(_pages[index].box as Control).visible = bool(open[index])
+	if tallest <= COLUMN_HEIGHT:
+		_book.custom_minimum_size.y = maxf(_book.custom_minimum_size.y, ceilf(tallest))
 
 func page_names() -> Array:
 	var names: Array = _pages.map(func(page: Dictionary) -> String: return str(page.name))
@@ -736,14 +771,21 @@ func _fill_member(unit: Dictionary, tone: Color) -> void:
 		flow.add_child(card)
 		## The picture adds the line about the right-click itself, and opens the stone's sheet
 		## knowing who wears it.
-		var picture: Control = StoneCard.marked_picture(card, birth, 72, "\n".join(said))
+		## A Birthstone is drawn larger than its slot and hung over its edges, over its own name
+		## and the names in the row above (the UI audit, December 9, 2026): it is pictured
+		## smaller in a slot the others' size, so it fills that slot as they fill theirs.
+		var slot: float = _member_edge()
+		var edge: float = floorf(slot / maxf(1.0, GemMesh.span(birth)))
+		var picture: Control = StoneCard.marked_picture(card, birth, edge, "\n".join(said))
+		picture.custom_minimum_size = Vector2(slot, slot)
 		for thumb in picture.get_children():
 			if thumb is Thumbs.GemThumb:
 				(thumb as Thumbs.GemThumb).inspect_opts = {"unit": unit}
+				(thumb as Control).position = Vector2.ONE * (slot - edge) * 0.5
 		var named := DeepUi.hbox(card, 3)
 		named.alignment = BoxContainer.ALIGNMENT_CENTER
-		DeepUi.icon(named, "crown", 12, tone.lightened(0.3))
-		DeepUi.fit_label(named, str(birth.get("name", "")), 12, tone.lightened(0.3), 84)
+		DeepUi.icon(named, "crown", DeepUi.glyph_px(12), tone.lightened(0.3))
+		DeepUi.fit_label(named, str(birth.get("name", "")), 12, tone.lightened(0.3), DeepUi.pt(84) if DeepUi.phone else 84.0)
 	## The bag, a page of it at a time.
 	_page("Bag  %d" % haul.size(), "bag")
 	var bag_box := _section("bag", "Loose stones they carry")
@@ -762,6 +804,16 @@ func _fill_member(unit: Dictionary, tone: Color) -> void:
 		_member_dice(spare_box, spare)
 	show_page("Rail")
 
+func _member_edge() -> float:
+	## How large a mate's stones and dice are pictured: on the phone in points, where 72 canvas
+	## pixels stood a stone at 36 points under a carat tag at the text floor and a d12's number
+	## under it (the UI audit, December 9, 2026).
+	return DeepUi.pt(50) if DeepUi.phone else 72.0
+
+func _member_named() -> float:
+	## The width a name under one of a mate's pictures keeps to.
+	return DeepUi.pt(64) if DeepUi.phone else 96.0
+
 func _member_stones(parent: Node, stones: Array) -> HFlowContainer:
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", 10)
@@ -774,8 +826,8 @@ func _member_stones(parent: Node, stones: Array) -> HFlowContainer:
 		flow.add_child(card)
 		var shown: Dictionary = stone.duplicate()
 		shown.appraised = bool(stone.get("appraised", true))
-		StoneCard.marked_picture(card, shown, 72)
-		DeepUi.fit_label(card, DeepUi.skill_name(shown), 11, DeepUi.MUTED, 96)
+		StoneCard.marked_picture(card, shown, _member_edge())
+		DeepUi.fit_label(card, DeepUi.skill_name(shown), 11, DeepUi.MUTED, _member_named())
 	return flow
 
 func _member_bag(parent: Node, haul: Array, from: int) -> void:
@@ -807,9 +859,9 @@ func _member_dice(parent: Node, dice: Array) -> void:
 		card.add_theme_constant_override("separation", 2)
 		card.tooltip_text = DeepDice.describe(die)
 		flow.add_child(card)
-		card.add_child(Thumbs.DieThumb.new(die, 72))
+		card.add_child(Thumbs.DieThumb.new(die, _member_edge()))
 		var name_label := DeepUi.label(card, str(die.get("shape", "")).to_lower(), 11, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-		name_label.custom_minimum_size.x = 80
+		name_label.custom_minimum_size.x = DeepUi.pt(50) if DeepUi.phone else 80.0
 
 # --- stones ------------------------------------------------------------------------------------
 
@@ -1156,8 +1208,15 @@ func _fill_stone(item: Dictionary, opts: Dictionary) -> void:
 		fires.add_child(line)
 		var cells := DeepUi.hbox(line, 10)
 		var name_label := DeepUi.label(cells, DeepContent.cut_name(rung), 13, DeepUi.ACCENT_HI if here else DeepUi.DIM)
-		name_label.custom_minimum_size.x = 64
-		DiceIcons.build(cells, described, 18, DeepUi.PAPER if here else DeepUi.MUTED)
+		## The rung names' column, the pictographs after it: in points on the phone, where 64 canvas
+		## pixels held "Good" but not "Perfect", and its rung stood out of line (the UI audit,
+		## December 9, 2026), and the pictograph stood at 9 points.
+		name_label.custom_minimum_size.x = DeepUi.pt(46) if DeepUi.phone else 64.0
+		var pictograph: HBoxContainer = DiceIcons.build(cells, described, DeepUi.pt(12) if DeepUi.phone else 18.0, DeepUi.PAPER if here else DeepUi.MUTED)
+		if DeepUi.phone:
+			for count in pictograph.get_children():
+				if count is Label:
+					DeepUi.set_text_size(count, 12)
 		## Its own column, so the rich text (keywords and their hints) stretches instead of
 		## collapsing beside the rung name and dice.
 		var said := DeepUi.vbox(cells, 0)
@@ -1631,13 +1690,15 @@ func _fill_birthstone(item: Dictionary, opts: Dictionary = {}) -> void:
 		lines.append(line)
 		var cells := DeepUi.hbox(line, 14)
 		var mark := DeepUi.center(cells)
-		mark.custom_minimum_size.x = 100
+		mark.custom_minimum_size.x = DeepUi.pt(70) if DeepUi.phone else 100.0
 		var described: Dictionary = DeepPatterns.describe(tier.get("trigger", {"kind": "always"}), 0)
 		var rung: int = DiceIcons.ladder_rung(tier, die)
+		## On the phone in points: at 18 canvas pixels a tier's dice stood at 9 points beside
+		## 13 point words (the UI audit, December 9, 2026).
 		if rung > 0:
-			DiceIcons.build_ladder(mark, [tier], die, rung, 18, DeepUi.PAPER, DeepUi.DIM)
+			DiceIcons.build_ladder(mark, [tier], die, rung, DeepUi.pt(12) if DeepUi.phone else 18.0, DeepUi.PAPER, DeepUi.DIM)
 		else:
-			DiceIcons.build(mark, described, 20, DeepUi.PAPER, str(described.get("words", "")))
+			DiceIcons.build(mark, described, DeepUi.pt(13) if DeepUi.phone else 20.0, DeepUi.PAPER, str(described.get("words", "")))
 		var words := DeepUi.vbox(cells, 2)
 		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var name_row := DeepUi.hbox(words, 8)
@@ -1870,12 +1931,15 @@ func _fill_creature(foe: Dictionary, battle: Dictionary, opts: Dictionary) -> vo
 	var head_tall: float = _tall_at(title, HEAD_WIDTH - _name_room().x - crown) + _name_room().y + 6.0 + _tall_at(about, HEAD_WIDTH)
 	if foe.has("hp"):
 		## Its health as a leaning bar: coral on ink, the figure on it.
+		## On the phone in points: an 18 pixel bar wrote its figure at 13 pixels, under the text
+		## floor (the UI audit, December 9, 2026); the meter writes at 0.72 of its height.
+		var bar_tall: float = DeepUi.pt(16) if DeepUi.phone else 18.0
 		var life := DeepUi.hbox(head, 8)
-		DeepUi.icon(life, "heart", 18, DeepUi.BAD)
-		var bar := Plates.meter(life, float(foe.hp) / float(maxi(1, int(foe.get("max_hp", 1)))), "%s / %s" % [DeepUi.number(int(foe.hp)), DeepUi.number(int(foe.get("max_hp", 1)))], DeepUi.BAD, 18.0)
-		bar.custom_minimum_size = Vector2(240, 18)
+		DeepUi.icon(life, "heart", DeepUi.pt(13) if DeepUi.phone else 18.0, DeepUi.BAD)
+		var bar := Plates.meter(life, float(foe.hp) / float(maxi(1, int(foe.get("max_hp", 1)))), "%s / %s" % [DeepUi.number(int(foe.hp)), DeepUi.number(int(foe.get("max_hp", 1)))], DeepUi.BAD, bar_tall)
+		bar.custom_minimum_size = Vector2(DeepUi.pt(150) if DeepUi.phone else 240.0, bar_tall)
 		bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		head_tall += 6.0 + 18.0
+		head_tall += 6.0 + bar_tall
 	## What to remember about it, in a line (docs/BESTIARY.md, section 9), under its health
 	## where every page shows it.
 	var tip: String = str(definition.get("tip", ""))
@@ -2328,7 +2392,9 @@ func _frame_route(tone: Color, fanfare: Dictionary) -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 	_dim = ColorRect.new()
-	_dim.color = Color(0.01, 0.015, 0.03, 0.93)
+	## All but black: at 0.93 the strip's right end showed under the title and the dock between
+	## the map's plates (the UI audit, December 9, 2026, lane P's P-ag).
+	_dim.color = Color(0.01, 0.015, 0.03, 0.97)
 	_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	_holds_choice = true
@@ -2376,14 +2442,24 @@ func _frame_route(tone: Color, fanfare: Dictionary) -> void:
 		_title = ConquestSheet.title(left_col, view, int(DeepUi.pt(24))).get_child(0) as Label
 	else:
 		_title = ConquestSheet.title(right_col, view, 62).get_child(0) as Label
-	## The boss's line and what the kill opened, quietly.
-	var said: BoxContainer = VBoxContainer.new() if phone else HBoxContainer.new()
-	said.add_theme_constant_override("separation", 0 if phone else 14)
+	## The boss's line and what the kill opened, quietly: beside it on the desk while both fit the
+	## page's width, under it when they do not (the UI audit, December 9, 2026: a won run's
+	## "The Rift is open · Hazard 1 is open · +250 gold ..." was cut short at the screen's edge).
+	var opened: String = ConquestSheet.opened_line(view)
+	var subtitle: String = str(fanfare.get("subtitle", ""))
+	var stacked: bool = phone
+	if not phone and not opened.is_empty():
+		var face: Font = DeepUi.text_face(DeepUi.readable(17))
+		var quiet_face: Font = DeepUi.text_face(DeepUi.readable(15))
+		var wide: float = face.get_string_size(subtitle, HORIZONTAL_ALIGNMENT_LEFT, -1, DeepUi.readable(17)).x \
+			+ 14.0 + quiet_face.get_string_size(opened, HORIZONTAL_ALIGNMENT_LEFT, -1, DeepUi.readable(15)).x
+		stacked = wide > page_w - 8.0
+	var said: BoxContainer = VBoxContainer.new() if stacked else HBoxContainer.new()
+	said.add_theme_constant_override("separation", 0 if stacked else 14)
 	said.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	right_col.add_child(said)
-	var sub := DeepUi.label(said, str(fanfare.get("subtitle", "")), 12 if phone else 17, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_RIGHT if phone else HORIZONTAL_ALIGNMENT_LEFT)
+	var sub := DeepUi.label(said, subtitle, 12 if phone else 17, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_RIGHT if phone else HORIZONTAL_ALIGNMENT_LEFT)
 	sub.name = "Subtitle"
-	var opened: String = ConquestSheet.opened_line(view)
 	if not opened.is_empty():
 		var quiet := DeepUi.label(said, opened, 11 if phone else 15, DeepUi.TRADE.lerp(DeepUi.PAPER, 0.25), HORIZONTAL_ALIGNMENT_RIGHT if phone else HORIZONTAL_ALIGNMENT_LEFT)
 		quiet.name = "Opened"

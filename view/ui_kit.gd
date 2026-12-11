@@ -1949,10 +1949,33 @@ static func make_choice(box: PanelContainer, tone: Color, callback: Callable) ->
 	## Turns a card already built (a stone's card, say) into a choice card, keeping its own
 	## look at rest.
 	var rest: StyleBox = box.get_theme_stylebox("panel")
-	var lit: StyleBoxFlat = rest.duplicate() if rest is StyleBoxFlat else raised(GLASS, tone, 12, 16)
-	lit.bg_color = lit.bg_color.lerp(Color(tone, lit.bg_color.a), 0.14)
-	lit.border_color = tone.lightened(0.25)
-	lit.set_border_width_all(3)
+	## Lit in place, with the resting box's own margins: a Poster card swapped for a generic box
+	## lost its colored head band and grew by the new box's margins, so the whole page jumped
+	## ~16 px under the pointer (UI audit, December 9, 2026: the pick stake's stones, the
+	## landing's appraise cards). The ring is drawn outside the face and changes no size.
+	var lit: StyleBox
+	if rest is PosterBox:
+		var poster: PosterBox = rest.duplicate()
+		poster.fill = poster.fill.lerp(Color(tone, poster.fill.a), 0.14)
+		poster.line = tone.lightened(0.25)
+		poster.ring = 3.0
+		poster.ring_gap = 2.0
+		lit = poster
+	elif rest is StyleBoxFlat:
+		var flat: StyleBoxFlat = rest.duplicate()
+		## A wider border must not grow the box: keep the content margins it rests with.
+		for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+			flat.set_content_margin(side, rest.get_margin(side))
+		flat.bg_color = flat.bg_color.lerp(Color(tone, flat.bg_color.a), 0.14)
+		flat.border_color = tone.lightened(0.25)
+		flat.set_border_width_all(3)
+		lit = flat
+	else:
+		var glass: StyleBoxFlat = raised(GLASS, tone, 12, 16)
+		glass.bg_color = glass.bg_color.lerp(Color(tone, glass.bg_color.a), 0.14)
+		glass.border_color = tone.lightened(0.25)
+		glass.set_border_width_all(3)
+		lit = glass
 	box.mouse_filter = Control.MOUSE_FILTER_STOP
 	box.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	box.focus_mode = Control.FOCUS_ALL
@@ -4629,7 +4652,15 @@ class HealthBar extends Control:
 		if ride:
 			strip_h = maxf(2.0, roundf(h * 0.24))
 			var gap: float = maxf(1.0, roundf(h * 0.07))
-			bar = Rect2(Vector2(0, strip_h + gap), Vector2(w, h - strip_h - gap))
+			## A bar too short to give the riding strip its row and still show its health under it
+			## (the run strip's 5 px bar kept a 2 px track whose fill was 0 px tall: an empty bar,
+			## December 9, 2026) has no strip: block, if any, is hatched over its far end instead.
+			var under: float = h - strip_h - gap
+			if under - 2.0 * clampf(roundf(under * 0.14), 1.0, 3.0) < 2.0:
+				ride = false
+				strip_h = 0.0
+			else:
+				bar = Rect2(Vector2(0, strip_h + gap), Vector2(w, under))
 		var lean_px: float = minf(7.0, bar.size.y * 0.3) if shape == "lean" else 0.0
 		var cut: float = minf(5.0, bar.size.y * 0.25) if shape == "cut" else 0.0
 		var track: Color = DeepUi.HP_WELL if foe else DeepUi.INK

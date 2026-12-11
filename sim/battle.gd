@@ -2216,6 +2216,8 @@ static func _birthstone_effect(state: Dictionary, unit: Dictionary, effect: Dict
 					DeepOddities.resize(die, maxi(1, amount))
 					unit.fight_grown[str(die.get("id", ""))] = int(unit.fight_grown.get(str(die.get("id", "")), 0)) + maxi(1, amount)
 				grown.append(str(die.get("id", "")))
+			if not dry:
+				_retop(unit)
 			out.dice = grown
 			if grown.is_empty():
 				out.nothing = true
@@ -2309,13 +2311,19 @@ static func _largest_die(unit: Dictionary, count_phantoms: bool = false) -> Dict
 	return best
 
 static func is_crown(roll: Dictionary) -> bool:
-	## A die showing its own top face, read the way DeepHand counts crowns: a wild always is.
-	var kind: String = str(roll.get("kind", "plain"))
-	if kind == "wild":
-		return true
-	if kind == "blank":
-		return false
-	return int(roll.get("value", 0)) >= maxi(1, int(roll.get("top", roll.get("value", 1))))
+	## A die showing the highest face it has, read the way DeepHand counts crowns: a wild
+	## always is (`DeepDice.crowned`).
+	return DeepDice.crowned(roll)
+
+static func _retop(unit: Dictionary) -> void:
+	## Every roll in the hand read against its die as it is now, after a die grew or shrank
+	## mid-turn: a d6's 6 on a die an Ovation made a d8 is no longer its top face.
+	for roll in unit.get("hand", []):
+		if bool(roll.get("phantom", false)):
+			continue
+		var die: Dictionary = _die_of(unit, str(roll.get("die_id", "")))
+		if not die.is_empty():
+			roll.top = DeepDice.top(die)
 
 static func _crown_ids(hand: Array) -> Dictionary:
 	var out: Dictionary = {}
@@ -3142,10 +3150,7 @@ static func _self_effect(state: Dictionary, unit: Dictionary, effect: Dictionary
 						var kept: Dictionary = unit.get("fight_dice", {}).get(str(die.id), {})
 						if not kept.is_empty():
 							_ratchet_face(kept.was, at, step)
-					roll.value = maxi(1, int(roll.value) + step)
-					if roll.has("base"):
-						roll.base = maxi(1, int(roll.base) + step)
-					roll.top = DeepDice.top(die)
+					DeepDice.refaced(roll, die, step)
 					turned.append(str(die.id))
 					break
 			out.dice = turned
@@ -3177,16 +3182,8 @@ static func _self_effect(state: Dictionary, unit: Dictionary, effect: Dictionary
 					for face_index in range(die.faces.size()):
 						if bool(effect.get("all_faces", false)) or face_index == int(roll.get("face", -1)):
 							die.faces[face_index].value = int(die.faces[face_index].value) + amount
-					roll.value = int(roll.value) + amount
-					if roll.has("base"):
-						roll.base = int(roll.base) + amount
-					if die.has("top"):
-						var physical_top: int = 0
-						for face in die.faces:
-							if str(face.get("kind", "plain")) != "blank":
-								physical_top = maxi(physical_top, int(face.value))
-						die.top = maxi(int(die.top), physical_top)
-					roll.top = DeepDice.top(die)
+					## The top follows the faces (`DeepDice.top`), a Phial's floor and all.
+					DeepDice.refaced(roll, die, amount)
 					changed.append(str(die.id))
 			raised.append_array(changed)
 			effect.raised = raised
@@ -3518,6 +3515,7 @@ static func _self_effect(state: Dictionary, unit: Dictionary, effect: Dictionary
 					if refusal.is_empty():
 						drops = 0
 						out.resized = str(smallest.get("shape", ""))
+						_retop(unit)
 					else:
 						drops = DROPS_PER_SIZE
 				smallest.drops = drops
@@ -5386,30 +5384,19 @@ static func _showing_face(unit: Dictionary, die: Dictionary) -> int:
 	return -1
 
 static func _grind(die: Dictionary, at: int) -> void:
-	## One face a point lower, never below 1, and the die's top with it.
+	## One face a point lower, never below 1. The die's top follows its faces (`DeepDice.top`);
+	## a Phial's floor stays where it is, so a ground Phial's 3 is still no crown.
 	var faces: Array = die.get("faces", [])
 	if at < 0 or at >= faces.size():
 		return
 	faces[at].value = maxi(1, int(faces[at].get("value", 1)) - 1)
-	if die.has("top"):
-		var physical_top: int = 0
-		for face in faces:
-			if str(face.get("kind", "plain")) != "blank":
-				physical_top = maxi(physical_top, int(face.value))
-		die.top = mini(int(die.top), maxi(1, physical_top))
 
 static func _ratchet_face(die: Dictionary, at: int, step: int) -> void:
-	## One face a point higher or lower (never below 1), and the die's top kept honest.
+	## One face a point higher or lower (never below 1). The top follows the faces, as `_grind`.
 	var faces: Array = die.get("faces", [])
 	if at < 0 or at >= faces.size():
 		return
 	faces[at].value = maxi(1, int(faces[at].get("value", 1)) + step)
-	if die.has("top"):
-		var physical_top: int = 0
-		for face in faces:
-			if str(face.get("kind", "plain")) != "blank":
-				physical_top = maxi(physical_top, int(face.value))
-		die.top = maxi(int(die.top), physical_top) if step > 0 else mini(int(die.top), maxi(1, physical_top))
 
 static func _mosaic(state: Dictionary, unit: Dictionary, effect: Dictionary, rng: RandomNumberGenerator, dry: bool, reactions: Dictionary, socket: int, previous_socket: int) -> Array:
 	## Mosaic: as many goes as its amount, each a random one of the table's effects at the
@@ -6644,7 +6631,7 @@ static func _begin_turn(state: Dictionary, rng_dice: RandomNumberGenerator, rng_
 		var extra: int = int(unit.passive.get("amount", 1)) if str(unit.get("passive", {}).get("kind", "")) == "extra_reroll" else 0
 		var staked: Dictionary = unit.get("run_mods", {}).get("extra_rerolls", {})
 		if staked is Dictionary and not staked.is_empty() and int(state.get("depth", 1)) <= int(staked.get("until_depth", 0)):
-			## Steady Hands from the Grubstake: a reroll more until the first landing.
+			## Steady Hands from the Grubstake: a reroll more down to depth 4 (its card says so).
 			extra += int(staked.get("amount", 1))
 		## A daily dig's Shaky Hands takes one away, and Cold Start one more on a fight's first turn.
 		extra += int(unit.get("run_mods", {}).get("reroll_shift", 0))

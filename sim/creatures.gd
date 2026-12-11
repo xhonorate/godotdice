@@ -656,7 +656,8 @@ static func context(enemy: Dictionary, state: Dictionary, roll_index: int = -1) 
 			if stone is Dictionary:
 				heaviest = maxi(heaviest, int(stone.get("carat", 1)))
 	## The best die any player shows (the Mirror Regent's Mirror Image throws it back), and what
-	## it has taken since its last action (its Reflection).
+	## it has taken since its last action (`taken_since`: the Regent's Reflection read it until
+	## Shard Volley replaced it, December 9, 2026; no creature reads it now).
 	var high_die: int = 0
 	for player in players:
 		if int(player.get("hp", 0)) > 0 and not bool(player.get("downed", false)):

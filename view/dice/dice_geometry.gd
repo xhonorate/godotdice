@@ -385,27 +385,127 @@ static func mesh(shape: String, colors: PackedColorArray) -> ArrayMesh:
 
 static var _rounded: Dictionary = {}
 
+static func tangential(shape: String) -> bool:
+	## Whether every face of the solid touches one sphere (its planes all one distance from the
+	## middle): every die but the d3, whose tips stand farther out than its sides, and the coin.
+	var frames: Array = solid(shape).surface_frames
+	var reach: float = Vector3(frames[0].centre).dot(Vector3(frames[0].normal))
+	for frame in frames:
+		if absf(Vector3(frame.centre).dot(Vector3(frame.normal)) - reach) > 0.0005:
+			return false
+	return true
+
+static var _insets: Dictionary = {}
+
+static func inset(shape: String, radius: float) -> Dictionary:
+	## The solid with every face plane moved `radius` in (December 9, 2026: the d3): the solid a
+	## rounded die is that solid grown by a ball of `radius`. For a solid whose faces touch one
+	## sphere this is the solid scaled about its middle; for any other (the d3) the planes are cut
+	## in turn from a large cube, as `_polar` cuts the many-faced dice, so a corner where four
+	## faces meet comes out right. {vertices, faces, normals}, each face on its own plane.
+	var key: String = "%s|%.4f" % [shape, radius]
+	if _insets.has(key):
+		return _insets[key]
+	var built := solid(shape)
+	var frames: Array = built.surface_frames
+	var out: Dictionary
+	if tangential(shape):
+		var reach: float = Vector3(frames[0].centre).dot(Vector3(frames[0].normal))
+		var shrink: float = (reach - radius) / reach
+		var points := PackedVector3Array()
+		for point in built.vertices:
+			points.append(point * shrink)
+		var normals: Array = []
+		for f in built.faces.size():
+			normals.append(Vector3(frames[f].normal))
+		out = {"vertices": points, "faces": built.faces, "normals": normals}
+	else:
+		var cube := _vertices("D6")
+		for i in cube.size():
+			cube[i] *= 8.0
+		var polygons: Array = []
+		var owners: Array = []
+		for face in _hull_faces(cube):
+			var polygon := PackedVector3Array()
+			for index in face:
+				polygon.append(cube[index])
+			polygons.append(polygon)
+			owners.append(-1)
+		for f in frames.size():
+			var normal: Vector3 = Vector3(frames[f].normal)
+			var offset: float = Vector3(frames[f].centre).dot(normal) - radius
+			var clipped: Array = []
+			var kept_owners: Array = []
+			var cap := PackedVector3Array()
+			for p in polygons.size():
+				var polygon: PackedVector3Array = polygons[p]
+				var kept := PackedVector3Array()
+				for i in polygon.size():
+					var a: Vector3 = polygon[i]
+					var b: Vector3 = polygon[(i + 1) % polygon.size()]
+					var da := normal.dot(a) - offset
+					var db := normal.dot(b) - offset
+					if absf(da) < 0.000001:
+						da = 0.0
+					if absf(db) < 0.000001:
+						db = 0.0
+					if da <= 0.0:
+						_append_unique(kept, a)
+					if da == 0.0:
+						_append_unique(cap, a)
+					if (da < 0.0 and db > 0.0) or (da > 0.0 and db < 0.0):
+						var cut := a.lerp(b, da / (da - db))
+						_append_unique(kept, cut)
+						_append_unique(cap, cut)
+				if kept.size() >= 3:
+					clipped.append(kept)
+					kept_owners.append(owners[p])
+			if cap.size() >= 3:
+				var ordered := PackedVector3Array()
+				for index in _ordered(cap, _indices(0, cap.size()), normal):
+					ordered.append(cap[index])
+				clipped.append(ordered)
+				kept_owners.append(f)
+			polygons = clipped
+			owners = kept_owners
+		var points := PackedVector3Array()
+		var faces: Array = []
+		var normals: Array = []
+		for p in polygons.size():
+			if int(owners[p]) < 0:
+				continue
+			var members := PackedInt32Array()
+			for point in polygons[p]:
+				var at: int = _append_unique(points, point)
+				if not members.has(at):
+					members.append(at)
+			if members.size() >= 3:
+				faces.append(members)
+				normals.append(Vector3(frames[int(owners[p])].normal))
+		out = {"vertices": points, "faces": faces, "normals": normals}
+	_insets[key] = out
+	return out
+
 static func rounded(shape: String, radius: float, segments: int) -> ArrayMesh:
 	## The solid with its edges and corners rounded at `radius`: each face plane stays where it is
 	## (so the numerals' frames still sit on them and a roll still lands on the same face), each
 	## face shrinks by the radius, each edge becomes a strip of `segments` bands bending from one
-	## face's normal to the next, and each corner a patch of sphere. Only for a solid whose faces
-	## all touch one sphere (d4, d6, d8, d12, d20): shrunk by the radius it is the same solid scaled
-	## about its middle. Its colors are white: a flat die's faces are colored per pixel by
+	## face's normal to the next, and each corner a patch of sphere: the solid moved in by the
+	## radius (`inset`) and grown out again by a ball of it. The coin is turned on a lathe instead
+	## (`_rounded_coin`). Its colors are white: a flat die's faces are colored per pixel by
 	## dice_style.gd from the faces' planes, never from the mesh, so two colors never blend across
 	## a rounded edge. Made once a shape and shared.
 	var key: String = "%s|%.3f|%d" % [shape, radius, segments]
 	if _rounded.has(key):
 		return _rounded[key]
-	var built := solid(shape)
-	var points: PackedVector3Array = built.vertices
-	var faces: Array = built.faces
-	var frames: Array = built.surface_frames
-	var reach: float = Vector3(frames[0].centre).dot(Vector3(frames[0].normal))
-	var shrink: float = (reach - radius) / reach
-	var normals: Array = []
-	for f in faces.size():
-		normals.append(Vector3(frames[f].normal))
+	if shape == "D2":
+		_rounded[key] = _rounded_coin(radius, segments)
+		return _rounded[key]
+	var round_kept: bool = tangential(shape)
+	var shrunk: Dictionary = inset(shape, radius)
+	var points: PackedVector3Array = shrunk.vertices
+	var faces: Array = shrunk.faces
+	var normals: Array = shrunk.normals
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	## The faces, flat.
@@ -413,7 +513,7 @@ static func rounded(shape: String, radius: float, segments: int) -> ArrayMesh:
 		var poly: PackedInt32Array = faces[f]
 		var n: Vector3 = normals[f]
 		for i in range(1, poly.size() - 1):
-			_rounded_tri(surface, [points[poly[0]] * shrink + n * radius, points[poly[i]] * shrink + n * radius, points[poly[i + 1]] * shrink + n * radius], [n, n, n])
+			_rounded_tri(surface, [points[poly[0]] + n * radius, points[poly[i]] + n * radius, points[poly[i + 1]] + n * radius], [n, n, n])
 	## The edges: a strip between each pair of faces, bending from one normal to the other.
 	var owner: Dictionary = {}
 	for f in faces.size():
@@ -426,8 +526,8 @@ static func rounded(shape: String, radius: float, segments: int) -> ArrayMesh:
 				owner[edge_key] = f
 				continue
 			var g: int = owner[edge_key]
-			var pa: Vector3 = points[a] * shrink
-			var pb: Vector3 = points[b] * shrink
+			var pa: Vector3 = points[a]
+			var pb: Vector3 = points[b]
 			for step in segments:
 				var n0: Vector3 = (normals[g] as Vector3).lerp(normals[f], float(step) / float(segments)).normalized()
 				var n1: Vector3 = (normals[g] as Vector3).lerp(normals[f], float(step + 1) / float(segments)).normalized()
@@ -435,23 +535,28 @@ static func rounded(shape: String, radius: float, segments: int) -> ArrayMesh:
 				_rounded_tri(surface, [pa + n0 * radius, pb + n1 * radius, pa + n1 * radius], [n0, n1, n1])
 	## The corners: a patch of sphere round each vertex, fanned from its middle direction between
 	## each pair of the faces that meet there, in the same bands as the edges so nothing cracks.
+	var meeting: Array = []
+	meeting.resize(points.size())
 	for v in points.size():
-		var around: Array = []
-		for f in faces.size():
-			if v in Array(faces[f]):
-				around.append(f)
+		meeting[v] = []
+	for f in faces.size():
+		for v in faces[f]:
+			meeting[v].append(f)
+	for v in points.size():
+		var around: Array = meeting[v]
 		if around.size() < 3:
 			continue
-		var axis: Vector3 = points[v].normalized()
-		var u: Vector3 = axis.cross(Vector3.UP if absf(axis.y) < 0.9 else Vector3.RIGHT).normalized()
-		var w: Vector3 = axis.cross(u)
-		around.sort_custom(func(p: int, q: int) -> bool:
-			return atan2((normals[p] as Vector3).dot(w), (normals[p] as Vector3).dot(u)) < atan2((normals[q] as Vector3).dot(w), (normals[q] as Vector3).dot(u)))
 		var middle := Vector3.ZERO
 		for f in around:
 			middle += normals[f]
 		middle = middle.normalized()
-		var at: Vector3 = points[v] * shrink
+		## Turned about the corner's own direction (a solid off one sphere: about its faces' middle).
+		var axis: Vector3 = points[v].normalized() if round_kept else middle
+		var u: Vector3 = axis.cross(Vector3.UP if absf(axis.y) < 0.9 else Vector3.RIGHT).normalized()
+		var w: Vector3 = axis.cross(u)
+		around.sort_custom(func(p: int, q: int) -> bool:
+			return atan2((normals[p] as Vector3).dot(w), (normals[p] as Vector3).dot(u)) < atan2((normals[q] as Vector3).dot(w), (normals[q] as Vector3).dot(u)))
+		var at: Vector3 = points[v]
 		for j in around.size():
 			var na: Vector3 = normals[around[j]]
 			var nb: Vector3 = normals[around[(j + 1) % around.size()]]
@@ -468,9 +573,64 @@ static func rounded(shape: String, radius: float, segments: int) -> ArrayMesh:
 					if i + k < segments - 1:
 						var d3: Vector3 = grid[Vector2i(i + 1, k + 1)]
 						_rounded_tri(surface, [at + d1 * radius, at + d3 * radius, at + d2 * radius], [d1, d3, d2])
+	## Shared corners shared once: the many-faced dice's corners would otherwise be most of the mesh.
+	surface.index()
 	var mesh: ArrayMesh = surface.commit()
 	_rounded[key] = mesh
 	return mesh
+
+## The coin's lathe: how many steps round its rim.
+const COIN_ROUND_STEPS := 48
+
+static func _rounded_coin(radius: float, segments: int) -> ArrayMesh:
+	## The coin rounded (December 9, 2026): its two faces flat on the planes the sharp coin's lie
+	## on, its rim a band rounded into each face at `radius`, a ball of `radius` rolled round a
+	## disk, as the other dice are rounded. The same reach as the sharp coin (1 across its middle),
+	## so it is framed as before.
+	var built := solid("D2")
+	var top: float = Vector3(built.surface_frames[0].centre).dot(Vector3(built.surface_frames[0].normal))
+	var rim: float = 1.0
+	## The profile from the top face's middle round the rim to the bottom's, as (out, up) with
+	## its normal.
+	var profile: Array = [[Vector2(0.0, top), Vector2(0.0, 1.0)]]
+	for step in range(segments + 1):
+		var angle: float = PI * 0.5 * (1.0 - float(step) / float(segments))
+		var n := Vector2(cos(angle), sin(angle))
+		profile.append([Vector2(rim - radius, top - radius) + n * radius, n])
+	for step in range(segments + 1):
+		var angle: float = -PI * 0.5 * float(step) / float(segments)
+		var n := Vector2(cos(angle), sin(angle))
+		profile.append([Vector2(rim - radius, -top + radius) + n * radius, n])
+	profile.append([Vector2(0.0, -top), Vector2(0.0, -1.0)])
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in COIN_ROUND_STEPS:
+		var a0: float = TAU * float(i) / COIN_ROUND_STEPS
+		var a1: float = TAU * float(i + 1) / COIN_ROUND_STEPS
+		var d0 := Vector3(cos(a0), 0.0, sin(a0))
+		var d1 := Vector3(cos(a1), 0.0, sin(a1))
+		for k in range(profile.size() - 1):
+			var p: Vector2 = profile[k][0]
+			var q: Vector2 = profile[k + 1][0]
+			var np: Vector2 = profile[k][1]
+			var nq: Vector2 = profile[k + 1][1]
+			var p0: Vector3 = d0 * p.x + Vector3.UP * p.y
+			var p1: Vector3 = d1 * p.x + Vector3.UP * p.y
+			var q0: Vector3 = d0 * q.x + Vector3.UP * q.y
+			var q1: Vector3 = d1 * q.x + Vector3.UP * q.y
+			var n_p0: Vector3 = (d0 * np.x + Vector3.UP * np.y).normalized()
+			var n_p1: Vector3 = (d1 * np.x + Vector3.UP * np.y).normalized()
+			var n_q0: Vector3 = (d0 * nq.x + Vector3.UP * nq.y).normalized()
+			var n_q1: Vector3 = (d1 * nq.x + Vector3.UP * nq.y).normalized()
+			if p.distance_to(q) < 0.000001:
+				continue
+			## The faces' middles are one point each: a fan there, not a strip.
+			if p.x > 0.000001:
+				_rounded_tri(surface, [p0, p1, q1], [n_p0, n_p1, n_q1])
+			if q.x > 0.000001:
+				_rounded_tri(surface, [p0, q1, q0], [n_p0, n_q1, n_q0])
+	surface.index()
+	return surface.commit()
 
 static func _rounded_tri(surface: SurfaceTool, p: Array, n: Array) -> void:
 	var across: Vector3 = (p[1] - p[0]).cross(p[2] - p[0])

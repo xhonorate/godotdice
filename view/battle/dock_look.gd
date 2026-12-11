@@ -221,15 +221,17 @@ static func draw_card(item: CanvasItem, rect: Rect2, look: Dictionary) -> void:
 		outline(item, cut_rect(grown(edge, 5.0), 0.0), PAPER, 3.0)
 	if bool(look.get("unlit", false)):
 		## Unlit: a tab at its foot says so (it fires, but rings no Resonance here).
-		_foot_tab(item, rect, "Unlit")
+		_foot_tab(item, rect, "Unlit", bool(look.get("two_line", false)))
 
-static func _foot_tab(item: CanvasItem, rect: Rect2, words: String) -> void:
+static func _foot_tab(item: CanvasItem, rect: Rect2, words: String, hang: bool = false) -> void:
 	var font: Font = DeepUi.bold_font()
 	var px: int = DeepUi.readable(11 if DeepUi.phone else 12)
 	var wide: float = font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x + (DeepUi.pt(8) if DeepUi.phone else 14.0)
 	var tall: float = float(px) + (DeepUi.pt(3) if DeepUi.phone else 5.0)
-	## Inside the card's foot on the desk; hanging under it, into the dock's foot, on the phone.
-	var mid_y: float = rect.end.y + tall * 0.3 if DeepUi.phone else rect.end.y - tall * 0.5 - 4.0
+	## Inside the card's foot, on the phone too (the owner's F-P2 A, December 10, 2026: it hung
+	## under the card across its edge, over the empty ink of the foot); hanging under it only
+	## where the phone's trigger took two lines and fills the foot.
+	var mid_y: float = rect.end.y + tall * 0.3 if DeepUi.phone and hang else rect.end.y - tall * 0.5 - (DeepUi.pt(2) if DeepUi.phone else 4.0)
 	var box := Rect2(Vector2(rect.get_center().x - wide * 0.5, mid_y - tall * 0.5), Vector2(wide, tall))
 	var capsule := StyleBoxFlat.new()
 	capsule.bg_color = Color(INK, 0.95)
@@ -410,6 +412,44 @@ static func dress_quiet(b: Button, lean: float = 8.0, depth: float = 5.0) -> voi
 	b.add_theme_color_override("font_focus_color", PAPER)
 	b.add_theme_color_override("font_disabled_color", DIM)
 	b.add_theme_font_override("font", DeepUi.bold_font())
+
+static func key_cap(b: Control, key: String) -> PanelContainer:
+	## The keyboard key that presses a button, as a small keycap on its foot at the right end
+	## (the owner's I-P2 B, December 10, 2026: a button whose word says what it does wears no
+	## plate, its key on it instead). The desk only: a phone has no keys, so none is made there.
+	## Named "KeyCap"; it takes no pointer, and stands half out under the button's foot edge,
+	## in the dock's foot, clear of the dice over the buttons.
+	if DeepUi.phone:
+		return null
+	var cap := PanelContainer.new()
+	cap.name = "KeyCap"
+	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var box := StyleBoxFlat.new()
+	box.bg_color = INK
+	box.border_color = DIM
+	box.set_border_width_all(1)
+	box.border_width_bottom = 2
+	box.set_corner_radius_all(4)
+	box.content_margin_left = 6.0
+	box.content_margin_right = 6.0
+	box.content_margin_top = 0.0
+	box.content_margin_bottom = 1.0
+	cap.add_theme_stylebox_override("panel", box)
+	var said := DeepUi.label(cap, key, 12, MUTED)
+	said.add_theme_font_override("font", DeepUi.bold_font())
+	said.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cap.z_index = 1
+	b.add_child(cap)
+	var lay := func() -> void:
+		if not is_instance_valid(cap):
+			return
+		cap.reset_size()
+		## Right of the middle of the foot, in from the button's leaning right end.
+		cap.position = Vector2(b.size.x - cap.size.x - 22.0, b.size.y - cap.size.y * 0.5).round()
+	b.resized.connect(lay)
+	cap.resized.connect(lay)
+	lay.call()
+	return cap
 
 class Lozenge extends StyleBox:
 	## The number badge a socket card wears at its top-right corner: an ink lozenge (pointed

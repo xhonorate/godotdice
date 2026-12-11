@@ -127,6 +127,17 @@ func _test_gems() -> void:
 			check(not worn.has(mark), "%s's Birthstone shares its emblem (%s) with %s" % [who, mark, str(worn.get(mark, ""))])
 			worn[mark] = who
 	check(stones == 18, "all eighteen Birthstones were held to it: %d" % stones)
+	## A delver's passive has a mark of its own too, on the tag on their slab (December 11, 2026).
+	for key in DeepContent.section("characters"):
+		var mark: String = str(DeepContent.character(str(key)).get("passive", {}).get("emblem", ""))
+		check(not mark.is_empty() and GemIcons.known(mark), "%s's passive has a known emblem (%s)" % [str(key), mark])
+		check(not worn.has(mark), "%s's passive shares its emblem (%s) with %s" % [str(key), mark, str(worn.get(mark, ""))])
+		worn[mark] = "%s's passive" % str(key)
+	## And a name no gem goes by: with the tag up the two can stand side by side.
+	var names: Array = DeepContent.section("skills").values().map(func(skill: Variant) -> String: return str(skill.get("name", "")))
+	for key in DeepContent.section("characters"):
+		var named: String = str(DeepContent.character(str(key)).get("passive", {}).get("name", ""))
+		check(not names.has(named), "%s's passive (%s) has no gem's name" % [str(key), named])
 	## The marks those stones' ladders are drawn from: each comes as an outline for a die that
 	## does not count yet and a solid for one that does, and the solid is the heavier of the two.
 	for mark in ["die", "crown_die", "one_die", "even_die", "high_die", "patch"]:
@@ -450,6 +461,28 @@ func _test_rock() -> void:
 	var known_thumb := Thumbs.GemThumb.new(known, 64)
 	check(known_thumb.glint, "an appraised stone with a Star does")
 	known_thumb.free()
+	## The stone that comes alive under the pointer takes its photograph's place (December 9, 2026):
+	## it stands as large as the lifted photograph and the picture keeps redrawing until it has faded
+	## all the way in, so the photograph never stays drawn under it. (A stand-in for the live view:
+	## headless, none is made.)
+	var hovered := Thumbs.GemThumb.new(known.duplicate(true), 96)
+	hovered.glint = false
+	hovered.size = Vector2(96, 96)
+	var stand_in := Control.new()
+	stand_in.size = Vector2(96, 96)
+	stand_in.modulate.a = 0.4
+	hovered.add_child(stand_in)
+	hovered.set("_live", stand_in)
+	hovered.set("_hovering", true)
+	hovered.set("_hover", 1.0)
+	hovered.set("_texture", ImageTexture.create_from_image(Image.create(8, 8, false, Image.FORMAT_RGBA8)))
+	hovered.set("_fade", 1.0)
+	hovered.call("_process", 0.016)
+	check(hovered.is_processing() and stand_in.scale.is_equal_approx(Vector2.ONE * 1.07) and stand_in.pivot_offset.is_equal_approx(Vector2(48, 48)), "a stone coming alive stands as large as its lifted photograph and is watched until it has faded in")
+	stand_in.modulate.a = 1.0
+	hovered.call("_process", 0.016)
+	check(not hovered.is_processing(), "and once it has, the picture rests (the photograph drawn out under it)")
+	hovered.free()
 
 func _test_appraisal_sheet() -> void:
 	## The appraisal reads a stone out line by line: name, the three C's, anything frozen
@@ -874,6 +907,13 @@ func _test_effects() -> void:
 		for trait_key in carried:
 			var chip: Dictionary = EffectChips.trait_entry(str(trait_key), carried[trait_key])
 			check(not str(chip.text).is_empty() and GemIcons.known(str(chip.glyph)), "the %s trait of %s is explained with a known mark" % [trait_key, key])
+	## Jagged wears a mark of its own (December 9, 2026): not Thorns', Spikes', Dread's, a
+	## Caltrop's or any gem's.
+	var jagged: String = str(EffectChips.trait_entry("jagged", 1).glyph)
+	var thorns: Array = EffectChips.for_player({"statuses": {"thorns": 2}, "hand": [], "rail": []}).filter(func(c: Dictionary) -> bool: return str(c.key) == "thorns")
+	var others: Array = [str(EffectChips.TRAITS.spikes[0]), "caltrop", "thorn", str(thorns[0].glyph) if not thorns.is_empty() else "thorn_wreath"]
+	check(GemIcons.known(jagged) and not others.has(jagged), "Jagged's mark (%s) is none of Thorns', Spikes' or Dread's: %s" % [jagged, str(others)])
+	check(not DeepContent.section("skills").keys().any(func(k: Variant) -> bool: return GemIcons.emblem(str(k)) == jagged), "and no gem wears it")
 	var enrage: int = int(DeepContent.constant("enrage_turn", 7))
 	check(EffectChips.for_battle({"turn": 1}).is_empty(), "a fresh fight has no fight-wide effects")
 	check(EffectChips.for_battle({"turn": enrage - 1}).size() == 1 and str(EffectChips.for_battle({"turn": enrage - 1})[0].key) == "enrage_soon", "enrage is warned of before it lands")
@@ -941,6 +981,51 @@ func _test_mine() -> void:
 	face.hollow(2, Color.RED)
 	check(face.is_taken(2) and not face.is_taken(1), "a struck spot is a hole, the rest are whole")
 	face.free()
+	## The key rock's keystone comes out of the rock a step a swing (playtest, December 9, 2026):
+	## mostly under its crust at the swing that cracks it, more of it bare with every swing, and
+	## what the state says waits for a pick still on its way down.
+	var key_spots: Array = spots.duplicate(true)
+	key_spots[4] = {"index": 4, "glint": "key"}
+	var keyed: Node3D = VeinFace.new()
+	root.add_child(keyed)
+	keyed.build(biome, key_spots, 3, false)
+	var marks: GDScript = load("res://view/run/keystone_marks.gd")
+	keyed.crack(4, marks.texture("QUARRY", "held", 128), marks.image("QUARRY", "held", 128))
+	var crusts: Array = [keyed.crust_left(4)]
+	for share in [0.34, 0.67]:
+		keyed.expose(4, share, true)
+		crusts.append(keyed.crust_left(4))
+	check(crusts[0] >= 10 and crusts[0] > crusts[1] and crusts[1] > crusts[2] and crusts[2] > 0, "a cracked keystone starts mostly crusted over and loses crust each swing: %s" % str(crusts))
+	keyed.hold(4)
+	keyed.expose(4, 0.9)
+	check(keyed.crust_left(4) == crusts[2], "a swing still in the air knocks nothing off yet")
+	keyed.strike(4, null, true)
+	check(keyed.crust_left(4) < crusts[2] and absf(keyed.exposed(4) - 0.9) < 0.001, "and the blow that lands does")
+	keyed.hold(4)
+	keyed.hollow(4, Color.WHITE)
+	check(not keyed.is_taken(4), "the last swing frees it only as the pick lands")
+	keyed.strike(4, null, true)
+	check(keyed.is_taken(4), "and then it is out of the rock")
+	keyed.free()
+	## The altar's drum stands behind its tipped face: no part of it comes up through the star
+	## (playtest, December 9, 2026: the drum's front edge stood out of the face under the crystal).
+	var altar: Node3D = load("res://view/battle/altar.gd").new()
+	root.add_child(altar)
+	altar.build(67, Color(biome.rock))
+	var drum: MeshInstance3D = null
+	for child in altar.get_children():
+		if child is MeshInstance3D and drum == null:
+			drum = child
+	var tipped: Node3D = altar.get("_face")
+	var through: int = 0
+	var deepest: float = -INF
+	for corner in drum.mesh.get_faces():
+		var on_face: Vector3 = tipped.transform.affine_inverse() * (drum.transform * corner)
+		deepest = maxf(deepest, on_face.y)
+		if on_face.y > -0.22 and Vector2(on_face.x, on_face.z).length() < 1.55:
+			through += 1
+	check(drum != null and through == 0, "no corner of the altar's drum stands inside or in front of its face (%d did; nearest %.2f from the face, its back at -0.22)" % [through, deepest])
+	altar.free()
 	## A motherlode: the six and three to five rich seams besides, laid out so that the party
 	## sees every seam past every other rock, whatever the seed, on the room's own floor. A
 	## plain vein's six keep clear of one another the same way.

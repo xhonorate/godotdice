@@ -50,6 +50,8 @@ func _init() -> void:
 	await _chisel(descent)
 	await _round5(app, descent)
 	await _round6(app, descent)
+	_fork_mouths(descent)
+	_offers(app, descent)
 	await _worn_stone(app, descent)
 	print("Run UI: %d assertions, %d failures" % [checks, failures.size()])
 	for failure in failures:
@@ -772,6 +774,87 @@ func _said(node: Node, named: String) -> String:
 		return (found as Label).text
 	var value: Node = found.get_node_or_null("Value") if found != null else null
 	return (value as Label).text if value is Label else ""
+
+func _fork_mouths(descent: Control) -> void:
+	## The walk out of a beaten boss's hall goes down the mouth of the mine chosen (playtest,
+	## December 9, 2026: the right-hand mine was chosen and the party walked the left shaft).
+	## The hall's mouths stand one a mine on offer, in `fork_offers` order; `fork_mouth` finds
+	## the one the party went into, at the second fork and at the third.
+	var kept: Dictionary = descent.run
+	var screen_script: Script = descent.get_script()
+	for seed_value in [11, 12, 13]:
+		var players: Array = [{"id": "a", "name": "Ada", "character": "ARDOR", "rail": [], "dice": DeepContent.character("ARDOR").dice.map(func(k: Variant) -> Dictionary: return DeepForge.die_from(str(k), "fk%s" % str(k)))}]
+		var hall: Dictionary = DeepDescent.new_run({"seed": seed_value, "mine": "QUARRY", "boons": false, "players": players})
+		for fork in [2, 3]:
+			var bottom: int = DeepDescent.bottom_of(hall)
+			hall.phase = "landing"
+			hall.depth = bottom
+			hall.records.boss = true
+			hall.records.wardens = hall.schedule.wardens.duplicate()
+			hall.landing = {"depth": bottom, "warden_next": true, "cleared": true, "respites": {}}
+			var offers: Array = DeepDescent.fork_offers(hall)
+			descent.run = hall
+			var mouths: Array = descent._mouth_offers().map(func(o: Dictionary) -> String: return str(o.get("id", "")))
+			descent.run = kept
+			check(offers.size() == 2 and mouths == offers.map(func(k: Variant) -> String: return str(k)), "fork %d (seed %d): the hall's mouths stand in the order of the mines on offer (%s, %s)" % [fork, seed_value, str(mouths), str(offers)])
+			for pick in range(offers.size()):
+				var mouth: int = screen_script.fork_mouth(mouths, str(offers[pick]), offers.size())
+				check(mouth == pick, "fork %d (seed %d): choosing %s walks mouth %d (got %d)" % [fork, seed_value, str(offers[pick]), pick, mouth])
+			check(screen_script.fork_mouth([], str(offers[1]), 2) == 0 and screen_script.fork_mouth(mouths, "NOWHERE", 2) == 0, "a hall never seen walks its first mouth")
+			var went: Dictionary = DeepDescent.command(hall, "a", {"kind": "choose", "choice": "descend", "via": str(offers[1])})
+			check(bool(went.get("ok", false)) and str(hall.mine) == str(offers[1]), "fork %d (seed %d): the party goes into %s: %s" % [fork, seed_value, str(offers[1]), str(went.get("error", ""))])
+
+func _offers(app: Control, descent: Control) -> void:
+	## One rule for a gem that becomes yours down the mine (playtest, December 9, 2026: "inconsistency
+	## with when you are offered to socket a gem or not as you acquire it"): a read stone is offered
+	## to the rail where it is shown, by a page's Set key (`set_keys`), at the end of a reading
+	## (`_series_actions`, the several-at-once loupe included), or on the find plate over the dock
+	## for one with no page (`_offer_later` / `_sync_offers`: a buy, a trade, the altar's gem).
+	var me: Dictionary = app.session.local_player()
+	var kept_haul: Array = me.get("haul", []).duplicate(true)
+	var held: Dictionary = {}
+	for stone in DeepStone.rail_stones(me) + me.get("haul", []):
+		held[str(stone.get("skill", ""))] = true
+	var skill: String = ""
+	for key in DeepContent.section("skills").keys():
+		if skill.is_empty() and not held.has(str(key)) and not DeepContent.is_transcendent(str(key)) and not DeepStone.is_slotless({"skill": str(key)}) and str(DeepContent.skill(str(key)).get("color", "")) == "RED":
+			skill = str(key)
+	var found: Dictionary = DeepStone.make(skill, 4, 3, 3, [], {}, "offer_test")
+	found.appraised = true
+	found.inclusions_revealed = true
+	me.haul.append(found)
+	var empty: bool = me.get("rail", []).any(func(s: Variant) -> bool: return s == null)
+	check(empty, "the delver has an empty socket for the offer checks")
+	var holder := HBoxContainer.new()
+	descent.add_child(holder)
+	var keys: HBoxContainer = descent.set_keys(holder, [found])
+	var said: Array = keys.get_children().filter(func(n: Node) -> bool: return n is Button).map(func(b: Button) -> String: return b.text)
+	check(keys.visible and said.size() == 1 and str(said[0]).begins_with("Set %s in socket" % DeepUi.skill_name(found)), "a page offers a read stone it made the socket it can go in: %s" % str(said))
+	holder.free()
+	var series: Array = descent._series_actions([found, found], 0, "Under the loupe", "%d of %d")
+	check(series.any(func(a: Dictionary) -> bool: return a.has("socket")) and str(series.back().get("label", "")) == "Next stone", "each of several read at one sitting is offered its socket, then the next stone")
+	var last: Array = descent._series_actions([found], 0, "Under the loupe", "%d of %d")
+	check(str(last.back().get("label", "")) == "Onward" and last.any(func(a: Dictionary) -> bool: return a.has("socket")), "and the last its socket, then Onward")
+	## A stone with no page (bought, traded, made at the altar) goes up on the find plate, one at a
+	## time, once the room is free; set already by then, it is not.
+	var was_headless: bool = descent._headless
+	var was_hold: Dictionary = descent._hold
+	descent._hold = {}
+	descent._headless = false
+	descent._offers_due = [ {"id": "offer_test", "note": "bought", "at": 0, "place": descent._offer_place()}]
+	descent._sync_offers()
+	var plate: Control = descent._find_plate
+	check(plate != null and is_instance_valid(plate) and str(plate.get_meta("note", "")) == "bought" and descent._offers_due.is_empty(), "a bought stone is offered on the find plate")
+	descent._close_find()
+	descent._offers_due = [ {"id": "offer_test", "note": "traded for", "at": 0, "place": "SOMEWHERE|99"}]
+	descent._sync_offers()
+	check(descent._find_plate == null and descent._offers_due.is_empty(), "an offer is dropped once the party is somewhere else")
+	descent._offers_due = [ {"id": "no_such_stone", "note": "bought", "at": 0, "place": descent._offer_place()}]
+	descent._sync_offers()
+	check(descent._find_plate == null, "a stone no longer in the bag is not offered")
+	descent._headless = was_headless
+	descent._hold = was_hold
+	me.haul = kept_haul
 
 func _worn_stone(app: Control, descent: Control) -> void:
 	## A delver goes down in one of three Birthstones, and the one worn shows wherever the

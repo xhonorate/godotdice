@@ -1146,6 +1146,22 @@ func _run(app: Control) -> void:
 		descent._spoils_choose(2)
 		descent._spoils_put_back()
 		check(descent._main_button == null and descent._spoils_pick == -1, "put back, nothing is chosen and nothing is the main action")
+		## The die a card works on lights on the dock while it is chosen (December 9, 2026), and goes
+		## dark when it is put back; a card on no die lights none.
+		var dealt: Array = DeepDescent.spoils_of(won, app.session.local_id).get("cards", [])
+		for at in range(dealt.size()):
+			descent._spoils_choose(at)
+			var works_on: Array = [str(dealt[at].die_id)] if str(dealt[at].get("kind", "")) == "die" else []
+			var marked: int = descent._run_dock.find_children("ChangeMark", "", true, false).size()
+			check(descent._run_dock.changing() == works_on and marked == works_on.size(), "a chosen %s card lights the dice it works on, on the dock: %s (%d marked)" % [str(dealt[at].get("kind", "")), str(descent._run_dock.changing()), marked])
+			descent._spoils_put_back()
+		check(descent._run_dock.changing().is_empty(), "put back, no die is lit")
+	## An open ask's work lights the die picked in it, or until one is every die it could take; work
+	## done to every die at once, the dice it goes on.
+	var die_ask: Dictionary = {"slots": [{"key": "die_id", "kind": "die"}]}
+	check(descent.ask_dice(die_ask, {}, ["a", "b"]) == ["a", "b"] and descent.ask_dice(die_ask, {"die_id": "b"}, ["a", "b"]) == ["b"]
+		and descent.ask_dice({"slots": [], "dice_changed": ["c"]}, {}, []) == ["c"] and descent.ask_dice({"slots": [{"key": "stone_id", "kind": "stone"}]}, {"stone_id": "s"}, []).is_empty(),
+		"an ask lights the die picked, every candidate before, every die it goes on, and none for a stone")
 	## The Warden's hoard (review card R2): read stones as cards along the bottom, the opal raw.
 	var hall: Dictionary = run.duplicate(true)
 	hall.depth = 8
@@ -1716,7 +1732,7 @@ func _keystone_door(_app: Control) -> void:
 			check(line != null and line.is_visible_in_tree() and line.find_children("Socket*", "TextureRect", true, false).size() == 3
 				and line.find_children("Socket*", "TextureRect", true, false).filter(func(s: Node) -> bool: return str(s.get_meta("state", "")) == "taken").size() == 2,
 				"%s: the end page shows the door, two keystones in it and one socket empty" % what)
-			check(words != null and words.is_visible_in_tree() and words.text == RunEnd.sealed_words(over) and words.text == "Rift sealed · one keystone short", "%s: and says what the run was short of (%s)" % [what, words.text if words != null else "nothing"])
+			check(words != null and words.is_visible_in_tree() and words.text == RunEnd.sealed_words(over) and (words.text.ends_with(" Keystones") or words.text == "1 Keystone"), "%s: and says what the run was short of (%s)" % [what, words.text if words != null else "nothing"])
 			if words != null:
 				check(words.get_theme_font("font").get_string_size(words.text, HORIZONTAL_ALIGNMENT_LEFT, -1, words.get_theme_font_size("font_size")).x <= words.size.x + 2.0, "%s: its words are not cut short" % what)
 		else:

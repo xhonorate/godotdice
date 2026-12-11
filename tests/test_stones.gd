@@ -107,8 +107,8 @@ func _test_evaluation() -> void:
 	var spall: Dictionary = DeepStone.evaluate(stone("SPALL", 1, 0), hand([1, 2, 3, 4, 5]))
 	check(amount_of(spall, "damage") == 6, "Spall doubles the two lowest: 6 × 1 = 6 (%d)" % amount_of(spall, "damage"))
 	var context: Dictionary = {"unit": {"block": 10, "block_lost": 7}}
-	check(amount_of(DeepStone.evaluate(stone("RIPOSTE", 1, 2), a, context), "damage") == 7, "a Good Riposte reads all the block lost")
-	check(amount_of(DeepStone.evaluate(stone("RIPOSTE", 1, 0), a, context), "damage") == 4, "a Poor Riposte reads 60% of it")
+	check(amount_of(DeepStone.evaluate(stone("RIPOSTE", 1, 2), a, context), "damage") == 7, "a Good Payback reads all the block lost")
+	check(amount_of(DeepStone.evaluate(stone("RIPOSTE", 1, 0), a, context), "damage") == 4, "a Poor Payback reads 60% of it")
 	check(amount_of(DeepStone.evaluate(stone("THRIVE", 1, 2), hand([10, 2, 3, 4, 5], 12), context), "heal") == 3, "a Good Thrive heals 30% of its block")
 	var seven: Dictionary = DeepStone.evaluate(stone("LUCKY_SEVEN", 1, 2), hand([7, 7, 1, 2, 3], 8))
 	check(seven.active and seven.effects[0].repeat == 2 and amount_of(seven, "gold") == 3, "two sevens: two hits and two payouts")

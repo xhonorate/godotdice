@@ -98,7 +98,7 @@ func _init() -> void:
 	var saw_smithy: bool = false
 	var crossroads_ok: bool = true
 	var places: Dictionary = {}
-	while str(app.session.run.get("phase", "")) != "over" and guard < 500:
+	while str(app.session.run.get("phase", "")) != "over" and guard < 800:
 		guard += 1
 		var run: Dictionary = app.session.run
 		match str(run.phase):
@@ -143,6 +143,11 @@ func _init() -> void:
 				elif not saw_battle and str(offer.kind) != "landing":
 					## Whatever the chart rolled, the screens must be walked through a fight.
 					offer.kind = "fight"
+				elif saw_battle and str(offer.kind) != "landing":
+					## Then on down to the landing by the quickest rooms: since December 9, 2026 the
+					## first landing is the first Warden's, about eight floors down, and a fight a
+					## floor all the way there outran the guard.
+					offer.kind = "oddity"
 				app.session.send({"kind": "vote_tunnel", "offer": offer.id})
 			"chamber":
 				if DeepDescent.in_battle(run):

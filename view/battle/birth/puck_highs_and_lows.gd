@@ -87,8 +87,15 @@ func _read_turn() -> Dictionary:
 		var to: int = DeepBattle.shift_face(unit, roll)
 		if to < 0:
 			return {}
+		## `to` is the face Sleight turns it onto, not a number: read it the way the turn does.
+		var faces: Array = DeepBattle._die_of(unit, str(roll.get("die_id", ""))).get("faces", [])
+		if to >= faces.size():
+			return {}
 		var turned: Dictionary = roll.duplicate()
-		turned.value = to
+		turned.value = DeepDice.face_value(faces[to])
+		turned.face = to
+		turned.erase("shown")
+		turned.erase("counted")
 		if crowned(turned):
 			return {"id": str(chosen[0]), "happy": true}
 		if showing_one(turned):

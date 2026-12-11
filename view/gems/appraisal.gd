@@ -188,6 +188,10 @@ func build(raw: Dictionary, opts: Dictionary = {}) -> void:
 	_sheet = Sheet.new(stone, owned, phone_sheet(sheet_opts))
 	_sheet.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_sheet_scroll = phone_scroll(row, _sheet)
+	## The choices stand clear of the sheet's 12 pixel shadow on the desk: the column's gap alone
+	## equals it, and "Into the bag" butted against it (UI audit, December 9, 2026).
+	if not DeepUi.phone:
+		DeepUi.gap(column, 0)
 	var foot := DeepUi.vbox(column, 6)
 	foot.custom_minimum_size.y = DeepUi.pt(40) if DeepUi.phone else 76.0
 	_foot = foot

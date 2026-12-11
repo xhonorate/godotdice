@@ -28,18 +28,20 @@ const SHADOW_HELD := Vector2(0.13, 0.17)
 const LIGHT_FROM := Vector2(-0.5, 0.866)
 
 ## The faces: flat tones, a face per pixel, the crease. `face_count` 0 reads the color from the
-## mesh instead (a solid of more than MAX_FACES surfaces: a d24 and up, the coin with its rim).
+## mesh instead (a solid of more than MAX_FACES surfaces, which no die has since December 9, 2026:
+## the d100 has 100, and the coin is found from its two faces alone, `shader_planes`). Each face is
+## two vec4s, so a hundred of them stay well inside the smallest uniform block a renderer allows.
 const FACES_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_back, depth_draw_opaque;
 
-const int MAX_FACES = 20;
+const int MAX_FACES = 100;
 uniform int face_count = 0;
-uniform vec3 normals[MAX_FACES];
-uniform float offsets[MAX_FACES];
-uniform vec3 tints[MAX_FACES];
-// What a face is (a move's kind, a plain face's etching): the crease runs only between kinds.
-uniform float groups[MAX_FACES];
+// Each face's plane: its normal, and its distance from the middle.
+uniform vec4 planes[MAX_FACES];
+// Each face's color, and what it is (a move's kind, a plain face's etching): the crease runs only
+// between kinds.
+uniform vec4 tints[MAX_FACES];
 // A face looking less than this toward the reader hands its sliver of a rounded edge to the face
 // it borders.
 uniform float hide_from = 0.02;
@@ -91,7 +93,6 @@ void fragment() {
 		// face; on a rounded edge the split runs down the middle of the bevel; at a corner the
 		// three splits meet in a Y. `s` is linear in the point, so the split is clean across every
 		// triangle of the mesh.
-		float sv[MAX_FACES];
 		float s1 = -1e6;
 		float s2 = -1e6;
 		float s3 = -1e6;
@@ -102,8 +103,7 @@ void fragment() {
 			if (i >= face_count) {
 				break;
 			}
-			float s = dot(obj, normals[i]) - offsets[i];
-			sv[i] = s;
+			float s = dot(obj, planes[i].xyz) - planes[i].w;
 			if (s > s1) {
 				s3 = s2; f3 = f2;
 				s2 = s1; f2 = f1;
@@ -119,22 +119,27 @@ void fragment() {
 		vec3 zrow = vec3(to_view[0][2], to_view[1][2], to_view[2][2]);
 		// A face turned away shows only a sliver past the silhouette: it is given to the face it
 		// borders, so the outline is never fringed with a hairline of another color.
-		float hidden = 1.0 - seen(zrow, normals[f1]);
-		float hidden2 = 1.0 - seen(zrow, normals[f2]);
-		float hidden3 = 1.0 - seen(zrow, normals[f3]);
-		vec3 apart = normals[f1] - normals[f2];
+		float hidden = 1.0 - seen(zrow, planes[f1].xyz);
+		float hidden2 = 1.0 - seen(zrow, planes[f2].xyz);
+		float hidden3 = 1.0 - seen(zrow, planes[f3].xyz);
+		vec3 apart = planes[f1].xyz - planes[f2].xyz;
 		float per_px = max(abs(dot(dFdx(obj), apart)) + abs(dot(dFdy(obj), apart)), 1e-7);
-		vec3 color = mix(mix(tints[f2], tints[f1], hidden2), tints[f1], clamp(0.5 + (s1 - s2) / per_px, 0.0, 1.0));
+		vec3 color = mix(mix(tints[f2].rgb, tints[f1].rgb, hidden2), tints[f1].rgb, clamp(0.5 + (s1 - s2) / per_px, 0.0, 1.0));
 		if (hidden > 0.0) {
-			vec3 apart23 = normals[f2] - normals[f3];
+			vec3 apart23 = planes[f2].xyz - planes[f3].xyz;
 			float per23 = max(abs(dot(dFdx(obj), apart23)) + abs(dot(dFdy(obj), apart23)), 1e-7);
-			vec3 c2 = mix(tints[f2], tints[f3], hidden2 * (1.0 - hidden3));
-			vec3 c3 = mix(tints[f3], tints[f2], hidden3);
+			vec3 c2 = mix(tints[f2].rgb, tints[f3].rgb, hidden2 * (1.0 - hidden3));
+			vec3 c3 = mix(tints[f3].rgb, tints[f2].rgb, hidden3);
 			color = mix(color, mix(c3, c2, clamp(0.5 + (s2 - s3) / per23, 0.0, 1.0)), hidden);
 		}
 		// The crease: how far the pixel is from the nearest face of another kind that is seen
 		// (measured past any split between two faces of one kind, so it never stops in a step at a
-		// corner), deepest at the join and gone `crease_w` into the face.
+		// corner), deepest at the join and gone `crease_w` into the face. Each face's distance is
+		// worked out again rather than kept from the first pass: a hundred of them held per pixel
+		// would spill out of a phone's registers.
+		float g1 = tints[f1].a;
+		float g2 = tints[f2].a;
+		float g3 = tints[f3].a;
 		float o1 = -1e6;
 		float o2 = -1e6;
 		float o3 = -1e6;
@@ -142,14 +147,16 @@ void fragment() {
 			if (i >= face_count) {
 				break;
 			}
-			float seen_s = sv[i] - 10.0 * (1.0 - seen(zrow, normals[i]));
-			if (abs(groups[i] - groups[f1]) > 0.5 && seen_s > o1) {
+			vec4 plane = planes[i];
+			float seen_s = dot(obj, plane.xyz) - plane.w - 10.0 * (1.0 - seen(zrow, plane.xyz));
+			float g = tints[i].a;
+			if (abs(g - g1) > 0.5 && seen_s > o1) {
 				o1 = seen_s;
 			}
-			if (abs(groups[i] - groups[f2]) > 0.5 && seen_s > o2) {
+			if (abs(g - g2) > 0.5 && seen_s > o2) {
 				o2 = seen_s;
 			}
-			if (abs(groups[i] - groups[f3]) > 0.5 && seen_s > o3) {
+			if (abs(g - g3) > 0.5 && seen_s > o3) {
 				o3 = seen_s;
 			}
 		}
@@ -236,19 +243,17 @@ const MATERIAL_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_back, depth_draw_opaque;
 
-const int MAX_FACES = 20;
+const int MAX_FACES = 100;
 uniform int face_count = 0;
-uniform vec3 normals[MAX_FACES];
-uniform float offsets[MAX_FACES];
-uniform vec3 rights[MAX_FACES];
-uniform vec3 ups[MAX_FACES];
-uniform vec3 centres[MAX_FACES];
-uniform float radii[MAX_FACES];
-uniform float sides[MAX_FACES];
-uniform float angle0[MAX_FACES];
-// An etched face keeps its tint over the material (`tint_amt` 0 on a plain face).
-uniform vec3 tints[MAX_FACES];
-uniform float tint_amt[MAX_FACES];
+// Each face's frame, packed four to a vec4 so a hundred faces fit the smallest uniform block: its
+// plane (normal, distance from the middle), its right (and its inradius), its up (and how many
+// sides it has, at most 12), its middle (and where its first edge points).
+uniform vec4 planes[MAX_FACES];
+uniform vec4 rights[MAX_FACES];
+uniform vec4 ups[MAX_FACES];
+uniform vec4 centres[MAX_FACES];
+// An etched face keeps its tint over the material (its amount, `a`, 0 on a plain face).
+uniform vec4 tints[MAX_FACES];
 uniform float hide_from = 0.02;
 
 uniform int look = 1;
@@ -367,6 +372,7 @@ void fragment() {
 	vec2 p = vec2(0.0);
 	float pr = 0.0;
 	float sd = 4.0;
+	float a0 = 0.0;
 	float step_a = 1.5707963;
 	float sector_a = 0.0;
 	float half_side = 1.0;
@@ -380,7 +386,7 @@ void fragment() {
 			if (i >= face_count) {
 				break;
 			}
-			float s = dot(obj, normals[i]) - offsets[i];
+			float s = dot(obj, planes[i].xyz) - planes[i].w;
 			if (s > s1) {
 				s2 = s1; f2 = f;
 				s1 = s; f = i;
@@ -388,15 +394,16 @@ void fragment() {
 				s2 = s; f2 = i;
 			}
 		}
-		if (seen(zrow, normals[f]) < 0.5) {
+		if (seen(zrow, planes[f].xyz) < 0.5) {
 			f = f2;
 		}
-		N = normals[f];
-		R = rights[f];
-		U = ups[f];
-		vec3 q = obj - centres[f];
-		p = vec2(dot(q, R), dot(q, U)) / radii[f];
-		sd = sides[f];
+		N = planes[f].xyz;
+		R = rights[f].xyz;
+		U = ups[f].xyz;
+		vec3 q = obj - centres[f].xyz;
+		p = vec2(dot(q, R), dot(q, U)) / rights[f].w;
+		sd = ups[f].w;
+		a0 = centres[f].w;
 		step_a = 6.2831853 / sd;
 		// The regular polygon's distance (1 at an edge) and the edge the pixel lies toward.
 		pr = -1e6;
@@ -405,13 +412,13 @@ void fragment() {
 			if (float(k) >= sd) {
 				break;
 			}
-			float d = dot(p, vec2(cos(angle0[f] + float(k) * step_a), sin(angle0[f] + float(k) * step_a)));
+			float d = dot(p, vec2(cos(a0 + float(k) * step_a), sin(a0 + float(k) * step_a)));
 			if (d > pr) {
 				pr = d;
 				sector = float(k);
 			}
 		}
-		sector_a = angle0[f] + sector * step_a;
+		sector_a = a0 + sector * step_a;
 		half_side = sign(cos(sector_a) * p.y - sin(sector_a) * p.x);
 	}
 	bool framed = face_count > 0;
@@ -442,8 +449,8 @@ void fragment() {
 			// The diamond: the whole face cut into triangles from the middle, four to an edge, toned
 			// alternately and by the light, round a small calm table for the numeral.
 			float slices = sd * 4.0;
-			float idx = floor((atan(p.y, p.x) - angle0[f]) / 6.2831853 * slices + 100.0 * slices);
-			float mid_a = angle0[f] + (idx + 0.5) * 6.2831853 / slices;
+			float idx = floor((atan(p.y, p.x) - a0) / 6.2831853 * slices + 100.0 * slices);
+			float mid_a = a0 + (idx + 0.5) * 6.2831853 / slices;
 			float lit = dot(to_view * normalize(N + 0.6 * (cos(mid_a) * R + sin(mid_a) * U)), Lv) + (mod(idx, 2.0) < 0.5 ? 0.12 : -0.12);
 			c = lit > 0.66 ? vec3(1.0) : (lit > 0.45 ? hi_col : (lit > 0.2 ? base_col : (lit > -0.05 ? mix(base_col, lo_col, 0.5) : lo_col)));
 			c = mix(c, base_col, 1.0 - hard(0.0, pr - 0.3));
@@ -492,7 +499,7 @@ void fragment() {
 				if (float(k) >= sd) {
 					break;
 				}
-				float a = angle0[f] + (float(k) + 0.5) * step_a;
+				float a = a0 + (float(k) + 0.5) * step_a;
 				vec2 at = vec2(cos(a), sin(a)) * corner_r;
 				c = mix(c, lo_col, hard(0.0, 0.1 - length(p - at)));
 				c = mix(c, hi_col, hard(0.0, 0.045 - length(p - at - g * 0.035)));
@@ -542,7 +549,7 @@ void fragment() {
 		c = mix(c, acc_col, pulse * 0.6);
 	}
 	if (framed) {
-		c = mix(c, tints[f], tint_amt[f]);
+		c = mix(c, tints[f].rgb, tints[f].a);
 	}
 	if (tone_whole) {
 		c = toned(c, n);
@@ -577,68 +584,144 @@ const MATERIALS := {
 	"blood": {"look": 10, "base": "961a2a", "hi": "c8505a", "lo": "3a0409", "acc": "c23642", "acc2": "5c0a14", "ink": "fff1ee", "bleeds": true},
 }
 
-const MAX_FACES: int = 20
+## How many faces the faces and materials shaders find per pixel (their own MAX_FACES): every die,
+## the d100 included, since December 9, 2026.
+const MAX_FACES: int = 100
 
 const Geometry = preload("res://view/dice/dice_geometry.gd")
 const DiceIcons = preload("res://view/dice/dice_icons.gd")
 
 ## The rounded solids (the owner's picks, December 7, 2026, over five rounds on the review page
-## 3VWHQYqUjp239WDuuHzw6B, its db `shapes1`..`shapes5`): every solid whose faces all touch one sphere
-## is rounded like the Poster d6, each face plane left where it is, so numerals and rolls land as
-## before. The d6 keeps its 0.17. ROUND_SHARE is how far the others go, as a share of the solid's
-## middle-to-face distance: the d4 and d8 as far as the d6 (0.17 of its 0.577); the d10, d12 and d16
-## about half as far and the d20 less again, so their faces keep room for larger numerals. The coin,
-## the d3 and the d24 and up stay sharp.
+## 3VWHQYqUjp239WDuuHzw6B, its db `shapes1`..`shapes5`): every solid is rounded like the Poster d6,
+## each face plane left where it is, so numerals and rolls land as before. The d6 keeps its 0.17.
+## ROUND_SHARE is how far the others go, as a share of the solid's middle-to-face distance: the d4
+## and d8 as far as the d6 (0.17 of its 0.577); the d10, d12 and d16 about half as far and the d20
+## less again, so their faces keep room for larger numerals. Since December 9, 2026 the rest of the
+## ladder too: the d3 as far as the d6 (a share of its sides' distance; its tips stand farther out),
+## the d24 and up as the d20, and the coin's rim rounded into its faces (COIN_ROUND, in its own units:
+## the sharp coin's bevels reached as far).
 const ROUND_RADIUS: float = 0.17
 const ROUND_BANDS: int = 8
-const ROUND_SHARE := {"D4": 0.2944, "D8": 0.2944, "D10": 0.15, "D12": 0.15, "D16": 0.15, "D20": 0.12}
+const ROUND_SHARE := {"D3": 0.2944, "D4": 0.2944, "D8": 0.2944, "D10": 0.15, "D12": 0.15, "D16": 0.15, "D20": 0.12,
+	"D24": 0.12, "D30": 0.12, "D40": 0.12, "D50": 0.12, "D60": 0.12, "D100": 0.12}
+const COIN_ROUND: float = 0.08
+## The many-faced dice turn little from one face to the next: a rounded edge of theirs needs fewer
+## bands to look round, and a d100 has three hundred of them.
+const ROUND_BANDS_MANY: int = 4
 
 static func round_radius(shape: String) -> float:
 	## How far `shape` is rounded, in its own units; 0 for a solid kept sharp.
 	if shape == "D6":
 		return ROUND_RADIUS
+	if shape == "D2":
+		return COIN_ROUND
 	if not ROUND_SHARE.has(shape):
 		return 0.0
 	return _reach(shape) * float(ROUND_SHARE[shape])
 
+static func round_bands(shape: String) -> int:
+	## How many bands each rounded edge of `shape` is drawn in.
+	return ROUND_BANDS_MANY if int(DeepDice.SHAPES.get(shape, 0)) > 20 else ROUND_BANDS
+
 static func _reach(shape: String) -> float:
-	## From the solid's middle to its faces' planes (every face of a rounded solid is that far).
-	var frame: Dictionary = Geometry.solid(shape).surface_frames[0]
-	return Vector3(frame.centre).dot(Vector3(frame.normal))
+	## From the solid's middle to its numbered faces' planes (every face of a solid that touches one
+	## sphere is that far; the d3's tips are farther, its sides the nearest).
+	var frames: Array = Geometry.solid(shape).frames
+	var reach: float = INF
+	for frame in frames:
+		reach = minf(reach, Vector3(frame.centre).dot(Vector3(frame.normal)))
+	return reach
 
 static func solid_mesh(shape: String, colors: PackedColorArray) -> ArrayMesh:
 	## The solid a die is drawn on: rounded where it can be, otherwise sharp, wearing `colors`.
 	var radius: float = round_radius(shape)
-	return Geometry.rounded(shape, radius, ROUND_BANDS) if radius > 0.0 else Geometry.mesh(shape, colors)
+	return Geometry.rounded(shape, radius, round_bands(shape)) if radius > 0.0 else Geometry.mesh(shape, colors)
+
+static func shader_planes(shape: String) -> Array:
+	## The planes a flat die's faces are found from per pixel: every surface of the solid (the d3's
+	## tips too: a point must find its nearest among all of them), but only the coin's two faces,
+	## so its rounded rim splits between them as a rounded edge does on every other die.
+	var built: Dictionary = Geometry.solid(shape)
+	return built.frames if shape == "D2" else built.surface_frames
 
 static func rest_fill(shape: String, sharp_extent: float) -> float:
 	## How much closer than its sharp outline (`sharp_extent`, DiceView.rest_extent) a die is framed:
 	## rounding pulls a solid's corners in, so a rounded die is framed to stand as large as its sharp
-	## solid did, and the nearly round d10 and up 3% larger. The d6 keeps the framing it was approved in.
-	if shape == "D6" or not ROUND_SHARE.has(shape):
+	## solid did, and the nearly round d10 and up 3% larger. The d6 keeps the framing it was approved in;
+	## the coin is as wide rounded as sharp. The d3, whose faces do not touch one sphere, is framed by
+	## its farthest corner (its tips, which stand at the top and the foot at rest).
+	if shape in ["D6", "D2"] or not ROUND_SHARE.has(shape):
 		return 1.0
 	var radius: float = round_radius(shape)
+	var wider: float = 1.03 if int(DeepDice.SHAPES.get(shape, 0)) >= 10 else 1.0
+	if not Geometry.tangential(shape):
+		var sharp: float = 0.0
+		for point in Geometry.solid(shape).vertices:
+			sharp = maxf(sharp, point.length())
+		var drawn: float = 0.0
+		for point in Geometry.inset(shape, radius).vertices:
+			drawn = maxf(drawn, point.length())
+		return sharp / (drawn + radius) * wider
 	var reach: float = _reach(shape)
 	var rounded_extent: float = sharp_extent * (reach - radius) / reach + 2.0 * radius
-	return sharp_extent / rounded_extent * (1.03 if int(DeepDice.SHAPES.get(shape, 0)) >= 10 else 1.0)
+	return sharp_extent / rounded_extent * wider
 
 ## Numerals (the owner's picks, December 7, 2026): every face is written (DiceView fades each by its
-## face's angle), cut larger than its face alone would give it (NUMERAL_SCALE; the phone's d20, where
-## dice are smallest, a touch more), and every numeral on a die is one height: a die whose faces run
-## to two digits cuts its single digits as tall as its double ones, so a 9 never towers over a 19.
-## At these sizes a d12's and a d20's rolled numeral clear the text floor on the desk and the phone.
-const NUMERAL_SCALE := {"D4": 1.2, "D8": 1.32, "D10": 1.3, "D12": 1.3, "D16": 1.4, "D20": 1.82}
-const NUMERAL_SCALE_PHONE := {"D20": 1.95}
+## face's angle), cut larger than its face alone would give it (NUMERAL_SCALE; the phone, where
+## dice are smallest, a touch more where a die needs it), and every numeral on a die is one height: a
+## die whose faces run to two digits cuts its single digits as tall as its double ones, so a 9 never
+## towers over a 19. At these sizes a d12's and a d20's rolled numeral clear the text floor on the
+## desk and the phone.
+## December 9, 2026, the rest of the ladder: the coin and the d3 as the d4; the d16 and the d24 and
+## up larger again, as their faces allow; a d100 cuts its numerals two digits tall, and its 100 is
+## narrowed across to stand in the same room (NUMERAL_DIGITS). A die whose rolled numeral still falls
+## under the text floor where it is drawn (the d40 and up in the dock) keeps the number written over
+## it as well (DiceView's readout).
+const NUMERAL_SCALE := {"D2": 1.0, "D3": 1.2, "D4": 1.2, "D8": 1.32, "D10": 1.3, "D12": 1.3, "D16": 1.6, "D20": 1.82,
+	"D24": 1.7, "D30": 1.75, "D40": 1.8, "D50": 1.8, "D60": 1.8, "D100": 1.8}
+const NUMERAL_SCALE_PHONE := {"D16": 2.05, "D20": 1.95, "D24": 1.85, "D30": 2.15}
+## On the phone the d16's and the d30's numerals are cut taller still, to clear the text floor where
+## the dock draws them smallest, and their two digits narrowed across so they stay clear of their
+## neighbours' (the d16's kites stand side by side round its middle, the d30's rhombi close).
+const NUMERAL_NARROW_PHONE := {"D16": 0.78, "D30": 0.8}
+## The most digits a numeral is cut tall enough for: past it, it is narrowed instead.
+const NUMERAL_DIGITS: int = 2
+
+static func _span(digits: int) -> float:
+	## How wide a numeral of `digits` digits sets, in its font's size.
+	return 0.58 * float(digits) + 0.42
+
+static func numeral_digits(text: String, faces: int) -> int:
+	## How many digits a face's numeral is cut tall enough for: as many as the die's numbers run to
+	## (its face count's), at most NUMERAL_DIGITS, or this one's where it runs past the die's own (a
+	## Tally d6 at 12, an etched face's mark), which is cut smaller to fit.
+	var own: int = str(maxi(1, faces)).length()
+	var length: int = maxi(1, text.length())
+	return length if length > own else mini(own, NUMERAL_DIGITS)
 
 static func numeral_size(frame: Dictionary, text: String, shape: String, faces: int, phone: bool = false) -> float:
-	## A face's numeral's pixel size (a Label3D at font size 96): fitted to the face for as many
-	## characters as the die's numbers run to (its face count's), or this one's if it is longer.
-	var digits: int = maxi(maxi(1, text.length()), str(maxi(1, faces)).length())
-	var span: float = 0.58 * float(digits) + 0.42
+	## A face's numeral's pixel size (a Label3D at font size 96): fitted to the face for
+	## `numeral_digits` characters.
+	var span: float = _span(numeral_digits(text, faces))
 	var scale: float = float(NUMERAL_SCALE.get(shape, 1.0))
 	if phone:
 		scale = float(NUMERAL_SCALE_PHONE.get(shape, scale))
 	return float(frame.inradius) * 1.5 / (96.0 * span) * scale
+
+static func numeral_squeeze(text: String, shape: String, faces: int, phone: bool = false) -> float:
+	## How narrow a numeral is drawn across: 1, or for one longer than it is cut tall for (a d100's
+	## 100) as narrow as it takes to stand in the room of the digits it is cut for; on the phone a
+	## d16's and a d30's two digits narrower again (NUMERAL_NARROW_PHONE).
+	var length: int = maxi(1, text.length())
+	var fit: int = numeral_digits(text, faces)
+	var squeeze: float = 1.0 if length <= fit else _span(fit) / _span(length)
+	if phone and length >= 2:
+		squeeze *= float(NUMERAL_NARROW_PHONE.get(shape, 1.0))
+	return squeeze
+
+static func numeral_place(frame: Dictionary, text: String, shape: String, faces: int, phone: bool = false) -> Transform3D:
+	## Where a face's numeral stands: square on its face, in its middle, narrowed where it must be.
+	return Transform3D(Basis(Vector3(frame.right) * numeral_squeeze(text, shape, faces, phone), frame.up, frame.normal), face_middle(frame))
 
 static func face_middle(frame: Dictionary) -> Vector3:
 	## Where a face's numeral or mark sits: where the face touches the sphere inside the solid, the
@@ -673,7 +756,7 @@ static func prop(die: Dictionary, edge_share: float = 0.0016) -> Node3D:
 	var material: String = str(die.get("material", ""))
 	var made_of: Dictionary = MATERIALS.get(material, {})
 	if made_of.is_empty():
-		body.material_override = faces_material(shape, colors, groups_of(faces, built.faces.size(), frames.size(), false), built.surface_frames)
+		body.material_override = faces_material(shape, colors, groups_of(faces, built.faces.size(), frames.size(), false), shader_planes(shape))
 	else:
 		body.material_override = material_faces(shape, material, etched_tints(faces, frames.size()))
 	node.add_child(body)
@@ -699,7 +782,7 @@ static func prop(die: Dictionary, edge_share: float = 0.0016) -> Node3D:
 		label.shaded = false
 		label.alpha_cut = Label3D.ALPHA_CUT_DISCARD
 		label.pixel_size = numeral_size(frame, label.text, shape, frames.size())
-		label.transform = Transform3D(Basis(frame.right, frame.up, frame.normal), face_middle(frame))
+		label.transform = numeral_place(frame, label.text, shape, frames.size())
 		node.add_child(label)
 	return node
 
@@ -724,28 +807,21 @@ static func faces_material(shape: String, colors: PackedColorArray, groups: Pack
 	var material := ShaderMaterial.new()
 	material.shader = _shader("faces", FACES_SHADER)
 	var count: int = planes.size() if planes.size() <= MAX_FACES else 0
-	var normals := PackedVector3Array()
-	var offsets := PackedFloat32Array()
-	var tints := PackedVector3Array()
-	var kinds := PackedFloat32Array()
+	## Two vec4s a face (FACES_SHADER): its plane, and its color with its kind.
+	var packed_planes := PackedVector4Array()
+	var tints := PackedVector4Array()
 	for i in MAX_FACES:
 		if i < count:
 			var normal: Vector3 = Vector3(planes[i].normal)
-			normals.append(normal)
-			offsets.append(Vector3(planes[i].centre).dot(normal))
+			packed_planes.append(Vector4(normal.x, normal.y, normal.z, Vector3(planes[i].centre).dot(normal)))
 			var tone: Color = colors[i % colors.size()]
-			tints.append(Vector3(tone.r, tone.g, tone.b))
-			kinds.append(groups[i] if i < groups.size() else 99.0)
+			tints.append(Vector4(tone.r, tone.g, tone.b, groups[i] if i < groups.size() else 99.0))
 		else:
-			normals.append(Vector3.UP)
-			offsets.append(1e6)
-			tints.append(Vector3.ZERO)
-			kinds.append(-1.0)
+			packed_planes.append(Vector4(0.0, 1.0, 0.0, 1e6))
+			tints.append(Vector4(0.0, 0.0, 0.0, -1.0))
 	material.set_shader_parameter("face_count", count)
-	material.set_shader_parameter("normals", normals)
-	material.set_shader_parameter("offsets", offsets)
+	material.set_shader_parameter("planes", packed_planes)
 	material.set_shader_parameter("tints", tints)
-	material.set_shader_parameter("groups", kinds)
 	material.set_shader_parameter("light_from", LIGHT_FROM)
 	_faces[key] = material
 	return material
@@ -782,52 +858,42 @@ static func material_faces(shape: String, material: String, tints: PackedColorAr
 		return _materials[key]
 	var look: Dictionary = MATERIALS.get(material, {})
 	var built: Dictionary = Geometry.solid(shape)
-	var planes: Array = built.surface_frames
+	var planes: Array = shader_planes(shape)
 	var count: int = planes.size() if planes.size() <= MAX_FACES else 0
-	var normals := PackedVector3Array()
-	var offsets := PackedFloat32Array()
-	var rights := PackedVector3Array()
-	var ups := PackedVector3Array()
-	var centres := PackedVector3Array()
-	var radii := PackedFloat32Array()
-	var sides := PackedFloat32Array()
-	var angles := PackedFloat32Array()
-	var face_tints := PackedVector3Array()
-	var amounts := PackedFloat32Array()
+	## Five vec4s a face (MATERIAL_SHADER): its plane, right and inradius, up and sides, middle and
+	## first edge's angle, tint and its amount.
+	var packed_planes := PackedVector4Array()
+	var rights := PackedVector4Array()
+	var ups := PackedVector4Array()
+	var centres := PackedVector4Array()
+	var face_tints := PackedVector4Array()
 	for i in MAX_FACES:
 		if i < count:
 			var frame: Dictionary = planes[i]
 			var normal: Vector3 = frame.normal
+			var right: Vector3 = frame.right
+			var up: Vector3 = frame.up
+			var centre: Vector3 = frame.centre
 			var face: PackedInt32Array = built.faces[i]
-			normals.append(normal)
-			offsets.append(Vector3(frame.centre).dot(normal))
-			rights.append(frame.right)
-			ups.append(frame.up)
-			centres.append(frame.centre)
-			radii.append(float(frame.inradius))
-			sides.append(float(face.size()))
+			packed_planes.append(Vector4(normal.x, normal.y, normal.z, centre.dot(normal)))
+			rights.append(Vector4(right.x, right.y, right.z, float(frame.inradius)))
+			## A face of more sides than the shader walks (the coin's disc) is drawn as a twelve-gon.
+			ups.append(Vector4(up.x, up.y, up.z, float(mini(face.size(), 12))))
 			## Where the face's first edge lies from its middle, so its outline can be drawn in.
-			var mid: Vector3 = (built.vertices[face[0]] + built.vertices[face[1]]) * 0.5 - Vector3(frame.centre)
-			angles.append(atan2(mid.dot(frame.up), mid.dot(frame.right)))
+			var mid: Vector3 = (built.vertices[face[0]] + built.vertices[face[1]]) * 0.5 - centre
+			centres.append(Vector4(centre.x, centre.y, centre.z, atan2(mid.dot(up), mid.dot(right))))
 			var tint: Color = tints[i] if i < tints.size() else Color(0, 0, 0, 0)
-			face_tints.append(Vector3(tint.r, tint.g, tint.b))
-			amounts.append(0.45 * tint.a)
+			face_tints.append(Vector4(tint.r, tint.g, tint.b, 0.45 * tint.a))
 		else:
-			normals.append(Vector3.UP)
-			offsets.append(1e6)
-			rights.append(Vector3.RIGHT)
-			ups.append(Vector3.FORWARD)
-			centres.append(Vector3.ZERO)
-			radii.append(1.0)
-			sides.append(4.0)
-			angles.append(0.0)
-			face_tints.append(Vector3.ZERO)
-			amounts.append(0.0)
+			packed_planes.append(Vector4(0.0, 1.0, 0.0, 1e6))
+			rights.append(Vector4(1.0, 0.0, 0.0, 1.0))
+			ups.append(Vector4(0.0, 0.0, -1.0, 4.0))
+			centres.append(Vector4(0.0, 0.0, 0.0, 0.0))
+			face_tints.append(Vector4(0.0, 0.0, 0.0, 0.0))
 	var made := ShaderMaterial.new()
 	made.shader = _shader("material", MATERIAL_SHADER)
-	for uniform in [["face_count", count], ["normals", normals], ["offsets", offsets], ["rights", rights], ["ups", ups],
-			["centres", centres], ["radii", radii], ["sides", sides], ["angle0", angles], ["tints", face_tints], ["tint_amt", amounts],
-			["look", int(look.get("look", 1))], ["light_from", LIGHT_FROM]]:
+	for uniform in [["face_count", count], ["planes", packed_planes], ["rights", rights], ["ups", ups],
+			["centres", centres], ["tints", face_tints], ["look", int(look.get("look", 1))], ["light_from", LIGHT_FROM]]:
 		made.set_shader_parameter(str(uniform[0]), uniform[1])
 	## Colors go in as plain numbers: the shader works in sRGB and turns its result linear itself
 	## (a Color given to a vec3 arrives already linear).

@@ -423,16 +423,19 @@ const RIGS: Dictionary = {
 				["grow", "gown", 0.0, Vector3(0.06, -0.097, 0.06), "f"]]},
 		},
 		"moves": {
-			## Opens her arms wide to drink in the blows she took, mirrors tipped to the roof, and turns
-			## both on the party: two beams of the light thrown back.
-			"Reflection": [["turn", "mirror_r", X, -25.0, 0.0, "attack"], ["turn", "mirror_r", Y, 0.0, 14.0, "attack"],
+			## Shard Volley (December 9, 2026; it was Reflection, which threw back what she took): opens
+			## her arms wide, mirrors tipped to the roof, and turns both on the party, a burst of glass
+			## off each mirror for each of the three hits.
+			"Shard Volley": [["turn", "mirror_r", X, -25.0, 0.0, "attack"], ["turn", "mirror_r", Y, 0.0, 14.0, "attack"],
 				["turn", "mirror_l", X, -25.0, 0.0, "attack"], ["turn", "mirror_l", Y, 0.0, -14.0, "attack"],
 				["turn", "arm_r", Y, -18.0, 28.0, "attack"], ["turn", "arm_r", Z, -14.0, 0.0, "attack"],
 				["turn", "arm_l", Y, 18.0, -28.0, "attack"], ["turn", "arm_l", Z, 14.0, 0.0, "attack"],
 				["each", "gem", 0.0, 0.6, "pulse"], ["turn", "head", X, -10.0, 6.0, "attack"], ["lean", X, -5.0, 6.0, Vector3.ZERO, "attack"],
 				["fx", 0.08, "spiral", {"from": "Core01", "color": "accent", "amount": 30}],
 				["fx", 0.26, "flash_light", {"from": "Bob03", "color": "#eef2ff", "energy": 4.0}], ["fx", 0.26, "flash_light", {"from": "Bob09", "color": "#eef2ff", "energy": 4.0}],
-				["fx", 0.27, "beam", {"from": "Bob03", "color": "#eef2ff", "width": 0.1}], ["fx", 0.27, "beam", {"from": "Bob09", "color": "#eef2ff", "width": 0.1}],
+				["fx", 0.27, "shards", {"from": "Bob03", "color": "#e8f0ff", "amount": 10, "speed": 5.0}], ["fx", 0.27, "shards", {"from": "Bob09", "color": "#e8f0ff", "amount": 10, "speed": 5.0}],
+				["fx", 0.42, "shards", {"from": "Bob03", "color": "#e8f0ff", "amount": 8, "speed": 5.0}], ["fx", 0.42, "shards", {"from": "Bob09", "color": "#e8f0ff", "amount": 8, "speed": 5.0}],
+				["fx", 0.57, "shards", {"from": "Bob03", "color": "#e8f0ff", "amount": 8, "speed": 5.0}], ["fx", 0.57, "shards", {"from": "Bob09", "color": "#e8f0ff", "amount": 8, "speed": 5.0}],
 				["fx", 0.3, "glow", {"from": "Core01", "color": "accent", "size": 0.6}]],
 			## Raises both mirrors before her like a shield, glass turned on the party.
 			"Mirror": [["turn", "mirror_r", Y, 0.0, -30.0, "hold"], ["turn", "mirror_l", Y, 0.0, 30.0, "hold"],

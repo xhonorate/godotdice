@@ -15,6 +15,9 @@ const SOCKETS := 5
 ## tipped back from upright so the party looks onto it.
 const REACH := 1.12
 const TILT := deg_to_rad(68.0)
+## How far back the drum under the face stands: far enough that all of it, its top's lean
+## included, stays behind the face's back (`tests/test_view.gd` holds it there).
+const PEDESTAL_BACK := -0.5
 ## The grooves at rest, cold and lit.
 const DIM := Color("5b4a7a")
 const COLD := Color("4a4d57")
@@ -48,6 +51,9 @@ func build(seed_value: int, rock: Color) -> void:
 	var base := MeshInstance3D.new()
 	base.mesh = Lowpoly.column(rng, rock.darkened(0.15), 8, 0.62, 1.15)
 	base.material_override = stone
+	## Behind the tipped face, holding it up from the back: stood under its middle, the drum's
+	## front edge came up through the face below the crystal (playtest, December 9, 2026).
+	base.position = Vector3(0, 0, PEDESTAL_BACK)
 	add_child(base)
 	## The face: a slab tipped back, carrying the star, the sockets and the crystal.
 	_face = Node3D.new()

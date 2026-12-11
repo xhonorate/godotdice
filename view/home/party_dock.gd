@@ -75,13 +75,23 @@ static func steam_built() -> bool:
 	## Whether this build carries Steam: without it there is no party to make.
 	return Engine.has_singleton("Steam")
 
+static func steam_up() -> bool:
+	## Steam built in and its client running: an open seat invites through it.
+	return steam_built() and load("res://net/steam_transport.gd").live() != null
+
+static func lan_fallback() -> bool:
+	## The desk without Steam running (the owner's P-AP B, December 10, 2026): an open seat makes
+	## the party on this network instead (`_lan_panel`).
+	return not DeepUi.phone and not steam_up()
+
 static func in_party(home: Control) -> bool:
 	return home.lobby.get("order", []).size() > 1
 
 static func can_invite(home: Control) -> bool:
-	## Alone, or hosting with a seat free: a guest's friends are invited by the host.
+	## Alone, or hosting with a seat free: a guest's friends are invited by the host. The desk
+	## always has its seats (this network when Steam is not running); the phone needs Steam.
 	var order: Array = home.lobby.get("order", [])
-	return steam_built() and (order.size() <= 1 or (home.is_host and order.size() < SEATS))
+	return (steam_built() or not DeepUi.phone) and (order.size() <= 1 or (home.is_host and order.size() < SEATS))
 
 static func seats(home: Control, bar: Control, right: float = 1576.0, top: float = 22.0) -> Control:
 	## The chip as a row whose right end is at `right`. Named "PartyDock".
@@ -104,7 +114,7 @@ static func seats(home: Control, bar: Control, right: float = 1576.0, top: float
 	if can_invite(home):
 		for index in range(maxi(0, SEATS - ids.size())):
 			row.add_child(_open_seat(home, ids.size() + index))
-	if in_party(home) or (home.is_host and not home.invite_code.is_empty()):
+	if in_party(home) or (home.is_host and (not home.invite_code.is_empty() or home.status == "hosting")):
 		row.add_child(_way_out(home))
 	row.reset_size()
 	row.position = Vector2(right - row.get_combined_minimum_size().x, top)
@@ -122,8 +132,18 @@ static func _open_seat(home: Control, index: int) -> Button:
 	var opening: bool = home.status == "opening"
 	seat.disabled = opening
 	seat.tooltip_text = "Opening a Steam lobby…" if opening else ("An open seat. Press to invite a friend through Steam: your party opens on Steam as you do, and friends who accept come straight in." if home.invite_code.is_empty() else "An open seat. Press to invite a friend through Steam.")
+	var nearby: bool = lan_fallback() and home.invite_code.is_empty()
+	if nearby:
+		seat.tooltip_text = "An open seat. Steam is not running: press to play on this network."
 	seat.pressed.connect(func() -> void:
 		DeepAudio.play("ui_open", {"volume": 0.7})
+		if nearby:
+			## Steam is not up: the seat opens this network's keys under the faces instead.
+			home._showcase_of = ""
+			home.set_meta("lan_open", not bool(home.get_meta("lan_open", false)))
+			home._party_open = bool(home.get_meta("lan_open"))
+			home._render()
+			return
 		home.invite_requested.emit())
 	return seat
 
@@ -278,9 +298,12 @@ static func _ready_count(home: Control) -> int:
 
 static func popover(home: Control, overlay: Control) -> void:
 	## A friend's showcase, opened from their face (the party panel itself is gone, review U1):
-	## over the page, closed by a click anywhere else.
-	if home._showcase_of.is_empty():
+	## over the page, closed by a click anywhere else. Or, opened from an open seat while Steam is
+	## not running, this network's keys (`_lan_panel`).
+	var lan: bool = bool(home.get_meta("lan_open", false)) and lan_fallback()
+	if home._showcase_of.is_empty() and not lan:
 		home._party_open = false
+		home.set_meta("lan_open", false)
 		return
 	var catcher := Control.new()
 	catcher.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -291,6 +314,7 @@ static func popover(home: Control, overlay: Control) -> void:
 			var through: bool = not _on_opener(home, event.global_position)
 			home._party_open = false
 			home._showcase_of = ""
+			home.set_meta("lan_open", false)
 			home._render()
 			if through and home.is_inside_tree():
 				var again: InputEventMouseButton = event.duplicate()
@@ -310,7 +334,53 @@ static func popover(home: Control, overlay: Control) -> void:
 		column.offset_top = DeepUi.pt(8)
 		column.offset_bottom = 0.0
 	overlay.add_child(column)
-	_showcase_panel(home, column)
+	if lan and home._showcase_of.is_empty():
+		_lan_panel(home, column)
+	else:
+		_showcase_panel(home, column)
+
+static func _lan_panel(home: Control, column: HBoxContainer) -> void:
+	## Play on this network (the owner's P-AP B, December 10, 2026): the desk's way to a party when
+	## Steam is not running. Host here (friends on the network join the address it shows), or join
+	## a friend's at their address. The phone's Wi-Fi block's twin (`_play_together`).
+	var card := HomeParts.pan(column, DeepUi.ACCENT, 16, DeepUi.INK)
+	card.name = "LanPanel"
+	card.custom_minimum_size.x = 380.0
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	var box := DeepUi.vbox(card, 10)
+	HomeParts.block_head(box, "wifi", "Play on this network", DeepUi.ACCENT, 14)
+	DeepUi.wrap(box, "Steam is not running. Friends on the same network can still join you here.", 12, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_LEFT, 348)
+	var party: bool = in_party(home)
+	var hosting: bool = home.is_host and home.status == "hosting" and home.invite_code.is_empty()
+	var lan_ip: String = DeepSession.lan_address() if hosting else ""
+	if not lan_ip.is_empty():
+		var at := DeepUi.hbox(box, 8)
+		DeepUi.stat(at, "crown", "Friends join %s" % lan_ip, DeepUi.PAPER, 13).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var copy_ip := DeepUi.icon_button(at, "copy", "Copy", Callable(), 13, DeepUi.MUTED)
+		copy_ip.pressed.connect(func() -> void:
+			DisplayServer.clipboard_set(lan_ip)
+			home.cheer_at(copy_ip, "Copied", DeepUi.GOOD))
+	var host := DeepUi.icon_button(box, "crown", "Host a party here", func() -> void: home.host_requested.emit(DeepSession.DEFAULT_PORT), 14, DeepUi.ACCENT)
+	host.name = "HostHere"
+	host.disabled = party or hosting
+	if hosting:
+		host.tooltip_text = "You are hosting on this network."
+	var lan := DeepUi.hbox(box, 8)
+	home._address = LineEdit.new()
+	home._address.name = "Address"
+	home._address.text = str(home.settings.get("last_address", "127.0.0.1"))
+	home._address.placeholder_text = "A friend's address"
+	home._address.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	DeepUi.set_text_size(home._address, 14)
+	home._address.text_submitted.connect(func(text: String) -> void:
+		if not in_party(home):
+			home.join_requested.emit(text, DeepSession.DEFAULT_PORT))
+	lan.add_child(home._address)
+	var join := DeepUi.primary(lan, "play", "Join", func() -> void: home.join_requested.emit(home._address.text, DeepSession.DEFAULT_PORT), 14)
+	join.name = "JoinHere"
+	join.disabled = party
+	DeepUi.pop_in(card, 0.0, 0.96, 0.2)
 
 static func _member_row(home: Control, box: VBoxContainer, id: String) -> void:
 	var member: Dictionary = home.lobby.members.get(id, {})

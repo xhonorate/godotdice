@@ -30,7 +30,8 @@ extends RefCounted
 ##   low_dice, low_ids     dice in the low half of their size (a wild always is)
 ##   high_dice, high_ids, high_sum   dice in the high half of their size, and what they show
 ##                 added up (a wild is none of them: it is already counted low)
-##   crowns, crown_ids     dice showing their own top face (a wild is always a crown)
+##   crowns, crown_ids     dice showing the highest face they have (a wild is always a crown;
+##                 a number a gem pushed past the top, or an explosion's total, is not)
 ##   crown_total   what those crowns add up to (a wild counts its top)
 ##   high_crown    1 when the highest roll is itself a crown, else 0
 ##   wilds         die ids of wild rolls; `high` counts a wild as its top
@@ -167,7 +168,9 @@ static func analyze(hand: Array, colors: Array = []) -> Dictionary:
 			high_dice += weight
 			high_ids.append(id)
 			high_sum += value * weight
-		if value >= top:
+		## On the highest face it has now (`DeepDice.crowned`): a number pushed past it, or what
+		## an exploding face threw again, is not a crown.
+		if DeepDice.crowned(roll):
 			crowns += weight
 			crown_ids.append(id)
 			crown_total += value

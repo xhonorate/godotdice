@@ -191,6 +191,7 @@ func _ready() -> void:
 	menu.quit_requested.connect(_quit)
 	menu.reopen_requested.connect(_reopen)
 	menu.invite_requested.connect(_invite)
+	menu.kick_requested.connect(_kick_from_menu)
 	## The menu's word on the party follows the line as it opens and as the party comes back.
 	session.status_changed.connect(func(_status: String) -> void:
 		if menu.is_open():
@@ -1038,8 +1039,27 @@ func _menu_context() -> Dictionary:
 	## The host of a run with a party in it: who is away, and how they get back to it.
 	if in_run and session.is_host and session.run.get("players", []).size() > 1:
 		context.party = {"status": session.status, "invite_code": session.invite_code, "away": session.away(),
-			"lan": DeepSession.lan_address() if session.status == "hosting" and session.invite_code.is_empty() else ""}
+			"lan": DeepSession.lan_address() if session.status == "hosting" and session.invite_code.is_empty() else "",
+			## The menu's Lobby page (the owner's L-1 B, December 10, 2026): each player as a plate,
+			## and whether a player can be sent home from here (`session.kick` keeps a run's party).
+			"members": _party_members(), "can_kick": false}
 	return context
+
+func _party_members() -> Array:
+	## The run's party as the menu's Lobby page shows it: each player's name, delver, the
+	## Birthstone they wear (their picture where the delver has no face), and how they stand.
+	var out: Array = []
+	for unit in session.run.get("players", []):
+		var id: String = str(unit.get("id", ""))
+		out.append({"id": id, "name": str(unit.get("name", "")), "character": str(unit.get("character", "")), "stone": DeepStone.birthstone_for(unit),
+			"me": id == session.local_id, "away": not bool(unit.get("connected", true)), "down": bool(unit.get("downed", false))})
+	return out
+
+func _kick_from_menu(player_id: String) -> void:
+	## Send home, from the Lobby page.
+	if not session.kick(player_id):
+		toast("A run keeps its party: players are sent home from the workshop.", DeepUi.BAD)
+	menu.reshow(_menu_context())
 
 func _reopen(kind: String) -> void:
 	## A party run picked up again from its checkpoint, opened for the party to come back to.

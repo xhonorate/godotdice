@@ -670,7 +670,12 @@
       "color": "RED",
       "rarity": "RARE",
       "tags": ["at_least"],
-      "text": "Deal damage equal to your highest roll.",
+      "text": "Deal damage equal to your highest roll ×{mult}.",
+      "numbers": {
+        "mult": {
+          "ladder": [1, 2, 3, 4, 5]
+        }
+      },
       "trigger": {
         "kind": "at_least",
         "ladder": [20, 18, 16, 14, 12]
@@ -679,7 +684,15 @@
         {
           "kind": "damage",
           "amount": {
-            "term": "high"
+            "op": "*",
+            "args": [
+              {
+                "term": "high"
+              },
+              {
+                "ladder": [1, 2, 3, 4, 5]
+              }
+            ]
           }
         }
       ],
@@ -1270,7 +1283,7 @@
       }
     },
     "RIPOSTE": {
-      "name": "Riposte",
+      "name": "Payback",
       "color": "BLUE",
       "rarity": "RARE",
       "tags": ["guard", "attack"],
@@ -5749,6 +5762,7 @@
       "passive": {
         "kind": "heal_resonance_per_unused_reroll",
         "name": "Second Wind",
+        "emblem": "reroll_heart",
         "text": "Heal Resonance for each unused reroll when your rail closes."
       },
       "birthstone": {
@@ -6129,6 +6143,7 @@
       "passive": {
         "kind": "block_per_hit",
         "name": "Riposte",
+        "emblem": "crossed_daggers",
         "text": "Gain block equal to half your Resonance for every hit one of your gems lands."
       },
       "birthstone": {
@@ -6395,6 +6410,7 @@
         "kind": "extra_reroll",
         "amount": 1,
         "name": "Study",
+        "emblem": "book_star",
         "text": "+1 reroll every turn."
       },
       "birthstone": {
@@ -6625,6 +6641,7 @@
       "passive": {
         "kind": "heal_on_poison_tick",
         "name": "Leech",
+        "emblem": "drop_heart",
         "text": "Heal Resonance whenever poison damages a creature."
       },
       "birthstone": {
@@ -6932,6 +6949,7 @@
         "kind": "free_flip",
         "amount": 1,
         "name": "Sleight",
+        "emblem": "split_parity",
         "text": "Once a turn, turn one die over to a face of the opposite parity."
       },
       "birthstone": {
@@ -7217,6 +7235,7 @@
       "passive": {
         "kind": "all_or_nothing",
         "name": "All or Nothing",
+        "emblem": "tipped_cup",
         "text": "Florin must throw all dice together, but gains +1 Resonance for every crown rolled."
       },
       "birthstone": {
@@ -7660,7 +7679,7 @@
       "name": "Steady Hands",
       "group": "kit",
       "shallow_only": true,
-      "text": "+1 reroll every turn until the first landing.",
+      "text": "+1 reroll every turn down to depth 4.",
       "deep_text": "+1 reroll every turn down to depth {depth}.",
       "effects": [
         {
@@ -8539,37 +8558,33 @@
       "block": 13,
       "threat": 30,
       "warden": true,
-      "text": "Warden of the Quarry: a queen of cut glass. Hit it hard and its Reflection throws half the damage back; its Mirror sends half of every blow back at the thrower; Mirror Image throws your best die back at you; in its Hall of Mirrors every die that matches another costs you health.",
-      "tip": "Half of every blow you land comes back when its Reflection lands.",
+      "text": "Warden of the Quarry: a queen of cut glass. Its Shard Volley throws three hits of glass at every delver; its Mirror sends half of every blow back at the thrower; Mirror Image throws your best die back at you; in its Hall of Mirrors every die that matches another costs you health.",
+      "tip": "While its Mirror is up, half of every blow you land comes back at you.",
       "dice": [
         {
           "shape": "D8",
           "faces": [
-            "Reflection",
+            "Shard Volley",
             "Mirror",
             "Hall of Mirrors",
             "Mirror Image",
-            "Reflection",
+            "Shard Volley",
             "Mirror",
             "Hall of Mirrors",
-            "Reflection"
+            "Shard Volley"
           ]
         }
       ],
       "moves": [
         {
-          "name": "Reflection",
+          "name": "Shard Volley",
           "kind": "attack",
-          "mark": "prism",
+          "mark": "prism__m_x3",
           "anim": "mirror",
-          "text": "Throws back half the damage it took since its last action",
+          "text": "3 hits of {0} damage: glass thrown from both mirrors",
           "trigger": { "kind": "face" },
           "effects": [
-            {
-              "kind": "damage",
-              "target": "heroes",
-              "amount": { "op": "pct", "args": [{ "term": "taken_since" }, 50] }
-            }
+            { "kind": "damage", "target": "heroes", "amount": 5, "repeat": 3 }
           ]
         },
         {
@@ -14893,7 +14908,7 @@
       "name": "Steady Hands",
       "kind": "blessing",
       "glyph": "reroll",
-      "text": "One more reroll every turn until the first landing.",
+      "text": "One more reroll every turn down to depth 4.",
       "group": "rerolls"
     },
     "BRIGHT_WELL": {

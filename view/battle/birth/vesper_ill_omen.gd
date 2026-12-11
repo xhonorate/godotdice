@@ -63,7 +63,7 @@ func _open() -> void:
 	_reached = words(_line, "", 16, ASH)
 	_next = words(_line, "", 16, DeepUi.MUTED, false)
 	_line.visible = false
-	place(_line, "over_tray", 0.5)
+	place(inked(_line), "over_tray", 0.5)
 
 # --- reading the hand ------------------------------------------------------------------------
 

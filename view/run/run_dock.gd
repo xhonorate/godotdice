@@ -41,6 +41,8 @@ const DockLook = preload("res://view/battle/dock_look.gd")
 
 signal command(cmd: Dictionary)
 signal drawer_toggled(open: bool)
+## Something lies over the whole dock (the bench's drawer, set by the screen): its pops stay down.
+var covered: bool = false
 signal chose(id: String)
 ## A thing on the dock clicked while the ask lights it: `kind` is "stone" or "die".
 signal picked(kind: String, id: String)
@@ -166,6 +168,10 @@ var ask: Control = null:
 			ask.cancelled.connect(func() -> void: _offer = {})
 ## What the ask lights on the dock: {"stone": [ids], "die": [ids]}; empty for nothing.
 var _spot: Dictionary = {}
+## The dice a choice on the screen would change, by who asks (`light_dice`): "hover" a choice
+## pointed at, "ask" the work's open ask (its picked die, or every die it could take), "pick" a
+## choice made and not yet taken (a spoils card). The first of them that names any is shown.
+var _changing: Dictionary = {"hover": [], "ask": [], "pick": []}
 ## Where each thing stands in the dock as last drawn, by kind and id ("stone", "die",
 ## "socket", "bag", "dice"), so a flourish can fly something out of it or into it.
 var _spots: Dictionary = {}
@@ -267,10 +273,21 @@ func _process(_delta: float) -> void:
 			var top: float = _dock.position.y
 			_tab_bar.position = Vector2(0.0, top - _tab_bar.size.y - 6.0)
 
+func _fit_passive() -> void:
+	## The passive's name on the slab, where the phone's dock has the room: counted as the fight's
+	## is (`BattleScreen._fit_passive`, Resonance's plate and all), so the slab stands as wide in
+	## both. Asked again as the row settles: some of what stands in it is measured a frame late.
+	if not DeepUi.phone or _ring == null or not is_instance_valid(_ring) or size.x <= 0.0:
+		return
+	_slab.fit_ring()
+	_ring.fit_passive(_dock.get_combined_minimum_size().x + DeepUi.pt(BattleScreen.ResonanceMeter.WIDTH_PT), size.x)
+	_slab.fit_ring()
+
 func _fit_dock() -> void:
 	## As tall as the fight's dock, or as its own stones and dice need if that is more.
 	if _dock == null:
 		return
+	_fit_passive()
 	_height = maxf(maxf(DOCK_HEIGHT, dock_height), _dock.get_combined_minimum_size().y)
 	_dock.offset_top = (0.0 if DeepUi.phone else -14.0) - _height
 	## The bag column stands down the right edge, from under the strip to the top of the dock
@@ -333,8 +350,16 @@ func left_foot() -> float:
 	## there.
 	if DeepUi.phone:
 		return side_foot()
+	return 14.0 + _height + left_stack() + COLUMN_GAP
+
+func left_stack() -> float:
+	## How far over the dock's top its left end is taken on the desk: the chips standing on its
+	## top line, or the party's plates stacked there, whichever stands taller. A key in that
+	## corner stands over it (the well's Back stood behind the party's plates, December 9, 2026).
+	if DeepUi.phone:
+		return 0.0
 	var stack: float = _tab_bar.get_combined_minimum_size().y + 6.0 if _tab_bar != null and _tab_bar.visible else 0.0
-	return 14.0 + _height + maxf(left_rise(), stack) + COLUMN_GAP
+	return maxf(left_rise(), stack)
 
 # --- the party's tabs --------------------------------------------------------------------------
 
@@ -370,13 +395,26 @@ func _sync_tabs() -> void:
 		tab.portrait.wear_unit(unit)
 		tab.portrait.mood = Roster.resting_mood(unit)
 		menu_mark(tab, in_menu.has(id))
-		if mine:
-			_tab_bar.move_child(tab, 0 if DeepUi.phone else _tab_bar.get_child_count() - 1)
+		## Your own name whole beside its YOU: the run's name for you, "Player 2" when two of the
+		## party share a name, as the strip and the fight's tabs say it. The YOU took the name's
+		## room and "Player 2" read "Player" (UI audit, December 9, 2026, lane P, P-aq).
+		var named: Variant = tab.get("_name")
+		if mine and named is Label:
+			var label: Label = named
+			var natural: float = label.get_theme_font("font").get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.get_theme_font_size("font_size")).x
+			label.custom_minimum_size.x = clampf(ceilf(natural) + 2.0, 40.0, DeepUi.pt(80) if DeepUi.phone else 120.0)
 	for id in _tabs.keys():
 		if not present.has(id):
 			if is_instance_valid(_tabs[id]):
 				_tabs[id].queue_free()
 			_tabs.erase(id)
+	## Yours nearest the slab (the desk's stack's foot, the phone's row's start), placed once every
+	## tab is made: placed as it was made, before the others, it stood at the top of the stack the
+	## first time and at its foot after (UI audit, December 9, 2026: the crossroads and the landing
+	## stacked the party in two orders).
+	var yours: Variant = _tabs.get(local_id, null)
+	if yours is Control and is_instance_valid(yours):
+		_tab_bar.move_child(yours, 0 if DeepUi.phone else _tab_bar.get_child_count() - 1)
 
 func set_party_state(away_ids: Dictionary, menu_ids: Dictionary) -> void:
 	## Who is shown away and who has the menu open, by id (November 21, 2026): the tabs say it
@@ -459,11 +497,18 @@ func seat_status(unit: Dictionary) -> Array:
 	var choosing_now := func(words: String) -> Array: return ["hourglass", DeepUi.MUTED, words]
 	var done := func(words: String) -> Array: return ["check", DeepUi.GOOD, words]
 	var id: String = str(unit.get("id", ""))
+	## What they are doing, as a mark of its own, since the rooms say no "Waiting for" line (the
+	## owner, December 10, 2026, review P-AU B and B-R6): a twin to settle and spoils still open
+	## come before the room's own business; a way chosen among is an arch, the stall its scales.
+	if not unit.get("twin", {}).is_empty():
+		return ["copy", DeepUi.ACCENT, "Settling a twin"]
+	if str(run.get("phase", "")) == "tunnels" and not DeepDescent.spoils_of(run, id).is_empty():
+		return ["bag", DeepUi.GOLD, "On the spoils"]
 	match str(run.get("phase", "")):
 		"grubstake":
 			return done.call("Has taken a stake") if not str(unit.get("stake", "")).is_empty() else choosing_now.call("Choosing a stake")
 		"tunnels":
-			return done.call("Has chosen a way on") if not str(unit.get("vote", "")).is_empty() else choosing_now.call("Choosing a way on")
+			return done.call("Has chosen a way on") if not str(unit.get("vote", "")).is_empty() else ["arch", DeepUi.MUTED, "Choosing a way on"]
 		"chamber":
 			var kind: String = str(run.get("chamber", {}).get("kind", ""))
 			if kind == "oddity" or kind in DeepDescent.CARD_ROOMS:
@@ -471,7 +516,7 @@ func seat_status(unit: Dictionary) -> Array:
 			if kind in DeepDescent.ROCK_ROOMS:
 				return ["pick", DeepUi.ACCENT, "Still mining"] if bool(unit.get("mining", false)) else done.call("Done mining")
 			if kind == "merchant":
-				return done.call("Done here") if bool(unit.get("ready", false)) else choosing_now.call("Shopping")
+				return done.call("Done here") if bool(unit.get("ready", false)) else ["scales", DeepUi.ORE, "At the stall"]
 			if kind == "altar":
 				return done.call("Done here") if str(unit.get("altar_done", "")) == "left" else choosing_now.call("At the altar")
 		"landing":
@@ -501,7 +546,7 @@ func seat_status(unit: Dictionary) -> Array:
 				return done.call(str(SEAT_DONE.get(took, "Done here")))
 			if station == "up":
 				return [SEAT_STATIONS.up[0], DeepUi.MUTED, str(SEAT_STATIONS.up[1])]
-			return choosing_now.call("Choosing the way on")
+			return ["arch", DeepUi.MUTED, "Choosing the way on"]
 		"hoard":
 			var pile: Dictionary = run.get("hoard", {}).get(id, {})
 			if not pile.is_empty():
@@ -582,7 +627,9 @@ func flash_sockets(indices: Array, badge: String = "") -> void:
 		for child in slot.get_children():
 			if child.has_method("fire"):
 				child.fire()
-		if at == 0 and not badge.is_empty():
+		## Not while the bench lies over the dock: the "3 ct" rose through the drawer (UI audit,
+		## December 9, 2026, lane P, P-s).
+		if at == 0 and not badge.is_empty() and not covered:
 			var over: Vector2 = slot.get_global_rect().get_center() - get_global_rect().position - Vector2(0, BattleScreen.SOCKET_EDGE * 0.66)
 			## On the phone in points, never under the floor (review card X18: "6 ct" floated at 8 points).
 			DeepUi.float_text(self, over, badge, DeepUi.GOOD, maxi(int(round(DeepUi.pt(12))), DeepUi.min_text()) if DeepUi.phone else 16, 26.0, 1.3)
@@ -645,9 +692,58 @@ func spotlight(wanted: Dictionary) -> void:
 			_ask_opened = true
 	_apply_spotlight()
 
+## The dice a choice would change (the owner, December 9, 2026: "when selecting a combat reward or
+## something that affects dice, it should highlight WHICH die will be modified, on the bottom
+## hotbar"). A choice pointed at, its ask open, or chosen and not yet taken lights the die it will
+## change on the dock, every candidate when it changes several or one at random (ChangeMark).
+const CHANGE_LAYERS: Array = ["hover", "ask", "pick"]
+
+func light_dice(ids: Array, layer: String = "hover") -> void:
+	## Lights `ids` as the dice the choice `layer` stands for would change ([] puts its out).
+	var wanted: Array = ids.map(func(id: Variant) -> String: return str(id))
+	if Array(_changing.get(layer, [])) == wanted:
+		return
+	_changing[layer] = wanted
+	_apply_changing()
+
+func changing() -> Array:
+	## The dice lit as about to change: the first layer that names any.
+	for layer in CHANGE_LAYERS:
+		if not Array(_changing.get(layer, [])).is_empty():
+			return _changing[layer]
+	return []
+
+func _apply_changing() -> void:
+	var lit: Array = changing()
+	for key in _spots:
+		if not str(key).begins_with("die:"):
+			continue
+		var card: Variant = _spots[key]
+		if not (card is Control and is_instance_valid(card)):
+			continue
+		var thumb: Control = null
+		for child in (card as Control).get_children():
+			if child is Thumbs.DieThumb:
+				thumb = child
+		if thumb == null:
+			continue
+		var mark: Node = thumb.get_node_or_null("ChangeMark")
+		var wanted: bool = lit.has(str(key).trim_prefix("die:"))
+		if wanted and mark == null:
+			var made := ChangeMark.new()
+			made.name = "ChangeMark"
+			thumb.add_child(made)
+		elif wanted:
+			## Lit again while it was still fading out.
+			(mark as ChangeMark).relight()
+		elif mark != null:
+			(mark as ChangeMark).put_out()
+
 func unspotlight() -> void:
 	## Clears the spotlight before shutting the bag: shutting it rebuilds the dock, and a
-	## rebuild while the spotlight still stands would start dimming the fresh controls.
+	## rebuild while the spotlight still stands would start dimming the fresh controls. The
+	## ask's lit dice go with it.
+	light_dice([], "ask")
 	var was_lit: bool = not _spot.is_empty()
 	_spot = {}
 	if _ask_opened:
@@ -694,6 +790,26 @@ func _apply_spotlight() -> void:
 		if _veiled.has(id):
 			veiled[spot] = true
 		lit_of[spot] = bool(lit_of.get(spot, false)) or lit
+	## A socket's card steps back whole with its gem, as the Birthstone's and the dice do: the
+	## ring alone dimmed and the card's head and name stayed bright, reading as a choice on an ask
+	## that takes no gem (UI audit, December 9, 2026, lane P, P-n). A card with anything lit on it
+	## (a rider) stays lit, its ring dimmed as before.
+	var cards: Dictionary = {}
+	for spot in lit_of.keys():
+		var whole: Variant = (spot as Control).get_meta("dim_with") if (spot as Control).has_meta("dim_with") else null
+		if whole is Control and is_instance_valid(whole):
+			cards[whole] = bool(cards.get(whole, false)) or bool(lit_of[spot])
+	for spot in lit_of.keys():
+		if bool(lit_of[spot]):
+			for whole in cards.keys():
+				if (whole as Control).is_ancestor_of(spot):
+					cards[whole] = true
+	for spot in lit_of.keys():
+		var whole: Variant = (spot as Control).get_meta("dim_with") if (spot as Control).has_meta("dim_with") else null
+		if whole is Control and cards.has(whole) and not bool(cards[whole]):
+			lit_of[spot] = true
+	for whole in cards.keys():
+		lit_of[whole] = bool(cards[whole])
 	for spot in lit_of:
 		if veiled.has(spot):
 			continue
@@ -782,6 +898,8 @@ func show_run(state: Dictionary) -> void:
 	_dock.visible = true
 	if not _spot.is_empty():
 		_apply_spotlight()
+	if not changing().is_empty():
+		_apply_changing()
 	## The riders' popout open over a socket follows what moved: drawn again, once the dock is
 	## laid out, from the rail as it now stands (shut if the socket has no rider left).
 	if _pop_socket >= 0:
@@ -807,6 +925,8 @@ func _build_dock(unit: Dictionary) -> void:
 	var cap: float = BattleScreen.SOCKET_EDGE + (0.0 if tight else BattleScreen.CARD_SIDE)
 	var columns := DeepUi.hbox(_dock, 6 if tight else int(BattleScreen.DOCK_GAP))
 	columns.alignment = BoxContainer.ALIGNMENT_CENTER
+	if DeepUi.phone:
+		columns.minimum_size_changed.connect(_fit_passive)
 	## Far left: your slab, as the fight's dock has it (the owner's hotbar J1): your face in its
 	## cut-corner window, the health numbers and the bar beside it, what you carry through the
 	## run as chips under them. No name.
@@ -817,6 +937,9 @@ func _build_dock(unit: Dictionary) -> void:
 	var hp: int = int(unit.get("hp", 0))
 	var most: int = maxi(1, int(unit.get("max_hp", 1)))
 	ring.set_vitals(hp, most)
+	## Their passive, named on its tag as in a fight; what it does is on its own plate.
+	ring.set_passive(unit.get("passive", {}), ring.portrait.tint)
+	ring.passive_tag.explain(func() -> Control: return Plates.passive(unit), _dock)
 	var block := BattleScreen.DelverBlock.new(ring, _dock)
 	columns.add_child(block)
 	block.wear(ring.portrait.tint, str(DeepContent.character(str(unit.get("character", ""))).get("name", unit.get("name", ""))))
@@ -1002,6 +1125,8 @@ func _socket(parent: Node, unit: Dictionary, index: int, cap: float = -1.0) -> v
 	ring.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	slot.add_child(ring)
 	_spots["socket:%d" % index] = slot
+	## Dimmed by an ask, the whole card steps back, not the ring alone (`_apply_spotlight`).
+	slot.set_meta("dim_with", card)
 	var data: Dictionary = {}
 	if set_here:
 		_spots["stone:" + str(stone.id)] = slot
@@ -2043,3 +2168,67 @@ func _notification(what: int) -> void:
 		## A drag that came to nothing leaves the pointer wherever it was let go: the plate it
 		## started from shuts unless the pointer is back on it.
 		_pane_left_soon()
+
+class ChangeMark extends Control:
+	## A die on the dock a choice would change (December 9, 2026): a soft glow of the accent
+	## behind it, a ring round it breathing, the die a touch larger, until the choice is let go.
+	## Drawn behind its die's picture, so the ring is seen round it and never over its numeral.
+	var _clock: float = 0.0
+	var _out: bool = false
+	var _strength: float = 0.0
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		show_behind_parent = true
+		set_process(not DeepUi.headless())
+		if DeepUi.headless():
+			_strength = 1.0
+
+	func put_out() -> void:
+		## The choice let go: the light fades and the die settles back. With nothing drawn it goes
+		## at once, out of the tree too, so a die lit again in the same frame gets a fresh one.
+		_out = true
+		if DeepUi.headless() or not is_inside_tree():
+			_settle()
+			if get_parent() != null:
+				get_parent().remove_child(self)
+			queue_free()
+
+	func relight() -> void:
+		_out = false
+
+	func _settle() -> void:
+		var die: Control = get_parent() as Control
+		if die != null:
+			die.scale = Vector2.ONE
+
+	func _process(delta: float) -> void:
+		_clock += delta
+		_strength = move_toward(_strength, 0.0 if _out else 1.0, delta * 7.0)
+		var die: Control = get_parent() as Control
+		if die != null:
+			die.pivot_offset = die.size * 0.5
+			die.scale = Vector2.ONE * (1.0 + (0.05 + 0.015 * sin(_clock * 3.2)) * _strength)
+		if _out and _strength <= 0.0:
+			_settle()
+			queue_free()
+			return
+		queue_redraw()
+
+	func _exit_tree() -> void:
+		_settle()
+
+	func _draw() -> void:
+		var centre: Vector2 = size * 0.5
+		var edge: float = minf(size.x, size.y)
+		## Just outside the die as the dock draws it (the phone's fill more of their cells).
+		var zoom: float = float(get_parent().get("zoom")) if get_parent() != null and get_parent().get("zoom") != null else 1.0
+		var radius: float = edge * 0.5 * minf(1.0, 0.74 * zoom + 0.12)
+		var breath: float = 0.5 + 0.5 * sin(_clock * 3.2)
+		var tone: Color = DeepUi.ACCENT
+		var glow: float = radius * 2.9
+		draw_texture_rect(DeepUi.glow_texture(), Rect2(centre - Vector2(glow, glow) * 0.5, Vector2(glow, glow)), false, Color(tone, (0.5 + 0.2 * breath) * _strength))
+		var width: float = maxf(2.0, edge * 0.035)
+		draw_arc(centre, radius, 0.0, TAU, 64, Color(0.02, 0.03, 0.06, 0.7 * _strength), width + 2.0, true)
+		draw_arc(centre, radius, 0.0, TAU, 64, Color(tone.lightened(0.15 * breath), (0.75 + 0.25 * breath) * _strength), width, true)

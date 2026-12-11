@@ -94,6 +94,10 @@ var avoid: Callable = Callable()
 ## Rects (global) a plate laid over its gem keeps clear of: the delver's slab rising over the
 ## dock's top (lane foes, November 30, 2026; the hotbar lane's report).
 var keep_clear: Callable = Callable()
+## Rects (global) a plate laid over its gem steps right of rather than over: a party's seat tabs
+## stacked up from the dock's top at the screen's left edge (UI audit, December 9, 2026: the first
+## socket's count stood over the right ends of the tabs, their health and marks).
+var slide_clear: Callable = Callable()
 ## Smaller type, for a count that is not the reader's own.
 var compact: bool = false
 var volume: float = 1.0
@@ -469,6 +473,11 @@ func _place() -> void:
 			at = Vector2(rect.get_center().x - wanted.x * 0.5, rect.position.y - wanted.y - 10.0)
 			var lowest: float = float(ceiling.call()) if ceiling.is_valid() else INF
 			at.y = minf(at.y, lowest - wanted.y)
+			## Right of the party's tabs at the screen's left edge, where it would stand over them.
+			var beside: Array = slide_clear.call() if slide_clear.is_valid() else []
+			for r in beside:
+				if r is Rect2 and (r as Rect2).intersects(Rect2(at, wanted).grow(2.0)):
+					at.x = maxf(at.x, (r as Rect2).end.x + 8.0)
 			## Over anything standing up out of the dock it would cover (the delver's slab, which
 			## rises over the dock's top at its left end).
 			var keep: Array = keep_clear.call() if keep_clear.is_valid() else []

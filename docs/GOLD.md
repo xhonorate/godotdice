@@ -321,7 +321,7 @@ The seed is `hash("deep-cut-daily:<UTC date>:<pack version>:<DAILY_RULES>")`. `D
 | **Golden Faces**    | Every die's lowest face is golden.                                 |
 | **Deep Pockets**    | Everyone starts with 100 pyrite.                                   |
 | **Generous Hoards** | Warden hoards have one more pedestal.                              |
-| **Steady Hands**    | One more reroll every turn until the first landing.                |
+| **Steady Hands**    | One more reroll every turn down to depth 4.                        |
 | **Bright Well**     | Wells count everything thrown in as worth half again as much.      |
 | **Heirloom**        | One socket holds an Exquisite stone.                               |
 | **A Borrowed Opal** | One of your Any sockets holds an opal.                             |

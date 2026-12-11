@@ -192,7 +192,7 @@ a later roster.
 _Big dice, big totals, and the less HP you have the harder you hit._ (alt names: Brann, Gorse)
 
 - **HP** 90. **Dice** d8 d8 d10 d10 d12 (mean 26.5, the biggest bowl in the game; d6 d8 d10 d10 d12
-  at 25.5 is the tamer alternative). **Sockets** Red, Red, Blue, Any, Any. Riposte in the Blue socket
+  at 25.5 is the tamer alternative). **Sockets** Red, Red, Blue, Any, Any. Payback in the Blue socket
   turns the hits he takes into damage.
 - **Passive: Bloodrush.** Your rail starts at +1 Resonance for every 20 HP you are missing, up to +4.
 - **Birthstone: Rampage.**

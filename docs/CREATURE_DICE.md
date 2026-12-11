@@ -88,7 +88,8 @@ them from the review data and is kept only as a record.
   on `bury_socket` (rubble every turn: `player.rubble`), `cap` on `summon` (no more than so many
   of that creature standing).
 - New target `escort_leader` (a Tendril knitting its Heartrot), new terms `taken_since` (what it
-  took since its last action: the Regent's Reflection) and `party_high_die` (Mirror Image).
+  took since its last action: the Regent's Reflection, replaced by Shard Volley on December 9,
+  2026, so no move reads it now) and `party_high_die` (Mirror Image).
 - New trait `acid_armour` (a player hitting it takes that much Poison). The lanterns' old blood
   and scorch price (`reroll_drain`, `reroll_scorch`) is only paid where written; no creature
   writes it now.

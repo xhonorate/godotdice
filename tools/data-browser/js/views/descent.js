@@ -22,7 +22,9 @@ const MAP_WIDEST = 4;
 
 // A port of Descent.plan_shaft (sim/descent.gd): every landing wanders a floor either way
 // (its Warden goes with it) so nobody can count steps to the next one; the last landing never
-// moves, since the final boss always waits on the last floor. An endless mine plans nothing.
+// moves, since the final boss always waits on the last floor. Only the landings before a Warden
+// or the boss are kept (December 9, 2026): the plain ones between are drawn and dropped, so the
+// draws stay as they were. An endless mine plans nothing.
 function planShaft(rng, mine) {
 	if (mine.endless) return { landings: [], wardens: [], boss: 0 };
 	const every = Number(C.constant('landing_every', 4));
@@ -43,11 +45,12 @@ function planShaft(rng, mine) {
 		if (which >= 0 && which < landings.length - 1 && !wardens.includes(landings[which])) wardens.push(landings[which]);
 	}
 	wardens.push(bottom);
-	return { landings, wardens, boss: bottom };
+	return { landings: landings.filter((at) => wardens.includes(at)), wardens, boss: bottom };
 }
 
-function runIsLanding(schedule, depth) {
+function runIsLanding(schedule, depth, mine) {
 	const listed = schedule.landings;
+	// Past the plan (an endless mine), every fourth floor: each has a Warden past it in the Rift.
 	if (!listed.length || depth > listed[listed.length - 1]) return Forge.isLanding(depth);
 	return listed.includes(depth);
 }
@@ -137,7 +140,7 @@ function buildShaft(mine, maxDepth, rng) {
 	let from = 0;
 	while (from < maxDepth) {
 		let to = from + 1;
-		while (!runIsLanding(schedule, to)) to += 1;
+		while (!runIsLanding(schedule, to, mine)) to += 1;
 		stretches.push(chartStretch(mine, from, to, rng, schedule, seen));
 		from = to;
 	}
@@ -237,14 +240,14 @@ export default {
 			}));
 		} else {
 			shaft = h('div', { class: 'shaft', style: { gridTemplateColumns: `repeat(${depths.length}, 1fr)` } }, depths.map((d) => {
-				const landing = Forge.isLanding(d), warden = Forge.isWarden(d, mine);
+				const warden = Forge.isWarden(d, mine), landing = warden && (mine.endless ? Forge.isLanding(d) : true);
 				const band = Forge.bandFor(mine, d);
 				return h('div', { class: `shaft-cell${landing ? ' landing' : ''}${warden ? ' warden' : ''}${d === ctx.settings.depth ? ' is-current' : ''}`, style: { cursor: 'pointer' }, title: `${d}: ${warden ? 'Warden hall (nominal, wanders ±1)' : landing ? 'landing (nominal, wanders ±1)' : 'chambers'} · luck ${fmt(Forge.luck(mine, d), 1)} · band from ${band.from_depth ?? 1}`, onClick: () => gotoDepth(d) },
 					h('i', { style: { background: warden ? 'var(--accent)' : landing ? 'var(--surface-3)' : d > runDepth ? '#3a2a44' : `hsl(${220 - (d / runDepth) * 40} 25% ${34 - (d / runDepth) * 14}%)`, opacity: 0.85 } }), h('span', {}, String(d)));
 			}));
 		}
 		root.append(card('The shaft', h('div', { class: 'col' }, shaft, h('div', { class: 'legend' }, h('span', { class: 'legend-item' }, h('i', { class: 'dot', style: { background: 'var(--accent)' } }), 'Warden hall (a hoard of three raw stones, the last an opal; only the final boss’s hall keeps a cage)'), h('span', { class: 'legend-item' }, h('i', { class: 'dot', style: { background: 'var(--surface-3)', outline: '2px solid var(--text-2)' } }), 'Landing: fire, workbench, wheel, lift'), shaftState.stretches ? Object.entries(CHAMBER_COLORS).map(([k, c]) => h('span', { class: 'legend-item' }, h('i', { class: 'dot', style: { background: c } }), C.title(k))) : h('span', { class: 'legend-item' }, h('i', { class: 'dot', style: { background: '#3a2a44' } }), `${mine.endless ? 'Endless' : `The final boss at ${runDepth}, then the way on into ${C.mine(mine.next).name || 'the next mine'}`}; a Warden every ${C.constant('endless_warden_every', 8)}`)),
-			note(shaftState.stretches ? `An actual chart of this shaft, drawn just now: each column is a depth, each dot a chamber that depth's mouths lead to (a hatched dot is a dark mouth). Every landing (and the Warden guarding it) wandered a floor either way from its nominal spot when this shaft was planned, so the columns marked landing/warden above are this run's real placement, not the nominal one. Click a column to send the Depth field there and see its chambers below. Click "Regenerate the shaft" for another draw.` : `A stretch runs between landings: its chambers fan out two mouths wide at the top and a mouth wider each depth, every chamber leading to the two nearest below. Each stretch holds at least one merchant (the second depth trades a fight or vein for a stall if none was drawn) and a smithy or carver on its last depth. At most one dark mouth a depth (22% each). The landing/Warden columns shown below are only the nominal, unjittered spacing — every real run wanders each landing a floor either way (its Warden goes with it) and pins only the last one. Click "Simulate the shaft" to chart an actual run and see where they really land.`, 'plain')), { meta: `${mine.name || ctx.settings.mine} · landings every ${C.constant('landing_every', 4)} (±1 a run)` }));
+			note(shaftState.stretches ? `An actual chart of this shaft, drawn just now: each column is a depth, each dot a chamber that depth's mouths lead to (a hatched dot is a dark mouth). Every landing (and the Warden guarding it) wandered a floor either way from its nominal spot when this shaft was planned, so the columns marked landing/warden above are this run's real placement, not the nominal one. Click a column to send the Depth field there and see its chambers below. Click "Regenerate the shaft" for another draw.` : `A stretch runs between landings: its chambers fan out two mouths wide at the top and a mouth wider each depth, every chamber leading to the two nearest below. Each stretch holds at least one merchant (the second depth trades a fight or vein for a stall if none was drawn) and a smithy or carver on its last depth. At most one dark mouth a depth (22% each). The landing/Warden columns shown below are only the nominal, unjittered spacing — every real run wanders each landing a floor either way (its Warden goes with it) and pins only the last one. Click "Simulate the shaft" to chart an actual run and see where they really land.`, 'plain')), { meta: `${mine.name || ctx.settings.mine} · a landing before each Warden and the boss (±1 a run)` }));
 
 		if (shaftState.stretches) {
 			const here = (nodesByDepth(shaftState.stretches)[ctx.settings.depth] || []);

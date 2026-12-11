@@ -153,7 +153,7 @@ Six colors, roughly six skills each, about 36 at launch, growing to 60+. Every s
 | Bastion (R) | full house                            | party block = triple value + pair value       | party stun immunity next turn        |
 | Tempo (C)   | even dice [≥5/4/4/3/3]                | block = 2 per even die                        | 3 per even die                       |
 | Anchor (R)  | held dice (not rerolled) [≥5/4/4/3/2] | block = 2 per held die                        | held dice keep their value next turn |
-| Riposte (R) | always                                | deal damage = block lost since your last turn | ×2                                   |
+| Payback (R) | always                                | deal damage = block lost since your last turn | ×2                                   |
 
 **Green: sustain.**
 

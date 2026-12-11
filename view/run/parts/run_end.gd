@@ -340,12 +340,14 @@ func _over_header(content: VBoxContainer, slam: bool) -> void:
 	_over_who(top, unit)
 
 static func sealed_words(run: Dictionary) -> String:
-	## "Rift sealed · one keystone short": what a run won over a sealed Rift says on its end
-	## page. "" for any other run.
+	## "1 Keystone", "0 Keystones": what a run won over a sealed Rift says on its end page, the
+	## keystones it carried (the owner, December 10, 2026, review P-AH A: "instead of 'Rift sealed
+	## - X keystones short' just say 'X Keystones'"; the door beside it shows the rest). "" for any
+	## other run.
 	if not DeepDescent.keystones_on(run) or DeepDescent.rift_open(run):
 		return ""
-	var short: int = DeepDescent.keystones_missing(run).size()
-	return "Rift sealed · %s %s short" % [Keystones.count_words(short), "keystone" if short == 1 else "keystones"]
+	var held: int = DeepDescent.keystone_slots(run).filter(func(slot: Dictionary) -> bool: return str(slot.get("state", "")) == "taken").size()
+	return "%d %s" % [held, "Keystone" if held == 1 else "Keystones"]
 
 func _over_door(facts: Container, named: String) -> void:
 	## A run won with the Rift's door still sealed (a keystone left in its rock, or never found):
@@ -1066,7 +1068,9 @@ func _go_home(parent: Node) -> void:
 	var go: Button = _screen._main(DeepUi.go_button(holder, glyph, words, func() -> void: _screen.home_requested.emit(), not DeepUi.phone))
 	go.name = "OpenHaul"
 	go.size_flags_vertical = Control.SIZE_SHRINK_END
-	go.tooltip_text = "Home to the workshop%s (Enter)" % (", the haul laid out on the table" if count > 0 and not daily else "")
+	## Its words say what it does: no plate, its key on its face on the desk (the owner, December
+	## 10, 2026, review I-P2 B).
+	_screen.key_chip(go, "Enter")
 
 class OverBand extends Control:
 	## The run end's color field (board QF-Over): the mine's tint with its dots across the top of
@@ -1174,9 +1178,12 @@ func _page_over_party(pane: VBoxContainer, animate: bool) -> void:
 			swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			mark.add_child(swatch)
 			var who := DeepUi.label(mark, str(seat.name), 13, DeepUi.MUTED)
+			## Measured before it clips: a clipping label asks for no width, and every name in the
+			## legend stood one pixel wide, unread (UI audit, December 9, 2026).
+			var natural: float = who.get_minimum_size().x
 			who.clip_text = true
 			who.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			who.custom_minimum_size.x = minf(80.0, who.get_minimum_size().x)
+			who.custom_minimum_size.x = minf(80.0, natural)
 		chart.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		chart.custom_minimum_size = Vector2(420, 150)
 		inner.add_child(chart)
@@ -1302,31 +1309,45 @@ class StatChart extends Control:
 		var label_width: float = 118.0
 		var value_width: float = 76.0
 		var row_height: float = size.y / float(rows.size())
-		var bar_height: float = clampf((row_height - 22.0) / float(seats.size()) - 3.0, 5.0, 11.0)
+		## The bars stand beside the row's name, centred in the row, as many as the party has, and
+		## inside it whatever the party's size (UI audit, December 9, 2026: four bars started 20
+		## pixels down a 20 pixel row and ran through the rows under it). Each bar says its number
+		## where the bars stand a line of words apart; closer, only the leader's (or the pointed-at
+		## delver's) is said, at the row's middle.
+		var pitch: float = clampf((row_height - 6.0) / float(seats.size()), 3.0, 14.0)
+		var bar_height: float = clampf(pitch - 3.0, 2.0, 11.0)
+		var each: bool = pitch >= float(text_size) + 1.0
 		var span: float = maxf(10.0, size.x - label_width - value_width)
 		var crown: Texture2D = GemIcons.texture("crown", 64)
 		for index in range(rows.size()):
 			var row: Dictionary = rows[index]
 			var top: float = row_height * float(index)
-			draw_string(font, Vector2(0, top + 14.0), str(row.words), HORIZONTAL_ALIGNMENT_LEFT, label_width - 6.0, text_size, DeepUi.PAPER)
+			var middle: float = top + (row_height - 3.0) * 0.5
+			draw_string(font, Vector2(0, middle + float(text_size) * 0.35), str(row.words), HORIZONTAL_ALIGNMENT_LEFT, label_width - 6.0, text_size, DeepUi.PAPER)
 			var most: int = 0
 			for seat in seats:
 				most = maxi(most, int(row.values.get(str(seat.id), 0)))
+			var first: float = middle - pitch * float(seats.size()) * 0.5
+			var said_for: String = highlight if not highlight.is_empty() else str(row.get("leader", ""))
 			for j in range(seats.size()):
 				var seat: Dictionary = seats[j]
 				var value: int = int(row.values.get(str(seat.id), 0))
-				var y: float = top + 20.0 + float(j) * (bar_height + 3.0)
+				var y: float = first + float(j) * pitch + (pitch - bar_height) * 0.5
 				var width: float = (span * float(value) / float(maxi(1, most))) * reveal
 				var lit: bool = highlight.is_empty() or highlight == str(seat.id)
 				var tone: Color = seat.color
 				if not lit:
 					tone.a = 0.3
 				draw_rect(Rect2(label_width, y, maxf(2.0, width), bar_height), tone)
+				if not each and str(seat.id) != said_for:
+					continue
 				var words: String = DeepUi.number(value)
 				var ink: Color = DeepUi.PAPER if lit else Color(DeepUi.MUTED, 0.5)
-				draw_string(font, Vector2(label_width + width + 6.0, y + bar_height - 1.0), words, HORIZONTAL_ALIGNMENT_LEFT, value_width, text_size, ink)
+				var base: float = (y + bar_height - 1.0) if each else (middle + float(text_size) * 0.35)
+				draw_string(font, Vector2(label_width + width + 6.0, base), words, HORIZONTAL_ALIGNMENT_LEFT, value_width, text_size, ink)
 				if str(row.get("leader", "")) == str(seat.id) and value > 0:
 					var after: float = font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, text_size).x
-					draw_texture_rect(crown, Rect2(Vector2(label_width + width + 10.0 + after, y + bar_height * 0.5 - 6.0), Vector2(12, 12)), false, DeepUi.ACCENT_HI if lit else Color(DeepUi.ACCENT_HI, 0.4))
+					var mid: float = (y + bar_height * 0.5) if each else middle
+					draw_texture_rect(crown, Rect2(Vector2(label_width + width + 10.0 + after, mid - 6.0), Vector2(12, 12)), false, DeepUi.ACCENT_HI if lit else Color(DeepUi.ACCENT_HI, 0.4))
 			if index < rows.size() - 1:
 				draw_line(Vector2(0, top + row_height - 3.0), Vector2(size.x, top + row_height - 3.0), Color(DeepUi.LINE, 0.6), 1.0)

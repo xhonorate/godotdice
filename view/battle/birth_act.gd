@@ -24,6 +24,7 @@ const GemMesh = preload("res://view/gems/gem_mesh.gd")
 const DiceIcons = preload("res://view/dice/dice_icons.gd")
 const Tips = preload("res://view/ui/tips.gd")
 const Plates = preload("res://view/ui/plates.gd")
+const DockLook = preload("res://view/battle/dock_look.gd")
 
 const DiceView = preload("res://view/dice/dice_view.gd")
 
@@ -330,7 +331,15 @@ func over_tray() -> float:
 		var said: Variant = page.hint if page != null else null
 		var wordy: bool = said is Label and is_instance_valid(said) and not (said as Label).text.is_empty()
 		return tray.position.y - DeepUi.pt(26.0 if wordy else 10.0)
-	return dock_rect().position.y - 8.0
+	## The desktop's line of words over the dice stands on the dock's top edge: a piece stands
+	## over its tabs while it says something, as the phantom dice do (UI audit, December 9, 2026:
+	## Blackjack's track lay right on "All or Nothing: Reroll throws every die", and the
+	## Bandit's table over its end).
+	var top: float = dock_rect().position.y - 8.0
+	var row: Variant = page.over_row if page != null else null
+	if row is Control and is_instance_valid(row) and screen != null and screen.has_method("_over_showing") and bool(screen.call("_over_showing", page)):
+		top = minf(top, _rect_of(row).position.y - 6.0)
+	return top
 
 # --- pieces kept in place ---------------------------------------------------------------------
 
@@ -410,6 +419,18 @@ func words(parent: Node, text: String, desk: int, tone: Color, bold: bool = true
 	said.add_theme_constant_override("outline_size", int(u(4.0, 2.0)))
 	said.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return said
+
+func inked(row: Control) -> Control:
+	## A line of words set over the dice stands on the ink tab the dock's own line over the dice
+	## wears (the owner's hotbar review F3: words edged dark over bright rock were hard to read),
+	## drawn behind the row and out past it by the tab's margins. Returns the row.
+	var tab := DockLook.lean_box(DockLook.INK, u(8.0, 4.0), u(16.0, 8.0), u(4.0, 2.0))
+	tab.line = DockLook.GOLD
+	tab.line_width = u(2.0, 1.0)
+	row.draw.connect(func() -> void:
+		var pad := Vector2(tab.content_margin_left, tab.content_margin_top)
+		row.draw_style_box(tab, Rect2(-pad, row.size + pad * 2.0)))
+	return row
 
 # --- reading the hand --------------------------------------------------------------------------
 

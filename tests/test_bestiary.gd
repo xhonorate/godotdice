@@ -1191,27 +1191,38 @@ func every_creature_has_a_tip() -> void:
 
 func the_identity_pass() -> void:
 	## The creatures as the owner reviewed them (October 2026), face by face.
-	## The Mirror Regent: Reflection throws back what it took since it last acted, Mirror
-	## Image the best die any player shows, Hall of Mirrors (W3, November 13, 2026: it was
-	## Splinter's Curse) makes every matching die cost its thrower health on their next turn.
+	## The Mirror Regent: Shard Volley throws three hits of 5 at every delver, Mirror Image the
+	## best die any player shows, Hall of Mirrors (W3, November 13, 2026: it was Splinter's
+	## Curse) makes every matching die cost its thrower health on their next turn. Shard Volley
+	## replaced Reflection (owner, December 9, 2026), which threw back half of all the party had
+	## dealt it since it last acted at every delver and one-shot them: it reads nothing it took.
 	var r: Dictionary = setup(["THE_REGENT"])
 	r.foe.statuses.ward = 0
 	r.foe.block = 0
 	r.player.block = 0
 	r.foe.hp_at_turn = int(r.foe.hp)
 	hit(r, 30)
-	land(r.foe, ["Reflection", "Mirror Image", "Hall of Mirrors"])
+	land(r.foe, ["Shard Volley", "Mirror Image", "Hall of Mirrors"])
 	for i in range(r.player.hand.size()):
 		r.player.hand[i].value = [2, 6, 5, 1, 6][i]
 	var mirrored: Array = turn(r)
-	var thrown: Array = moves_named(mirrored, "Reflection").map(func(e: Dictionary) -> int: return int(e.effects[0].raw))
+	var volley: Array = moves_named(mirrored, "Shard Volley")
+	var shards: Array = volley[0].effects.filter(func(e: Dictionary) -> bool: return str(e.get("kind", "")) == "damage").map(func(e: Dictionary) -> int: return int(e.raw)) if not volley.is_empty() else []
 	var image: Array = moves_named(mirrored, "Mirror Image").map(func(e: Dictionary) -> int: return int(e.effects[0].raw))
-	check(thrown == [15], "Reflection throws back half of the 30 it took since its last action: %s" % str(thrown))
+	check(shards == [5, 5, 5], "Shard Volley throws three hits of 5, whatever it took (the 30 counts for nothing): %s" % str(shards))
 	check(image == [6], "Mirror Image throws the best die back: %s" % str(image))
 	check(moves_named(mirrored, "Hall of Mirrors").size() == 1 and DeepCreatures.trait_value(r.foe, "set_toll", 0) == 1, "Hall of Mirrors holds its toll through the party's turn")
-	land(r.foe, ["Reflection"])
-	var quiet: Array = moves_named(turn(r), "Reflection")
-	check(not quiet.is_empty() and int(quiet[0].effects[0].raw) == 0, "untouched since, it has nothing to throw back")
+	check(not DeepContent.creature("THE_REGENT").get("moves", []).any(func(m: Dictionary) -> bool: return str(m.get("name", "")) == "Reflection") 		and not str(DeepContent.creature("THE_REGENT").get("text", "")).contains("Reflection") and not str(DeepContent.creature("THE_REGENT").get("tip", "")).contains("Reflection"),
+		"Reflection is gone from its moves and its words")
+	## Its blows weigh with the mine like any creature's: in a mine that hits half as hard again
+	## each shard is 7 (5 x 150%, cut down), before the depth's own bonus.
+	var heavy: Dictionary = setup(["THE_REGENT"], 1, {"depth": 1, "warden": true, "scale": {"hp": 1.0, "damage": 1.5}})
+	heavy.foe.block = 0
+	heavy.player.block = 0
+	land(heavy.foe, ["Shard Volley"])
+	var heavy_volley: Array = moves_named(turn(heavy), "Shard Volley")
+	var heavy_shards: Array = heavy_volley[0].effects.filter(func(e: Dictionary) -> bool: return str(e.get("kind", "")) == "damage").map(func(e: Dictionary) -> int: return int(e.raw)) if not heavy_volley.is_empty() else []
+	check(heavy_shards.size() == 3 and heavy_shards.all(func(n: int) -> bool: return n == 7), "and a mine half as hard again makes each shard 7: %s" % str(heavy_shards))
 	## The Drowned Miner gets back up once.
 	var d: Dictionary = setup(["DROWNED_MINER"])
 	d.foe.block = 0

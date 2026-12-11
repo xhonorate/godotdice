@@ -8,6 +8,7 @@ func _init() -> void:
 	_test_rolls()
 	_test_analysis()
 	_test_low_high_by_size()
+	_test_crowns_on_top_face()
 	_test_wilds_and_faces()
 	_test_cut_patterns()
 	_test_materials()
@@ -158,6 +159,76 @@ func sized(shape: String, value: int, top: int) -> Array:
 	## One plain roll of a die of `shape` showing `value`, its faces reaching `top`.
 	return [{"die_id": "s", "shape": shape, "material": "", "value": value, "face": 0, "kind": "plain",
 		"top": top, "held": false, "rerolls": 0, "locked": false, "explosions": 0, "phantom": false}]
+
+func lying(made: Dictionary, at: int, extra: Dictionary = {}) -> Dictionary:
+	## A roll of `made` lying on face `at`, as thrown.
+	var face: Dictionary = made.faces[at]
+	var roll: Dictionary = {"die_id": str(made.id), "shape": str(made.shape), "material": "", "value": DeepDice.face_value(face), "face": at,
+		"kind": str(face.get("kind", "plain")), "top": DeepDice.top(made), "held": false, "rerolls": 0, "locked": false, "explosions": 0, "phantom": false}
+	roll.merge(extra, true)
+	return roll
+
+func crowned_both(rolls: Array) -> int:
+	## How many crowns DeepHand counts, after checking DeepBattle reads every roll the same way.
+	var a: Dictionary = DeepHand.analyze(rolls)
+	for roll in rolls:
+		if DeepBattle.is_crown(roll) != a.crown_ids.has(str(roll.die_id)):
+			failures.append("DeepBattle.is_crown and DeepHand disagree on %s" % str(roll))
+	return int(a.crowns)
+
+func _test_crowns_on_top_face() -> void:
+	## A crown is a die showing the highest face it has now (December 9, 2026): never a number
+	## pushed past it. A wild always is, a blank never; the Phial's override means none of its
+	## faces is, until one is worked up to it.
+	var plain: Dictionary = d6("crown_d6")
+	check(crowned_both([lying(plain, 5)]) == 1 and crowned_both([lying(plain, 4)]) == 0, "a 6 on a d6 is a crown, a 5 is not")
+	check(crowned_both([lying(plain, 5, {"value": 7})]) == 0, "a d6's 6 a gem pushed up to 7 is no longer on a face it has")
+	check(crowned_both([lying(plain, 2, {"value": 6})]) == 1, "a 3 a gem turned onto 6 is: it shows the top")
+	## Explosions: what the face threw again is added on, but the face is what it lies on.
+	var boom: Dictionary = die("D6", [1, 2, {"value": 3, "kind": "exploding"}, 4, 5, {"value": 6, "kind": "exploding"}], "boom")
+	check(crowned_both([lying(boom, 2, {"value": 9, "base": 3, "shown": 3, "counted": 9, "explosions": 1})]) == 0, "an exploding 3 that threw a 6 (9 in all) is no crown")
+	check(crowned_both([lying(boom, 5, {"value": 8, "base": 6, "shown": 6, "counted": 8, "explosions": 1})]) == 1, "an exploding 6 that threw a 2 is: it lies on its top face")
+	check(crowned_both([lying(boom, 5, {"value": 3, "base": 6, "shown": 6, "counted": 8, "explosions": 1})]) == 0, "but not once a gem has turned it to a 3")
+	## Faces worked past the die's size: the top is the highest face it has now.
+	var forged: Dictionary = die("D6", [1, 2, 3, 4, 8, 6], "forged")
+	check(DeepDice.top(forged) == 8 and crowned_both([lying(forged, 5)]) == 0 and crowned_both([lying(forged, 4)]) == 1, "a d6 with a face raised to 8: the 8 is its crown, the 6 is not")
+	## The Phial (a Shallow d6, judged against 6): no face is a crown, raised or ground.
+	var phial: Dictionary = DeepDice.make("D6", "phial", {"pattern": "shallow"})
+	check(DeepDice.top(phial) == 6 and crowned_both([lying(phial, 5)]) == 0, "the Phial's 3 is no crown: it is judged against 6")
+	DeepBattle._grind(phial, 5)
+	check(DeepDice.top(phial) == 6 and crowned_both([lying(phial, 4)]) == 0, "ground down, its top stays 6, so its 3 is still no crown (%d)" % DeepDice.top(phial))
+	var raised: Dictionary = DeepDice.make("D6", "raised_phial", {"pattern": "shallow"})
+	raised.faces[4] = DeepDice.face(6)
+	raised.faces[5] = DeepDice.face(8)
+	check(DeepDice.top(raised) == 8 and crowned_both([lying(raised, 4)]) == 0 and crowned_both([lying(raised, 5)]) == 1,
+		"a Phial with faces raised to 6 and 8 out of a fight: only the 8 is a crown, not every face of 6 and over")
+	## Worked mid-fight: a Zenith raises the face a roll lies on, and the roll stays its crown.
+	var zen: Dictionary = die("D6", [1, 2, 3, 4, 5, {"value": 6, "kind": "exploding"}], "zen")
+	var lifted: Dictionary = lying(zen, 5, {"value": 9, "base": 6, "shown": 6, "counted": 9, "explosions": 1})
+	DeepBattle._ratchet_face(zen, 5, 1)
+	DeepDice.refaced(lifted, zen, 1)
+	check(int(lifted.value) == 10 and int(lifted.base) == 7 and int(lifted.top) == 7 and crowned_both([lifted]) == 1, "an exploding top face raised a point is still the crown: %s" % str(lifted))
+	var nadir: Dictionary = d6("nadir")
+	var sunk: Dictionary = lying(nadir, 5)
+	DeepBattle._ratchet_face(nadir, 5, -1)
+	DeepDice.refaced(sunk, nadir, -1)
+	check(int(sunk.value) == 5 and int(sunk.top) == 5 and crowned_both([sunk]) == 1, "a 6 lowered to 5 on a die whose highest face is now 5 is its crown")
+	## A die grown mid-turn (a Standing Ovation): the 6 it showed on a d6 is not a d8's top.
+	var unit: Dictionary = {"dice": [d6("grow")], "hand": []}
+	unit.hand = [lying(unit.dice[0], 5)]
+	DeepOddities.resize(unit.dice[0], 1)
+	DeepBattle._retop(unit)
+	check(int(unit.hand[0].top) == 8 and crowned_both(unit.hand) == 0, "a d6's 6 on a die grown to a d8 mid-turn is no crown")
+	## A Sticky face carried into the next turn is read against the die as it is then.
+	var sticky: Dictionary = die("D6", [1, 2, 3, 4, 5, {"value": 6, "kind": "sticky"}], "sticky")
+	var left: Dictionary = lying(sticky, 5)
+	DeepOddities.resize(sticky, 1)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var next: Array = DeepDice.roll_hand([sticky], rng, [left])
+	check(bool(next[0].get("carried", false)) and int(next[0].top) == 8 and crowned_both(next) == 0, "a Sticky 6 carried onto a die grown to a d8 is no crown")
+	## Wilds and blanks.
+	check(crowned_both([lying(plain, 0, {"kind": "wild", "value": 1})]) == 1 and crowned_both([lying(plain, 5, {"kind": "blank", "value": 0})]) == 0, "a wild is always a crown, a blank never")
 
 func _test_low_high_by_size() -> void:
 	## Low and high are judged against the die's size, never its faces (November 5, 2026):

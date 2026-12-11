@@ -271,7 +271,11 @@ void fragment() {
 
 ## The poster look's knobs (November 27, 2026, the owner's pick). Widths are in viewport pixels
 ## at a scale of 1.0, which `MineStage._fit_look` sets to the canvas's pixels per unit: the
-## numbers here give 2.2 px of silhouette and 6 px of dot pitch on the 1440x810 window.
+## numbers here give 2.2 px of silhouette and 5.1 px of dot pitch on the 1440x810 window.
+## The dots toned down (the owner, December 9, 2026: "the duotone dots could be toned down a bit"):
+## finer (6 px to 5.1), never closing up into a solid (`dot_grow`), and printed more in the
+## shadow's own darker tone than in ink (`dot_dark` 0.3 to 0.45, `dot_ink` 0.9 to 0.65), so the
+## print still reads and no longer spots the room black.
 const POSTER_KNOBS := """
 uniform float sat = 1.0;
 uniform float sil_px = 2.444;
@@ -289,12 +293,13 @@ uniform float fold_ink = 0.35;
 uniform vec2 fold_bright = vec2(0.2, 0.6);
 uniform float line_far = 18.0;
 uniform float line_floor = 0.5;
-uniform float dot_pitch = 6.667;
+uniform float dot_pitch = 5.667;
 uniform float dot_angle = 45.0;
 uniform float dot_from = 0.05;
 uniform float dot_full = 0.004;
-uniform float dot_dark = 0.3;
-uniform float dot_ink = 0.9;
+uniform float dot_dark = 0.45;
+uniform float dot_ink = 0.65;
+uniform float dot_grow = 0.85;
 """
 
 ## The poster look, in three parts so a renderer without the normal buffer (Mobile, the phone;
@@ -309,7 +314,8 @@ void fragment() {
 	float d0 = depth_at(uv, INV_PROJECTION_MATRIX);
 	vec3 base = max(mix(vec3(lum(col)), col, sat), vec3(0.0));
 	// Halftone: round dots on a 45 degree grid carry the shadow, growing with the dark (the log of
-	// the luminance between dot_from and dot_full) until they close up. Lit bands carry none.
+	// the luminance between dot_from and dot_full) to `dot_grow` of the way to closing up. Lit bands
+	// carry none.
 	float pitch = dot_pitch * scale;
 	if (pitch > 0.0) {
 		float l = lum(base);
@@ -318,7 +324,7 @@ void fragment() {
 		vec2 q = vec2(cos(a) * p.x + sin(a) * p.y, -sin(a) * p.x + cos(a) * p.y) / pitch;
 		float dist = length(fract(q) - 0.5) * pitch;
 		float s = clamp(log2(dot_from / max(l, 0.00001)) / log2(dot_from / dot_full), 0.0, 1.0);
-		float m = clamp(pitch * 0.7071 * sqrt(s) - dist + 0.5, 0.0, 1.0);
+		float m = clamp(pitch * 0.7071 * dot_grow * sqrt(s) - dist + 0.5, 0.0, 1.0);
 		base = mix(base, mix(base * dot_dark, ink.rgb, dot_ink * s), m);
 	}
 	// Silhouettes from the Laplacian of 1/depth, which is linear across any plane in screen

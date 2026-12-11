@@ -111,8 +111,14 @@ Iron's and Cloud's second throw, Exploding's chain, Blank's zero.
 
 `top` is the highest **effective** value any face of the die can show — printed value
 plus stored mutations, then Doubled, with no ceiling. A pattern may override it
-(Shallow keeps the shape's own `n`, which is the whole point of the Phial). Crowns and
-`max_total` read `top`.
+(Shallow keeps the shape's own `n`, which is the whole point of the Phial) as a floor: a face
+worked past it is the top from then on (December 9, 2026). Crowns and `max_total` read `top`.
+
+**A crown is a die on the highest face it has now** (`DeepDice.crowned`, December 9, 2026): the
+face it landed on equals `top`. A wild always is, a blank never. An exploding face is judged by
+the face itself (`base`), not what it threw again; a number a gem pushed past `top` is no crown;
+a die grown, shrunk or worked mid-turn is read against its new `top` (`DeepDice.refaced`,
+`DeepBattle._retop`, and a Sticky face carried into the next turn).
 
 **Low and high dice read the die's size, not `top`** (November 5, 2026). The line is the
 standard die's average, `(faces + 1) / 2`: a die is low when `value * 2 <= faces` (1–3 on a
@@ -229,8 +235,11 @@ its look above.
   - The palette is worn as true color (`DIE_PALETTE`; the d6 is the mockup's paper `f2ead8`, the d8 its teal
     `7fd6cf`), so the solid and its flat picture (`DiceIcons.Face`) are one color.
   - A flat die's faces are one color, with no shade a face.
-- **A face per pixel.** Each pixel takes the face whose plane it lies nearest (up to 20 surfaces; a d24 and up and
-  the coin read their colors from the mesh).
+- **A face per pixel.** Each pixel takes the face whose plane it lies nearest. Since December 9, 2026 every die is
+  found this way, the d100's hundred faces included (`MAX_FACES` 100; each face is two vec4 uniforms in the faces
+  shader and five in the materials', so a hundred stay inside the smallest uniform block a renderer allows, and no
+  array is held per pixel); the coin from its two faces alone (`Style.shader_planes`), so its rim splits between
+  them like any rounded edge. Every material is drawn face by face on every shape.
   - On a rounded edge the split runs down the middle of the bevel, antialiased over a pixel. At a corner the
     splits meet in a Y.
   - A face turned away hands its sliver of a rounded edge to the face it borders, so nothing fringes the outline.
@@ -241,22 +250,32 @@ its look above.
   so numerals and rolls are unchanged. The d6 is rounded at 0.17. Since December 7, 2026 every solid whose faces
   touch one sphere is rounded too (`Style.ROUND_SHARE`, a share of the solid's middle-to-face distance): the d4
   and d8 as far as the d6 (0.294), the d10, d12 and d16 0.15, the d20 0.12, so their faces keep room for larger
-  numerals. The coin, the d3 and the d24 and up stay sharp. Material and creature dice ride along.
+  numerals. Material and creature dice ride along.
+  - December 9, 2026, the rest of the ladder: the d3 as far as the d6 (0.294 of its sides' distance; its tips stand
+    farther out, so it is rounded by moving each plane in and growing the solid back out, `DiceGeometry.inset`, and
+    framed by its farthest corner), the d24 to the d100 as the d20 (0.12, four bands an edge, `Style.round_bands`),
+    and the coin turned on a lathe, its rim rounded into its two faces at 0.08 (`Style.COIN_ROUND`), as wide as before.
 - **Numerals**: Barlow Bold, ink `0a0d18` on a light face.
   - Every face is written. Each numeral, and each mark on an action die, is as strong as its face looks at the
     reader (`DiceView.numeral_strength`): full on the rolled face (facing 0.98), fading smoothly to nothing at
     facing 0.25, where it would be a squashed sliver along the outline, on a gentle curve (power 0.6). At rest a
     d20's neighbours stand at about 80%, a d12's 55%, a d8's 45%; the d4's other faces point away and the d6's
     lip is past the edge, so those two look as approved. Nothing pops in or out as a die turns.
-  - Cut larger than the face alone gives (`Style.NUMERAL_SCALE`): ×1.2 d4, ×1.32 d8, ×1.3 d10 and d12, ×1.4 d16,
-    ×1.82 d20 (×1.95 on the phone).
+  - Cut larger than the face alone gives (`Style.NUMERAL_SCALE`): ×1.2 d3 and d4, ×1.32 d8, ×1.3 d10 and d12, ×1.6
+    d16, ×1.82 d20, ×1.7 d24, ×1.75 d30, ×1.8 d40 and up (the phone: ×2.05 d16, ×1.95 d20, ×1.85 d24, ×2.15 d30, its
+    d16's and d30's two digits narrowed to 78% and 80% across, `NUMERAL_NARROW_PHONE`, to stay clear of their
+    neighbours at that size).
   - One height a die (`Style.numeral_size`): a numeral is fitted for as many digits as the die's face count
-    has, so a d20's 9 is cut as tall as its 19; a face worked past the die's own digits (a Tally d6 at 12) runs
-    smaller to fit.
+    has, at most two (`numeral_digits`), so a d20's 9 is cut as tall as its 19 and a d100's 7 as tall as its 99;
+    its 100 is narrowed across to stand in two digits' room (`numeral_squeeze`, `numeral_place`), and so is a flat
+    face's (`DiceIcons.Face.narrowed`). A face worked past the die's own digits (a Tally d6 at 12) runs smaller
+    to fit.
   - It sits where its face touches the sphere inside the solid (`Style.face_middle`): the middle of the face seen
     square on. Only the d10's and d16's kites differ from their corners' average.
   - At these sizes the d12's and d20's rolled numerals clear the text floor on the desk and the phone (the d20 on
-    the phone by a hair), so the white readout over the die is left to the d24 and up.
+    the phone by a hair), and since December 9, 2026 the d16's, d24's and d30's too, and the d40's on the desk. The
+    white readout over the die is only for a die whose rolled numeral still falls under the floor where it is drawn
+    (the d40 on the phone, the d50 and up), not for every d24 and up as it was.
   - Marks are drawn after their shadows (`render_priority`).
   - The owner's picks over five rounds on the review page 3VWHQYqUjp239WDuuHzw6B (db `shapes1`..`shapes5`): A
     (rounded, today's colors), 2A (every face written), 3A (the gentle fade), 4B (larger numerals, flatter d10 to
