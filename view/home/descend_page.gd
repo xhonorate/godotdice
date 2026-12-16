@@ -492,11 +492,23 @@ static func _named(home: Control, page: Control, who: String, stone: Dictionary,
 		after = "%s, in %s" % [after, str(stone.get("name", ""))]
 	if daily:
 		after = "%s, lent for the day" % after
-	var strip: Control = home.panel_strip(page, after)
+	## The strip steps its words down until it ends inside the page, as the name over it does:
+	## "the Harlequin, in Highs and Lows, lent for the day" ran 10 px past the edge at 32.
+	var strip_room: float = 1576.0 - STRIP_AT.x
+	var strip_px: int = 32
+	while strip_px > 22 and _strip_wide(font, after, strip_px) > strip_room:
+		strip_px -= 2
+	var strip: Control = home.panel_strip(page, after, strip_px)
 	strip.position = STRIP_AT
 	if not home._fresh or DeepUi.headless():
 		return
 	home._slam(big, 0.16)
+
+static func _strip_wide(font: Font, text: String, size: int) -> float:
+	## How wide the kit's title strip stands with `text` at `size`: its words and the margin
+	## each side (`DeepUi.title_strip`).
+	var px: float = float(DeepUi.readable(size))
+	return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, int(px)).x + roundf(px * 0.7) * 2.0
 
 static func _carried(home: Control, page: Control, who: String, stone: Dictionary, daily: bool, plan: Dictionary) -> void:
 	## What goes down with them, on an ink strip under the title: health, the five dice, and the

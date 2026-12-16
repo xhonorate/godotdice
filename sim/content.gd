@@ -488,6 +488,8 @@ static func validate(p: Dictionary = {}) -> Array:
 			for kind in deal:
 				if int(counts.get(str(kind), 0)) < int(deal[kind]):
 					errors.append("daily modifiers: not enough of kind %s for a day's deal" % str(kind))
+	## The lore a player meets (docs/LORE.md): delvers' lines and found lines.
+	errors.append_array(DeepLore.validate(p))
 	## The Hazard ladder: every tier a key, a name and its words, and no key twice.
 	var hazard_list: Variant = p.get("hazard_tiers", [])
 	if not hazard_list is Array:

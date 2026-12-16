@@ -97,6 +97,31 @@ Each mine lists three biomes in `biomes`, one per stretch: the base biome to its
 
 `tools/biome_gallery.gd` shoots every stretch of every mine.
 
+### Ruins (December 15 and 16, 2026)
+
+The mines are the halls of a fallen kingdom (docs/LORE.md section 3), and each room carries what is left of it. Round 2 (December 16) rebuilt every piece from the owner's review: nothing whole, every piece a length of something larger that runs into the rock, three broken variants a piece, one-of-a-kind things kept for the Warden's halls, pieces of their own for the deeper stretches with Fracture crystal through them, and the Rift.
+
+- `view/battle/ruins.gd` places, stands, and cuts. `survey(chamber)` finds every piece its place before the room's props (`Chamber.plan`), the props keep off those places or move aside (`holds`, `aside`; no pool, lava pool, lavafall, or lit crystal is dropped), and `raise(chamber)` cuts and hangs the pieces after the props. A Warden's hall's great piece takes up to three pillar places (`yields`), and the braziers and big props move off its sight line. Nothing stands in the interface's top corners. The end of the file is the kit every hall cuts with, including broken shapes (`_stump`, `_ragged`, `_snapped`, `_rubble`, `_crack`, `_wing`, `_fracture`) and running water (`_ribbon`).
+- `view/battle/ruins/<hall>.gd` (quarry, seeps, glass_veins, warrens, furnace, geode, rift) each extend it with their `SET` of pieces and a `_build_<name>` for each. A `SET` entry: `half`, `tall`, `big`, `bury`, `shadow`, and optionally `where` ("wall" or "floor"), `only: "warden"`, `from` and `until` (stretches). A piece is cut with +x toward the cave wall; pieces on the left are mirrored.
+- A room draws three pieces (four in a Warden's hall), at most one of them lying on the floor in front of a wall piece. `variant` (0 to 2) picks how a piece is broken and `wear` (the stretch) how far gone it is.
+- `Ruins.debug` is the rig's switch only (`off`, `pieces`, `count`).
+
+| Mine        | Any room | Warden's hall only | Deeper stretches only |
+| ----------- | -------- | ------------------ | --------------------- |
+| Quarry      | `column`, `bench`, `hoist`, `steps`, `guard_wall`, `sledge`, `drums` | `great_saw` | `slide`, `riven` |
+| Seeps       | `aqueduct`, `pipes`, `bath`, `moorings`, `sluice`, `outfall`, `conduit` | `lock` | `cistern`, `breach` |
+| Glass Veins | `windows`, `colonnade`, `doorway`, `ribs`, `chandelier` | `great_window` | `breach`, `wreck` |
+| Warrens     | `pergola`, `terraces`, `basin`, `garden_wall`, `gate` | `great_tree` | `strangled`, `deadfall` |
+| Furnace     | `range`, `race`, `blast`, `smithy`, `casting`, `stack` | `press` | `breach`, `slag` |
+| Hollow      | `treasury`, `arcade`, `gate`, `strongroom`, `rib` | `vault`, `dais` (the throne) | `rupture`, `cavein` |
+| Rift        | `panes`, `span`, `hearth`, `arbor`, `drums`, `pillar` (each torn from one hall: sunk and tilted, hung in the air, or drifting apart) | `stair` | |
+
+The tunnels between rooms carry ruins too (December 16, 2026): `view/battle/tunnel_ruins.gd`, called from `Tunnel.build` for the part of a tunnel the walk builds. Each hall has three tunnel pieces (Quarry `arch`, `steps`, `lining`; Seeps `channel`, `aqueduct`, `fountain`; Glass Veins `window`, `doorway`, `colonnade`; Warrens `overgrown`, `arbor`, `terraces`; Furnace `race`, `forge_door`, `flue`; Hollow `gilt_arch`, `treasury`, `stair`; Rift `adrift_arch`, `adrift_wall`, `adrift_channel`), three variants each and worse deeper down. A tunnel gets one to three at fixed places about 11.6, 17.1, and 22.6 m in, past the bend, so nothing shows in a mouth from the room. They are cut one a frame during the walk; the walk's corridor (1 m either side of the middle, up to 2.8 m) stays clear. At most 2 meshes and about 1,060 triangles a tunnel. The rig is `TunnelRuins.rig` (build/ruins/tunnels/).
+
+The landings are the city's old gatehouse (December 16, 2026): `view/battle/gatehouse.gd` (extends ruins.gd), built after `MineStage._build_hall` for a `landing` or `head` room (not a Warden's hall). A broken gate arch stands before the cage with the cage and its tag inside it, a gate tower beside it runs into the rock, and the inner gate wall stands behind the cage; an old portcullis is jammed up, sunk in the heap, or dropped. Three variants by the room's seed, worse and Fracture-grown deeper down, a touch of each hall's own (and drifting in the Rift). Its ground plan is the room's meta `gatehouse`, and `Chamber._hides_furniture` keeps the hall ruins and props off it. At most 2 meshes and about 1,000 to 1,800 triangles, in five build steps under 2.5 ms. Rig: build/ruins/gatehouse/.
+
+Measured: at most 8 meshes a room and 1,000 to 2,700 triangles (the Warrens' Warden's halls reach 3,850, and its great tree's cut step about 3.1 ms; every other step is under 2.5 ms). Pictures: `build/ruins/s.sh` (rooms with no App; the spec is in build/ruins/shoot.gd) and `build/dec14_ideas/shot.gd` for a real fight. Review page https://claude.ai/artifact/K7zrHau8TUr4RRU7eSX11o (round 1 marks in db `ruins1`, round 2 in `ruins2`).
+
 ## The map
 
 The workshop's map is a cross-section of the earth with one stratum per mine, shallowest first. One shaft runs down through every stratum the player has opened and stops at rubble and a lock. An open stratum shows its depth track (a crown at each Warden and at the boss, gold once beaten), its carats and its lapidary; the expedition panel beside it adds the skills first found there and, for a deeper mine, what a run started there brings down.

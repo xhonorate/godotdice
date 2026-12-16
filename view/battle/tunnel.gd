@@ -13,6 +13,7 @@ extends Node3D
 
 const Lowpoly = preload("res://view/battle/lowpoly.gd")
 const RoomLook = preload("res://view/battle/room_look.gd")
+const TunnelRuins = preload("res://view/battle/tunnel_ruins.gd")
 
 const WIDTH := 3.2
 ## Where the walls meet the round head, and the top of the arch.
@@ -152,6 +153,10 @@ func build(from_biome: Dictionary, to_biome: Dictionary, points: Array, seed_val
 	_rubble(from_s, to_s)
 	_accents(from_s, to_s)
 	if not capped:
+		## What the city left in the passage (tunnel_ruins.gd): a piece or two at fixed places
+		## along it, all round the bend from the room, so none is in a stub: the walk's build cuts
+		## them, one a frame after this one.
+		TunnelRuins.new().dress(self, WALL_GAP, to_s, true)
 		_lamps(from_s, to_s)
 
 func point_at(s: float) -> Vector3:
@@ -338,6 +343,9 @@ func _glowing(color: Color, energy: float, biome: Dictionary = {}) -> StandardMa
 func _accents(from_s: float, to_s: float) -> void:
 	## A few of each biome's own things leaning in: timber in the galleries, crystal where
 	## the rock is crystal, a glow of moss in the wet, seams in the magma.
+	## (A timber set keeps clear of the stone arch of a gallery the tunnel has (tunnel_ruins.gd):
+	## moved a pace off it, or left out where that would crowd another piece.)
+	var planned: Array = TunnelRuins.new().planned(self)
 	for s in _steps(from_s, to_s, 5.5, 1.0):
 		var biome: Dictionary = _biome_at(float(s))
 		var rng := _rng_at(float(s), 3)
@@ -345,7 +353,9 @@ func _accents(from_s: float, to_s: float) -> void:
 		var color: Color = lights[rng.randi() % lights.size()]
 		match str(biome.get("family", biome.get("id", ""))):
 			"galleries":
-				_timber_frame(float(s), rng, biome)
+				var at: float = _clear_of_arches(float(s), planned)
+				if at >= 0.0:
+					_timber_frame(at, rng, biome)
 			"crystal", "geode", "rift":
 				for side in [-1.0, 1.0]:
 					if rng.randf() < 0.7:
@@ -384,26 +394,81 @@ func _accents(from_s: float, to_s: float) -> void:
 				seam.rotation.y = atan2(heading_at(float(s)).x, heading_at(float(s)).z) + rng.randf_range(-0.5, 0.5)
 				add_child(seam)
 
+## A timber set comes no nearer a stone arch than this, along the tunnel, nor than `FRAME_OTHERS`
+## to any other piece once it has been moved off an arch.
+const FRAME_ARCH := 3.0
+const FRAME_OTHERS := 2.6
+
+static func _clear_of_arches(s: float, planned: Array) -> float:
+	## Where the timber set planned for `s` stands: there, or a pace further from an arch that is
+	## too near it, or nowhere (-1) when moving it would crowd another piece.
+	var at: float = s
+	for piece in planned:
+		if str(piece[1]) == "arch" and absf(float(piece[0]) - s) < FRAME_ARCH:
+			at = float(piece[0]) + signf(s - float(piece[0])) * (FRAME_ARCH + 0.75)
+	if at == s:
+		return s
+	for piece in planned:
+		if absf(float(piece[0]) - at) < (FRAME_ARCH if str(piece[1]) == "arch" else FRAME_OTHERS):
+			return -1.0
+	return at
+
 func _timber_frame(s: float, rng: RandomNumberGenerator, biome: Dictionary) -> void:
-	## Timber in the room's navy, banded like the room's own (chamber.gd `_timber`).
+	## Timber in the room's navy, banded like the room's own (chamber.gd `_timber`), fitted to the
+	## tunnel where it stands (the owner, December 16, 2026: a cap at 2.6 m sat low under a head
+	## near 4 m): a post up each wall, leaning with it, and the cap across up in the round of the
+	## head, where the walls turn in, so the set reads as holding the rock up.
 	var wood: Material = RoomLook.cel(biome, "timber")
 	var right: Vector3 = _right_at(s)
 	var centre: Vector3 = point_at(s)
-	var facing := Basis.looking_at(heading_at(s), Vector3.UP)
-	var reach: float = WIDTH * 0.5 - 0.3
+	var facing := Basis(right, Vector3.UP, right.cross(Vector3.UP))
+	var ring: Array = []
+	for p in _ring(s):
+		var at: Vector3 = p
+		ring.append(Vector2((at - centre).dot(right), at.y - centre.y))
+	var tall: float = 1.0 + _swell(s) * (0.18 + 0.2 * _noise.get_noise_1d(s * 0.6 + 40.0))
+	## (Up the round of the head to where it is four fifths as wide as the walls: never down into
+	## the way the party walks, which is kept clear to 2.8 m.)
+	var cap: float = maxf((SPRING + WIDTH * 0.5 * 0.6) * tall, 3.1)
+	var ends: Array = []
 	for side in [-1.0, 1.0]:
+		var high: float = _wall_across(ring, cap, side)
+		while high < 1.2 and cap > 3.0:
+			cap -= 0.1
+			high = _wall_across(ring, cap, side)
+		ends.append(high)
+	for k in range(2):
+		var side: float = -1.0 if k == 0 else 1.0
+		## From the foot of the wall to the cap's underside, a hand off the rock all the way.
+		var foot := Vector2(side * (_wall_across(ring, 0.6, side) - 0.2), FOOT * 0.5)
+		var head := Vector2(side * (float(ends[k]) - 0.16), cap - 0.16)
+		var along: Vector2 = head - foot
 		var post := MeshInstance3D.new()
-		post.mesh = Lowpoly.slab(Vector3(0.26, 2.7, 0.26), RoomLook.wood(biome, Color("6a4428")), rng, 0.02)
+		post.mesh = Lowpoly.slab(Vector3(0.26, along.length() + 0.1, 0.26), RoomLook.wood(biome, Color("6a4428")), rng, 0.02)
 		post.material_override = wood
-		post.basis = facing
-		post.position = centre + right * side * reach + Vector3.UP * 1.2
+		post.basis = facing * Basis(Vector3.BACK, atan2(- along.x, along.y))
+		var middle: Vector2 = (foot + head) * 0.5
+		post.position = centre + right * middle.x + Vector3.UP * middle.y
 		add_child(post)
+	var left: float = - float(ends[0]) - 0.12
+	var right_end: float = float(ends[1]) + 0.12
 	var beam := MeshInstance3D.new()
-	beam.mesh = Lowpoly.slab(Vector3(WIDTH - 0.3, 0.3, 0.32), RoomLook.wood(biome, Color("5a3a22")), rng, 0.03)
+	beam.mesh = Lowpoly.slab(Vector3(right_end - left, 0.3, 0.32), RoomLook.wood(biome, Color("5a3a22")), rng, 0.03)
 	beam.material_override = wood
 	beam.basis = facing
-	beam.position = centre + Vector3.UP * 2.6
+	beam.position = centre + right * ((left + right_end) * 0.5) + Vector3.UP * cap
 	add_child(beam)
+
+static func _wall_across(ring: Array, y: float, side: float) -> float:
+	## How far from the middle a ring's rock is at height `y`, on the right (1) or left (-1).
+	var n: int = ring.size()
+	var chain: Array = range(n - 1, n / 2 - 1, -1) if side > 0.0 else range(0, n / 2 + 1)
+	for i in range(chain.size() - 1):
+		var a: Vector2 = ring[chain[i]]
+		var b: Vector2 = ring[chain[i + 1]]
+		if (y - a.y) * (y - b.y) <= 0.0 and absf(b.y - a.y) > 0.0001:
+			return absf(lerpf(a.x, b.x, (y - a.y) / (b.y - a.y)))
+	return absf((ring[chain[0]] as Vector2).x) if y < (ring[chain[0]] as Vector2).y else 0.0
 
 func _lamps(from_s: float, to_s: float) -> void:
 	## A little of each biome's own light, so the dark between rooms is not only the lantern's.

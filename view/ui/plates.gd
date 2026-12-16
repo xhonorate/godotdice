@@ -481,6 +481,32 @@ static func trophy_blow(unit: Dictionary) -> String:
 				return str(tier.get("name", ""))
 	return ""
 
+static func trophy_worth(unit: Dictionary) -> int:
+	## What one Trophy adds to the blow it sharpens, read off the stone: the number beside the
+	## `trophies` term in its amount ("plus 1 for every Trophy" is the term alone).
+	for tier in unit.get("birthstone", {}).get("tiers", []):
+		for effect in tier.get("effects", []):
+			if effect is Dictionary and bool(effect.get("trophy", false)):
+				var worth: int = _per_trophy(effect.get("amount", 0))
+				if worth > 0:
+					return worth
+	return 1
+
+static func _per_trophy(expr: Variant) -> int:
+	if expr is Dictionary:
+		if str(expr.get("term", "")) == "trophies":
+			return 1
+		var args: Array = expr.get("args", [])
+		if str(expr.get("op", "")) == "*" and args.size() == 2:
+			for index in [0, 1]:
+				if args[index] is Dictionary and str(args[index].get("term", "")) == "trophies" and (args[1 - index] is int or args[1 - index] is float):
+					return int(args[1 - index])
+		for arg in args:
+			var found: int = _per_trophy(arg)
+			if found > 0:
+				return found
+	return 0
+
 static func growth_tier(unit: Dictionary) -> String:
 	## The tier that grows its wearer's max health for the rest of the run (a Bloodroot's
 	## "Tap"), or "" when the unit's Birthstone has none. Health lent for one fight is not growth.
@@ -500,14 +526,14 @@ static func birth_tally(unit: Dictionary) -> int:
 	return 0
 
 static func birth_count(unit: Dictionary) -> String:
-	## What the stone has come to this run: "Trophies 14 · Lance deals Resonance + 28", or
+	## What the stone has come to this run: "Trophies 14 · Lance deals Resonance + 14", or
 	## "Grown +9 max health this run". "" for a stone that keeps no count.
 	var kept: int = birth_tally(unit)
 	var blow: String = trophy_blow(unit)
 	if not blow.is_empty():
 		if kept <= 0:
 			return "No Trophies yet · a kill with %s takes one" % blow
-		return "Trophies %s · %s deals Resonance + %s" % [DeepUi.number(kept), blow, DeepUi.number(kept * 2)]
+		return "Trophies %s · %s deals Resonance + %s" % [DeepUi.number(kept), blow, DeepUi.number(kept * trophy_worth(unit))]
 	var grows: String = growth_tier(unit)
 	if not grows.is_empty():
 		if kept <= 0:

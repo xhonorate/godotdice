@@ -36,9 +36,11 @@ const KeystoneMarks = preload("res://view/run/keystone_marks.gd")
 const Stall = preload("res://view/battle/stall.gd")
 const WishingWell = preload("res://view/battle/wishing_well.gd")
 const LiftHall = preload("res://view/battle/lift_hall.gd")
+const Gatehouse = preload("res://view/battle/gatehouse.gd")
 const Hoard = preload("res://view/battle/hoard.gd")
 const Altar = preload("res://view/battle/altar.gd")
 const CardProps = preload("res://view/battle/card_props.gd")
+const OddityProps = preload("res://view/battle/oddity_props.gd")
 const DiceGeometry = preload("res://view/dice/dice_geometry.gd")
 const GemIcons = preload("res://view/gems/gem_icons.gd")
 const StoneCard = preload("res://view/gems/stone_card.gd")
@@ -80,6 +82,10 @@ const HOME_LOOK := Vector3(0.0, 1.2, -3.5)
 ## Where the eye rests in a card room: lower than in a fight, so the forge, the bench or the
 ## plinth stands clear above the row of cards along the bottom instead of behind it.
 const CARD_LOOK := Vector3(0.0, 0.6, -3.0)
+## The phone's (December 15, 2026, docs/ODDITIES_DEC14.md N1): its row of cards stands over the
+## room's middle, so the eye tips lower still, and the piece stands between the room's line and
+## the cards instead of behind them.
+const PHONE_CARD_LOOK := Vector3(0.0, -0.6, -3.0)
 ## Where the party stands at a merchant's counter: a step nearer and a little lower than home,
 ## along the same line of sight, so the goods read larger (review card R3, November 16, 2026).
 const STALL_EYE := Vector3(0.0, 1.85, 3.6)
@@ -416,6 +422,13 @@ func _new_room(p: Dictionary, origin: Vector3) -> Dictionary:
 		if int(p.get("party", 1)) > 1:
 			## And where a party's trading booth will stand.
 			made.keep_clear.append(Vector2(LiftHall.TRADE.x, LiftHall.TRADE.z))
+		if str(p.get("kind", "")) in ["landing", "head"]:
+			## And the old gatehouse the cage comes down in (gatehouse.gd): its ground.
+			made.set_meta("gatehouse", Gatehouse.ground_plan())
+	if p.get("door", null) is Dictionary:
+		## The Rift's door stands in a wall of its own in front of the far wall: the hall's ruins
+		## keep this side of it.
+		made.set_meta("ruins_back", Chamber.Z_FAR + DOOR_FORWARD + 1.5)
 	made.position = origin
 	world.add_child(made)
 	var steps: Array = made.plan(biome, room_seed(p), int(p.get("exits", 2)), float(p.get("drop", 2.5)))
@@ -424,6 +437,8 @@ func _new_room(p: Dictionary, origin: Vector3) -> Dictionary:
 		steps.append(_cut_seal.bind(made, room_seed(p)))
 	if str(p.get("kind", "")) in ["landing", "head"] or bool(p.get("cage", false)):
 		steps.append(_build_hall.bind(made, str(p.kind), room_seed(p), int(p.get("party", 1)) > 1))
+		if made.has_meta("gatehouse"):
+			steps.append_array(Gatehouse.new().steps_for(made))
 	if p.get("door", null) is Dictionary:
 		steps.append(_build_door.bind(made, p.door, room_seed(p)))
 	return {"room": made, "steps": steps}
@@ -587,7 +602,7 @@ static func room_look(kind: String) -> Vector3:
 	if kind == "altar":
 		return Vector3(0.0, 1.1, -3.0)
 	if kind == "oddity" or kind in DeepDescent.CARD_ROOMS:
-		return CARD_LOOK
+		return PHONE_CARD_LOOK if DeepUi.phone else CARD_LOOK
 	if kind in DeepDescent.ROCK_ROOMS:
 		return HOME_LOOK + Vector3(0, 0.55, -1.0)
 	return HOME_LOOK
@@ -1429,6 +1444,17 @@ func shrine(glyph: String, color: Color, card: String = "") -> Node3D:
 		set_business(key, props, CardProps.half_width(card))
 		_lead_eye(room_look("oddity"))
 		return props
+	if OddityProps.has_piece(card):
+		## An oddity's own piece (docs/ODDITIES_DEC14.md N1): the smoking vat, the bone die on its
+		## slab, the strongbox with the gem in its lock. Its moments are played through `piece()`.
+		var piece_made: Node3D = OddityProps.new()
+		piece_made.position = Chamber.ARENA + OddityProps.stand_at(card)
+		piece_made.fx = fx
+		## The mine goes with it: a stray is the mine's own until the room says which.
+		piece_made.build_piece(card, room_seed(place) + 31, color, func(x: float, z: float) -> float: return room.ground(x, z), {"mine": str(place.get("mine", ""))})
+		set_business(key, piece_made, OddityProps.piece_width(card))
+		_lead_eye(room_look("oddity"))
+		return piece_made
 	var made := Node3D.new()
 	made.position = Chamber.ARENA + Vector3(0, 0, -1.2)
 	set_business(key, made, 0.0)
@@ -1494,6 +1520,40 @@ func hush_shrine(hushed: bool) -> void:
 	tween.tween_property(here.get_meta("mark"), "modulate:a", 0.0 if hushed else 1.0, 0.25)
 	tween.tween_property(here.get_meta("glow"), "light_energy", 0.5 if hushed else 2.6, 0.25)
 	here.set_meta("hush_tween", tween)
+
+func piece() -> Node3D:
+	## The oddity room's own piece (oddity_props.gd: its `set_state` and its moments), or null:
+	## in a headless run, in any other room, or for a card that keeps the plinth.
+	var here: Node3D = business()
+	return here if here != null and here is OddityProps else null
+
+func piece_moment(method: String, args: Array = [], done: Callable = Callable()) -> void:
+	## Plays one of the piece's moments (`throw_to`, `crack`, `crown`, `collapse`, `release`, `open`,
+	## `jam`, `crack_gem`), `done` as its last argument where it takes one. With no piece to play
+	## it on (headless, or the room already gone), `done` is called at once, so nothing waits.
+	var here: Node3D = piece()
+	## The stray's moment is `release`: `free` is every Object's own, and would free the piece.
+	if method == "free":
+		method = "release"
+	if here == null or not here.has_method(method):
+		if done.is_valid():
+			done.call()
+		return
+	var call_args: Array = args.duplicate()
+	if method in ["throw_to", "collapse", "release", "open", "jam", "crack_gem"]:
+		## FOOLS_BONES's throw is (face, black, done) and the roof's (face, done): `done` goes last.
+		call_args.append(done)
+	elif done.is_valid():
+		here.callv(method, call_args)
+		done.call()
+		return
+	here.callv(method, call_args)
+
+func piece_state(info: Dictionary) -> void:
+	## The room as it stands, drawn on its piece (see oddity_props.gd); nothing without one.
+	var here: Node3D = piece()
+	if here != null:
+		here.set_state(info)
 
 # --- salvage -------------------------------------------------------------------------------------
 
@@ -3368,6 +3428,12 @@ func _sample_goods(parent: Node3D, biome: Dictionary) -> void:
 	props.position = Chamber.ARENA + Vector3(0, 0, -5.0)
 	props.build("SMITHY", 37, DeepUi.ACCENT)
 	parent.add_child(props)
+	## And an oddity's own piece: the Cracked Roof's has what the other pieces add to the
+	## furniture's surfaces (a die wearing marks from their sheet, the glow of a pile of stones).
+	var piece_sample: Node3D = OddityProps.new()
+	piece_sample.position = Chamber.ARENA + Vector3(4.0, 0, -5.0)
+	piece_sample.build_piece("CRACKED_ROOF", 41, DeepUi.ACCENT, Callable(), {"pile": 2, "crown": 1, "cracked": [0]})
+	parent.add_child(piece_sample)
 
 func _warm_in_view() -> void:
 	## The hidden view in `warm_up` is not quite the real one (its size, its effects, its lamps),

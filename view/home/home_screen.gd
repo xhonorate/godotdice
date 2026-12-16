@@ -59,6 +59,8 @@ signal settings_requested
 signal player_name_requested
 signal daily_chosen(date: String)
 signal hazard_chosen(tier: int)
+## A bout in the Sparring Pit with a creature from the Bestiary (X2, DeepSparring).
+signal spar_requested(creature_key: String)
 
 ## The tabs, in order: key, word, mark. The number keys open them.
 const TABS: Array = [["descend", "Descend", "descend"], ["delvers", "Delvers", "person"], ["vault", "Vault", "gem"], ["market", "Market", "geode"],
@@ -148,6 +150,9 @@ var _birth_pick: String = ""
 var _birth_of: String = ""
 var _birth_sure: String = ""
 var _birth_swap: bool = false
+## Delvers: which of the two tabs over the dossier's Birthstone is open, "birthstone" or "memory"
+## (what the delver has told the player: DeepLore). Kept while the delvers are stepped through.
+var _birth_tab: String = "birthstone"
 ## When the unlock's question was put, and how long after it a press on its answer is taken
 ## for the tail of the press that asked (milliseconds).
 var _birth_asked_msec: int = -100000
@@ -576,7 +581,7 @@ func areas(tone: Variant = null, opts: Dictionary = {}) -> Dictionary:
 		_panel.offset_right = panel_w
 		_work.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_work.offset_left = panel_w + gap
-		_work.offset_right = -DeepUi.safe_right
+		_work.offset_right = - DeepUi.safe_right
 		var foot: float = maxf(DeepUi.safe_bottom, DeepUi.pt(8))
 		_panel_box = Rect2(DeepUi.pt(10), DeepUi.pt(10), maxf(0.0, panel_w - DeepUi.pt(20)), view.y - DeepUi.pt(10) - foot)
 		_work_box = Rect2(0.0, DeepUi.pt(8), maxf(0.0, view.x - rail_w - panel_w - gap - DeepUi.safe_right), view.y - DeepUi.pt(8) - foot)
@@ -749,12 +754,13 @@ func panel_name(panel: Control, text: String, size_px: int = 178) -> Label:
 		_slam(said, 0.16)
 	return said
 
-func panel_strip(panel: Control, text: String) -> Control:
-	## The ink title strip under the big name: desk at (48, 262); phone under the name.
+func panel_strip(panel: Control, text: String, size: int = 32) -> Control:
+	## The ink title strip under the big name: desk at (48, 262); phone under the name. `size` is
+	## its words' size, for a page whose strip has to step down to fit (the Descend page's).
 	var strip: Control
 	var kit: Script = load("res://view/ui_kit.gd")
 	if kit.get_script_method_list().any(func(m: Dictionary) -> bool: return str(m.get("name", "")) == "title_strip"):
-		strip = kit.call("title_strip", panel, text, 32)
+		strip = kit.call("title_strip", panel, text, size)
 	else:
 		strip = DeepUi.facet_strip(panel, text, 28, DeepUi.PAPER, DeepUi.INK)
 		var word: Node = strip.find_child("Word", true, false)
@@ -944,6 +950,7 @@ func _reset_views(tab_name: String) -> void:
 			_roster_pick = ""
 			_bench_socket = -1
 			_birth_of = ""
+			_birth_tab = "birthstone"
 			_sockets_from = ""
 		"vault":
 			_vault_view = "collection"
@@ -1358,6 +1365,11 @@ func _step_back() -> bool:
 		_socket_sure = ""
 		_render()
 		return true
+	## A preset's Save waiting for its slot is put away first (X3).
+	if tab == "delvers" and not DelversPage.PresetsRow.saving.is_empty():
+		DelversPage.PresetsRow.saving = ""
+		_render()
+		return true
 	if tab == "delvers" and _roster_view != "dossier":
 		sockets_back()
 		return true
@@ -1541,6 +1553,7 @@ func sockets_back() -> void:
 	_roster_view = "dossier"
 	_bench_socket = -1
 	_socket_sure = ""
+	DelversPage.PresetsRow.saving = ""
 	var from: String = _sockets_from
 	_sockets_from = ""
 	if from.is_empty() or from == tab:
@@ -1802,6 +1815,15 @@ func _draw_birthstone() -> void:
 	if not redraw(["birthstone"]):
 		_render()
 
+func show_birth_tab(key: String) -> void:
+	## The dossier's Birthstone tab or its Memory tab ("birthstone", "memory"). An unlock waiting
+	## on its second press is called off, and only that part of the page is drawn again.
+	if _birth_tab == key:
+		return
+	_birth_tab = key
+	_birth_sure = ""
+	_draw_birthstone()
+
 func buy_birthstone(character_key: String, key: String) -> void:
 	## Buys one of a delver's variant Birthstones, for good. It is theirs to wear from then on;
 	## buying it does not put it on. The question is drawn where the first press landed, so
@@ -1830,10 +1852,10 @@ func buy_birthstone(character_key: String, key: String) -> void:
 		var worn_name: String = str(DeepStone.birthstone(character_key, worn).get("name", "")) if worn != key else ""
 		load("res://view/inspect/inspector.gd").stone(stone, {"reveal": true, "fanfare": {"title": "%s is unlocked" % str(stone.get("name", "Birthstone")),
 			"subtitle": "%s's to wear from now on. Put it on now, or keep %s and change it on the dossier any time." % [who, worn_name if not worn_name.is_empty() else "what they wear"],
-			"actions": [{"label": "Wear it", "glyph": "check", "call": func() -> void: wear_birthstone(character_key, key)},
+			"actions": [ {"label": "Wear it", "glyph": "check", "call": func() -> void: wear_birthstone(character_key, key)},
 				## "escape": the answer Escape gives (December 5, 2026); the inspector's sheet has to
 				## honour it, as it does not yet (view/inspect/inspector.gd `_holds_choice`).
-				{"label": "Not now", "glyph": "cross_out", "primary": false, "tone": DeepUi.MUTED, "escape": true, "call": func() -> void: pass}]}})
+				{"label": "Not now", "glyph": "cross_out", "primary": false, "tone": DeepUi.MUTED, "escape": true, "call": func() -> void: pass }]}})
 
 func wear_birthstone(character_key: String, key: String) -> void:
 	## Puts on a Birthstone the delver owns, for every run from now: saved, and the party told.

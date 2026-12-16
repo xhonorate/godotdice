@@ -69,7 +69,7 @@ const GEMCUTTER_GAP: int = 16
 const DICE_CARDS: Array = ["VAT"]
 const RESPITES: Array = ["rest", "appraise", "wish"]
 ## What a player who is down cannot do: anything a room, a stall, a hoard or the way on offers.
-const DOWNED_CANNOT: Array = ["oddity", "buy", "sell", "appraise", "restock", "pick_hoard", "trade_offer", "trade_accept", "choose", "light", "strike", "respite", "altar", "keystone"]
+const DOWNED_CANNOT: Array = ["oddity", "buy", "sell", "appraise", "restock", "pick_hoard", "trade_offer", "trade_accept", "choose", "light", "strike", "respite", "altar", "keystone", "rift_key", "pet_feed"]
 ## What a player with a twin stone to settle may still do.
 const TWIN_ALLOWED: Array = ["twin", "abandon", "ready", "light", "station"]
 ## Where a player can be seen standing at a landing while they make up their mind: "" in the
@@ -1188,6 +1188,11 @@ const GLINTS: Dictionary = {"fight": "hostile", "elite": "hostile", "warden": "h
 	"merchant": "strange", "smithy": "strange", "carver": "strange", "vat": "strange", "well": "strange", "altar": "strange", "rest_stop": "strange", "gemcutter": "strange"}
 
 static func _offer_tunnels(state: Dictionary, streams: Dictionary) -> void:
+	## A Rift keystone nobody said a word for stays in the hall the party walks out of.
+	if not rift_key(state).is_empty():
+		var waiting: String = str(rift_key(state).get("mine", ""))
+		state.keystones[waiting] = {"state": "left", "by": "", "depth": int(state.depth), "rift": true}
+		state.erase("rift_key")
 	state.phase = "tunnels"
 	state.chamber = {}
 	var next_depth: int = int(state.depth) + 1
@@ -1668,6 +1673,7 @@ static func _enter(state: Dictionary, offer: Dictionary, streams: Dictionary) ->
 			if kind != "oddity":
 				laid = DeepOddities.offer_for(DeepContent.oddity(key), streams.oddities, mine_of(state), int(state.depth), str(state.run_id))
 			state.chamber.offer = laid
+			_set_up_room(state, key, streams)
 			state.chamber.tries = {}
 			for unit in state.players:
 				unit.oddity_choice = ""
@@ -1733,6 +1739,14 @@ static func _start_fight(state: Dictionary, streams: Dictionary, elite: bool, wa
 		fighter.gem_buffs = {}
 		fighter.rank_buff = {"carat": 0, "cut": 0}
 		fighter.pyrite_delta = 0
+		## A vow to travel light: the smallest die sits the fight out, and comes back after it.
+		if (_oath_of(unit).get("vows", []) as Array).has("light") and fighter.get("dice", []).size() > 1:
+			var smallest: int = 0
+			for index in range(fighter.dice.size()):
+				if DeepDice.SHAPES.get(str(fighter.dice[index].get("shape", "D6")), 6) < DeepDice.SHAPES.get(str(fighter.dice[smallest].get("shape", "D6")), 6):
+					smallest = index
+			fighter.set_aside = fighter.dice[smallest].duplicate(true)
+			fighter.dice.remove_at(smallest)
 		fighters.append(fighter)
 	## An endless mine's Wardens are remembered bosses: each comes back with one trait more.
 	var remembered: bool = not warden.is_empty() and bool(mine.get("endless", false)) and warden != str(mine.get("unmade", ""))
@@ -1790,6 +1804,7 @@ static func _start_fight(state: Dictionary, streams: Dictionary, elite: bool, wa
 			fighter.statuses = fighter.get("statuses", {}).duplicate()
 			fighter.statuses.lifeline = maxi(int(fighter.statuses.get("lifeline", 0)), int(ceil(float(fighter.max_hp) / 2.0)))
 	var battle: Dictionary = DeepBattle.begin(fighters, keys, context, streams.dice, streams.creatures)
+	_pets_into_fight(state, battle)
 	_dress_the_fight(state, battle, warden.is_empty(), swarm)
 	_harden_the_fight(state, battle, elite, streams.creatures)
 	## Soft Rock: a staked player's first fights open against creatures already cracked.
@@ -1954,7 +1969,11 @@ static func step(state: Dictionary) -> Dictionary:
 	_sync_fighters(state)
 	var wrapped: Dictionary = _event(state, "battle", {"battle": event})
 	if str(event.kind) == "battle_over":
-		wrapped.settle = _settle_fight(state, str(b.outcome))
+		## A bout in the Sparring Pit pays, takes and settles nothing (DeepSparring.settle).
+		if DeepSparring.is_bout(state):
+			wrapped.spar = DeepSparring.settle(state, str(b.outcome))
+		else:
+			wrapped.settle = _settle_fight(state, str(b.outcome))
 	return wrapped
 
 static func _sync_fighters(state: Dictionary) -> void:
@@ -1993,10 +2012,20 @@ static func _settle_fight(state: Dictionary, outcome: String) -> Dictionary:
 		_carry_enriched(unit, fighter)
 		## What the creatures did to the bowl for the fight ends with it.
 		unit.dice = DeepBattle.dice_after_fight(fighter)
+		if fighter.get("set_aside", {}) is Dictionary and not (fighter.get("set_aside", {}) as Dictionary).is_empty():
+			unit.dice.append((fighter.set_aside as Dictionary).duplicate(true))
+		var sworn: Dictionary = _oath_after_fight(state, unit, fighter, outcome, int(b.get("turn", 1)))
+		if not sworn.is_empty():
+			if not settle.has("oath"):
+				settle.oath = {}
+			settle.oath[str(unit.id)] = sworn
 		## How often each gem has fired this run (Hone, Hardening) goes on with the run.
 		unit.run_counts = fighter.get("run_counts", {}).duplicate()
 		unit.haul = fighter.get("haul", []).duplicate(true)
 		unit.downed = bool(fighter.get("downed", false))
+		## The turn that put them down, for the death recap on the run's end page (X1).
+		if fighter.get("fall", null) is Dictionary:
+			unit.fall = fighter.fall.duplicate(true)
 		unit.block = 0
 		unit.statuses = {}
 		## The fight's tally comes back to the run with the fighter (see DeepBattle.fresh_stats).
@@ -2095,6 +2124,7 @@ static func _settle_fight(state: Dictionary, outcome: String) -> Dictionary:
 						open.append(index)
 				if not open.is_empty() and DeepDice.etch(die, int(open[streams.stones.randi_range(0, open.size() - 1)]), "locked"):
 					settle.cursed[str(unit.id)] = str(die.get("id", ""))
+	_pets_out_of_fight(state, b, outcome, settle)
 	state.rng = DeepRng.save(streams)
 	## A read drop whose skill the player already holds is a twin to settle (see `check_twins`).
 	var twins: Array = []
@@ -2112,10 +2142,21 @@ static func _settle_fight(state: Dictionary, outcome: String) -> Dictionary:
 		state.records.wardens.append(int(state.depth))
 		if run_is_boss(state, int(state.depth)):
 			state.records.boss = true
+		if is_third_warden(state, int(state.depth)):
+			var after_boss: Dictionary = _mine_boss_down(state)
+			if not after_boss.is_empty():
+				settle.boss_down = after_boss
 		state.landing.cleared = true
 		state.landing.warden_next = false
 		_offer_hoard(state)
 		settle.hoard = true
+		var fought: String = ""
+		for foe in b.get("enemies", []):
+			if bool(foe.get("warden", false)) and fought.is_empty():
+				fought = str(foe.get("key", ""))
+		var cracked: String = _rift_key_offer(state, fought)
+		if not cracked.is_empty():
+			settle.rift_key = cracked
 		return settle
 	state.aftermath = settle.rewards.duplicate(true)
 	var onward: Dictionary = streams_of(state)
@@ -2744,12 +2785,108 @@ static func party_keystones(state: Dictionary) -> Array:
 
 static func party_laws(state: Dictionary) -> Array:
 	## The laws that bind every fight from here on: one for each keystone carried whose law
-	## the pack has written. Each is the party's and the creatures' alike (`DeepBattle.law`).
+	## the pack has written, the Rift's remembered ones included (`carried_keystones`). Each is
+	## the party's and the creatures' alike (`DeepBattle.law`).
 	var out: Array = []
-	for held in keystone_slots(state):
-		var law: String = str(held.get("law", ""))
-		if str(held.get("state", "")) == "taken" and not DeepContent.law(law).is_empty() and not out.has(law):
+	for mine_key in carried_keystones(state):
+		var law: String = str(DeepContent.keystone(str(mine_key)).get("law", ""))
+		if not DeepContent.law(law).is_empty() and not out.has(law):
 			out.append(law)
+	return out
+
+static func carried_keystones(state: Dictionary) -> Array:
+	## Every keystone the party carries: the door's (`party_keystones`), then those the Rift's
+	## bosses gave up (K3, December 15, 2026), in the order they were taken.
+	var out: Array = party_keystones(state)
+	if not keystones_on(state):
+		return out
+	var extra: Array = []
+	for mine_key in state.keystones:
+		var held: Variant = state.keystones[mine_key]
+		if held is Dictionary and bool(held.get("rift", false)) and str(held.get("state", "")) == "taken" and not out.has(str(mine_key)):
+			extra.append([int(held.get("order", 0)), str(mine_key)])
+	extra.sort()
+	for entry in extra:
+		out.append(entry[1])
+	return out
+
+# --- the Rift's remembered keystones (K3, December 15, 2026) ------------------------------------
+##
+## The Rift's bosses are the bosses of the mines the run passed by. When one falls, its mine's
+## keystone cracks out of its hide and waits in the hall: the party takes it (one more law),
+## swaps it in for one it carries (whose law ends), or leaves it. Carrying more pays nothing
+## of itself: a law is its own reason (the owner's option c). The party says as at a key rock.
+
+static func _rift_key_offer(state: Dictionary, warden: String) -> String:
+	if not keystones_on(state) or not bool(mine_of(state).get("endless", false)) or warden.is_empty():
+		return ""
+	for passed in passed_by(state):
+		var mine_key: String = str(passed)
+		if str(DeepContent.mine(mine_key).get("boss", "")) == warden and not DeepContent.keystone(mine_key).is_empty() and keystone_state(state, mine_key) != "taken":
+			state.rift_key = {"mine": mine_key, "warden": warden, "votes": {}}
+			return mine_key
+	return ""
+
+static func rift_key(state: Dictionary) -> Dictionary:
+	var offer: Variant = state.get("rift_key", {})
+	return offer if offer is Dictionary else {}
+
+static func _decide_rift_key(state: Dictionary, unit: Dictionary, choice: String, swap: String) -> Dictionary:
+	var offer: Dictionary = rift_key(state)
+	if offer.is_empty():
+		return _refuse("no keystone waits on the party here")
+	if not choice in ["take", "swap", "leave"]:
+		return _refuse("take it, swap it in, or leave it")
+	if choice == "swap" and not carried_keystones(state).has(swap):
+		return _refuse("swap it for a keystone the party carries")
+	offer.votes[str(unit.id)] = choice if choice != "swap" else "swap:" + swap
+	var event: Dictionary = _event(state, "rift_key", {"unit": unit.id, "choice": choice, "swap": swap, "mine": str(offer.mine)})
+	var decided: Dictionary = _close_rift_key(state)
+	if not decided.is_empty():
+		event.decided = decided
+	return {"ok": true, "event": event}
+
+static func _close_rift_key(state: Dictionary) -> Dictionary:
+	var offer: Dictionary = rift_key(state)
+	if offer.is_empty():
+		return {}
+	var tally: Dictionary = {}
+	for other in living(state):
+		var said: String = str(offer.votes.get(str(other.id), ""))
+		if said.is_empty():
+			return {}
+		tally[said] = int(tally.get(said, 0)) + 1
+	if tally.is_empty():
+		tally["take"] = 1
+	var most: int = 0
+	var best: Array = []
+	for said in tally:
+		if int(tally[said]) > most:
+			most = int(tally[said])
+			best = [str(said)]
+		elif int(tally[said]) == most:
+			best.append(str(said))
+	best.sort()
+	var won: String = str(best[0])
+	if best.size() > 1:
+		var coin: Dictionary = streams_of(state)
+		won = str(best[coin.tunnels.randi_range(0, best.size() - 1)])
+		state.rng = DeepRng.save(coin)
+	var mine_key: String = str(offer.mine)
+	var order: int = carried_keystones(state).size() + 1
+	var out: Dictionary = {"mine": mine_key, "name": str(DeepContent.keystone(mine_key).get("name", "")), "law": str(DeepContent.keystone(mine_key).get("law", "")), "won": won, "votes": offer.votes.duplicate()}
+	if won.begins_with("swap:"):
+		var gone: String = won.trim_prefix("swap:")
+		var was: Dictionary = state.keystones.get(gone, {})
+		state.keystones[gone] = {"state": "swapped", "by": str(was.get("by", "")), "depth": int(was.get("depth", 0)), "rift": bool(was.get("rift", false))}
+		out.swapped = gone
+		won = "take"
+	if won == "take":
+		state.keystones[mine_key] = {"state": "taken", "by": "", "depth": int(state.depth), "rift": true, "order": order}
+	else:
+		state.keystones[mine_key] = {"state": "left", "by": "", "depth": int(state.depth), "rift": true}
+	out.taken = won == "take"
+	state.erase("rift_key")
 	return out
 
 static func keystones_missing(state: Dictionary) -> Array:
@@ -2948,6 +3085,9 @@ static func oddity_pool(state: Dictionary) -> Array:
 	if not state.get("daily", {}).is_empty():
 		pool = pool.filter(func(k: Variant) -> bool: return not DeepContent.oddity(str(k)).get("choices", []).any(
 			func(c: Dictionary) -> bool: return str(c.get("action", {}).get("kind", "")) == "geode_buy"))
+	## A card that needs a party (the Jeweled Lock) is never drawn for one delver alone.
+	if living(state).size() < 2:
+		pool = pool.filter(func(k: Variant) -> bool: return not bool(DeepContent.oddity(str(k)).get("party", false)))
 	pool.sort()
 	return pool
 
@@ -3032,6 +3172,9 @@ static func _choose_oddity(state: Dictionary, unit: Dictionary, choice_id: Strin
 		choice_id = str(holding.choice)
 		payload = {"done": true}
 	var streams: Dictionary = streams_of(state)
+	var work_kind: String = str(choice.get("action", {}).get("kind", "none"))
+	if work_kind in DeepOddities.LOCK_KINDS:
+		return _pick_lock(state, unit, choice_id, work_kind, streams)
 	## The stone handed over, looked at before the card takes it: a vault copy traded, sold or
 	## thrown down the well for something is the vault's loss, as at the altar.
 	var given: Dictionary = DeepOddities.find_stone(unit, str(payload.get("stone_id", "")))
@@ -3039,7 +3182,7 @@ static func _choose_oddity(state: Dictionary, unit: Dictionary, choice_id: Strin
 		{"mine": mine_of(state), "depth": int(state.depth), "run": str(state.run_id), "party": state.players.size(),
 		"luck": float(unit.get("loadout_luck", 0.0)),
 		"offer": state.chamber.get("offer", {}), "tries": state.chamber.get("tries", {}).get(str(unit.id), {}),
-		"well_mult": 1.5 if has_mod(state, "BRIGHT_WELL") else 1.0})
+		"well_mult": 1.5 if has_mod(state, "BRIGHT_WELL") else 1.0, "roof": state.chamber.get("roof", {})})
 	if not result.ok:
 		return _refuse(str(result.error))
 	state.rng = DeepRng.save(streams)
@@ -3053,9 +3196,14 @@ static func _choose_oddity(state: Dictionary, unit: Dictionary, choice_id: Strin
 		## The work is not done and the room is not finished with them: no choice is recorded,
 		## so the card comes back up with the same hand on it. A chisel's cut names the die
 		## and the face it cut, so the screen can show it.
+		## A throw of Fool's Bones or a dig under the Cracked Roof does its work as it goes.
+		for made in result.get("made", []):
+			unit.stats.stones = int(unit.stats.get("stones", 0)) + 1
+			state.records.stones_found = int(state.records.stones_found) + 1
 		var again: Dictionary = _event(state, "oddity_result", {"unit": unit.id, "choice": choice_id, "message": str(result.message),
-			"made": [], "lost": [], "changed": [], "dice": result.get("dice", []).duplicate(true), "again": true, "tries": result.tries.duplicate(true)})
-		for extra in ["faces", "chisel"]:
+			"made": result.get("made", []).duplicate(true), "lost": result.get("lost", []), "changed": result.get("changed", []).duplicate(true),
+			"dice": result.get("dice", []).duplicate(true), "again": true, "tries": result.tries.duplicate(true)})
+		for extra in ["faces", "chisel", "bones", "dug", "oath", "hp_lost", "polished", "broke", "max_hp", "ore_won", "ore_lost", "pet", "fed"]:
 			if result.has(extra):
 				again[extra] = result[extra]
 		return {"ok": true, "event": again}
@@ -3075,14 +3223,17 @@ static func _choose_oddity(state: Dictionary, unit: Dictionary, choice_id: Strin
 		event.improved = true
 		event.upgrade = bench_upgrade(state, str(unit.id))
 		state.chamber.results[unit.id].improved = true
-	for extra in ["verdict", "well", "revealed", "hp_lost", "bought", "broke", "dice_lost", "voided", "tumbled", "faces", "picks", "chisel", "polished", "max_hp"]:
+	for extra in ["verdict", "well", "revealed", "hp_lost", "bought", "broke", "dice_lost", "voided", "tumbled", "faces", "picks", "chisel", "polished", "max_hp",
+			"bones", "dug", "fallen", "pet", "pet_gone", "fed", "oath", "borrowed", "map", "ore_won", "ore_lost"]:
 		if result.has(extra):
 			event[extra] = result[extra]
 			state.chamber.results[unit.id][extra] = result[extra]
-	if str(choice.get("action", {}).get("kind", "")) in ["trade_up", "wishing_well", "collector_sell"] and not given.is_empty() and result.get("lost", []).has(str(given.get("id", ""))):
+	if str(choice.get("action", {}).get("kind", "")) in ["trade_up", "wishing_well", "collector_sell", "delver_trade"] and not given.is_empty() and result.get("lost", []).has(str(given.get("id", ""))):
 		var spent: String = _spend_lent(state, unit, given)
 		if not spent.is_empty():
 			event.vault_spent = [spent]
+	_after_oddity(state, unit, choice, result, event, streams)
+	state.rng = DeepRng.save(streams)
 	if _close_oddity(state):
 		event.finished = true
 	return {"ok": true, "event": event}
@@ -4178,6 +4329,12 @@ static func _respite(state: Dictionary, unit: Dictionary, choice: String, stone_
 				fields.max_hp_lost = lost
 			unit.hp = mini(int(unit.hp) + gained, int(unit.max_hp))
 			fields.healed = gained
+			if not unit.get("pet", {}).is_empty() and int(unit.get("max_hp", 0)) > 0:
+				var pet_healed: int = DeepPets.rest_heal(unit.pet, 100.0 * float(maxi(gained, rest_amount(unit, state))) / float(unit.max_hp))
+				if pet_healed > 0:
+					fields.pet_healed = pet_healed
+			if gained > 0:
+				_oath_heal(state, unit, fields)
 			fields.message = ("You rest by the fire and recover %d health." % gained) if gained > 0 else "You rest by the fire. You were already whole."
 		"appraise":
 			var stone: Dictionary = _raw_in_haul(unit, stone_id)
@@ -4442,6 +4599,7 @@ static func _push_on(state: Dictionary, streams: Dictionary, into: String = "") 
 	## loses both mines' finds. The new mine starts from its own top floor, its creatures
 	## bred a little deeper for every mine the party has pushed through. Returns the mine left.
 	var leaving: String = str(state.mine)
+	_mine_boss_down(state)
 	state.mines_done.append(mine_record(state))
 	state.carried = int(state.get("carried", 0)) + int(state.depth)
 	state.heat = int(state.get("heat", 0)) + int(DeepContent.constant("chain_heat", 2))
@@ -4558,7 +4716,8 @@ static func _pick_hoard(state: Dictionary, unit: Dictionary, stone_id: String) -
 
 static func _close_hoard(state: Dictionary) -> bool:
 	## The pedestals are left behind once everyone still here has taken their stone. Nobody
-	## who was down when it opened has any to take.
+	## who was down when it opened has any to take. (A keystone a Rift boss gave up waits on
+	## through the landing, and is left behind if the party walks on without a word.)
 	for other in state.players:
 		if not state.hoard.has(str(other.id)):
 			continue
@@ -4820,7 +4979,7 @@ static func _command(state: Dictionary, player_id: String, cmd: Dictionary) -> D
 			if not entered.is_empty():
 				event.entered = entered
 			return {"ok": true, "event": event}
-		"reroll", "lock", "unlock", "target", "flip":
+		"reroll", "lock", "unlock", "target", "flip", "ping":
 			if not in_battle(state):
 				return _refuse("no fight here")
 			var streams: Dictionary = streams_of(state)
@@ -4848,6 +5007,10 @@ static func _command(state: Dictionary, player_id: String, cmd: Dictionary) -> D
 			if phase != "chamber":
 				return _refuse("no keystone waits on the party here")
 			return _decide_keystone(state, unit, str(cmd.get("choice", "")))
+		"pet_feed":
+			return _feed_pet(state, unit, str(cmd.get("stone_id", "")))
+		"pet_name":
+			return _rename_pet(state, unit)
 		"oddity":
 			if phase != "chamber":
 				return _refuse("no oddity here")
@@ -4909,6 +5072,8 @@ static func _command(state: Dictionary, player_id: String, cmd: Dictionary) -> D
 			return _choose_at_landing(state, unit, str(cmd.get("choice", "")), str(cmd.get("via", "")))
 		"pick_hoard":
 			return _pick_hoard(state, unit, str(cmd.get("stone_id", "")))
+		"rift_key":
+			return _decide_rift_key(state, unit, str(cmd.get("choice", "")), str(cmd.get("swap", "")))
 		"twin":
 			return _twin(state, unit, str(cmd.get("choice", "")))
 		"light":
@@ -5167,3 +5332,309 @@ static func _event(state: Dictionary, kind: String, fields: Dictionary) -> Dicti
 
 static func _refuse(error: String) -> Dictionary:
 	return {"ok": false, "error": error}
+
+# --- December 15, 2026 rooms: the Cracked Roof, the Jeweled Lock, a Stray, the Oath, a Delver ----
+##
+## docs/ODDITIES_DEC14.md. What these cards do to one delver is DeepOddities.apply's; what they
+## do to the room or the party is here.
+
+static func _set_up_room(state: Dictionary, key: String, streams: Dictionary) -> void:
+	## What a card lays out for the whole room when the party walks in.
+	match key:
+		"CRACKED_ROOF":
+			## The beam's die: one face wears a crown, and no face is cracked yet.
+			state.chamber.roof = {"cracked": [], "crown": streams.oddities.randi_range(0, 5), "fallen": false}
+		"JEWELED_LOCK":
+			state.chamber.lock = {}
+		"DELVER_UP":
+			state.chamber.offer.delver = _who_climbs(state, streams.oddities)
+
+static func _who_climbs(state: Dictionary, rng: RandomNumberGenerator) -> String:
+	## A delver nobody in the party is playing, climbing out past them.
+	var playing: Array = state.players.map(func(u: Dictionary) -> String: return str(u.get("character", "")))
+	var others: Array = DeepContent.section("characters").keys().filter(func(k: Variant) -> bool: return not playing.has(str(k)) and not DeepContent.birthstone_def(str(k), "").is_empty())
+	others.sort()
+	if others.is_empty():
+		return ""
+	return str(others[rng.randi_range(0, others.size() - 1)])
+
+static func _pick_lock(state: Dictionary, unit: Dictionary, choice_id: String, kind: String, streams: Dictionary) -> Dictionary:
+	## The Jeweled Lock: a pick made in secret. Nothing happens until everyone still standing
+	## has picked (or walked away); then the keys turn together (`_resolve_lock`).
+	if not state.chamber.has("lock"):
+		state.chamber.lock = {}
+	state.chamber.lock[str(unit.id)] = kind
+	unit.oddity_choice = choice_id
+	var said: String = "You have chosen. The keys wait for the rest of you."
+	state.chamber.results[unit.id] = {"choice": choice_id, "message": said, "made": [], "lost": [], "changed": [], "dice": [], "secret": true}
+	var event: Dictionary = _event(state, "oddity_result", {"unit": unit.id, "choice": choice_id, "message": said, "made": [], "lost": [], "changed": [], "dice": [], "secret": true})
+	var opened: Dictionary = _resolve_lock(state, streams)
+	if not opened.is_empty():
+		event.lock = opened
+	if _close_oddity(state):
+		event.finished = true
+	return {"ok": true, "event": event}
+
+static func _resolve_lock(state: Dictionary, streams: Dictionary) -> Dictionary:
+	## Once every delver still standing has picked or walked away: the box opens for keys that
+	## all turned, jams for a lone pryer, or cracks its gem when two pry.
+	if str(state.chamber.get("oddity", "")) != "JEWELED_LOCK" or state.chamber.has("lock_done"):
+		return {}
+	for other in living(state):
+		if str(other.get("oddity_choice", "")).is_empty():
+			return {}
+	var picks: Dictionary = state.chamber.get("lock", {})
+	var turned: Array = []
+	var pried: Array = []
+	for id in picks:
+		if str(picks[id]) == "lock_pry":
+			pried.append(str(id))
+		else:
+			turned.append(str(id))
+	turned.sort()
+	pried.sort()
+	var card: Dictionary = DeepContent.oddity("JEWELED_LOCK")
+	var turn_action: Dictionary = {}
+	var pry_action: Dictionary = {}
+	for choice in card.get("choices", []):
+		match str(choice.get("action", {}).get("kind", "")):
+			"lock_turn": turn_action = choice.action
+			"lock_pry": pry_action = choice.action
+	var out: Dictionary = {"turned": turned, "pried": pried, "outcome": "left", "gains": {}}
+	var gem: Dictionary = state.chamber.get("offer", {}).get("stone", {})
+	if pried.size() == 1:
+		out.outcome = "pried"
+		out.by = pried[0]
+		var thief: Dictionary = player(state, pried[0])
+		if not thief.is_empty() and not gem.is_empty():
+			var taken: Dictionary = gem.duplicate(true)
+			thief.haul.append(taken)
+			thief.stats.stones = int(thief.stats.get("stones", 0)) + 1
+			state.records.stones_found = int(state.records.stones_found) + 1
+			out.gains[pried[0]] = {"made": [taken.duplicate(true)]}
+	elif pried.size() >= 2:
+		out.outcome = "cracked"
+		var cost: int = int(pry_action.get("hp", 10))
+		for id in pried:
+			var hurt: Dictionary = player(state, id)
+			if hurt.is_empty():
+				continue
+			var before: int = int(hurt.hp)
+			hurt.hp = maxi(1, before - cost)
+			out.gains[id] = {"hp_lost": before - int(hurt.hp)}
+	elif not turned.is_empty():
+		out.outcome = "opened"
+		var pay: int = DeepOddities.ore_amount(turn_action, int(state.depth))
+		for id in turned:
+			var opener: Dictionary = player(state, id)
+			if opener.is_empty():
+				continue
+			var raw: Dictionary = _find_stone(state, opener, streams, 0, "lock")
+			opener.haul.append(raw)
+			opener.ore = int(opener.get("ore", 0)) + pay
+			opener.stats.stones = int(opener.stats.get("stones", 0)) + 1
+			state.records.stones_found = int(state.records.stones_found) + 1
+			out.gains[id] = {"made": [raw.duplicate(true)], "ore": pay}
+	state.rng = DeepRng.save(streams)
+	var words: Dictionary = {"opened": "Every key turns together. The lid lifts: a raw stone and %d pyrite each." % DeepOddities.ore_amount(turn_action, int(state.depth)),
+		"pried": "%s pries the gem out of the lock, and the box jams shut for everyone else." % str(player(state, str(out.get("by", ""))).get("name", "Someone")),
+		"cracked": "%d of you pry at once. The gem cracks in its setting, and the springs bite." % pried.size(),
+		"left": "Nobody turns a key. The box stays shut."}
+	out.message = str(words[out.outcome])
+	for id in state.chamber.get("results", {}):
+		var result: Dictionary = state.chamber.results[id]
+		if bool(result.get("secret", false)):
+			result.message = out.message
+			result.erase("secret")
+			var gained: Dictionary = out.gains.get(str(id), {})
+			result.made = gained.get("made", [])
+	state.chamber.lock_done = out
+	return out
+
+static func _after_oddity(state: Dictionary, unit: Dictionary, choice: Dictionary, result: Dictionary, event: Dictionary, streams: Dictionary) -> void:
+	## What a card's choice did to the room and the party beyond the delver who made it.
+	var kind: String = str(choice.get("action", {}).get("kind", "none"))
+	## The roof comes down on everyone still digging under it.
+	if bool(result.get("fallen", false)):
+		var cost: int = int(choice.get("action", {}).get("hp", 12))
+		var buried: Array = []
+		for other in living(state):
+			if str(other.id) == str(unit.id) or not str(other.get("oddity_choice", "")).is_empty():
+				continue
+			var theirs: Dictionary = state.chamber.get("tries", {}).get(str(other.id), {})
+			var hurt: int = 0
+			if int(theirs.get("digs", 0)) > 0:
+				var before: int = int(other.hp)
+				other.hp = maxi(1, before - cost)
+				hurt = before - int(other.hp)
+			buried.append({"unit": str(other.id), "stones": (theirs.get("pile", []) as Array).size(), "hp_lost": hurt})
+			if state.chamber.get("tries", {}).has(str(other.id)):
+				state.chamber.tries[str(other.id)].pile = []
+			other.oddity_choice = "pass"
+			state.chamber.results[other.id] = {"choice": "pass", "message": "The roof comes down. %s" % ("Your pile is buried." if hurt > 0 else "You get clear."),
+				"made": [], "lost": [], "changed": [], "dice": [], "hp_lost": hurt}
+		event.buried = buried
+	## The Dead Man's map: every dark tunnel left in this mine is lit.
+	if bool(result.get("map", false)):
+		var map: Dictionary = state.get("map", {})
+		if not map.is_empty():
+			map.lit_to = maxi(int(map.get("lit_to", 0)), int(map.get("to", 0)))
+			event.lit_to = int(map.lit_to)
+	## One stray to a room: once it follows someone it is not in the snare for anybody else.
+	if kind == "stray_free":
+		state.chamber.offer.taken_by = str(unit.id)
+	## A rest at a Rest Stop rests the pet beside its delver.
+	if kind == "heal" and not unit.get("pet", {}).is_empty():
+		var healed: int = DeepPets.rest_heal(unit.pet, float(choice.get("action", {}).get("pct", 25)))
+		if healed > 0:
+			event.pet_healed = healed
+	if kind == "heal":
+		_oath_heal(state, unit, event)
+	## Someone walking away from the Jeweled Lock may be the last pick it was waiting on.
+	var opened: Dictionary = _resolve_lock(state, streams)
+	if not opened.is_empty():
+		event.lock = opened
+
+# --- pets on the run -----------------------------------------------------------------------
+
+static func _feed_pet(state: Dictionary, unit: Dictionary, stone_id: String) -> Dictionary:
+	if not bench_open(state):
+		return _refuse("not in the middle of a fight")
+	var stone: Dictionary = {}
+	for carried in unit.get("haul", []):
+		if str(carried.get("id", "")) == stone_id:
+			stone = carried
+	var why: String = DeepPets.feed_refusal(unit, stone)
+	if not why.is_empty():
+		return _refuse(why)
+	DeepOddities.remove_stone(unit, stone_id)
+	var fed: Dictionary = DeepPets.feed(unit.pet)
+	return {"ok": true, "event": _event(state, "pet_fed", {"unit": unit.id, "stone": stone.duplicate(true), "fed": fed, "pet": (unit.pet as Dictionary).duplicate(true)})}
+
+static func _rename_pet(state: Dictionary, unit: Dictionary) -> Dictionary:
+	## Another of the names its kind answers to (a tap on its name).
+	var pet: Dictionary = unit.get("pet", {})
+	if pet.is_empty():
+		return _refuse("you have no pet")
+	pet.names_at = int(pet.get("names_at", 0)) + 1
+	pet.name = DeepPets.pet_name(str(pet.key), int(pet.names_at))
+	return {"ok": true, "event": _event(state, "pet_named", {"unit": unit.id, "name": str(pet.name)})}
+
+static func _pets_into_fight(state: Dictionary, battle: Dictionary) -> void:
+	## Every delver's pet stands beside them, its health and numbers in step with this floor.
+	var pets: Array = []
+	for unit in state.players:
+		var pet: Dictionary = unit.get("pet", {})
+		if pet.is_empty() or bool(unit.get("downed", false)):
+			continue
+		DeepPets.rescale(pet, mine_of(state), int(state.depth))
+		var fighter: Dictionary = DeepPets.fighter(unit)
+		if not fighter.is_empty():
+			## It fires at whatever its delver is pointed at.
+			var owner: Dictionary = DeepBattle.player(battle, str(unit.id))
+			fighter.target = str(owner.get("target", ""))
+			pets.append(fighter)
+	battle.pets = pets
+
+static func _pets_out_of_fight(state: Dictionary, battle: Dictionary, outcome: String, settle: Dictionary) -> void:
+	var gone: Array = []
+	for fighter in battle.get("pets", []):
+		var owner: Dictionary = player(state, str(fighter.get("owner", "")))
+		if owner.is_empty():
+			continue
+		var back: Dictionary = DeepPets.settle(owner, fighter, int(state.depth), mine_of(state), outcome == "victory")
+		if back.is_empty():
+			continue
+		if bool(back.get("fell", false)):
+			gone.append({"unit": str(owner.id), "pet": (owner.pets_lost.back() as Dictionary).duplicate(true)})
+			continue
+		## What it fetched in the fight comes with the spoils.
+		if int(back.get("ore", 0)) > 0:
+			owner.ore = int(owner.get("ore", 0)) + int(back.ore)
+		for _dig in range(int(back.get("stones", 0))):
+			var streams: Dictionary = streams_of(state)
+			owner.haul.append(_find_stone(state, owner, streams, 0, "pet"))
+			state.rng = DeepRng.save(streams)
+		if int(back.get("ore", 0)) > 0 or int(back.get("stones", 0)) > 0:
+			if not settle.has("pets"):
+				settle.pets = {}
+			settle.pets[str(owner.id)] = {"ore": int(back.get("ore", 0)), "stones": int(back.get("stones", 0)), "name": str(back.get("name", ""))}
+	if not gone.is_empty():
+		settle.pets_fell = gone
+
+# --- the Oath Stone --------------------------------------------------------------------------
+
+static func _oath_of(unit: Dictionary) -> Dictionary:
+	## This delver's oath while it binds: sworn, unbroken, not yet kept to the boss.
+	var oath: Dictionary = unit.get("run_mods", {}).get("oath", {})
+	if oath.is_empty() or bool(oath.get("broken", false)) or bool(oath.get("kept", false)):
+		return {}
+	return oath
+
+static func _break_oath(state: Dictionary, unit: Dictionary, why: String) -> Dictionary:
+	## The vow is broken: the gem loses every carat it gave.
+	var oath: Dictionary = _oath_of(unit)
+	if oath.is_empty():
+		return {}
+	oath.broken = true
+	oath.why = why
+	var stone: Dictionary = DeepOddities.find_stone(unit, str(oath.get("stone_id", "")))
+	var lost: int = 0
+	if not stone.is_empty() and int(oath.get("gained", 0)) > 0:
+		lost = DeepStone.dent(stone, int(oath.gained))
+	return {"unit": str(unit.id), "why": why, "lost": lost, "stone_id": str(oath.get("stone_id", ""))}
+
+static func _oath_heal(state: Dictionary, unit: Dictionary, event: Dictionary) -> void:
+	if (_oath_of(unit).get("vows", []) as Array).has("no_healing"):
+		event.oath_broken = _break_oath(state, unit, "no_healing")
+
+static func _oath_after_fight(state: Dictionary, unit: Dictionary, fighter: Dictionary, outcome: String, turns: int) -> Dictionary:
+	## A fight under an oath: broken by what the fight saw, else a carat (a vow) for a win.
+	var oath: Dictionary = _oath_of(unit)
+	if oath.is_empty():
+		return {}
+	var vows: Array = oath.get("vows", [])
+	var why: String = str(fighter.get("oath_break", ""))
+	if why.is_empty() and vows.has("quick") and outcome == "victory" and turns > 3:
+		why = "quick"
+	if not why.is_empty() and vows.has(why):
+		return _break_oath(state, unit, why)
+	if outcome != "victory":
+		return {}
+	var stone: Dictionary = DeepOddities.find_stone(unit, str(oath.get("stone_id", "")))
+	if stone.is_empty():
+		return {}
+	var gained: int = DeepStone.polish(stone, vows.size())
+	oath.gained = int(oath.get("gained", 0)) + gained
+	return {"unit": str(unit.id), "gained": gained, "total": int(oath.gained), "stone_id": str(oath.stone_id)}
+
+static func _mine_boss_down(state: Dictionary) -> Dictionary:
+	## This mine's boss has fallen: an oath kept to here keeps its carats for the run, and a
+	## borrowed Birthstone goes back to its delver.
+	var out: Dictionary = {}
+	for unit in state.players:
+		var oath: Dictionary = _oath_of(unit)
+		if not oath.is_empty():
+			oath.kept = true
+			out[str(unit.id)] = {"oath_kept": int(oath.get("gained", 0))}
+		if _give_back(unit):
+			if not out.has(str(unit.id)):
+				out[str(unit.id)] = {}
+			out[str(unit.id)].birthstone_back = true
+	return out
+
+static func _give_back(unit: Dictionary) -> bool:
+	## A Birthstone worn since a Delver Coming Up goes back, and the delver's own comes home.
+	var borrowed: Dictionary = unit.get("borrowed", {})
+	if borrowed.is_empty():
+		return false
+	var own: Dictionary = borrowed.get("own", {})
+	unit.birthstone = (own.get("birthstone", {}) as Dictionary).duplicate(true)
+	unit.birthstone_key = str(own.get("birthstone_key", ""))
+	if str(own.get("birthstone_of", "")).is_empty():
+		unit.erase("birthstone_of")
+	else:
+		unit.birthstone_of = str(own.birthstone_of)
+	unit.passive = (own.get("passive", {"kind": "none"}) as Dictionary).duplicate(true)
+	unit.erase("borrowed")
+	return true

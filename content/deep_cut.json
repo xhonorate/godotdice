@@ -678,7 +678,7 @@
       },
       "trigger": {
         "kind": "at_least",
-        "ladder": [20, 18, 16, 14, 12]
+        "ladder": [12, 11, 10, 9, 8]
       },
       "effects": [
         {
@@ -756,7 +756,8 @@
       "text": "Deal damage worth {share}% of your missing health.",
       "numbers": {
         "share": {
-          "ladder": [25, 35, 50, 65, 80]
+          "ladder": [25, 35, 50, 65, 80],
+          "scale": "steps"
         }
       },
       "trigger": {
@@ -777,7 +778,8 @@
                 "ladder": [25, 35, 50, 65, 80]
               }
             ]
-          }
+          },
+          "scale": "steps"
         }
       ],
       "flawless": {
@@ -896,7 +898,7 @@
       "text": "Gain 1 Strength.",
       "trigger": {
         "kind": "at_least",
-        "ladder": [20, 18, 16, 14, 12]
+        "ladder": [12, 11, 10, 9, 8]
       },
       "effects": [
         {
@@ -1544,24 +1546,23 @@
       "color": "BLUE",
       "rarity": "UNCOMMON",
       "tags": ["high", "guard", "attack"],
-      "text": "Deal damage equal to {share}% of your Block.",
+      "text": "Gain Block equal to your highest roll, then deal damage equal to {share}% of your Block.",
       "trigger": {
         "kind": "at_least",
         "ladder": [10, 9, 8, 7, 6]
       },
       "effects": [
         {
+          "kind": "block",
+          "amount": {
+            "term": "high"
+          }
+        },
+        {
           "kind": "damage",
           "target": "enemy",
-          "amount": {
-            "op": "pct",
-            "args": [
-              {
-                "term": "block"
-              },
-              50
-            ]
-          },
+          "amount": 50,
+          "of_status": "block",
           "scale": "steps"
         }
       ],
@@ -1569,10 +1570,8 @@
         "text": "Deal {share_flawless}% of your Block instead.",
         "modify": [
           {
-            "effect": 0,
-            "amount": {
-              "term": "block"
-            }
+            "effect": 1,
+            "amount": 100
           }
         ]
       },
@@ -5984,7 +5983,7 @@
           "hue": "b5482a",
           "text": "Every die showing 6 or more is a pass with the lance, and every kill it makes is a Trophy.",
           "keywords": {
-            "trophy": "Kept for the rest of the run. Each one adds 2 damage to every Lance."
+            "trophy": "Kept for the rest of the run. Each one adds 1 damage to every Lance."
           },
           "head_start": {
             "trophies": 40
@@ -5997,7 +5996,7 @@
                 "value": 6,
                 "amount": 1
               },
-              "text": "A die showing 6 or more: deal Resonance, plus 2 for every Trophy. A kill is a Trophy.",
+              "text": "A die showing 6 or more: deal Resonance, plus 1 for every Trophy. A kill is a Trophy.",
               "effects": [
                 {
                   "kind": "damage",
@@ -6008,13 +6007,7 @@
                         "term": "resonance"
                       },
                       {
-                        "op": "*",
-                        "args": [
-                          2,
-                          {
-                            "term": "trophies"
-                          }
-                        ]
+                        "term": "trophies"
                       }
                     ]
                   },
@@ -6041,13 +6034,7 @@
                         "term": "resonance"
                       },
                       {
-                        "op": "*",
-                        "args": [
-                          2,
-                          {
-                            "term": "trophies"
-                          }
-                        ]
+                        "term": "trophies"
                       }
                     ]
                   },
@@ -6082,13 +6069,7 @@
                         "term": "resonance"
                       },
                       {
-                        "op": "*",
-                        "args": [
-                          2,
-                          {
-                            "term": "trophies"
-                          }
-                        ]
+                        "term": "trophies"
                       }
                     ]
                   },
@@ -6104,13 +6085,7 @@
                         "term": "resonance"
                       },
                       {
-                        "op": "*",
-                        "args": [
-                          2,
-                          {
-                            "term": "trophies"
-                          }
-                        ]
+                        "term": "trophies"
                       }
                     ]
                   },
@@ -6491,9 +6466,9 @@
               "name": "Hush",
               "trigger": {
                 "kind": "total_at_most",
-                "amount": 18
+                "amount": 20
               },
-              "text": "A total of 18 or less: the first gem that fizzled this turn fires anyway.",
+              "text": "A total of 20 or less: the first gem that fizzled this turn fires anyway.",
               "effects": [
                 {
                   "kind": "replay_fizzled",
@@ -6507,10 +6482,10 @@
               "name": "Nocturne",
               "trigger": {
                 "kind": "total_at_most",
-                "amount": 14
+                "amount": 16
               },
               "eclipses": ["Hush"],
-              "text": "A total of 14 or less: every gem that fizzled fires.",
+              "text": "A total of 16 or less: every gem that fizzled fires.",
               "effects": [
                 {
                   "kind": "replay_fizzled",
@@ -6524,10 +6499,10 @@
               "name": "Small Hours",
               "trigger": {
                 "kind": "total_at_most",
-                "amount": 11
+                "amount": 12
               },
               "eclipses": ["Hush", "Nocturne"],
-              "text": "A total of 11 or less: and each of them fires twice.",
+              "text": "A total of 12 or less: and each of them fires twice.",
               "effects": [
                 {
                   "kind": "replay_fizzled",
@@ -6542,10 +6517,10 @@
               "name": "Dead of Night",
               "trigger": {
                 "kind": "total_at_most",
-                "amount": 7
+                "amount": 8
               },
               "eclipses": ["Hush", "Nocturne", "Small Hours"],
-              "text": "A total of 7 or less: each of them fires three times, and every creature is Stunned.",
+              "text": "A total of 8 or less: each of them fires three times, and every creature is Stunned.",
               "effects": [
                 {
                   "kind": "replay_fizzled",
@@ -6571,7 +6546,7 @@
           "style": "octagon",
           "hue": "6a58b0",
           "hue2": "4fa58a",
-          "text": "Her five dice climb in size. When their numbers climb with them, the scale is played.",
+          "text": "His five dice climb in size. When their numbers climb with them, the scale is played.",
           "keywords": {
             "scale": "The longest climb across your dice from the smallest die to the largest, each showing more than the one before it."
           },
@@ -6965,9 +6940,9 @@
             "name": "The Cruel Face",
             "trigger": {
               "kind": "odd",
-              "amount": 5
+              "amount": 4
             },
-            "text": "All five dice odd: deal four times Resonance.",
+            "text": "Four or five dice odd: deal four times Resonance.",
             "effects": [
               {
                 "kind": "damage",
@@ -6987,9 +6962,9 @@
             "name": "The Kind Face",
             "trigger": {
               "kind": "even",
-              "amount": 5
+              "amount": 4
             },
-            "text": "All five dice even: gain four times Resonance block.",
+            "text": "Four or five dice even: gain four times Resonance block.",
             "effects": [
               {
                 "kind": "block",
@@ -7145,18 +7120,12 @@
                 "kind": "colors",
                 "amount": 3
               },
-              "text": "Three colors fired: deal twice Resonance for every color that fired.",
+              "text": "Three colors fired: deal Resonance for every color that fired.",
               "effects": [
                 {
                   "kind": "damage",
                   "amount": {
-                    "op": "*",
-                    "args": [
-                      2,
-                      {
-                        "term": "resonance"
-                      }
-                    ]
+                    "term": "resonance"
                   },
                   "repeat": {
                     "term": "count"
@@ -7209,7 +7178,7 @@
       "hp": 80,
       "text": "The high roller. Seven sockets, and every roll is all or nothing.",
       "wants": ["fortune", "pyrite"],
-      "sockets": ["GOLD", "GOLD", "GOLD", "GOLD", "GOLD", "GOLD", "RAINBOW"],
+      "sockets": ["GOLD", "GOLD", "GOLD", "GOLD", "RAINBOW", "RAINBOW", "RAINBOW"],
       "dice": [
         {
           "shape": "D6",
@@ -7361,17 +7330,10 @@
               "amount": 0
             },
             "penalty": true,
-            "text": "Take Resonance damage and lose Resonance pyrite.",
+            "text": "Lose Resonance pyrite.",
             "effects": [
               {
                 "kind": "lose_pyrite",
-                "target": "self",
-                "amount": {
-                  "term": "resonance"
-                }
-              },
-              {
-                "kind": "damage",
                 "target": "self",
                 "amount": {
                   "term": "resonance"
@@ -7577,10 +7539,10 @@
                 "amount": 22
               },
               "penalty": true,
-              "text": "22 or more: take Resonance damage.",
+              "text": "22 or more: lose Resonance pyrite.",
               "effects": [
                 {
-                  "kind": "damage",
+                  "kind": "lose_pyrite",
                   "target": "self",
                   "amount": {
                     "term": "resonance"
@@ -9632,9 +9594,9 @@
           "kind": "guard",
           "mark": "prism",
           "anim": "guard",
-          "text": "Until its next action, half of every blow on it goes back to the party",
+          "text": "Until its next action, a quarter of every blow on it goes back to the party",
           "trigger": { "kind": "face" },
-          "effects": [{ "kind": "reflect", "target": "self", "amount": 50 }]
+          "effects": [{ "kind": "reflect", "target": "self", "amount": 25 }]
         },
         {
           "name": "Shardstorm",
@@ -9697,9 +9659,9 @@
           "kind": "guard",
           "mark": "prism",
           "anim": "guard",
-          "text": "Until its next action, half of every blow on it goes back to the party",
+          "text": "Until its next action, a quarter of every blow on it goes back to the party",
           "trigger": { "kind": "face" },
-          "effects": [{ "kind": "reflect", "target": "self", "amount": 50 }]
+          "effects": [{ "kind": "reflect", "target": "self", "amount": 25 }]
         }
       ]
     },
@@ -9751,7 +9713,7 @@
             {
               "kind": "damage",
               "target": "heroes",
-              "amount": 10,
+              "amount": 7,
               "piercing": true
             }
           ]
@@ -10067,7 +10029,7 @@
           "kind": "guard",
           "mark": "prism",
           "anim": "gather",
-          "text": "Takes half damage until its next action, then throws all it was dealt back",
+          "text": "Takes half damage until its next action, then lets the light go: 4 hits of 6 damage",
           "trigger": { "kind": "face" },
           "effects": [
             {
@@ -10075,10 +10037,11 @@
               "target": "self",
               "amount": 1,
               "turns": 1,
-              "store": true,
               "guard_pct": 50,
               "text": "Gathered Light",
-              "release": [{ "kind": "damage", "target": "heroes", "amount": 0 }]
+              "release": [
+                { "kind": "damage", "target": "heroes", "amount": 6, "repeat": 4 }
+              ]
             }
           ]
         },
@@ -12083,7 +12046,7 @@
           "kind": "mend",
           "mark": "heart__m_richest",
           "anim": "mend",
-          "text": "Heals 1% of its health, and grows by 1%, for every 10 pyrite the richest player holds",
+          "text": "Heals 1% of its health, and grows by 1%, for every 10 pyrite the richest player holds, at most 20%",
           "trigger": { "kind": "face" },
           "effects": [
             {
@@ -12094,8 +12057,14 @@
                 "args": [
                   { "term": "max_hp" },
                   {
-                    "op": "floor_div",
-                    "args": [{ "term": "party_richest" }, 10]
+                    "op": "min",
+                    "args": [
+                      {
+                        "op": "floor_div",
+                        "args": [{ "term": "party_richest" }, 10]
+                      },
+                      20
+                    ]
                   }
                 ]
               }
@@ -12108,8 +12077,14 @@
                 "args": [
                   { "term": "max_hp" },
                   {
-                    "op": "floor_div",
-                    "args": [{ "term": "party_richest" }, 10]
+                    "op": "min",
+                    "args": [
+                      {
+                        "op": "floor_div",
+                        "args": [{ "term": "party_richest" }, 10]
+                      },
+                      20
+                    ]
                   }
                 ]
               }
@@ -13950,13 +13925,13 @@
     },
     "ROT": {
       "name": "Rot",
-      "text": "A third of the damage of every hit is dealt as Poison instead.",
-      "share": 3
+      "text": "A fifth of the damage of every hit is dealt as Poison instead.",
+      "share": 5
     },
     "HOT_IRON": {
       "name": "Cinders",
-      "text": "Blocked hits Burn the attacker for a third of the damage blocked.",
-      "share": 3
+      "text": "Blocked hits Burn the attacker for a fifth of the damage blocked.",
+      "share": 5
     },
     "SHATTER": {
       "name": "Shatter",
@@ -13966,6 +13941,120 @@
     "FINALE": {
       "name": "Finale",
       "text": "The biggest hit each side lands in its turn lands again."
+    }
+  },
+  "lore": {
+    "titles": {
+      "woken": "Woken",
+      "halls": "In the halls",
+      "keystone": "At a keystone",
+      "gate": "The gate"
+    },
+    "delvers": {
+      "ARDOR": {
+        "home": "QUARRY",
+        "woken": "Did it hold?",
+        "hall": {
+          "below": "QUARRY",
+          "text": "These halls were full of people once. On feast days the guard had to work to keep the crowds moving."
+        },
+        "own": "This was the first hall Paragon ever dug. Every recruit in the guard stood a first watch here, and so did I.",
+        "gate": "It held. I knew those five would get it done.",
+        "rift": "This is only a new post. I have held worse ground than this."
+      },
+      "VESPER": {
+        "home": "SEEPS",
+        "woken": "If I'm here, I didn't get paid.",
+        "hall": {
+          "mine": "FURNACE",
+          "text": "The smiths down here paid well for stones and never asked where they came from. I did a lot of business in this heat."
+        },
+        "own": "I know this wheel. It sticks at the quarter turn and you have to put your shoulder into it.",
+        "gate": "They told me the pardon would be ready when this was shut. Well, it's shut. Who do I see about that?",
+        "rift": "I like to have a way out picked before I go in anywhere. I haven't found one here yet."
+      },
+      "CADENCE": {
+        "home": "GLASS_VEINS",
+        "woken": "How long has it been? …Then it held.",
+        "hall": {
+          "event": "keystone",
+          "text": "I cut that keystone myself and it took most of a year, so please don't drop it."
+        },
+        "own": "Keep your voice down in here. Glass carries sound a long way, and I spent a night making sure this hall stayed quiet.",
+        "gate": "That is my seal, and it has held for longer than I built it to.",
+        "rift": "I have wanted to see this side of the gate for a very long time. Give me a moment to look at it."
+      },
+      "RUE": {
+        "home": "WARRENS",
+        "woken": "You woke me. Who's hurt?",
+        "hall": {
+          "mine": "SEEPS",
+          "text": "People used to come down here to sit in the water. It was warm then, and it was supposed to be good for the joints."
+        },
+        "own": "I remember this garden. I stopped here to rest for a minute because my legs were tired.",
+        "gate": "I had counted out the medicine for six of us as far as this gate. I think the last two went on with what was left.",
+        "rift": "I keep looking for what is wrong with these creatures so that I can treat it, and I can't find anything."
+      },
+      "PUCK": {
+        "home": "FURNACE",
+        "woken": "Oh, good. An audience.",
+        "hall": {
+          "mine": "QUARRY",
+          "text": "I followed them in and hid behind a cart, right about here. By the time they found me it was too far to send me back."
+        },
+        "own": "This is where I got the whole hall to chase me. It was the best trick I ever did, and nobody was left to see it.",
+        "gate": "By the end it was only me and the prince. He laughed at one of my jokes, just the one, and then he went on down.",
+        "rift": "I've got nothing for this crowd. Give me a minute."
+      },
+      "FLORIN": {
+        "home": "GEODE",
+        "woken": "Either I won, or this is a very poor afterlife.",
+        "own": "My father held court down here because the gold made him look taller. It worked on most people.",
+        "gate": "Before there was a gate, this was the deepest dig in Paragon. People came down on their days off just to look into it.",
+        "rift": "I'll give you good odds that there is no bottom to this. I would be glad to lose that bet."
+      }
+    },
+    "found": {
+      "QUARRY": {
+        "tag": "A notice",
+        "on": "A notice posted at the head of the shaft",
+        "text": "This shaft is worked out and closes on the first of the month. All of the crews are to report to the lower halls."
+      },
+      "SEEPS": {
+        "tag": "A rule board",
+        "on": "A rule board beside the lock wheel",
+        "text": "Lock rules. Two keepers on the wheel at all times. The lower gate stays shut until the bell."
+      },
+      "GLASS_VEINS": {
+        "tag": "Painted words",
+        "on": "Painted beside a doorway",
+        "text": "Hammering or shouting past this door will cost you a week's pay. The glass cracks very easily."
+      },
+      "WARRENS": {
+        "tag": "A label",
+        "on": "A label on a garden bed",
+        "text": "Bed 9, pears. The fruit came in early this year and it was twice the usual size. We sent a basket up to the palace."
+      },
+      "FURNACE": {
+        "tag": "A chalk board",
+        "on": "Chalked on a board by the east forge",
+        "text": "The east fire has been burning for nine days with nothing in it. We tried sand and then water. Work around it for now."
+      },
+      "GEODE": {
+        "tag": "A notice",
+        "on": "A notice on the throne room door",
+        "text": "There are no audiences this week. The king has gone down to see the new cut."
+      },
+      "GATE": {
+        "tag": "Scratches",
+        "on": "Scratched into the stone with a knife",
+        "text": "Ardor. Vesper. Cadence. Rue. Puck."
+      },
+      "RIFT": {
+        "tag": "Chalk marks",
+        "on": "Chalked on the first wall",
+        "text": "Day 212. We broke into open cave at noon. We let down 300 feet of line and there was still no floor, so I have sent up for more rope."
+      }
     }
   },
   "oddities": {
@@ -14108,30 +14197,6 @@
         }
       ]
     },
-    "OLD_PROSPECTOR": {
-      "name": "The Old Prospector",
-      "text": "An old prospector offers to swap a random one of his raw stones for one of yours.",
-      "choices": [
-        {
-          "id": "trade",
-          "label": "Trade a stone",
-          "text": "Give any stone, appraised or not. Get a raw stone up to 2 carats heavier.",
-          "needs": "stone",
-          "action": {
-            "kind": "trade_up",
-            "carats": 0,
-            "carats_max": 2
-          }
-        },
-        {
-          "id": "pass",
-          "label": "Keep walking",
-          "action": {
-            "kind": "none"
-          }
-        }
-      ]
-    },
     "SHRINE": {
       "name": "Shrine of the Pattern",
       "text": "Magical runes show unique geometric patterns. Touching them grants a temporary blessing.",
@@ -14255,25 +14320,43 @@
     },
     "LOUPE_CABINET": {
       "name": "The Dead Man's Kit",
-      "text": "An abandoned miner's kit. The loupe inside still works, and the brass fittings can be sold.",
+      "text": "A miner's kit, half buried in a rockfall. His loupe still works, and his map is folded in the lid.",
       "choices": [
         {
           "id": "look",
-          "label": "Look through it",
-          "text": "Appraise one raw stone for free.",
-          "needs": "raw_stone",
+          "label": "Take the loupe",
+          "text": "Appraise up to two raw stones for free.",
+          "needs": "raw_stones",
           "action": {
-            "kind": "appraise"
+            "kind": "appraise",
+            "most": 2
           }
         },
         {
-          "id": "ore",
-          "label": "Strip the brass",
-          "text": "Gain {ore} pyrite.",
+          "id": "map",
+          "label": "Take the map",
+          "text": "Every dark tunnel left in this mine is lit on your chart.",
           "action": {
-            "kind": "ore",
-            "base": 25,
+            "kind": "map"
+          }
+        },
+        {
+          "id": "dig",
+          "label": "Dig out the rest",
+          "text": "Lose 6 HP. The loupe reads your two heaviest raw stones, the map lights your chart, and his purse holds {ore} pyrite.",
+          "action": {
+            "kind": "kit_all",
+            "hp": 6,
+            "most": 2,
+            "base": 20,
             "per_depth": 2
+          }
+        },
+        {
+          "id": "pass",
+          "label": "Leave it",
+          "action": {
+            "kind": "none"
           }
         }
       ]
@@ -14325,29 +14408,26 @@
         }
       ]
     },
-    "SEAM": {
-      "name": "A Glittering Seam",
-      "text": "A seam of stones in rock too hard for your pick. You'll have to dig them out by hand.",
+    "CRACKED_ROOF": {
+      "name": "Under the Cracked Roof",
+      "text": "A pocket of stones under a split beam, held up by a die wedged in the break. One face of the die wears a crown.",
       "choices": [
         {
-          "id": "pry",
-          "label": "Pry out the big one",
-          "text": "Get a raw stone of high quality for this depth. The sharp edge costs you 8 HP.",
+          "id": "dig",
+          "label": "Dig",
+          "text": "The first find is safe: two small stones. Then the die cracks a face. Every later dig throws it first: a cracked face brings the roof down, and the crown finds the best stone here.",
           "action": {
-            "kind": "pry",
-            "bonus": 3,
-            "hp": 8,
-            "min_size": "SMALL"
+            "kind": "dig",
+            "hp": 12,
+            "opal_pct": 25
           }
         },
         {
-          "id": "chips",
-          "label": "Gather the chips",
-          "text": "Pick up two small raw stones that have already come loose.",
+          "id": "take",
+          "label": "Take the pile",
+          "text": "Walk off with everything on the pile.",
           "action": {
-            "kind": "chips",
-            "count": 2,
-            "bonus": -2
+            "kind": "take_pile"
           }
         },
         {
@@ -14571,6 +14651,594 @@
           }
         }
       ]
+    },
+    "FOOLS_BONES": {
+      "name": "Fool's Bones",
+      "text": "A bone die as tall as you, on a slab scratched with old tallies. Every face pays once. A face that has paid turns black, and every throw raises the stakes.",
+      "choices": [
+        {
+          "id": "throw",
+          "label": "Throw the bones",
+          "text": "Throw {n}. A white face pays ×{n}.",
+          "action": {
+            "kind": "bones",
+            "max_hp": 4,
+            "hp": 10,
+            "ore": 40,
+            "ore_pct": 10,
+            "carats": 1,
+            "sizes": 1,
+            "luck": 1
+          }
+        },
+        {
+          "id": "pass",
+          "label": "Walk away",
+          "action": {
+            "kind": "none"
+          }
+        }
+      ]
+    },
+    "STRAY": {
+      "name": "A Stray",
+      "text": "A {creature} with its leg in an old snare, too scared to stop squeaking. It keeps looking at your bag.",
+      "choices": [
+        {
+          "id": "free",
+          "label": "Free it",
+          "text": "It's yours for the run. It fights beside you with a d4 of its own, and each stone you feed it grows its die one size, up to a d20.",
+          "action": {
+            "kind": "stray_free"
+          }
+        },
+        {
+          "id": "treat",
+          "label": "Give yours the bait",
+          "text": "Let it go. {pet} eats the bait for free: one die size up, +4 max HP, and healed as if it rested.",
+          "action": {
+            "kind": "stray_treat"
+          }
+        },
+        {
+          "id": "bait",
+          "label": "Take the bait",
+          "text": "The snare is baited with a small raw stone. The stray stays put.",
+          "action": {
+            "kind": "chips",
+            "count": 1,
+            "bonus": -2
+          }
+        },
+        {
+          "id": "pass",
+          "label": "Leave it",
+          "action": {
+            "kind": "none"
+          }
+        }
+      ]
+    },
+    "JEWELED_LOCK": {
+      "name": "The Jeweled Lock",
+      "party": true,
+      "text": "A miner's strongbox with a keyhole for each of you, and a gem set in the lock. Everyone chooses in secret.",
+      "choices": [
+        {
+          "id": "turn",
+          "label": "Turn your key",
+          "text": "If every key turns, the box opens: a raw stone and {ore} pyrite each.",
+          "action": {
+            "kind": "lock_turn",
+            "base": 30,
+            "per_depth": 2
+          }
+        },
+        {
+          "id": "pry",
+          "label": "Pry out the gem",
+          "text": "Pry alone and the gem is yours, but the box jams shut for everyone. If two of you pry, it cracks in its setting: 10 HP each, and nobody gets a thing.",
+          "action": {
+            "kind": "lock_pry",
+            "hp": 10,
+            "bonus": 4,
+            "opal_pct": 20
+          }
+        },
+        {
+          "id": "pass",
+          "label": "Walk away",
+          "action": {
+            "kind": "none"
+          }
+        }
+      ]
+    },
+    "OATH_STONE": {
+      "name": "The Oath Stone",
+      "text": "A standing stone scored with old promises. The kept ones still glow.",
+      "vows": {
+        "no_rerolls": {
+          "label": "Swear off rerolls",
+          "short": "No rerolls",
+          "text": "No rerolls until this mine's boss falls."
+        },
+        "quick": {
+          "label": "Swear to be quick",
+          "short": "Win by turn 3",
+          "text": "Win every fight by turn 3 until this mine's boss falls."
+        },
+        "no_healing": {
+          "label": "Swear off healing",
+          "short": "No healing",
+          "text": "No healing until this mine's boss falls."
+        },
+        "no_block": {
+          "label": "Swear off Block",
+          "short": "No Block",
+          "text": "No Block until this mine's boss falls."
+        },
+        "light": {
+          "label": "Swear to travel light",
+          "short": "One die fewer",
+          "text": "Fight with one die fewer until this mine's boss falls."
+        }
+      },
+      "choices": [
+        {
+          "id": "vow0",
+          "label": "Swear a vow",
+          "text": "Pledge a gem on your rail. Each fight you win keeping the vow, it gains a carat. Break it and they're gone.",
+          "needs": "rail_gem",
+          "action": {
+            "kind": "oath",
+            "slot": 0
+          }
+        },
+        {
+          "id": "vow1",
+          "label": "Swear a vow",
+          "text": "Pledge a gem on your rail. Each fight you win keeping the vow, it gains a carat. Break it and they're gone.",
+          "needs": "rail_gem",
+          "action": {
+            "kind": "oath",
+            "slot": 1
+          }
+        },
+        {
+          "id": "vow2",
+          "label": "Swear a vow",
+          "text": "Pledge a gem on your rail. Each fight you win keeping the vow, it gains a carat. Break it and they're gone.",
+          "needs": "rail_gem",
+          "action": {
+            "kind": "oath",
+            "slot": 2
+          }
+        },
+        {
+          "id": "pass",
+          "label": "Walk past",
+          "action": {
+            "kind": "none"
+          }
+        }
+      ]
+    },
+    "DELVER_UP": {
+      "name": "A Delver Coming Up",
+      "text": "{delver} climbs past on the way out, bag heavy, Birthstone glowing. They stop for a word.",
+      "choices": [
+        {
+          "id": "swap",
+          "label": "Swap Birthstones",
+          "text": "Wear {birthstone} until this mine's boss falls, and {delver} wears yours. Your gems and dice stay yours.",
+          "action": {
+            "kind": "delver_swap"
+          }
+        },
+        {
+          "id": "blind",
+          "label": "Trade blind",
+          "text": "Give one stone from your bag and take one of {delver}'s, unseen.",
+          "needs": "stone",
+          "action": {
+            "kind": "delver_trade",
+            "bonus": 2
+          }
+        },
+        {
+          "id": "pass",
+          "label": "Walk on",
+          "action": {
+            "kind": "none"
+          }
+        }
+      ]
+    }
+  },
+  "pets": {
+    "feed_hp": 4,
+    "feed_heal_pct": 25,
+    "feed_growth": 10,
+    "hit_share": 50,
+    "moves": {
+      "BITE": {
+        "name": "Bite",
+        "glyph": "fangs",
+        "kind": "damage",
+        "amount": 4,
+        "text": "{amount} damage"
+      },
+      "NIP": {
+        "name": "Nip",
+        "glyph": "hit",
+        "kind": "damage",
+        "amount": 2,
+        "text": "{amount} damage"
+      },
+      "POUNCE": {
+        "name": "Pounce",
+        "glyph": "impacts",
+        "kind": "damage",
+        "amount": 8,
+        "text": "{amount} damage"
+      },
+      "MAUL": {
+        "name": "Maul",
+        "glyph": "crossed_daggers",
+        "kind": "damage",
+        "amount": 14,
+        "text": "{amount} damage"
+      },
+      "RAMPAGE": {
+        "name": "Rampage",
+        "glyph": "knife_fan",
+        "kind": "damage_all",
+        "amount": 6,
+        "text": "{amount} damage to every creature"
+      },
+      "GUARD": {
+        "name": "Guard",
+        "glyph": "shield",
+        "kind": "block_owner",
+        "amount": 4,
+        "text": "{amount} Block on you"
+      },
+      "SHELTER": {
+        "name": "Shelter",
+        "glyph": "two_shields",
+        "kind": "block_both",
+        "amount": 10,
+        "text": "{amount} Block on you and on it"
+      },
+      "LICK": {
+        "name": "Lick",
+        "glyph": "healing_drop",
+        "kind": "heal_owner",
+        "amount": 4,
+        "text": "heals you {amount}"
+      },
+      "FETCH": {
+        "name": "Fetch",
+        "glyph": "coins",
+        "kind": "pyrite_after",
+        "amount": 6,
+        "text": "{amount} pyrite after the fight"
+      },
+      "DIG_UP": {
+        "name": "Dig Up",
+        "glyph": "pick",
+        "kind": "stone_after",
+        "amount": 1,
+        "text": "a raw stone after the fight"
+      },
+      "COWER": {
+        "name": "Cower",
+        "glyph": "ghost",
+        "kind": "cower",
+        "text": "nothing aims at it until your next turn"
+      }
+    },
+    "dice": {
+      "D4": ["BITE", "BITE", "NIP", "COWER"],
+      "D6": ["BITE", "BITE", "NIP", "POUNCE", "GUARD", "COWER"],
+      "D8": [
+        "BITE",
+        "BITE",
+        "NIP",
+        "POUNCE",
+        "GUARD",
+        "FETCH",
+        "OWN",
+        "COWER"
+      ],
+      "D10": [
+        "BITE",
+        "BITE",
+        "NIP",
+        "POUNCE",
+        "POUNCE",
+        "GUARD",
+        "LICK",
+        "FETCH",
+        "OWN",
+        "COWER"
+      ],
+      "D12": [
+        "BITE",
+        "BITE",
+        "POUNCE",
+        "POUNCE",
+        "GUARD",
+        "GUARD",
+        "LICK",
+        "FETCH",
+        "OWN",
+        "OWN",
+        "MAUL",
+        "COWER"
+      ],
+      "D16": [
+        "BITE",
+        "BITE",
+        "BITE",
+        "POUNCE",
+        "POUNCE",
+        "GUARD",
+        "GUARD",
+        "LICK",
+        "LICK",
+        "FETCH",
+        "OWN",
+        "OWN",
+        "MAUL",
+        "MAUL",
+        "RAMPAGE",
+        "COWER"
+      ],
+      "D20": [
+        "BITE",
+        "BITE",
+        "BITE",
+        "POUNCE",
+        "POUNCE",
+        "POUNCE",
+        "GUARD",
+        "GUARD",
+        "LICK",
+        "LICK",
+        "FETCH",
+        "OWN",
+        "OWN",
+        "MAUL",
+        "MAUL",
+        "RAMPAGE",
+        "SHELTER",
+        "DIG_UP",
+        "BIG",
+        "COWER"
+      ]
+    },
+    "roster": {
+      "RAIL_RAT": {
+        "name": "Rail Rat",
+        "mine": "QUARRY",
+        "hp": 21,
+        "names": [
+          "Nibs",
+          "Pip",
+          "Scrap",
+          "Whisker",
+          "Tinder",
+          "Burrow",
+          "Crumb",
+          "Rivet"
+        ],
+        "own": {
+          "key": "OWN",
+          "name": "Gnaw",
+          "glyph": "fangs",
+          "kind": "gnaw",
+          "amount": 6,
+          "then": 2,
+          "text": "takes {amount} Block off your target, then {then} damage"
+        },
+        "big": {
+          "key": "BIG",
+          "name": "Gnaw Through",
+          "glyph": "fangs",
+          "kind": "gnaw",
+          "all": true,
+          "then": 8,
+          "text": "all its Block off, then {then} damage"
+        }
+      },
+      "CAVE_CRAYFISH": {
+        "name": "Cave Crayfish",
+        "mine": "SEEPS",
+        "hp": 27,
+        "names": [
+          "Pinch",
+          "Snapper",
+          "Mudkin",
+          "Clack",
+          "Ripple",
+          "Bubbles",
+          "Dredge",
+          "Shelly"
+        ],
+        "own": {
+          "key": "OWN",
+          "name": "Grip",
+          "glyph": "stun",
+          "kind": "grip",
+          "amount": 3,
+          "text": "{amount} damage, and your target skips its next throw"
+        },
+        "big": {
+          "key": "BIG",
+          "name": "Vise",
+          "glyph": "stun",
+          "kind": "stun_all",
+          "text": "every creature skips its next throw"
+        }
+      },
+      "ECHO_SPRITE": {
+        "name": "Echo Sprite",
+        "mine": "GLASS_VEINS",
+        "hp": 15,
+        "names": [
+          "Chime",
+          "Glint",
+          "Hum",
+          "Twinkle",
+          "Ping",
+          "Lumen",
+          "Flicker",
+          "Ditto"
+        ],
+        "own": {
+          "key": "OWN",
+          "name": "Echo",
+          "glyph": "echo",
+          "kind": "echo",
+          "share": 25,
+          "text": "your rail's last gem again, at {share}%"
+        },
+        "big": {
+          "key": "BIG",
+          "name": "Chorus",
+          "glyph": "echo",
+          "kind": "echo",
+          "share": 50,
+          "text": "your rail's last gem again, at {share}%"
+        }
+      },
+      "PUFFBALL": {
+        "name": "Puffball",
+        "mine": "WARRENS",
+        "hp": 30,
+        "names": [
+          "Puff",
+          "Button",
+          "Mossy",
+          "Truffle",
+          "Dumpling",
+          "Fuzz",
+          "Morel",
+          "Sporrie"
+        ],
+        "own": {
+          "key": "OWN",
+          "name": "Spores",
+          "glyph": "toadstool",
+          "kind": "poison_all",
+          "amount": 2,
+          "text": "{amount} Poison on every creature"
+        },
+        "big": {
+          "key": "BIG",
+          "name": "Bloom",
+          "glyph": "toadstool",
+          "kind": "poison_all",
+          "amount": 6,
+          "text": "{amount} Poison on every creature"
+        }
+      },
+      "SLAG_HOUND": {
+        "name": "Slag Hound",
+        "mine": "FURNACE",
+        "hp": 24,
+        "names": [
+          "Ember",
+          "Cinder",
+          "Slag",
+          "Ash",
+          "Clinker",
+          "Smudge",
+          "Brand",
+          "Scorch"
+        ],
+        "own": {
+          "key": "OWN",
+          "name": "Hackles",
+          "glyph": "thorn",
+          "kind": "thorns_owner",
+          "amount": 4,
+          "text": "{amount} Thorns on you until your next turn"
+        },
+        "big": {
+          "key": "BIG",
+          "name": "Stand Guard",
+          "glyph": "thorn",
+          "kind": "guard_thorns",
+          "block": 10,
+          "thorns": 6,
+          "text": "{block} Block and {thorns} Thorns on you"
+        }
+      },
+      "GILDED_MAGPIE": {
+        "name": "Gilded Magpie",
+        "mine": "GEODE",
+        "hp": 18,
+        "names": [
+          "Penny",
+          "Glimmer",
+          "Gilt",
+          "Trinket",
+          "Bauble",
+          "Nugget",
+          "Filch",
+          "Sparkle"
+        ],
+        "own": {
+          "key": "OWN",
+          "name": "Snatch",
+          "glyph": "coins",
+          "kind": "pyrite_after",
+          "amount": 12,
+          "text": "{amount} pyrite after the fight"
+        },
+        "big": {
+          "key": "BIG",
+          "name": "Hoard",
+          "glyph": "pick",
+          "kind": "stone_after",
+          "amount": 1,
+          "text": "a raw stone after the fight"
+        }
+      },
+      "RIFTLING_SWARM": {
+        "name": "Riftling",
+        "mine": "RIFT",
+        "hp": 18,
+        "names": [
+          "Blink",
+          "Mote",
+          "Flux",
+          "Wisp",
+          "Quark",
+          "Nil",
+          "Vex",
+          "Static"
+        ],
+        "own": {
+          "key": "OWN",
+          "name": "Blink",
+          "glyph": "ghost",
+          "kind": "blink",
+          "amount": 6,
+          "text": "{amount} damage, and nothing aims at it until your next turn"
+        },
+        "big": {
+          "key": "BIG",
+          "name": "Fold",
+          "glyph": "knife_fan",
+          "kind": "damage_all",
+          "amount": 12,
+          "text": "{amount} damage to every creature"
+        }
+      }
     }
   },
   "geodes": {

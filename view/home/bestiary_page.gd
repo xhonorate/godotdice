@@ -8,6 +8,7 @@ extends RefCounted
 ## its numbers and the one line to remember under both, and the player's record against it at the
 ## foot. The work: how many are met, and the list, a band a mine from the Quarry down, the one list
 ## in the workshop besides the vault's that scrolls, so the whole of the mines reads as one descent.
+## Under a band's head stands the line found written down in its mine (docs/LORE.md section 8).
 ##
 ## A creature not met yet is only its shadow, with no name and nothing said but where it is
 ## found. The list's portraits are pictures baked ahead of time (tools/creature_portraits.gd) and
@@ -26,6 +27,7 @@ const MineMap = preload("res://view/home/mine_map.gd")
 const HomeParts = preload("res://view/home/home_parts.gd")
 const Roster = preload("res://view/home/roster.gd")
 const Tips = preload("res://view/ui/tips.gd")
+const LoreParts = preload("res://view/home/lore_parts.gd")
 
 const CreatureLedger = preload("res://view/inspect/creature_ledger.gd")
 const Look = preload("res://view/battle/creature_look.gd")
@@ -330,6 +332,7 @@ static func _stratum(home: Control, list: Control, mine_key: String, index: int)
 	fresh.name = "Fresh"
 	fresh.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_count_fresh(home, band)
+	_found_lines(home, box, mine_key)
 	var grid := GridContainer.new()
 	grid.columns = 4 if phone else COLUMNS
 	grid.add_theme_constant_override("h_separation", int(DeepUi.pt(4)) if phone else 12)
@@ -337,6 +340,30 @@ static func _stratum(home: Control, list: Control, mine_key: String, index: int)
 	box.add_child(grid)
 	for key in keys:
 		_tile(home, grid, str(key))
+
+static func _found_lines(home: Control, box: Node, mine_key: String) -> void:
+	## What was found written down in this mine (docs/LORE.md section 8), kept under its band's
+	## head: what it was written on, over its words. The Rift's band keeps the gate's as well. While
+	## anything of the band's is still to find, one quiet row says so.
+	var phone: bool = DeepUi.phone
+	var waiting: bool = false
+	for listed in DeepLore.band_places(mine_key):
+		var place: String = str(listed)
+		if not DeepLore.found(home.profile, place):
+			waiting = true
+			continue
+		var found: Dictionary = DeepLore.found_line(place)
+		var kept := DeepUi.vbox(box, int(DeepUi.pt(1)) if phone else 2)
+		kept.name = "Found_" + place
+		kept.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var on := DeepUi.small_label(kept, str(found.get("on", "")), LoreParts.WRITTEN_ON, Color(0, 0, 0, 0), 11 if phone else 13)
+		on.name = "On"
+		on.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var words := DeepUi.wrap(kept, str(found.get("text", "")), 11 if phone else 16, DeepUi.PAPER)
+		words.name = "Words"
+		words.add_theme_font_override("font", DeepUi.semibold_font())
+	if waiting:
+		LoreParts.blank(box, "Nothing found here yet", 11 if phone else 15).name = "FoundBlank"
 
 static func _count_fresh(home: Control, band: Stratum) -> void:
 	## The band's chip for how many of its creatures are new, hidden when none are.
@@ -550,6 +577,8 @@ static func _detail(home: Control, holder: Control) -> void:
 		strip = "%s · %s" % [str(ROLE_WORDS[role][1]), strip]
 	var titled: Control = home.panel_strip(holder, strip if known else "Not met yet")
 	titled.position.y = float(_layout.strip_y)
+	if known:
+		spar_key(home, holder, key, titled, 670.0)
 	## The creature on its plinth, in its frame (drag to turn it), or its shadow.
 	var frame_rect: Rect2 = _layout.frame
 	var frame := Roster.Frame.new("", {}, false, tone, frame_rect.size + Vector2(12, 12))
@@ -585,6 +614,38 @@ static func _detail(home: Control, holder: Control) -> void:
 		return
 	_stats(home, holder, def, record)
 	_dice_card(home, holder, key, def, foe, record)
+
+static func spar_key(home: Control, holder: Control, key: String, strip: Control, right: float) -> Button:
+	## Spar (X2, the Sparring Pit): a bout with this creature, met already, with the loadout as
+	## it stands and nothing won or lost; at the right end of the strip's line, on the desk and
+	## the phone alike. Alone only: the pit is for one.
+	var where: Dictionary = DeepSparring.place(home.profile, key)
+	var solo: bool = str(home.status) in ["local", "offline"]
+	var b := DeepUi.quiet_button(holder, "sword", "Spar", func() -> void: home.spar_requested.emit(key), true, 18)
+	b.name = "SparButton"
+	b.disabled = not solo
+	var called: String = str(DeepContent.creature(key).get("name", key))
+	b.tooltip_text = ("A bout in the Sparring Pit with the %s as it stands in %s: your loadout as it is now, nothing won or lost. Leave whenever you like." % [called, load("res://view/run/spar_pit.gd").place_words(where)]) if solo \
+		else "The Sparring Pit is for one: leave the party to spar."
+	DeepUi.voice(b, "ui_confirm")
+	Tips.hold(b, Callable())
+	b.add_theme_color_override("icon_normal_color", DeepUi.GOLD_HI)
+	b.add_theme_color_override("icon_hover_color", DeepUi.GOLD_HI.lightened(0.25))
+	b.add_theme_color_override("icon_pressed_color", DeepUi.GOLD_HI)
+	b.size = b.get_combined_minimum_size()
+	var tall: float = strip.get_combined_minimum_size().y
+	var gap: float = DeepUi.pt(8) if DeepUi.phone else 14.0
+	var strip_end: float = strip.position.x + strip.get_combined_minimum_size().x
+	if strip_end + gap > right - b.size.x:
+		## A long strip ("Final boss · The Glass Veins"): the mark alone, its word on its plate.
+		b.text = ""
+		b.size = b.get_combined_minimum_size()
+	if strip_end + gap > right - b.size.x:
+		## Still no room on the line: under it, at the right.
+		b.position = Vector2(right - b.size.x, strip.position.y + tall + gap * 0.5)
+		return b
+	b.position = Vector2(right - b.size.x, strip.position.y + roundf((tall - b.size.y) * 0.5))
+	return b
 
 static func _card(parent: Control, rect: Rect2, tone: Variant, pad: Vector4) -> PanelContainer:
 	## An ink plate (the kit's) placed on the panel at `rect`, with its own margins.

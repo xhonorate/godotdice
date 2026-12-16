@@ -510,6 +510,9 @@ func _where() -> Array:
 	if not bool(context.get("in_run", false)):
 		return ["In the workshop"] + ([] if bool(context.get("solo", true)) else ["With your party"])
 	var solo: bool = bool(context.get("solo", true))
+	if bool(context.get("spar", false)):
+		## A bout in the Sparring Pit (X2): where its creature stands, and that it waits.
+		return [DeepSparring.TITLE, "%s, depth %d" % [str(context.get("mine", "The mine")), int(context.get("depth", 0))], "The bout is paused"]
 	var out: Array = []
 	if bool(context.get("daily", false)):
 		out.append("The daily dig")
@@ -647,7 +650,14 @@ func _main_ways(work: VBoxContainer, in_run: bool, host: bool) -> void:
 	## The menu's ways out (each asking for a second press in place) and the foot that says what
 	## the one asking does.
 	var reserve: Array = []
-	if in_run:
+	if in_run and bool(context.get("spar", false)):
+		## A bout in the Sparring Pit (X2) risks nothing: left in one press, back to the Bestiary.
+		var out := DeepUi.menu_button(work, "book", "Leave the pit", func() -> void:
+			close()
+			abandon_requested.emit())
+		out.name = "LeavePit"
+		reserve.append("The bout ends here. Nothing is won or lost.")
+	elif in_run:
 		if host:
 			var daily: bool = bool(context.get("daily", false))
 			## One set of words on both forms (the owner's I-P4 B, December 10, 2026): the phone says
@@ -823,7 +833,7 @@ func _offers(key: String) -> bool:
 	var host: bool = bool(context.get("host", true))
 	match key:
 		"abandon":
-			return in_run and host and not str(context.get("phase", "")) in ["salvage", "over"]
+			return in_run and host and not str(context.get("phase", "")) in ["salvage", "over"] and not bool(context.get("spar", false))
 		"leave":
 			return in_run and not host
 		"close_party":
@@ -1087,6 +1097,8 @@ func _leave_text() -> String:
 	return "You drop out of the expedition and go back to your own workshop. Whatever you carry stays down there with them."
 
 func _quit_text() -> String:
+	if bool(context.get("spar", false)):
+		return "A bout in the pit is not saved: the game opens in the workshop next time."
 	if bool(context.get("in_run", false)):
 		if bool(context.get("host", true)):
 			## Saved as it goes since November 21, 2026: a fight at the start of each turn.
@@ -1287,6 +1299,7 @@ func _page_settings() -> void:
 	_row(group, "Color marks", _marks(), "Marks each color with the shape its stones are cut in: Red a triangle, Blue a square, Green a heart, Violet a pear, Gold a hexagon, White a circle, Opal an oval. On stones, empty sockets, and color dots.")
 	group = _group(right, "Fights")
 	_row(group, "Fight speed", _choice("speed", SPEEDS, 1.0), "How fast a locked-in turn plays out, every animation with it. F toggles 4× mid-fight; a click or Space hurries one turn.")
+	_row(group, "Deadly-face marks", _toggle("deadly_marks", true), "Marks every creature face that would put you down this turn if it lands, counted after your rail fires with the hand you hold: red when it does it alone, amber when only with another face. Hover a mark for what it means.")
 	_row(group, "Gem count", _choice("count", COUNTS, 1.0), "How each gem counts its number out before it fires: every die and multiplier (Full), the same twice as fast (Quick), or only the total (Off). In a party, the host's choice.")
 
 func _page_settings_phone() -> void:
@@ -1306,6 +1319,7 @@ func _page_settings_phone() -> void:
 	_row(group, "Music", _slider("music_volume", 0.6))
 	group = _group(left, "Fights")
 	_row(group, "Fight speed", _choice("speed", SPEEDS, 1.0), "How fast a locked-in turn plays out. A tap or a hold hurries one turn.")
+	_row(group, "Deadly-face marks", _toggle("deadly_marks", true), "Marks every creature face that would put you down this turn if it lands, after your rail fires: red alone, amber only with another face. Hold a mark for what it means.")
 	_row(group, "Gem count", _choice("count", COUNTS, 1.0), "How each gem counts its number out before it fires: in full, twice as fast, or only the total. In a party, the host's choice.")
 	group = _group(left, "Picture")
 	_row(group, "Graphics", _choice("quality", QUALITY, 0), "Auto starts at Medium, rises to High when the game runs smoothly, and eases off if fights run slow.")

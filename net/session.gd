@@ -676,6 +676,24 @@ func start_run(seed_value: int = 0) -> Dictionary:
 	_checkpoint()
 	return {"ok": true}
 
+func start_spar(state: Dictionary) -> Dictionary:
+	## A bout in the Sparring Pit (DeepSparring.new_bout): played here alone, never told to a
+	## party, never saved, and ended by the workshop (`leave_run`) whenever the player likes.
+	if not is_host or in_party():
+		return {"ok": false, "error": "the Sparring Pit is for one: leave the party to spar"}
+	if in_run() and not DeepSparring.is_bout(run):
+		return {"ok": false, "error": "you are on an expedition"}
+	if not DeepSparring.is_bout(state):
+		return {"ok": false, "error": "that is not a bout"}
+	run = state
+	revision += 1
+	_ended = false
+	_wait = 0.0
+	hurried = false
+	_room_saved = ""
+	run_started.emit(run)
+	return {"ok": true}
+
 func resume_run(saved_run: Dictionary, saved_lobby: Dictionary) -> void:
 	## The host reopens a checkpoint. Guests rejoin with hello and receive it whole.
 	run = saved_run
@@ -773,6 +791,10 @@ func _publish(before: Dictionary, event: Dictionary) -> void:
 	_after_change()
 
 func _after_change() -> void:
+	## A bout ends in the workshop's hands and brings nothing home: no checkpoint to clear, no
+	## results to hand out (DeepSparring).
+	if DeepSparring.is_bout(run):
+		return
 	if str(run.get("phase", "")) == "over" and not _ended:
 		_ended = true
 		if saves != null:
@@ -873,6 +895,10 @@ func holding_for(profile_id: String) -> int:
 	return _held.get(profile_id, []).size()
 
 func _checkpoint() -> void:
+	## A bout in the Sparring Pit is never saved (DeepSparring): quit mid-bout, and the game
+	## opens in the workshop.
+	if DeepSparring.is_bout(run):
+		return
 	if is_host and saves != null and in_run():
 		saves.save_checkpoint(run, lobby)
 

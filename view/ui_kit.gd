@@ -111,7 +111,7 @@ const KEYWORD_HINTS: Dictionary = {
  "permanent": "Lasts for the current run, including later fights. Does not alter your stored collection.",
  "stun": "Each stack skips an action. A creature that misses three actions in a row breaks free, and can't be stunned again until the turn after.",
  ## The variant Birthstones' own words (November 2026).
- "troph": "Renown takes a Trophy for every creature its Lance kills. Kept for the rest of the run; each one adds 2 damage to every Lance.",
+ "troph": "Renown takes a Trophy for every creature its Lance kills. Kept for the rest of the run; each one adds 1 damage to every Lance.",
  "prize": "One-Armed Bandit, by the number matched: 1s heal 8× Resonance, 2s give 8× Resonance Block, 3s poison for 8× Resonance, 4s pay 8× Resonance pyrite, 5s deal 16× Resonance, 7s deal 32× Resonance. Any other number deals Resonance times its points over 3.",
  "happy face": "A die showing its crown, its own top face. Sleight turns it into a Sad Face.",
  "sad face": "A die showing 1. Sleight turns it into a Happy Face.",
@@ -135,9 +135,13 @@ const CHAMBER_colorS: Dictionary = {"fight": Color("ff8a70"), "elite": Color("ff
 ## Each oddity card's own mark: the face of its room, and what its room on the chart wears
 ## once the party has been in. A card that is a room of its own wears that room's mark.
 const ODDITY_GLYPHS: Dictionary = {"GEMCUTTER": "gem_saw", "ACID_BATH": "dissolving_rock", "CRUCIBLE": "bolted_gem", "GEODE": "geode",
-	"OLD_PROSPECTOR": "pick_lantern", "SHRINE": "shrine_gate", "IDOL": "squat_idol", "ECHO_CHAMBER": "rough_copy", "COLLECTOR": "cushioned_gem",
-	"LOUPE_CABINET": "loupe", "FIELD_MEDIC": "heart", "TUMBLER": "reroll", "SEAM": "gem_cavity", "SMITHY": "anvil", "CARVER": "face",
-	"WISHING_WELL": "drop", "VAT": "flask", "HOLLOW": "void_gem"}
+	"SHRINE": "shrine_gate", "IDOL": "squat_idol", "ECHO_CHAMBER": "rough_copy", "COLLECTOR": "cushioned_gem",
+	"LOUPE_CABINET": "loupe", "FIELD_MEDIC": "heart", "TUMBLER": "reroll", "SMITHY": "anvil", "CARVER": "face",
+	"WISHING_WELL": "drop", "VAT": "flask", "HOLLOW": "void_gem",
+	## December 15, 2026 (docs/ODDITIES_DEC14.md). The Cracked Roof took the Glittering Seam's
+	## place and its mark; a Delver Coming Up the Old Prospector's lantern.
+	"FOOLS_BONES": "tumbling_dice", "CRACKED_ROOF": "gem_cavity", "STRAY": "fangs", "JEWELED_LOCK": "chest",
+	"OATH_STONE": "contract", "DELVER_UP": "pick_lantern"}
 
 static var _display: Font = null
 static var _caps: Font = null

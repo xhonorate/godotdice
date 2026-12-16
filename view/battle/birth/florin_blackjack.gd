@@ -10,7 +10,8 @@ extends "res://view/battle/birth_act.gd"
 ## When the stone fires: Stand slides a stack of chips from the count to the target for every
 ## point over 16, the blow landing with the last; Twenty-One flips the count over like a card
 ## to 21, its 21 hits land off it with a snap each and 21 coins go to the purse; a Bust
-## cracks the count red and the hit comes back on him, a red flash over his ring.
+## cracks the count red and the pyrite leaves his purse (since the balance review of December 14,
+## 2026 a Bust costs no health; a stone whose Bust still hurts him sends a red streak to his ring).
 ##
 ## Both layouts draw the same track over the tray; the phone's stands clear of the line of
 ## words that floats over the dice.
@@ -40,6 +41,8 @@ var _card_spot: Vector2 = Vector2.ZERO
 var _crack_at: int = -1
 var _crack_spot: Vector2 = Vector2.ZERO
 var _cracks: Array = []
+## Whether this Bust hurts him (a self-damage effect): only then does the streak run to his ring.
+var _crack_hurts: bool = false
 
 func _open() -> void:
 	_track = TotalTrack.new()
@@ -258,7 +261,7 @@ func _draw_crack(now: int) -> void:
 		draw_polyline(points, Color(0.05, 0.0, 0.0, 0.8 * fade), u(5.0, 2.5), true)
 		draw_polyline(points, Color(BUST, fade), u(2.5, 1.25), true)
 	var ring: Rect2 = ring_rect()
-	if ring.size.x <= 0.0:
+	if ring.size.x <= 0.0 or not _crack_hurts:
 		return
 	## The streak, then the flash once it arrives.
 	var go: float = clampf((t - 0.08) / 0.2, 0.0, 1.0)
@@ -353,13 +356,16 @@ func _coins(purse: Array) -> void:
 	land(purse, room_point(_card_spot), DeepUi.ORE)
 
 func _bust(effects: Array, origin: Vector3) -> bool:
-	## The count cracks red and the hit comes back on him: a red streak to his ring, a flash.
+	## The count cracks red; what the Bust costs lands from it (the pyrite, and the hit on his
+	## ring with a red streak and a flash if the stone's Bust hurts him).
+	_crack_hurts = effects.any(func(effect: Variant) -> bool: return effect is Dictionary and str(effect.get("kind", "")) == "damage")
 	_crack_spot = _count_spot()
 	_crack_at = Time.get_ticks_msec()
 	_cracks = _crack_lines()
 	busy(CRACK_SECONDS + 0.2)
 	sound("die_break", {"volume": 0.75})
-	later(0.28, sound.bind("hit_heavy", {"volume": 0.55, "pitch": 0.8}))
+	if _crack_hurts:
+		later(0.28, sound.bind("hit_heavy", {"volume": 0.55, "pitch": 0.8}))
 	if fx() != null:
 		fx().puff(room_point(_crack_spot, 2.2), Color(0.32, 0.3, 0.3), 10, 0.5, 0.9, 0.3)
 	later(0.08, land.bind(effects, room_point(_crack_spot), BUST))

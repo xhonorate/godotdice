@@ -195,3 +195,43 @@ Every fight in a run now also keeps `big` (the most health one creature move too
 | `tools/balance/delve.mjs` | deals the jobs to every core, keeps the runs, calibrates the kits |
 | `tools/balance/analyze.mjs` | the runs into a summary, what stands out, the report as text |
 | `tools/balance/page.mjs` | the report as a page |
+
+## The second tuning round (December 13-14, 2026)
+
+About 23,800 runs on the content of December 13: whole runs (the Quarry, two mines at random forks, the Rift until death; `--through 4 --fork random --rift-wardens 40`) for all 18 Birthstones at seven kits from 3 to 24 carats, 20 seeds (2,520 runs, `W_k*`); the same with keystones off at 10 and 18 carats (`K_k*`); every mine alone at a fresh calibration with a gem pass (`S`, 8,399 runs); and what-ifs paired job by job (`X_*` whole runs against `W`, `Y_*` single mines against `S`, `G_*` a gem planted on every rail against today's pack). Scratch tools and the review page's source are in `build/balance/dec13/` (`wr.py` reads whole runs by kit and stone, `cmpx.py`, `cmps.py`, `cmpg.py` pair a what-if with its baseline, `laws.py` keystones on against off, `beasts.py` creatures by place, `mk.py` the packs). Review page: https://claude.ai/artifact/DvbPskijEnLvxBK96yya8m (db `tune2`).
+
+What the runs said:
+
+- Mine II became the wall. From 10 carats up every kit cleared it about half as often as on December 5 (14 ct: 42% then, 23% now). Healing between its fights halved when the plain landings went on December 9, but giving healing back did nothing: rests at 60%, Rest Stops 3 to 8, or mine II creatures hitting ×2.0 each moved runs under a floor. Half of the runs that die there start their last fight at three quarters health or more: they die inside one fight.
+- Keystones cost 13 points of mine II clears at 18 carats (39% off, 26% on), most of it Rot (the Warrens as mine II, 49% to 25%) and Cinders (the Furnace, 58% to 37%). Cinders burned the party for every hit a blocking Warden stopped: 61 of 360 runs at 24 carats ended to their own Burn (the report's "its own rail").
+- The middle mines were far apart in the same place: as mine II at 18 carats with keystones off, the Seeps 72%, the Furnace 58%, the Warrens 49%, the Glass Veins 19%, the Hollow 11%. The Glass Veins' throw-backs (Refract) and the Prismarch's Gathered Light, and the Assayer's Eat the Rich (by the bot's purse), were most of it.
+- Florin last again: Blackjack beat mine II in 1% of whole runs and busted on 29% of turns, its Bust costing 7% of a health bar a fight. Renown (+12 floors over the middle stone), Rampart and Patchwork led; Nocturne and Motley trailed.
+- Gems: Apex and Temper fired on 29% and 11% of turns behind a 20-to-12 gate; Lifeline 16%. Capping Hardening and Hone at 30 fires halved Hardening's late Block and changed no run; Stake at 35% changed nothing. Caltrop with Bastion ran to the infinite ceiling in three runs of 8,400.
+
+Built on the owner's marks (December 14, 2026):
+
+| Call | Built |
+| --- | --- |
+| M2 Rot and Cinders | `laws.ROT.share` and `laws.HOT_IRON.share` 5 (a fifth; the owner's note; played at a sixth and a tenth: 14 ct mine II 23% → 30%) |
+| F1 Florin (option B) | Bust costs pyrite only on High Roller and Blackjack; sockets Gold ×4 + Rainbow ×3 (played: +5.9 floors at 14 ct, +14.9 points alone) |
+| B1 Renown | each Trophy adds 1 to every Lance (was 2; played −6 floors in whole runs, −1 point alone) |
+| B2 Patchwork | Scraps deals Resonance a color (was twice; −2.7 points alone) |
+| B3 Motley | the Cruel and Kind Faces wake on four dice of a parity (were five; +7.0 points alone) |
+| B4 Nocturne | lines at 20, 16, 12 and 8 (were 18, 14, 11, 7; +5.4 points alone) |
+| G1 Apex and Temper | wake on a die showing 12 / 11 / 10 / 9 / 8 by Cut (were 20 / 18 / 16 / 14 / 12; Apex planted +9.9 points) |
+| C1 Spore Slime | Acid Armour's Poison is plain stacks (not weighed by the place; a rules change, not played) |
+| C2 Refract | a quarter (was half), Prism Golem and Refractor |
+| C3 the Prismarch | Gathered Light lets go 4 hits of 6 |
+| C4 the Assayer (option B) | Eat the Rich at most 20% (not played on its own; with the Tax halved the Hollow alone went 25% → 41%) |
+| C5 Shard Wyrm | Shatterbreath 7 (Sharpen stays +2, the owner's note) |
+
+Left as they are on the owner's marks: the landings and mine II's numbers (M1), Ardor's Second Wind (B5), Lifeline (G2), the Glazier (C6).
+
+Round 2, the gems (December 14, 2026). Each change was played with the gem planted on every rail, 360 runs of the Quarry, the Seeps and the Furnace paired job by job against the built content of round 1 (`H_*`; `cmpg.py GEM H [gems2|gems3]`). Raising or cutting a gem's number almost never moved runs (Hardening on the steps −0.9 points, Shelter at 60% −0.3, Bash's share doubled, Mortar ×1.5, Lodestone ×2, Bezel's Block ×2, Rebound 5 a Block: all within a point); firing more often or paying this turn did. Built on the owner's marks:
+
+| Call | Built |
+| --- | --- |
+| G3 Grudge | its share of missing health is on the carat steps (`"scale": "steps"` on the damage and on `numbers.share`), as CLAUDE.md asks of every gem that reads a share of another number; it was the last one on the whole curve (−2.6 points planted) |
+| G4 Bash | gains Block equal to the highest roll, then deals half its Block (Flawless: all of it); the blow reads the Block as it lands (`"of_status": "block"`, new; `DeepBattle.owner_measure`), so the new Block counts. Played as built: +10.4 points planted against the old Bash (360 runs; the three mines cleared 70% of the time, was 50%; 95 output a turn, was 8), which puts it near +1 on the planted scale where Strike reads +8; the first draft, whose blow read the Block from before its own, played +6.9. |
+
+Left as they are on the owner's marks: Bezel stays on two pair (G5; a pair played +4.3 points), and Mortar, Lodestone and Rebound stay build-around gems that pay next turn (G6).

@@ -189,6 +189,26 @@ static func growl(s: DeepSynth, at: float, seconds: float, amp: float, hz: float
 	lay(s, y.samples, at)
 	return s
 
+static func creak(s: DeepSynth, at: float, seconds: float, amp: float = 0.2, rate0: float = 40.0, rate1: float = 70.0, body: float = 420.0) -> DeepSynth:
+	## Wood (or a hinge) under strain: stick and slip, a train of little knocks on the body's two
+	## resonances, `rate0` a second climbing to `rate1`, swelling in and out. Slow and low is a
+	## beam groaning; quick and high is a squeal.
+	var t: float = 0.0
+	while t < seconds:
+		var k: float = t / seconds
+		var hit: float = amp * sin(PI * k) * s.rng.randf_range(0.6, 1.0)
+		s.ping(at + t, body * s.rng.randf_range(0.97, 1.03), 5.0, hit, 0.0)
+		s.ping(at + t, body * 2.37, 4.0, hit * 0.5, 0.0)
+		t += 1.0 / ((rate0 + (rate1 - rate0) * k) * s.rng.randf_range(0.85, 1.15))
+	return s
+
+static func rustle(s: DeepSynth, at: float, seconds: float, grains: int, amp: float = 0.1, hi: float = 6000.0, lo: float = 1500.0) -> DeepSynth:
+	## Paper or dry leaves: short grains of bright noise cut off underneath, scattered unevenly.
+	for _i in range(grains):
+		var t: float = s.rng.randf() * seconds
+		s.noise(at + t, s.rng.randf_range(0.006, 0.03), amp * s.rng.randf_range(0.3, 1.0), hi * s.rng.randf_range(0.6, 1.0), lo * 1.5, 4.0, 0.001, lo)
+	return s
+
 static func stone(s: DeepSynth, at: float, size: float = 1.0, hz: float = 330.0) -> DeepSynth:
 	## A gem on stone: a crack, debris, weight. Sized like the old drum impact, so a recipe
 	## built on that keeps its proportions.

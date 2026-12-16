@@ -552,6 +552,9 @@ func bind(player_id: String, forecast: Callable) -> void:
 	_party_marks = {}
 	set_host_lost(false)
 	_sync_party_marks()
+	## Nor does a delver owe this run a word left over from the last.
+	if _lore_made != null:
+		_lore_made.reset()
 	## The last run's room is forgotten too: a new run at the head it ended on (a dig abandoned
 	## at the shaft head) is built afresh, out of the dark and grey its fall left on the stage.
 	_stage.place = {}
@@ -700,6 +703,8 @@ func show_state(state: Dictionary) -> void:
 	_sync_offers()
 	if _keystones_made != null:
 		_keystones_made.sync_room()
+	## What the delver has to say here, and what is found written down (docs/LORE.md section 8).
+	_lore().sync()
 	_map.show_run(run)
 	var phase: String = str(run.get("phase", ""))
 	## Remember the chamber and the fight as they were: when either ends the state moves on
@@ -753,6 +758,7 @@ func show_state(state: Dictionary) -> void:
 	_run_dock.visible = (_walking or not DeepDescent.in_battle(run)) and not phase in ["salvage", "over"] and not (not _hold.is_empty() and str(_hold.get("stage", "")) == "battle")
 	_run_dock.dock_height = _battle.dock_height()
 	_run_dock.show_run(run)
+	_dec15().sync_hud()
 	_sync_waiting()
 	_sync_party_asks()
 	_at_table = DeepDescent.trade_table(run).get("offers", {}).duplicate() if phase == "landing" else {}
@@ -1603,6 +1609,8 @@ func handle(event: Dictionary) -> void:
 			if event.has("settle"):
 				var settle: Dictionary = event.settle
 				var fight: Dictionary = _last_battle
+				## What the pets fetched, and a fanfare for any that fell (docs/ODDITIES_DEC14.md R3).
+				_dec15().pets_after_fight(settle)
 				if str(settle.get("outcome", "")) == "victory":
 					_strip_hold = _counts.duplicate()
 					_hold_page("victory", {"stage": "battle", "settle": settle, "rewards": settle.get("rewards", {}).get(local_id, {}),
@@ -1619,7 +1627,12 @@ func handle(event: Dictionary) -> void:
 			_vein_struck(event)
 		"keystone":
 			_keystone_event(event)
+		"rift_key":
+			_dec15().rift_key_event(event)
 		"oddity_result":
+			## A throw of Fool's Bones, a dig, a key in the Jeweled Lock, a stray freed: played
+			## by the room's piece, and the card comes back up as the room stands.
+			var dec15_done: bool = _dec15().room_event(event)
 			## The Smithy's hammer (plain or upgraded) comes down on the die in the dock.
 			if str(event.get("unit", "")) == local_id and _oddity_action(str(event.get("choice", ""))) == "upsize":
 				_hammer_dock_die(event.get("dice", []))
@@ -1645,7 +1658,9 @@ func handle(event: Dictionary) -> void:
 					_acid_reveal(event.revealed.duplicate(true), 0, "Under the loupe", "%d of %d under the loupe")
 				else:
 					_acid_reveal(event.revealed.duplicate(true), 0)
-			if str(event.get("unit", "")) == local_id and bool(event.get("again", false)) and event.get("chisel", null) is Dictionary:
+			if dec15_done:
+				pass
+			elif str(event.get("unit", "")) == local_id and bool(event.get("again", false)) and event.get("chisel", null) is Dictionary:
 				## A chisel's cut that held: a tap on the die where the dock shows it. The sheet
 				## comes back up with the new face and the chisel's wear (`_ask_spec`).
 				_chisel_tap(event.get("dice", []), false)
@@ -2562,6 +2577,10 @@ func _tell_news() -> void:
 	var phase: String = str(run.get("phase", ""))
 	if phase in ["hoard", "salvage"] or DeepDescent.in_battle(run) or not _hold.is_empty() or _walking or _reading() or not is_visible_in_tree():
 		return
+	## A delver's word at the Rift's door comes before the beaten mine's sheet, which would lie
+	## over it; so does a note being read (`LoreLines.holds_news`).
+	if _lore_made != null and _lore_made.holds_news():
+		return
 	var item: Dictionary = _news.pop_front()
 	match str(item.get("kind", "")):
 		"character":
@@ -2712,6 +2731,16 @@ func _place_toasts() -> void:
 			var held_top: float = (held as Control).get_global_rect().position.y - get_global_rect().position.y
 			if held_top > size.y * 0.25:
 				bottom = maxf(bottom, size.y - held_top + 12.0)
+	## Nor across a delver's words rising from the dock's left end (parts/lore_lines.gd): a toast
+	## wide enough to reach them steps right of them, or over them where the screen is too narrow.
+	var said: Rect2 = _lore_made.plate_rect() if _lore_made != null else Rect2()
+	if said.has_area():
+		var wide: float = _toasts.get_combined_minimum_size().x
+		var short: float = said.end.x + 12.0 - (get_global_rect().get_center().x - wide * 0.5)
+		if short > 0.0 and get_global_rect().get_center().x + wide * 0.5 + short <= get_global_rect().end.x - (DeepUi.safe_right if DeepUi.phone else 16.0):
+			shift = roundf(short)
+		elif short > 0.0:
+			bottom = maxf(bottom, get_global_rect().end.y - said.position.y + 10.0)
 	## The run's end: its news (the bestiary's new creatures, a first conquest) stands in a line of
 	## its own just over the way home, which has a row of its own at the foot (mobile pass O1,
 	## December 3, 2026: "New in the bestiary" ran under Back to the workshop, both on the Crown
@@ -4142,6 +4171,27 @@ func _keystone_event(event: Dictionary) -> void:
 	else:
 		DeepAudio.play("dice_lock", {"volume": 0.5})
 	show_state(run)
+
+## The December 15 rooms' part (view/run/parts/dec15_rooms.gd): Fool's Bones, the Cracked Roof,
+## a Stray, the Jeweled Lock, the Oath Stone and a Delver Coming Up.
+const DEC15_PART: String = "res://view/run/parts/dec15_rooms.gd"
+var _dec15_made = null
+
+func _dec15():
+	if _dec15_made == null:
+		_dec15_made = _load_part(DEC15_PART).new(self)
+	return _dec15_made
+
+## The lore's part (view/run/parts/lore_lines.gd; docs/LORE.md section 8): what this player's
+## delver says from the dock when a moment of theirs comes, and the paper tag and note of a line
+## found written down. `show_state` hands it every state (`sync`).
+const LORE_PART: String = "res://view/run/parts/lore_lines.gd"
+var _lore_made = null
+
+func _lore():
+	if _lore_made == null:
+		_lore_made = _load_part(LORE_PART).new(self)
+	return _lore_made
 
 func _rooms():
 	## The part, loaded and made the first time it is asked for.
@@ -7093,9 +7143,12 @@ func _sync_strip() -> void:
 	elif here and bool(run.get("landing", {}).get("cleared", false)) and int(run.get("landing", {}).get("depth", -1)) == depth:
 		## Back in the hall the Warden held, after its hoard: no lift waits here.
 		note = "The boss's hall" if DeepDescent.in_boss_hall(run) else "Warden's hall · no lift"
+	## A bout in the Sparring Pit (X2) has no way on and no landing to come.
+	if DeepSparring.is_bout(run):
+		note = "A bout: nothing won or lost"
 	var every: int = maxi(1, next_landing - _last_landing_before(depth))
 	var into: int = depth - _last_landing_before(depth)
-	var guarded: bool = charted and DeepDescent.run_is_warden(run, next_landing)
+	var guarded: bool = charted and DeepDescent.run_is_warden(run, next_landing) and not DeepSparring.is_bout(run)
 	## In a fight the health that moves is the fight's own; the run's is only written back
 	## when it ends, and allies' bars here would sit still through every blow until then.
 	var fighting: Dictionary = {}
@@ -7120,7 +7173,7 @@ func _sync_strip() -> void:
 	## The phone's fight keeps its title row to Turn and Enrage (F5, tags lane): the room's name
 	## is said here, under the place, while the fight is on.
 	if DeepUi.phone and phase == "chamber" and DeepDescent.in_battle(run):
-		note = BattleScreen.room_title(str(run.get("mine", "")), depth, str(run.get("chamber", {}).get("kind", "fight")), DeepDescent.run_is_boss(run, depth))
+		note = BattleScreen.room_title(str(run.get("mine", "")), depth, str(run.get("chamber", {}).get("kind", "fight")), DeepDescent.run_is_boss(run, depth)) if not DeepSparring.is_bout(run) else DeepSparring.TITLE
 	var key: String = "%s#%d#%s#%d#%d#%s#%s#%s#%s#%d#%d#%s#%s#%s#%s" % [str(mine.get("name", "")), depth, note, every, into, str(guarded), local_id,
 		",".join(party), str(unit.is_empty()), _purse(unit), unit.get("haul", []).size(), str(_strip_hold), str(_chart_open), JSON.stringify(daily_best), str(not fighting.is_empty())]
 	if not unit.is_empty():
@@ -7210,7 +7263,7 @@ func _run_place(short: bool) -> String:
 	var slots: int = DeepDescent.run_mines()
 	var depth: int = int(run.get("depth", 0))
 	var bottom: int = int(DeepDescent.mine_of(run).get("depth", 0))
-	if slot > slots or DeepContent.is_endless(str(run.get("mine", ""))):
+	if slot > slots or DeepContent.is_endless(str(run.get("mine", ""))) or DeepSparring.is_bout(run):
 		return "Depth %d" % depth
 	if short:
 		return "Depth %d/%d" % [depth, bottom]
@@ -7224,6 +7277,10 @@ func _route_marks(parent: Node) -> HBoxContainer:
 	row.name = "RouteMarks"
 	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	## A bout in the Sparring Pit is no run: it has no route.
+	if DeepSparring.is_bout(run):
+		row.visible = false
+		return row
 	var slot: int = DeepDescent.run_slot(run)
 	var slots: int = DeepDescent.run_mines()
 	var done: Array = run.get("mines_done", [])

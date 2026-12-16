@@ -1945,10 +1945,26 @@ func card(unit: Dictionary) -> void:
 				wanted.append(work)
 		"LOUPE_CABINET":
 			if not raw.is_empty():
-				wanted.append(["look", {"stone_id": str(best_raw(raw).id)}])
-			wanted.append(["ore", {}])
-		"SEAM":
-			wanted.append(["chips", {}])
+				wanted.append(["look", {"stone_ids": raw.slice(0, 2).map(func(s: Dictionary) -> String: return str(s.id))}])
+			wanted.append(["map", {}])
+		"CRACKED_ROOF":
+			## Two digs, then the pile (December 15, 2026): the first is always safe, the second
+			## falls one time in six. A pick of three takes the first gem.
+			var tries: Dictionary = state.chamber.get("tries", {}).get(PID, {})
+			if not (tries.get("choose", []) as Array).is_empty():
+				wanted.append(["dig", {"pick": 0}])
+			elif int(tries.get("digs", 0)) < 2:
+				wanted.append(["dig", {}])
+			wanted.append(["take", {}])
+		"FOOLS_BONES":
+			## Two throws: the first always pays, the second is five in six.
+			if int(state.chamber.get("tries", {}).get(PID, {}).get("throws", 0)) < 2:
+				wanted.append(["throw", {}])
+		"STRAY":
+			if unit.get("pet", {}).is_empty():
+				wanted.append(["free", {}])
+			else:
+				wanted.append(["treat", {}])
 		"ACID_BATH":
 			if not raw.is_empty() and health >= 0.6:
 				wanted.append(["dissolve", {"stone_ids": raw.slice(0, 3).map(func(s: Dictionary) -> String: return str(s.id))}])
@@ -2364,6 +2380,10 @@ func fork_pick(unit: Dictionary) -> String:
 
 func hoard(unit: Dictionary) -> void:
 	why = "hoard"
+	## A keystone a Rift boss gave up (K3, December 15, 2026): taken, a law more.
+	if not DeepDescent.rift_key(state).is_empty() and not DeepDescent.rift_key(state).get("votes", {}).has(PID):
+		if act("rift_key", {"choice": "take"}):
+			return
 	## The Warden's pile: the opal if the rail has room for another, else the read stone the
 	## rail gains most by. Never the Geode: it is for the workshop.
 	var mine_hoard: Dictionary = state.hoard.get(PID, {})

@@ -39,7 +39,7 @@ static func new_profile(name: String = DEFAULT_NAME) -> Dictionary:
 	var profile: Dictionary = {"schema": SCHEMA, "id": "pf%08x" % randi(), "name": name, "gold": 0, "vault": {}, "seen": [],
 		"bowl": [], "characters": {}, "current_character": DeepContent.starter_character(), "mines": {}, "tray": [],
 		"records": {"runs": 0, "extractions": 0, "falls": 0, "conquests": 0, "stones_kept": 0, "commissions": 0, "best": {}}, "history": [], "next_id": 1,
-		"daily": {}, "weekly": {}, "favorites": [], "outfit": {"insure": false}, "conquest_paid": [], "warden_paid": [], "charged_run": "", "bestiary": {}}
+		"daily": {}, "weekly": {}, "favorites": [], "outfit": {"insure": false}, "conquest_paid": [], "warden_paid": [], "charged_run": "", "bestiary": {}, "lore": {}}
 	for key in DeepContent.section("characters"):
 		var character: Dictionary = DeepContent.character(str(key))
 		var unlocked: bool = bool(character.get("starter", false))
@@ -82,7 +82,7 @@ static func repair(profile: Dictionary) -> bool:
 	var blank: Dictionary = {"id": "pf%08x" % randi(), "name": DEFAULT_NAME, "gold": 0, "vault": {}, "seen": [], "bowl": [],
 		"current_character": DeepContent.starter_character(), "mines": {}, "tray": [],
 		"records": {"runs": 0, "extractions": 0, "falls": 0, "conquests": 0, "stones_kept": 0, "commissions": 0, "best": {}}, "history": [], "next_id": 1,
-		"daily": {}, "weekly": {}, "favorites": [], "outfit": {"insure": false}, "conquest_paid": [], "charged_run": "", "bestiary": {}}
+		"daily": {}, "weekly": {}, "favorites": [], "outfit": {"insure": false}, "conquest_paid": [], "charged_run": "", "bestiary": {}, "lore": {}}
 	var numbers: Array = [TYPE_INT, TYPE_FLOAT]
 	for key in blank:
 		var have: Variant = profile.get(key, null)
@@ -107,7 +107,7 @@ static func upgrade(profile: Dictionary) -> bool:
 			profile.favorites = profile.wanted
 		profile.erase("wanted")
 		changed = true
-	for field in [["daily", {}], ["weekly", {}], ["favorites", []], ["outfit", {"insure": false}], ["conquest_paid", []], ["charged_run", ""], ["bestiary", {}]]:
+	for field in [["daily", {}], ["weekly", {}], ["favorites", []], ["outfit", {"insure": false}], ["conquest_paid", []], ["charged_run", ""], ["bestiary", {}], ["lore", {}]]:
 		if not profile.has(field[0]):
 			profile[field[0]] = field[1].duplicate() if field[1] is Dictionary or field[1] is Array else field[1]
 			changed = true

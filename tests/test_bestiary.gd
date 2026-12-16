@@ -347,19 +347,19 @@ func burrow_and_emerge() -> void:
 	check(moves_named(up, "Claw").size() == 1, "and the face it threw claws as well")
 
 func refract_mirror_and_absorb() -> void:
-	## A Prism Golem's Refract: until it acts again, half of every blow on it goes back at
-	## every player.
+	## A Prism Golem's Refract: until it acts again, a quarter of every blow on it goes back at
+	## every player (half until the balance review of December 14, 2026).
 	var f: Dictionary = setup(["PRISM_GOLEM"], 2)
 	land(f.foe, ["Refract"])
 	turn(f)
-	check(int(f.foe.reflect) == 50 and not bool(f.foe.get("reflect_thrower", false)), "Refract turns half of every blow back at the party")
+	check(int(f.foe.reflect) == 25 and not bool(f.foe.get("reflect_thrower", false)), "Refract turns a quarter of every blow back at the party")
 	f.foe.block = 0
 	for unit in f.state.players:
 		unit.block = 0
 	var had: Array = f.state.players.map(func(u: Dictionary) -> int: return int(u.hp))
 	var struck: Dictionary = hit(f, 20)
-	check(int(struck.hp_loss) == 20 and struck.get("reflections", []).size() == 2, "the golem takes the blow and sends half back: %s" % str(struck.get("reflections", [])))
-	check(int(f.state.players[0].hp) == int(had[0]) - 10 and int(f.state.players[1].hp) == int(had[1]) - 10, "ten at every player, not only the thrower")
+	check(int(struck.hp_loss) == 20 and struck.get("reflections", []).size() == 2, "the golem takes the blow and sends a quarter back: %s" % str(struck.get("reflections", [])))
+	check(int(f.state.players[0].hp) == int(had[0]) - 5 and int(f.state.players[1].hp) == int(had[1]) - 5, "five at every player, not only the thrower")
 	land(f.foe, ["Pound"])
 	var next: Array = turn(f)
 	check(int(f.foe.reflect) == 0 and bool(of(next, "enemy_begin")[0].get("guard_ended", false)), "the refraction ends when it acts again")
@@ -844,8 +844,8 @@ func bursts_and_swelling() -> void:
 	check(h.state.enemies.size() == 3 and int(h.player.statuses.get("festering", 0)) >= 1, "its two tendrils came with it, and its Miasma festers the party")
 
 func charge_and_release() -> void:
-	## The Prismarch's Gather Light: it takes half until it acts again, then throws everything
-	## it was dealt back at every player.
+	## The Prismarch's Gather Light: it takes half until it acts again, then lets the light go,
+	## 4 hits of 6 (it threw back everything it was dealt until the balance review of December 14, 2026).
 	var f: Dictionary = setup(["THE_PRISMARCH"])
 	for escort in escorts_of(f):
 		escort.hp = 0
@@ -859,7 +859,9 @@ func charge_and_release() -> void:
 	land(f.foe, ["Brilliance"])
 	var loose: Array = turn(f)
 	var release: Array = of(loose, "enemy_move").filter(func(e: Dictionary) -> bool: return bool(e.get("release", false)))
-	check(release.size() == 1 and int(release[0].effects[0].hp_loss) == 40, "then it throws the whole 40 back: %s" % str(release[0].effects if not release.is_empty() else []))
+	var volley: Array = release[0].effects if not release.is_empty() else []
+	check(release.size() == 1 and volley.size() == 4 and volley.all(func(e: Dictionary) -> bool: return int(e.raw) == int(volley[0].raw)) and int(volley[0].raw) >= 6,
+		"then it lets go 4 even hits, whatever it was dealt: %s" % str(volley))
 	check(DeepCreatures.charge_turns(f.foe) == 0 and moves_named(loose, "Gather Light").is_empty() and int(f.foe.statuses.get("strength", 0)) == 1, "the charge is spent, and its Brilliance makes it stronger")
 	## Its Lancet goes through block at every player.
 	var l: Dictionary = setup(["THE_PRISMARCH"], 2)

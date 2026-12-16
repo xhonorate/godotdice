@@ -187,7 +187,7 @@ func reworked_gems() -> void:
 func triggers() -> void:
 	var f: Dictionary = setup()
 	for cut in range(5):
-		for spec in [["MEND", 3 + cut, false], ["THRIVE", 12 - cut, true], ["APEX", 20 - 2 * cut, true], ["GLIMMER", 3 + cut, false]]:
+		for spec in [["MEND", 3 + cut, false], ["THRIVE", 12 - cut, true], ["APEX", 12 - cut, true], ["GLIMMER", 3 + cut, false]]:
 			var key: String = spec[0]
 			var threshold: int = int(spec[1])
 			equip(f, key, false, cut)

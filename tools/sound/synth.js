@@ -1478,6 +1478,237 @@ const PROPOSED = Object.keys(G);
 root.DeepSoundMV6 = { G, PROPOSED, _k6: { impact2, swell2 } };
 })(typeof self !== 'undefined' ? self : globalThis);
 
+// =============================================================================================
+// December 15, 2026: the sounds of the December 14 rooms and helps (docs/ODDITIES_DEC14.md):
+// Fool's Bones, the Cracked Roof and its crown, a pet, the Jeweled Lock, the Oath Stone, a delver
+// coming up, a Rift keystone, the map, party pings, the Sparring Pit, loadout presets and a
+// deadly face. Written for the game's bank (view/audio/sound_bank.gd) and here line for line, so
+// they join the bank's NAMES and parity.mjs hears them. Two new kit gestures, as in kit.gd:
+//   creak:  stick and slip, a train of little knocks on a body's two resonances.
+//   rustle: paper, short grains of bright noise cut off underneath.
+// =============================================================================================
+(function (root) {
+'use strict';
+const C = root.DeepSoundCore, M = root.DeepSoundMV2, M3 = root.DeepSoundMV3, M4 = root.DeepSoundMV4, M6 = root.DeepSoundMV6;
+const K = M._k, K3 = M3._k3, K4 = M4._k4, K6 = M6._k6;
+const { BELL, CHIME, GLASS } = C;
+const { ping, felt, tok, ladder, sparkle, metal, coin, whoosh, bubbles, fin, S, C5, C6 } = K;
+const { crack, crunch, knock, breath, rattle } = K3;
+const { dust } = K4;
+const stone = K6.impact2, swellWarm = K6.swell2;
+
+// A finished sound laid in at `at` seconds, cut at the end (kit.gd `lay`; Syn.add wraps round).
+const lay = (s, other, at, scale = 1) => { const start = Math.max(0, Math.round(at * C.RATE)), n = Math.min(other.length, s.n - start); for (let i = 0; i < n; i++) s.b[start + i] += other[i] * scale; return s; };
+const creak = (s, at, dur, amp = 0.2, rate0 = 40, rate1 = 70, body = 420) => {
+  for (let t = 0; t < dur;) {
+    const k = t / dur, hit = amp * Math.sin(Math.PI * k) * s.range(0.6, 1);
+    s.ping(at + t, body * s.range(0.97, 1.03), 5, hit, 0);
+    s.ping(at + t, body * 2.37, 4, hit * 0.5, 0);
+    t += 1 / ((rate0 + (rate1 - rate0) * k) * s.range(0.85, 1.15));
+  }
+  return s;
+};
+const rustle = (s, at, dur, n, amp = 0.1, hi = 6000, lo = 1500) => { for (let i = 0; i < n; i++) { const t = s.rand() * dur; s.noise(at + t, s.range(0.006, 0.03), amp * s.range(0.3, 1), hi * s.range(0.6, 1), lo * 1.5, 4, 0.001, lo); } return s; };
+
+const H = {
+  // --- Fool's Bones ---------------------------------------------------------------------------
+  bones_throw: () => {
+    const s = S(1.3, 6201);
+    whoosh(s, 0, 0.34, 0.16, 260, 1300);
+    s.thump(0.3, 0.4, 110, 0.62, 0.3); knock(s, 0.3, 196, 0.5, 0.9, 0.5); crack(s, 0.3, 0.24, 640, 0.03); ping(s, 0.3, 146.83, 14, 0.16, 0);
+    for (const [t, a, hz] of [[0.56, 0.62, 220], [0.75, 0.46, 247], [0.88, 0.32, 208], [0.97, 0.2, 233]]) { knock(s, t, hz, 0.42 * a, 0.9, 0.5); s.thump(t, 0.22, 100, 0.5 * a, 0.25); tok(s, t, 0.14 * a, 520); }
+    felt(s, 1.02, 90, 0.3); dust(s, 1.0, 0.25, 5, 0.05);
+    return fin(s, 0.86);
+  },
+  bones_white: () => {
+    const s = S(1.4, 6202);
+    tok(s, 0, 0.22, 560);
+    for (const k of [0, 4, 7, 12]) ping(s, 0.015, C5 * Math.pow(2, k / 12), 110, 0.17, 0.02);
+    ping(s, 0.09, 1318.51, 140, 0.22, 0.02); ping(s, 0.15, 1567.98, 150, 0.18, 0.02);
+    swellWarm(s, 0, C5 / 2, [0, 4, 7], 0.12, 0.5); sparkle(s, 0.08, 0.8, 0.1, 12, 2800, 7200);
+    return fin(s, 0.72);
+  },
+  bones_black: () => {
+    const s = S(1.6, 6203);
+    tok(s, 0, 0.22, 420); crack(s, 0, 0.3, 560, 0.035);
+    s.noise(0.02, 1.1, 0.14, 240, 1400, 1.5, 0.4, 100); bubbles(s, 0.15, 0.7, 4, 80, 150, 0.1);
+    for (const hz of [73.42, 87.31, 103.83]) s.voice(0.03, 0.75, hz, 0.16, 'saw', 0.12, 0.6, 2, 14, 220, 1.2);
+    s.tone(0.03, 1.2, 36.71, -1, 0.3, 'sine', 1.6, 0.06);
+    s.ping(0.03, 293.66, 110, 0.16, 0); s.ping(0.03, 311.13, 110, 0.12, 0);
+    s.lowpass(2600);
+    return fin(s, 0.74);
+  },
+  // --- Under the Cracked Roof -----------------------------------------------------------------
+  roof_creak: () => {
+    const s = S(1.2, 6204);
+    creak(s, 0, 0.95, 0.3, 26, 58, 300); creak(s, 0.2, 0.5, 0.12, 60, 90, 610);
+    s.tone(0, 1.0, 55, 61.7, 0.12, 'sine', 1.2, 0.3, 0.02, 3);
+    dust(s, 0.75, 0.35, 5, 0.04); tok(s, 0.92, 0.1, 340);
+    return fin(s, 0.6);
+  },
+  roof_crack: () => {
+    const s = S(0.7, 6205);
+    tok(s, 0, 0.3, 760); knock(s, 0.002, 330, 0.28, 0.88, 0.3); crack(s, 0, 0.46, 1500, 0.025); s.noise(0, 0.05, 0.32, 9500, 2600, 4.5, 0.0005, 1500);
+    creak(s, 0.005, 0.07, 0.18, 150, 220, 820); crunch(s, 0.03, 0.34, 9, 0.3, 4200, 900); felt(s, 0, 170, 0.3);
+    return fin(s, 0.82);
+  },
+  roof_fall: () => {
+    const s = S(2.3, 6206);
+    creak(s, 0, 0.16, 0.2, 60, 140, 380); crack(s, 0.15, 0.5, 860, 0.05); knock(s, 0.15, 165, 0.5, 0.88, 0.3);
+    s.rumble(0.1, 2.0, 0.46);
+    stone(s, 0.34, 1.25, 190); stone(s, 0.68, 1.0, 240);
+    s.noise(0.3, 1.4, 0.3, 2400, 200, 1.8, 0.06);
+    for (let i = 0; i < 26; i++) { const t = 0.32 + Math.pow(s.rand(), 1.6) * 1.3; tok(s, t, 0.2 * s.range(0.4, 1), s.range(260, 620)); }
+    dust(s, 1.45, 0.75, 8, 0.06);
+    return fin(s, 0.92);
+  },
+  crown_chime: () => {
+    const s = S(1.7, 6207);
+    tok(s, 0, 0.26, 860); ladder(s, 0, 783.99, [0, 5, 9], 0.075, 50, 0.24);
+    ping(s, 0.24, 1567.98, 170, 0.3, 0.03); s.bell(0.24, 1.1, 1046.5, 0.16, CHIME, 2.2); metal(s, 0.24, 2093, 0.35, 0.05);
+    swellWarm(s, 0.22, C5 / 2, [0, 4, 7, 12], 0.15, 0.8); sparkle(s, 0.26, 0.95, 0.12, 14, 3000, 8000);
+    return fin(s, 0.82);
+  },
+  // --- a pet ----------------------------------------------------------------------------------
+  pet_free: () => {
+    const s = S(1.0, 6208);
+    s.clack(0, 0.3, 1800); s.pluck(0.004, 0.4, 1174.66, 0.26, 0.994, 0); s.tone(0, 0.32, 330, 345, 0.08, 'triangle', 2.4, 0.002, 0.08, 18); metal(s, 0, 2350, 0.16, 0.08);
+    felt(s, 0.3, 220, 0.18);
+    s.tone(0.34, 0.07, 1568, 2093, 0.2, 'sine', 2.0, 0.004); s.tone(0.44, 0.1, 1760, 2637, 0.2, 'sine', 2.0, 0.004, 0.02, 30); ping(s, 0.47, 2637, 40, 0.1, 0);
+    return fin(s, 0.66);
+  },
+  pet_feed: () => {
+    const s = S(1.0, 6209);
+    for (const t of [0, 0.13, 0.25]) { crunch(s, t, 0.08, 5, 0.18, 3200, 700); tok(s, t, 0.15, 480); }
+    s.tone(0.4, 0.45, 1046.5, 1174.66, 0.24, 'sine', 2.0, 0.04, 0.035, 24); s.tone(0.4, 0.45, 523.25, 587.33, 0.08, 'sine', 2.0, 0.04);
+    return fin(s, 0.4);
+  },
+  pet_throw: () => { const s = S(0.35, 6210); tok(s, 0, 0.24, 1150); tok(s, 0.05, 0.16, 1060); tok(s, 0.085, 0.1, 1120); felt(s, 0, 280, 0.08); return fin(s, 0.5); },
+  pet_bite: () => { const s = S(0.4, 6211); tok(s, 0, 0.36, 2000); tok(s, 0.04, 0.32, 1700); s.tone(0, 0.08, 400, 520, 0.08, 'triangle', 2.5, 0.01, 0.1, 40); stone(s, 0.045, 0.3, 720); return fin(s, 0.66); },
+  pet_pounce: () => { const s = S(0.65, 6212); whoosh(s, 0, 0.22, 0.16, 500, 2400); felt(s, 0.22, 200, 0.4); stone(s, 0.22, 0.45, 520); tok(s, 0.25, 0.12, 900); return fin(s, 0.74); },
+  pet_guard: () => { const s = S(0.6, 6213); ping(s, 0, 659.26, 30, 0.26, 0.02); felt(s, 0, 220, 0.25); s.clack(0, 0.16, 1100); metal(s, 0, 1318.5, 0.18, 0.06); return fin(s, 0.56); },
+  pet_cower: () => { const s = S(0.5, 6214); s.tone(0, 0.15, 1500, 2200, 0.2, 'sine', 2.0, 0.006, 0.05, 30); s.tone(0.14, 0.1, 1700, 2300, 0.13, 'sine', 2.2, 0.006, 0.05, 30); felt(s, 0.06, 260, 0.12); felt(s, 0.16, 280, 0.1); return fin(s, 0.36); },
+  pet_hurt: () => { const s = S(0.4, 6215); felt(s, 0, 180, 0.3); s.tone(0.01, 0.13, 900, 1600, 0.24, 'sine', 2.2, 0.004, 0.03, 26); s.tone(0.01, 0.13, 1800, 3200, 0.06, 'sine', 2.6, 0.004); s.noise(0.01, 0.06, 0.06, 4000, 2000, 4, 0.002, 800); return fin(s, 0.45); },
+  pet_fall: () => {
+    const s = S(1.4, 6216);
+    felt(s, 0, 130, 0.3); breath(s, 0.04, 0.95, 0.12, 900, 700, 0.35);
+    s.ping(0.1, 783.99, 90, 0.1, 0); s.tone(0.1, 0.5, 392, -1, 0.03, 'sine', 2.0, 0.02);
+    s.ping(0.42, 622.25, 110, 0.09, 0); s.tone(0.42, 0.7, 311.13, -1, 0.03, 'sine', 1.8, 0.03);
+    s.lowpass(5000);
+    return fin(s, 0.42);
+  },
+  pet_fanfare: () => {
+    const s = S(3.0, 6217);
+    swellWarm(s, 0, 220, [0, 3, 7], 0.18, 1.3); swellWarm(s, 0, 110, [0, 7], 0.15, 1.6);
+    ping(s, 0.2, 880, 150, 0.2, 0.01); ping(s, 0.55, 1046.5, 150, 0.19, 0.01); ping(s, 0.9, 1318.51, 170, 0.2, 0.01);
+    swellWarm(s, 1.15, 174.61, [0, 4, 7, 12], 0.12, 1.1);
+    [[1.4, 1174.66], [1.68, 1046.5], [1.98, 987.77], [2.32, 880]].forEach(([t, hz], i) => s.ping(t, hz, 120, 0.11 * Math.pow(0.8, i), 0));
+    sparkle(s, 1.3, 1.2, 0.05, 6, 2400, 5200);
+    return fin(s, 0.66);
+  },
+  // --- the Jeweled Lock -----------------------------------------------------------------------
+  lock_key: () => {
+    const s = S(0.65, 6218);
+    s.noise(0, 0.08, 0.12, 6000, 3200, 3, 0.01, 2000);
+    for (const t of [0.1, 0.16, 0.22]) { s.clack(t, 0.14, 2400); metal(s, t, 3100, 0.05, 0.04); }
+    s.thump(0.3, 0.22, 140, 0.46, 0.25); tok(s, 0.3, 0.3, 500); metal(s, 0.3, 392, 0.3, 0.2);
+    return fin(s, 0.7);
+  },
+  lock_open: () => {
+    const s = S(1.3, 6219);
+    s.clack(0, 0.2, 1400); creak(s, 0.02, 0.6, 0.16, 70, 110, 720);
+    for (let i = 0; i < 9; i++) coin(s, 0.38 + s.rand() * 0.5, 0.15);
+    felt(s, 0.62, 130, 0.36); ping(s, 0.42, 1568, 90, 0.16, 0.02); sparkle(s, 0.45, 0.6, 0.07, 6, 2600, 6000);
+    return fin(s, 0.74);
+  },
+  lock_pry: () => {
+    const s = S(0.85, 6220);
+    const grit = S(0.55, 6220); grit.noise(0, 0.55, 0.3, 2200, 3800, 1.2, 0.06, 1000); grit.tremolo(38, 0.75); lay(s, grit.b, 0);
+    creak(s, 0.05, 0.42, 0.12, 120, 170, 2300);
+    tok(s, 0.58, 0.18, 1500); ping(s, 0.586, 1318.51, 70, 0.2, 0.02);
+    s.lowpass(6500);
+    return fin(s, 0.62);
+  },
+  lock_jam: () => {
+    const s = S(0.75, 6221);
+    rattle(s, 0, 0.2, 5, 0.16, 1500, 0.8); creak(s, 0, 0.22, 0.12, 50, 90, 480);
+    s.thump(0.24, 0.3, 120, 0.6, 0.35); tok(s, 0.24, 0.34, 380); metal(s, 0.24, 196, 0.12, 0.16); felt(s, 0.24, 100, 0.4);
+    s.lowpass(4200);
+    return fin(s, 0.72);
+  },
+  lock_crack: () => {
+    const s = S(1.0, 6222);
+    crack(s, 0, 0.4, 2200, 0.02); s.noise(0, 0.06, 0.34, 10000, 2600, 4, 0.0005, 1500);
+    s.bell(0, 0.6, 1318.51, 0.16, GLASS, 3.0, 0.012);
+    for (let i = 0; i < 7; i++) s.ping(0.005 + s.rand() * 0.15, s.range(2000, 5500), s.range(20, 50), 0.16, 0.02);
+    for (const t of [0.06, 0.13]) s.clack(t, 0.1, 2600);
+    for (let i = 0; i < 4; i++) tok(s, 0.12 + s.rand() * 0.3, 0.1, s.range(1000, 1800));
+    return fin(s, 0.78);
+  },
+  // --- the Oath Stone -------------------------------------------------------------------------
+  oath_swear: () => {
+    const s = S(1.9, 6223);
+    s.voice(0, 1.1, 65.41, 0.22, 'triangle', 0.35, 0.6, 2, 20, 500); s.tone(0, 1.6, 98, -1, 0.1, 'sine', 1.3, 0.35); dust(s, 0.1, 0.5, 5, 0.04, 1200, 300);
+    s.bell(0.38, 1.3, 783.99, 0.26, CHIME, 1.9); ping(s, 0.38, 1567.98, 140, 0.12, 0.01);
+    return fin(s, 0.7);
+  },
+  oath_kept: () => {
+    const s = S(1.3, 6224);
+    s.tone(0, 0.8, 65.41, -1, 0.14, 'sine', 2.0, 0.08);
+    [0, 4, 7].forEach((k, i) => s.bell(i * 0.09, 0.8, C6 * Math.pow(2, k / 12), 0.2, CHIME, 2.2));
+    ping(s, 0.27, 2093, 140, 0.16, 0.02); sparkle(s, 0.2, 0.6, 0.06, 6, 3000, 7000);
+    return fin(s, 0.72);
+  },
+  oath_break: () => {
+    const s = S(1.1, 6225);
+    crack(s, 0, 0.36, 1100, 0.03); s.noise(0, 0.05, 0.3, 10000, 3000, 4, 0.0005, 2000);
+    for (const hz of [987.77, 1046.5, 1479.98]) s.bell(0, 0.75, hz, 0.2, GLASS, 2.8, 0.006);
+    s.ping(0, 146.83, 60, 0.2, 0); s.ping(0, 155.56, 60, 0.16, 0); s.thump(0, 0.25, 110, 0.3, 0.2);
+    return fin(s, 0.78);
+  },
+  // --- a delver coming up, a Rift keystone, the map -------------------------------------------
+  delver_swap: () => {
+    const s = S(1.1, 6226);
+    whoosh(s, 0, 0.3, 0.1, 500, 2000);
+    const up = [783.99, 987.77, 1174.66], down = [1567.98, 1318.51, 1174.66];
+    for (let i = 0; i < up.length; i++) { ping(s, 0.04 + i * 0.085, up[i], 90, 0.22, 0.02); s.bell(0.08 + i * 0.085, 0.5, down[i], 0.16, CHIME, 2.6); }
+    felt(s, 0.3, 200, 0.18); sparkle(s, 0.3, 0.5, 0.06, 5, 2600, 6000);
+    return fin(s, 0.66);
+  },
+  keystone_crack: () => {
+    const s = S(1.7, 6227);
+    stone(s, 0, 1.3, 200); s.rumble(0, 0.7, 0.26); crunch(s, 0.05, 0.4, 8, 0.18, 3000, 500);
+    s.bell(0.08, 1.5, 587.33, 0.26, CHIME, 1.7); ping(s, 0.08, 1174.66, 200, 0.16, 0.02); sparkle(s, 0.15, 1.0, 0.07, 8, 2400, 6000);
+    for (let i = 0; i < 4; i++) tok(s, 0.15 + s.rand() * 0.4, 0.14, s.range(350, 650));
+    return fin(s, 0.88);
+  },
+  map_unfold: () => {
+    const s = S(0.95, 6228);
+    rustle(s, 0, 0.22, 16, 0.14, 6000, 1500); whoosh(s, 0.04, 0.22, 0.08, 400, 1500);
+    rustle(s, 0.28, 0.24, 18, 0.16, 6500, 1600); whoosh(s, 0.32, 0.24, 0.09, 350, 1400);
+    felt(s, 0.58, 170, 0.2); s.noise(0.58, 0.14, 0.08, 1800, 600, 3, 0.004, 300); rustle(s, 0.6, 0.18, 6, 0.06, 5000, 1500);
+    return fin(s, 0.5);
+  },
+  // --- helps ----------------------------------------------------------------------------------
+  ping_mark: () => { const s = S(0.5, 6229); ping(s, 0, 2093, 24, 0.32, 0.1); ping(s, 0.065, 3135.96, 26, 0.2, 0.05); felt(s, 0, 260, 0.08); return fin(s, 0.6); },
+  spar_bell: () => {
+    const s = S(2.0, 6230);
+    for (const [t, a] of [[0, 1], [0.34, 0.7]]) { s.bell(t, 1.5, 392, 0.34 * a, BELL, 1.5, 0.002); metal(s, t, 1176, 0.25, 0.08 * a); s.clack(t, 0.12 * a, 2600); s.tone(t, 1.0, 196, -1, 0.08 * a, 'sine', 1.8, 0.004); }
+    s.lowpass(5200);
+    return fin(s, 0.66);
+  },
+  preset_switch: () => {
+    const s = S(0.5, 6231);
+    [1174.66, 1318.51, 1567.98].forEach((hz, i) => { const t = i * 0.07; tok(s, t, 0.26, 880 + 60 * i); s.clack(t, 0.12, 1700); s.ping(t + 0.004, hz, 30, 0.15, 0); });
+    felt(s, 0.14, 200, 0.14);
+    return fin(s, 0.56);
+  },
+  deadly_mark: () => { const s = S(0.4, 6232); tok(s, 0, 0.12, 300); s.ping(0, 164.81, 10, 0.22, 0); felt(s, 0, 110, 0.2); s.lowpass(2500); return fin(s, 0.24); },
+};
+for (const name of Object.keys(H)) { M.SFX[name] = H[name]; if (!M.NAMES.includes(name)) M.NAMES.push(name); }
+root.DeepSoundMV7 = { H, ADDED: Object.keys(H), _k7: { creak, rustle, lay } };
+})(typeof self !== 'undefined' ? self : globalThis);
+
 // Glue: the same file is a page script and a Worker.
 (function (root) {
 'use strict';

@@ -3328,9 +3328,10 @@ func _test_gemcutter_and_health() -> void:
 	stale.chamber = {"kind": "oddity", "oddity": "CUTTERS_WHEEL", "depth": 1, "settled": false, "results": {}, "offer": {}, "tries": {}}
 	check(DeepDescent.room_choices(stale, "a").map(func(c: Dictionary) -> String: return str(c.id)) == ["pass"] and cmd(stale, "a", "oddity", {"choice": "pass"}).ok
 		and cmd(stale, "b", "oddity", {"choice": "pass"}).ok and str(stale.phase) == "tunnels", "a room whose card has left the pack holds only the way on")
-	## The Dead Man's Kit's brass pays about what a fight does (owner, December 7, 2026).
-	var brass: Dictionary = DeepContent.oddity("LOUPE_CABINET").choices[1]
-	check(DeepOddities.choice_text(brass, 5) == "Gain 35 pyrite." and DeepOddities.ore_amount(brass.action, 12) == 49, "the Kit's brass: 25 pyrite and 2 a floor")
+	## The Dead Man's Kit (reworked December 15, 2026): its purse, when the whole kit is dug out,
+	## pays 20 pyrite and 2 a floor.
+	var purse: Dictionary = DeepContent.oddity("LOUPE_CABINET").choices[2]
+	check(str(purse.action.kind) == "kit_all" and DeepOddities.ore_amount(purse.action, 12) == 44 and DeepOddities.choice_text(purse, 5).contains("30 pyrite"), "the Kit's purse: 20 pyrite and 2 a floor")
 
 # --- keystones -----------------------------------------------------------------------------
 
@@ -3410,7 +3411,7 @@ func _test_keystones() -> void:
 	check(str(DeepContent.law("HOT_IRON").name) == "Cinders" and DeepContent.law_number("SEEP", "pct", 0) == 25 and DeepContent.law_text("SEEP").contains("a quarter")
 		and DeepContent.law_number("SHATTER", "times", 0) == 2 and not DeepContent.skill("SHATTER").is_empty(), "Cinders by name, Seep at a quarter, Shatter doubling; the gem called Shatter is still a gem")
 	## Whatever the pack's numbers are today (Seep's share was 20% and is a quarter, said in words).
-	check(DeepContent.law_text("MOMENTUM").contains("%d Strength" % DeepContent.law_number("MOMENTUM", "strength", 0)) and DeepContent.law_number("SEEP", "pct", 0) > 0 and DeepContent.law_number("ROT", "share", 0) == 3
+	check(DeepContent.law_text("MOMENTUM").contains("%d Strength" % DeepContent.law_number("MOMENTUM", "strength", 0)) and DeepContent.law_number("SEEP", "pct", 0) > 0 and DeepContent.law_number("ROT", "share", 0) == 5
 		and DeepContent.section("laws").keys().all(func(k: Variant) -> bool: return not DeepContent.law_text(str(k)).is_empty() and not DeepContent.law_text(str(k)).contains("{")), "a law's text carries its numbers: %s" % DeepContent.law_text("MOMENTUM"))
 	## A keystone run starts with the door empty: the Quarry's place known, two not chosen yet.
 	var fresh: Dictionary = DeepDescent.new_run(key_config(5))

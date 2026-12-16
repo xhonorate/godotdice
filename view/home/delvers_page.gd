@@ -5,7 +5,8 @@ extends RefCounted
 ## The dossier: the delver large on a field of their color (the Birthstone they wear), framed,
 ## with who they are, their passive, their health, sockets and dice, and the one green action;
 ## beside it on ink, the six delvers in a line-up and the Birthstone being read: its tiers, and
-## the three stones to read, unlock and wear. The loadout: their sockets as the fight's own cards
+## the three stones to read, unlock and wear; or, under the second of the two tabs there, their
+## Memory, the lines they have said down the mines (docs/LORE.md section 8). The loadout: their sockets as the fight's own cards
 ## on their field, and the vault's stones to set from on ink. Opening a delver's sockets makes
 ## them the one going down: whoever's loadout was changed last is who the Descend button names.
 
@@ -22,6 +23,9 @@ const DescendPage = preload("res://view/home/descend_page.gd")
 const MineMap = preload("res://view/home/mine_map.gd")
 const DockLook = preload("res://view/battle/dock_look.gd")
 const HoldPress = preload("res://view/ui/hold_press.gd")
+const PresetsRow = preload("res://view/home/presets_row.gd")
+const LoreParts = preload("res://view/home/lore_parts.gd")
+const Swipe = preload("res://view/ui/swipe.gd")
 
 ## The order the socket picker last laid its stones out in, and what for: {key (the delver and
 ## the browser's sort), socket, order (skills)}. Setting a stone does not move the rest under
@@ -52,6 +56,18 @@ const BIRTH_HEAD: float = 66.0
 const TIERS_END: float = 434.0
 const STONES_AT: float = 446.0
 const STONES_TALL: float = 84.0
+## The two tabs at the head's right end (Birthstone, Memory), and, with Memory open, where its
+## rows start (where a Birthstone's tiers do) and how tall each stands.
+const TABS_AT: float = 23.0
+const TABS_TALL: float = 44.0
+const MEMORY_AT: float = 116.0
+const MEMORY_ROW: float = 76.0
+## Wear, Unlock and the question's two answers, on the line of the stone's words: how tall each
+## key stands, and how far that line starts above where the words alone would.
+const ACT_TALL: float = 40.0
+const ACT_RISE: float = 9.0
+## About how wide Unlock and its price stand, for the room the words have beside it.
+const UNLOCK_WIDE: float = 190.0
 ## The loadout's panel: its socket cards in one row as the fight's rail lays them (the owner's
 ## request, December 2, 2026), the Birthstone last, and the plate under them. A card is as wide
 ## as the row lets it be, up to CARD_WIDEST; every card is CARD_TALL.
@@ -66,6 +82,10 @@ const CARD_GAP: float = 3.0
 ## The Birthstone stands a little apart from the sockets, as on the rail.
 const BIRTH_GAP: float = 10.0
 const LOAD_INFO := Rect2(26, 656, 644 + LOADOUT_MORE, 104)
+## The presets' band (X3, December 15, 2026): three slots and Save under the cards, which stand at
+## the top of their room to make it.
+const PRESETS_BAND := Rect2(26, 540, 644 + LOADOUT_MORE, 100)
+const CARDS_TOP: float = 4.0
 
 static func build(home: Control, content: VBoxContainer) -> void:
 	if DeepUi.phone:
@@ -513,20 +533,29 @@ class Marks extends Control:
 static func _birth(home: Control, holder: Control, key: String, joined: bool) -> void:
 	## The stone being read (one of the delver's three): its name and where it stands, its words,
 	## its tiers, and the three stones to read under them. What is done with it (Wear, or Unlock
-	## and its second press: `_birth_act`) stands at the head's right end.
+	## and its second press: `_birth_act`) stands at the right end of its words' line. The two
+	## tabs at the head's right end (`birth_tabs`) turn the whole part to the delver's Memory
+	## (`_memory`) and back.
+	var tabs: HBoxContainer = birth_tabs(home, holder, key)
+	var tabs_wide: float = tabs.get_combined_minimum_size().x
+	_place(tabs, Rect2(BIRTH.size.x - tabs_wide, TABS_AT, tabs_wide, TABS_TALL))
+	var head_wide: float = BIRTH.size.x - tabs_wide - 18.0
+	if home._birth_tab == "memory":
+		_memory(home, holder, key, head_wide)
+		return
 	var read: String = home.birth_read(key)
 	var stone: Dictionary = DeepStone.birthstone(key, read)
 	var state: String = HomeParts.birth_state(home.profile, key, read)
 	if not joined and state == "worn":
 		state = "owned"
 	var asking: bool = joined and state == "locked" and str(home._birth_sure) == read
-	## The head: the stone, BIRTHSTONE over its name and its standing, and what to do with it.
+	## The head: the stone, and BIRTHSTONE over its name and its standing, as far as the tabs.
 	var head := HBoxContainer.new()
 	head.name = "BirthHead"
 	head.add_theme_constant_override("separation", 18)
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.add_child(head)
-	_place(head, Rect2(0, 8, BIRTH.size.x, BIRTH_HEAD))
+	_place(head, Rect2(0, 8, head_wide, BIRTH_HEAD))
 	var emblem := Thumbs.GemThumb.new(stone, 62.0)
 	emblem.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	emblem.tooltip_text = str(stone.get("name", "")) + "\nRight-click for details"
@@ -537,38 +566,64 @@ static func _birth(home: Control, holder: Control, key: String, joined: bool) ->
 	DeepUi.small_label(names, "Birthstone")
 	var name_row := DeepUi.hbox(names, 14)
 	name_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var act_wide: float = 0.0 if state == "worn" or asking or not joined else 190.0
-	var tag_wide: float = 120.0
-	var room: float = BIRTH.size.x - 62.0 - 18.0 - tag_wide - 14.0 - act_wide - 18.0
+	## Its standing first, so its name is given exactly the room the tag and the tabs leave.
+	_state_tag(home, name_row, key, read, state, joined)
+	var room: float = head_wide - 62.0 - 18.0 - 6.0
+	for tag in name_row.get_children():
+		room -= (tag as Control).get_combined_minimum_size().x + 14.0
 	var px: int = 50
 	while px > 26 and _wide(str(stone.get("name", "")), px, DeepUi.display_font()) > room:
 		px -= 2
 	var named := _display(DeepUi.label(name_row, str(stone.get("name", "")), px, DeepUi.PAPER), DeepUi.INK_DEEP)
 	named.name = "BirthName"
-	_state_tag(home, name_row, key, read, state, joined)
-	DeepUi.spacer(head)
-	if joined and not asking:
-		_birth_act(home, head, key, read, state)
-	## Under the head: the stone's words, or the question an Unlock's first press asks.
+	name_row.move_child(named, 0)
+	## Under the head: the stone's words, or the question an Unlock's first press asks. What is
+	## done with a stone not worn (Wear, Unlock) shares the words' line, at its right end under
+	## the tabs, where the question's two answers stand once Unlock is pressed: that line starts
+	## ACT_RISE higher, so the words stand where they do without a key beside them.
+	var acting: bool = joined and state != "worn"
+	var body_at: float = 8.0 + BIRTH_HEAD + 10.0 - (ACT_RISE if acting else 0.0)
 	var body := VBoxContainer.new()
 	body.name = "BirthBody"
 	body.add_theme_constant_override("separation", 10)
 	body.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	holder.add_child(body)
-	_place(body, Rect2(0, 8 + BIRTH_HEAD + 10, BIRTH.size.x, TIERS_END - 8 - BIRTH_HEAD - 10))
-	var line_size: int = 18
+	_place(body, Rect2(0, body_at, BIRTH.size.x, TIERS_END - body_at))
 	var text: String = str(stone.get("text", ""))
-	while line_size > 15 and _tall(text, line_size, BIRTH.size.x - 20.0, DeepUi.semibold_font()) > DeepUi.semibold_font().get_height(DeepUi.readable(line_size)) * 2.2:
-		line_size -= 1
 	var line_tall: float
 	if asking:
+		## The question keeps the room the words had beside Unlock, so nothing under it moves.
 		line_tall = _ask_row(home, body, key, read)
+		var beside: float = BIRTH.size.x - 20.0 - UNLOCK_WIDE - 12.0
+		line_tall = maxf(line_tall, ACT_RISE + _tall(text, _line_size(text, beside), beside, DeepUi.semibold_font()))
+		(body.get_child(0) as Control).custom_minimum_size.y = line_tall
 	else:
-		var words: Control = HomeParts.stone_words(body, text, stone, line_size, DeepUi.MUTED, BIRTH.size.x - 20.0)
+		var line: Control = body
+		var line_wide: float = BIRTH.size.x - 20.0
+		if acting:
+			var row := DeepUi.hbox(body, 12)
+			row.name = "BirthLine"
+			row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_birth_act(home, row, key, read, state)
+			for act in row.get_children():
+				(act as Control).size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+				line_wide -= (act as Control).get_combined_minimum_size().x + 12.0
+			var set_down := MarginContainer.new()
+			set_down.add_theme_constant_override("margin_top", int(ACT_RISE))
+			set_down.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			set_down.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+			set_down.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			row.add_child(set_down)
+			row.move_child(set_down, 0)
+			line = set_down
+		var line_size: int = _line_size(text, line_wide)
+		var words: Control = HomeParts.stone_words(line, text, stone, line_size, DeepUi.MUTED, line_wide)
 		words.name = "BirthWords"
 		if words is Label:
 			_semibold(words as Label)
-		line_tall = _tall(text, line_size, BIRTH.size.x - 20.0, DeepUi.semibold_font())
+		line_tall = _tall(text, line_size, line_wide, DeepUi.semibold_font())
+		if acting:
+			line_tall = maxf(ACT_TALL, ACT_RISE + line_tall)
 		## Where it has been mastered (K3): said once it has been.
 		if joined and not DeepProfile.stone_conquests(home.profile, key, read).is_empty():
 			var mastered := DeepUi.label(body, MineMap.mastered_in(home.profile, key, read), 13, DeepUi.GOLD_HI)
@@ -582,6 +637,179 @@ static func _birth(home: Control, holder: Control, key: String, joined: bool) ->
 	## The three stones, to read (and so to buy and to wear).
 	var stones_row := birth_row(home, holder, key, read, joined, BIRTH.size.x)
 	_place(stones_row, Rect2(0, STONES_AT, BIRTH.size.x, STONES_TALL))
+
+static func _line_size(text: String, width: float) -> int:
+	## The size a Birthstone's words are set at: the board's, stepped down while they run past two lines.
+	var size: int = 18
+	while size > 15 and _tall(text, size, width, DeepUi.semibold_font()) > DeepUi.semibold_font().get_height(DeepUi.readable(size)) * 2.2:
+		size -= 1
+	return size
+
+# --- what the delver has told you (docs/LORE.md section 8) -------------------------------------------
+
+static func birth_tabs(home: Control, parent: Node, key: String) -> HBoxContainer:
+	## The two tabs over the Birthstone's part of the dossier (December 15, 2026): the Birthstone
+	## being read, and Memory, the lines the delver has said down the mines (DeepLore), with how
+	## many of them have been heard. The one open is the shell's (`home._birth_tab`), so it is kept
+	## from one delver to the next.
+	var phone: bool = DeepUi.phone
+	var row := HBoxContainer.new()
+	row.name = "BirthTabs"
+	row.add_theme_constant_override("separation", int(DeepUi.pt(3)) if phone else 6)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if phone:
+		## A sideways flick over the page turns them too (view/ui/swipe.gd).
+		Swipe.tabs(row)
+	parent.add_child(row)
+	var heard: int = DeepLore.heard_count(home.profile, key)
+	var slots: int = DeepLore.slots(key).size()
+	for entry in [["birthstone", "Birthstone"], ["memory", "Memory"]]:
+		var tab_key: String = str(entry[0])
+		var on: bool = str(home._birth_tab) == tab_key
+		var tab := DeepUi.tab_button(row, "", str(entry[1]), on, func() -> void: home.show_birth_tab(tab_key), 11 if phone else 17)
+		tab.name = "BirthTab_" + tab_key
+		## Words alone, as the workshop's other tabs, in the board's heavier face.
+		tab.icon = null
+		tab.add_theme_font_override("font", DeepUi.semibold_font())
+		tab.custom_minimum_size.y = DeepUi.pt(30) if phone else TABS_TALL
+		if tab_key == "memory":
+			## The phone's count is the short one, as its run strip's depth is ("3/5").
+			_tab_count(tab, ("%d/%d" if phone else "%d of %d") % [heard, slots], on)
+	return row
+
+static func _tab_count(tab: Button, words: String, on: bool) -> void:
+	## A small count after a tab's word, in the tab's own ink: room is made for it at the tab's
+	## right end, as the kit makes room for a badge.
+	var phone: bool = DeepUi.phone
+	var count := DeepUi.label(tab, words, 11 if phone else 13, Color(DeepUi.INK if on else DeepUi.MUTED, 0.8))
+	count.name = "Heard"
+	count.add_theme_font_override("font", DeepUi.bold_font())
+	var gap: float = DeepUi.pt(4) if phone else 8.0
+	var room: float = count.get_combined_minimum_size().x + gap
+	var pad: float = 0.0
+	for state in ["normal", "hover", "pressed", "disabled", "hover_pressed"]:
+		var box: StyleBox = tab.get_theme_stylebox(state)
+		if box == null:
+			continue
+		pad = maxf(0.0, box.get_margin(SIDE_RIGHT))
+		var wider: StyleBox = box.duplicate()
+		wider.content_margin_right = pad + room
+		tab.add_theme_stylebox_override(state, wider)
+	var place := func() -> void:
+		var want: Vector2 = count.get_combined_minimum_size()
+		var at := Vector2(tab.size.x - pad - want.x, (tab.size.y - want.y) * 0.5).round()
+		if count.size != want:
+			count.size = want
+		if count.position != at:
+			count.position = at
+	tab.resized.connect(place)
+	place.call()
+
+static func _memory(home: Control, holder: Control, key: String, head_wide: float) -> void:
+	## The delver's Memory, where their Birthstone stood: whose it is, its title and how much of it
+	## has been heard, and a row for each place a line comes back to them, down to the dossier's foot.
+	var head := VBoxContainer.new()
+	head.name = "MemoryHead"
+	head.alignment = BoxContainer.ALIGNMENT_CENTER
+	head.add_theme_constant_override("separation", 4)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	holder.add_child(head)
+	_place(head, Rect2(0, 8, head_wide, BIRTH_HEAD))
+	DeepUi.small_label(head, "What %s has told you" % str(DeepContent.character(key).get("name", key)), DeepUi.MUTED).name = "MemoryWhose"
+	var title_row := DeepUi.hbox(head, 14)
+	title_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_display(DeepUi.label(title_row, "Memory", 50, DeepUi.PAPER), DeepUi.INK_DEEP).name = "MemoryTitle"
+	memory_count(home, title_row, key)
+	## Every row as tall as the board's, or as tall as the room lets five be. (Placed before it is
+	## filled: a wrapped line has no width yet, and would size a box placed after it far too tall.)
+	var gap: float = 6.0
+	var count: int = maxi(1, DeepLore.slots(key).size())
+	var room: float = BIRTH.size.y - MEMORY_AT
+	var rows := VBoxContainer.new()
+	holder.add_child(rows)
+	_place(rows, Rect2(0, MEMORY_AT, BIRTH.size.x, room))
+	memory_rows(home, rows, key, BIRTH.size.x, minf(MEMORY_ROW, floorf((room - gap * (count - 1)) / float(count))))
+
+static func memory_count(home: Control, parent: Node, key: String) -> PanelContainer:
+	## How much of a delver's Memory has been heard, on a chip beside its title ("3 of 5").
+	var phone: bool = DeepUi.phone
+	var chip := PanelContainer.new()
+	chip.name = "MemoryCount"
+	var face := DeepUi.poster_box(DeepUi.SLATE, Color(0, 0, 0, 0), 0.0, DeepUi.pt(2) if phone else 4.0, 0.0)
+	face.content_margin_left = DeepUi.pt(6) if phone else 11.0
+	face.content_margin_right = DeepUi.pt(6) if phone else 11.0
+	face.content_margin_top = DeepUi.pt(1) if phone else 2.0
+	face.content_margin_bottom = DeepUi.pt(1) if phone else 2.0
+	chip.add_theme_stylebox_override("panel", face)
+	chip.custom_minimum_size.y = DeepUi.pt(18) if phone else 26.0
+	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(chip)
+	var said := DeepUi.label(chip, "%d of %d" % [DeepLore.heard_count(home.profile, key), DeepLore.slots(key).size()], 11 if phone else 14, DeepUi.MUTED)
+	said.add_theme_font_override("font", DeepUi.bold_font())
+	return chip
+
+static func memory_rows(home: Control, box: VBoxContainer, key: String, width: float, row_tall: float) -> void:
+	## A delver's Memory as rows in `box`, cut like the Birthstone's tiers: the place a line is
+	## heard on the left, the line on the right. One not heard yet still names its place (the
+	## owner's pick), on a darker plate, and says so before a dashed rule.
+	var phone: bool = DeepUi.phone
+	var slots: Array = DeepLore.slots(key)
+	var where_wide: float = DeepUi.pt(105) if phone else 187.0
+	var pad_left: float = DeepUi.pt(10) if phone else 22.0
+	var pad_right: float = DeepUi.pt(12) if phone else 24.0
+	var words_wide: float = width - pad_left - pad_right - where_wide
+	## The desk's lines at the board's size, stepped down until the longest stands in two lines
+	## (heard or not, so a row never changes its size when its line is heard).
+	var size: int = 11 if phone else 17
+	var face: Font = DeepUi.semibold_font()
+	while not phone and size > 15:
+		var tallest: float = 0.0
+		for slot in slots:
+			tallest = maxf(tallest, _tall(DeepLore.line(key, str(slot)), size, words_wide, face))
+		if tallest <= face.get_height(DeepUi.readable(size)) * 2.2:
+			break
+		size -= 1
+	box.name = "MemoryRows"
+	box.add_theme_constant_override("separation", int(DeepUi.pt(3)) if phone else 6)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for listed in slots:
+		var slot: String = str(listed)
+		var heard: bool = DeepLore.heard(home.profile, key, slot)
+		var row := PanelContainer.new()
+		row.name = "Memory_" + slot
+		row.set_meta("heard", heard)
+		var rest := DeepUi.poster_box(DeepUi.SLATE if heard else DeepUi.SLATE_LO, Color(0, 0, 0, 0), 0.0, DeepUi.pt(4) if phone else 8.0, 0.0)
+		rest.content_margin_left = pad_left
+		rest.content_margin_right = pad_right
+		rest.content_margin_top = DeepUi.pt(3) if phone else 8.0
+		rest.content_margin_bottom = DeepUi.pt(3) if phone else 8.0
+		row.add_theme_stylebox_override("panel", rest)
+		row.custom_minimum_size.y = row_tall
+		row.mouse_filter = Control.MOUSE_FILTER_PASS
+		box.add_child(row)
+		if heard and not phone:
+			## Under the pointer a line lifts a shade, as a tier does.
+			var lit := rest.duplicate() as StyleBox
+			(lit as DeepUi.PosterBox).fill = DeepUi.SLATE_HI
+			row.mouse_entered.connect(func() -> void: row.add_theme_stylebox_override("panel", lit))
+			row.mouse_exited.connect(func() -> void: row.add_theme_stylebox_override("panel", rest))
+		var line := DeepUi.hbox(row, 0)
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var where := _display(DeepUi.label(line, DeepLore.where(key, slot), 16 if phone else 26, DeepUi.PAPER if heard else LoreParts.UNFOUND))
+		where.name = "Where"
+		where.custom_minimum_size.x = where_wide
+		if heard:
+			var said := _semibold(DeepUi.wrap(line, DeepLore.line(key, slot), size, DeepUi.PAPER))
+			said.name = "Line"
+			said.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			said.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			if not phone:
+				said.custom_minimum_size.x = words_wide
+		else:
+			var blank := LoreParts.blank(line, "Not found yet", size)
+			blank.name = "NotFound"
+			blank.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 static func _state_tag(home: Control, parent: Node, key: String, read: String, state: String, joined: bool) -> void:
 	## Where the stone read stands, beside its name: worn, owned, or its price.
@@ -635,6 +863,7 @@ static func _state_tag(home: Control, parent: Node, key: String, read: String, s
 static func _birth_act(home: Control, parent: Node, key: String, read: String, state: String) -> void:
 	## What is done with the stone read: Wear one owned; Unlock one not bought, whose first press
 	## turns the line under the head into the question (`_ask_row`). The one worn has nothing.
+	## The desk's keys stand ACT_TALL, to share the words' line under the tabs.
 	var stone_name: String = str(DeepContent.birthstone_def(key, read).get("name", "Birthstone"))
 	var delver: String = str(DeepContent.character(key).get("name", key))
 	var price: int = DeepContent.birthstone_price(key, read)
@@ -644,11 +873,15 @@ static func _birth_act(home: Control, parent: Node, key: String, read: String, s
 			var wear := DeepUi.quiet_button(parent, "gem", "Wear it", func() -> void: home.wear_birthstone(key, read))
 			wear.name = "Wear"
 			wear.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			if not DeepUi.phone:
+				wear.custom_minimum_size.y = ACT_TALL
 			wear.tooltip_text = "%s goes down wearing %s from now on." % [delver, stone_name]
 		"locked":
 			var buy := DeepUi.quiet_button(parent, "lock_open", "Unlock", func() -> void: home.ask_birthstone(read))
 			buy.name = "Unlock"
 			buy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			if not DeepUi.phone:
+				buy.custom_minimum_size.y = ACT_TALL
 			DeepUi.priced(buy, HomeParts.gold_words(price))
 			buy.disabled = gold < price
 			home.gold_gate(buy, price)
@@ -677,7 +910,10 @@ static func _ask_row(home: Control, parent: Node, key: String, read: String) -> 
 	var no := DeepUi.quiet_button(row, "cross_out", "Not yet", func() -> void: home.ask_birthstone(""))
 	no.name = "UnlockNo"
 	DeepUi.voice(no, "ui_back")
-	return 48.0
+	if not DeepUi.phone:
+		yes.custom_minimum_size.y = ACT_TALL
+		no.custom_minimum_size.y = ACT_TALL
+	return ACT_TALL
 
 static func socket_ask(home: Control, parent: Node, character_key: String) -> Control:
 	## The question the first press on a locked socket's price asks, where the loadout's count
@@ -973,8 +1209,9 @@ static func birth_row(home: Control, holder: Control, key: String, read: String,
 			if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 				look_close.call())
 		b.pressed.connect(func() -> void:
-			## The lift that ends a held finger is not a tap.
-			if not Tips.held(b) and not HoldPress.done(b):
+			## The lift that ends a held finger is not a tap, nor is the one that ends a flick
+			## across the page's two tabs.
+			if not Tips.held(b) and not HoldPress.done(b) and not Swipe.flicked():
 				DeepAudio.play("ui_tap")
 				home.read_birthstone(key, stone_key))
 	return row
@@ -1017,7 +1254,7 @@ static func _loadout(home: Control, character_key: String) -> void:
 	var card_w: float = minf(CARD_WIDEST, floorf((CARDS.size.x - CARD_GAP * float(cards - 2) - BIRTH_GAP) / float(cards)))
 	var row_w: float = card_w * float(cards) + CARD_GAP * float(cards - 2) + BIRTH_GAP
 	var left: float = floorf((CARDS.size.x - row_w) * 0.5)
-	var top: float = floorf((CARDS.size.y - CARD_TALL) * 0.5)
+	var top: float = CARDS_TOP
 	SocketCard.desk_size = Vector2(card_w, CARD_TALL)
 	var cell := func(at: int) -> Vector2:
 		return Vector2(left + float(at) * (card_w + CARD_GAP) + (BIRTH_GAP - CARD_GAP if at >= sockets.size() else 0.0), top)
@@ -1030,6 +1267,8 @@ static func _loadout(home: Control, character_key: String) -> void:
 		home.enter(card, 0.12 + 0.04 * index)
 	## An opal set where it cannot reach the gem beside or behind it says so (B2).
 	RailWarnings.loadout(home, grid, character_key)
+	## Three presets and Save under the cards (X3); a switch clicks the moved stones in.
+	PresetsRow.desk_band(home, panel, PRESETS_BAND, character_key)
 	var birth := _birth_card(home, grid, character_key, worn)
 	birth.position = cell.call(sockets.size())
 	birth.size = SocketCard.desk_size

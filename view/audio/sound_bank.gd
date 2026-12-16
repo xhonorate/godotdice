@@ -55,7 +55,15 @@ const NAMES: PackedStringArray = [
 	"flame", "splash", "mirror", "claw", "hammer_strike",
 	## A boss that gets back up (November 18, 2026): its fall, the heartbeat while it is down,
 	## a blow landing on it for nothing, and its rise.
-	"boss_fall", "heartbeat", "knock_dull", "boss_rise"]
+	"boss_fall", "heartbeat", "knock_dull", "boss_rise",
+	## The December 14 rooms and helps (docs/ODDITIES_DEC14.md): Fool's Bones, the Cracked Roof
+	## and its crown, a pet, the Jeweled Lock, the Oath Stone, a delver coming up, a Rift
+	## keystone, the map, party pings, the Sparring Pit, loadout presets, a deadly face.
+	"bones_throw", "bones_white", "bones_black", "roof_creak", "roof_crack", "roof_fall", "crown_chime",
+	"pet_free", "pet_feed", "pet_throw", "pet_bite", "pet_pounce", "pet_guard", "pet_cower", "pet_hurt",
+	"pet_fall", "pet_fanfare", "lock_key", "lock_open", "lock_pry", "lock_jam", "lock_crack",
+	"oath_swear", "oath_kept", "oath_break", "delver_swap", "keystone_crack", "map_unfold", "ping_mark",
+	"spar_bell", "preset_switch", "deadly_mark"]
 
 ## A sound replaced by hand (a master bounced from a DAW and brought in with
 ## `node tools/sound/import.mjs sound <name> <file>`) sits here, and is played instead of the
@@ -1017,4 +1025,375 @@ static func _bake(name: String) -> AudioStreamWAV:
 			s.rumble(0.75, 1.3, 0.4)
 			DeepKit.growl(s, 0.8, 0.9, 0.3, 18.0, 6134)
 			return DeepKit.fin(s, 0.95)
+		# --- Fool's Bones: a die as tall as you, white faces that pay and black ones that take ---
+		"bones_throw":
+			## Heaved up (air rising), down on the slab (weight, the bone's hollow knock, the stone
+			## answering on D), then over its edges, each roll lighter and quicker, and still.
+			s = DeepSynth.new(1.3, 6201)
+			s.whoosh(0.0, 0.34, 0.16, 260.0, 1300.0)
+			s.thump(0.3, 0.4, 110.0, 0.62, 0.3)
+			DeepKit.knock(s, 0.3, 196.0, 0.5, 0.9, 0.5)
+			DeepKit.crack(s, 0.3, 0.24, 640.0, 0.03)
+			DeepKit.ping(s, 0.3, 146.83, 14.0, 0.16, 0.0)
+			for roll in [[0.56, 0.62, 220.0], [0.75, 0.46, 247.0], [0.88, 0.32, 208.0], [0.97, 0.2, 233.0]]:
+				var t: float = float(roll[0])
+				var a: float = float(roll[1])
+				DeepKit.knock(s, t, float(roll[2]), 0.42 * a, 0.9, 0.5)
+				s.thump(t, 0.22, 100.0, 0.5 * a, 0.25)
+				DeepKit.tok(s, t, 0.14 * a, 520.0)
+			DeepKit.felt(s, 1.02, 90.0, 0.3)
+			DeepKit.dust(s, 1.0, 0.25, 5, 0.05)
+			return DeepKit.fin(s, 0.86)
+		"bones_white":
+			## The face turning up, a C major chord struck at once and two glints climbing off it,
+			## warm under, glitter over.
+			s = DeepSynth.new(1.4, 6202)
+			DeepKit.tok(s, 0.0, 0.22, 560.0)
+			for k in [0, 4, 7, 12]:
+				DeepKit.ping(s, 0.015, C5 * pow(2.0, float(k) / 12.0), 110.0, 0.17, 0.02)
+			DeepKit.ping(s, 0.09, 1318.51, 140.0, 0.22, 0.02)
+			DeepKit.ping(s, 0.15, 1567.98, 150.0, 0.18, 0.02)
+			DeepKit.swell_warm(s, 0.0, C5 / 2.0, [0, 4, 7], 0.12, 0.5)
+			DeepKit.sparkle(s, 0.08, 0.8, 0.1, 12, 2800.0, 7200.0)
+			return DeepKit.fin(s, 0.72)
+		"bones_black":
+			## The face cracking and the ink spreading: a dark hiss opening out with slow low
+			## bubbles in it, a diminished chord low on a dark pad (D, F, A flat) and a cracked pair
+			## beating over it. Nothing in it falls.
+			s = DeepSynth.new(1.6, 6203)
+			DeepKit.tok(s, 0.0, 0.22, 420.0)
+			DeepKit.crack(s, 0.0, 0.3, 560.0, 0.035)
+			s.noise(0.02, 1.1, 0.14, 240.0, 1400.0, 1.5, 0.4, 100.0)
+			DeepKit.bubbles(s, 0.15, 0.7, 4, 80.0, 150.0, 0.1)
+			for hz in [73.42, 87.31, 103.83]:
+				s.voice(0.03, 0.75, hz, 0.16, "saw", 0.12, 0.6, 2, 14.0, 220.0, 1.2)
+			s.tone(0.03, 1.2, 36.71, -1.0, 0.3, "sine", 1.6, 0.06)
+			s.ping(0.03, 293.66, 110.0, 0.16, 0.0)
+			s.ping(0.03, 311.13, 110.0, 0.12, 0.0)
+			s.lowpass(2600.0)
+			return DeepKit.fin(s, 0.74)
+		# --- Under the Cracked Roof: the beam, its die, the crown -------------------------------
+		"roof_creak":
+			## An old beam groaning under the weight: a slow stick-slip on the timber, a squeal of
+			## the split in it, a low strain rising a little, grit sifting down, the beam settling.
+			s = DeepSynth.new(1.2, 6204)
+			DeepKit.creak(s, 0.0, 0.95, 0.3, 26.0, 58.0, 300.0)
+			DeepKit.creak(s, 0.2, 0.5, 0.12, 60.0, 90.0, 610.0)
+			s.tone(0.0, 1.0, 55.0, 61.7, 0.12, "sine", 1.2, 0.3, 0.02, 3.0)
+			DeepKit.dust(s, 0.75, 0.35, 5, 0.04)
+			DeepKit.tok(s, 0.92, 0.1, 340.0)
+			return DeepKit.fin(s, 0.6)
+		"roof_crack":
+			## A face of the beam's die cracking: the die's tok, a sharp split, a splinter, grit.
+			s = DeepSynth.new(0.7, 6205)
+			DeepKit.tok(s, 0.0, 0.3, 760.0)
+			DeepKit.knock(s, 0.002, 330.0, 0.28, 0.88, 0.3)
+			DeepKit.crack(s, 0.0, 0.46, 1500.0, 0.025)
+			s.noise(0.0, 0.05, 0.32, 9500.0, 2600.0, 4.5, 0.0005, 1500.0)
+			DeepKit.creak(s, 0.005, 0.07, 0.18, 150.0, 220.0, 820.0)
+			DeepKit.crunch(s, 0.03, 0.34, 9, 0.3, 4200.0, 900.0)
+			DeepKit.felt(s, 0.0, 170.0, 0.3)
+			return DeepKit.fin(s, 0.82)
+		"roof_fall":
+			## The cave-in: the beam straining and snapping, the roof down on it in two great
+			## stones, rocks pouring after (thinning out), and the dust settling.
+			s = DeepSynth.new(2.3, 6206)
+			DeepKit.creak(s, 0.0, 0.16, 0.2, 60.0, 140.0, 380.0)
+			DeepKit.crack(s, 0.15, 0.5, 860.0, 0.05)
+			DeepKit.knock(s, 0.15, 165.0, 0.5, 0.88, 0.3)
+			s.rumble(0.1, 2.0, 0.46)
+			DeepKit.stone(s, 0.34, 1.25, 190.0)
+			DeepKit.stone(s, 0.68, 1.0, 240.0)
+			s.noise(0.3, 1.4, 0.3, 2400.0, 200.0, 1.8, 0.06)
+			for _i in range(26):
+				var t: float = 0.32 + pow(s.rng.randf(), 1.6) * 1.3
+				DeepKit.tok(s, t, 0.2 * s.rng.randf_range(0.4, 1.0), s.rng.randf_range(260.0, 620.0))
+			DeepKit.dust(s, 1.45, 0.75, 8, 0.06)
+			return DeepKit.fin(s, 0.92)
+		"crown_chime":
+			## The crown face lands: three quick pickups up C major (G, C, E), then the held top
+			## over a warm pad, a gold glint on it, glitter.
+			s = DeepSynth.new(1.7, 6207)
+			DeepKit.tok(s, 0.0, 0.26, 860.0)
+			DeepKit.ladder(s, 0.0, 783.99, [0, 5, 9], 0.075, 50.0, 0.24)
+			DeepKit.ping(s, 0.24, 1567.98, 170.0, 0.3, 0.03)
+			s.bell(0.24, 1.1, 1046.5, 0.16, DeepSynth.CHIME_PARTIALS, 2.2)
+			DeepKit.metal(s, 0.24, 2093.0, 0.35, 0.05)
+			DeepKit.swell_warm(s, 0.22, C5 / 2.0, [0, 4, 7, 12], 0.15, 0.8)
+			DeepKit.sparkle(s, 0.26, 0.95, 0.12, 14, 3000.0, 8000.0)
+			return DeepKit.fin(s, 0.82)
+		# --- a pet: the stray in its snare, fed, at your heel in a fight -----------------------
+		"pet_free":
+			## The snare's wire springing open (the latch, a bright twang, the spring shivering),
+			## the stray hopping clear and a happy chirp up the chord.
+			s = DeepSynth.new(1.0, 6208)
+			s.clack(0.0, 0.3, 1800.0)
+			s.pluck(0.004, 0.4, 1174.66, 0.26, 0.994, 0.0)
+			s.tone(0.0, 0.32, 330.0, 345.0, 0.08, "triangle", 2.4, 0.002, 0.08, 18.0)
+			DeepKit.metal(s, 0.0, 2350.0, 0.16, 0.08)
+			DeepKit.felt(s, 0.3, 220.0, 0.18)
+			s.tone(0.34, 0.07, 1568.0, 2093.0, 0.2, "sine", 2.0, 0.004)
+			s.tone(0.44, 0.1, 1760.0, 2637.0, 0.2, "sine", 2.0, 0.004, 0.02, 30.0)
+			DeepKit.ping(s, 0.47, 2637.0, 40.0, 0.1, 0.0)
+			return DeepKit.fin(s, 0.66)
+		"pet_feed":
+			## Three bites of stone, crunching, and a content trill rising a step.
+			s = DeepSynth.new(1.0, 6209)
+			for t in [0.0, 0.13, 0.25]:
+				DeepKit.crunch(s, t, 0.08, 5, 0.18, 3200.0, 700.0)
+				DeepKit.tok(s, t, 0.15, 480.0)
+			s.tone(0.4, 0.45, 1046.5, 1174.66, 0.24, "sine", 2.0, 0.04, 0.035, 24.0)
+			s.tone(0.4, 0.45, 523.25, 587.33, 0.08, "sine", 2.0, 0.04)
+			return DeepKit.fin(s, 0.4)
+		"pet_throw":
+			## Its die: a small tok, a fourth above yours and lighter, two little bounces.
+			s = DeepSynth.new(0.35, 6210)
+			DeepKit.tok(s, 0.0, 0.24, 1150.0)
+			DeepKit.tok(s, 0.05, 0.16, 1060.0)
+			DeepKit.tok(s, 0.085, 0.1, 1120.0)
+			DeepKit.felt(s, 0.0, 280.0, 0.08)
+			return DeepKit.fin(s, 0.5)
+		"pet_bite":
+			## A nip: two quick snaps of small teeth, a little snarl, a gem's worth of stone.
+			s = DeepSynth.new(0.4, 6211)
+			DeepKit.tok(s, 0.0, 0.36, 2000.0)
+			DeepKit.tok(s, 0.04, 0.32, 1700.0)
+			s.tone(0.0, 0.08, 400.0, 520.0, 0.08, "triangle", 2.5, 0.01, 0.1, 40.0)
+			DeepKit.stone(s, 0.045, 0.3, 720.0)
+			return DeepKit.fin(s, 0.66)
+		"pet_pounce":
+			## A leap (air rising) and a landing on stone, a skitter after it.
+			s = DeepSynth.new(0.65, 6212)
+			s.whoosh(0.0, 0.22, 0.16, 500.0, 2400.0)
+			DeepKit.felt(s, 0.22, 200.0, 0.4)
+			DeepKit.stone(s, 0.22, 0.45, 520.0)
+			DeepKit.tok(s, 0.25, 0.12, 900.0)
+			return DeepKit.fin(s, 0.74)
+		"pet_guard":
+			## A shield tapped: Block's ping an octave up, a clack, a small ring of metal.
+			s = DeepSynth.new(0.6, 6213)
+			DeepKit.ping(s, 0.0, 659.26, 30.0, 0.26, 0.02)
+			DeepKit.felt(s, 0.0, 220.0, 0.25)
+			s.clack(0.0, 0.16, 1100.0)
+			DeepKit.metal(s, 0.0, 1318.5, 0.18, 0.06)
+			return DeepKit.fin(s, 0.56)
+		"pet_cower":
+			## A frightened squeak, trembling, a smaller one after, and two soft scuffs backing off.
+			s = DeepSynth.new(0.5, 6214)
+			s.tone(0.0, 0.15, 1500.0, 2200.0, 0.2, "sine", 2.0, 0.006, 0.05, 30.0)
+			s.tone(0.14, 0.1, 1700.0, 2300.0, 0.13, "sine", 2.2, 0.006, 0.05, 30.0)
+			DeepKit.felt(s, 0.06, 260.0, 0.12)
+			DeepKit.felt(s, 0.16, 280.0, 0.1)
+			return DeepKit.fin(s, 0.36)
+		"pet_hurt":
+			## A small yelp, up and cut short, over the knock of the blow.
+			s = DeepSynth.new(0.4, 6215)
+			DeepKit.felt(s, 0.0, 180.0, 0.3)
+			s.tone(0.01, 0.13, 900.0, 1600.0, 0.24, "sine", 2.2, 0.004, 0.03, 26.0)
+			s.tone(0.01, 0.13, 1800.0, 3200.0, 0.06, "sine", 2.6, 0.004)
+			s.noise(0.01, 0.06, 0.06, 4000.0, 2000.0, 4.0, 0.002, 800.0)
+			return DeepKit.fin(s, 0.45)
+		"pet_fall":
+			## A small creature going down: it slumps, a soft sigh, two quiet pings a minor third
+			## apart (G, then E flat, a step and not a slide), and silence.
+			s = DeepSynth.new(1.4, 6216)
+			DeepKit.felt(s, 0.0, 130.0, 0.3)
+			DeepKit.breath(s, 0.04, 0.95, 0.12, 900.0, 700.0, 0.35)
+			s.ping(0.1, 783.99, 90.0, 0.1, 0.0)
+			s.tone(0.1, 0.5, 392.0, -1.0, 0.03, "sine", 2.0, 0.02)
+			s.ping(0.42, 622.25, 110.0, 0.09, 0.0)
+			s.tone(0.42, 0.7, 311.13, -1.0, 0.03, "sine", 1.8, 0.03)
+			s.lowpass(5000.0)
+			return DeepKit.fin(s, 0.42)
+		"pet_fanfare":
+			## The card that names a fallen pet: A minor swelling in slow on the warm pad, a tender
+			## line rising over it (A, C, E), settling warm on F major while a few glints fall away
+			## one by one. Sad, but warm.
+			s = DeepSynth.new(3.0, 6217)
+			DeepKit.swell_warm(s, 0.0, 220.0, [0, 3, 7], 0.18, 1.3)
+			DeepKit.swell_warm(s, 0.0, 110.0, [0, 7], 0.15, 1.6)
+			DeepKit.ping(s, 0.2, 880.0, 150.0, 0.2, 0.01)
+			DeepKit.ping(s, 0.55, 1046.5, 150.0, 0.19, 0.01)
+			DeepKit.ping(s, 0.9, 1318.51, 170.0, 0.2, 0.01)
+			DeepKit.swell_warm(s, 1.15, 174.61, [0, 4, 7, 12], 0.12, 1.1)
+			var glints: Array = [[1.4, 1174.66], [1.68, 1046.5], [1.98, 987.77], [2.32, 880.0]]
+			for i in range(glints.size()):
+				s.ping(float(glints[i][0]), float(glints[i][1]), 120.0, 0.11 * pow(0.8, float(i)), 0.0)
+			DeepKit.sparkle(s, 1.3, 1.2, 0.05, 6, 2400.0, 5200.0)
+			return DeepKit.fin(s, 0.66)
+		# --- the Jeweled Lock: a strongbox with a keyhole each and a gem in the lock -----------
+		"lock_key":
+			## A key going in, three tumblers ticking over, the heavy bolt drawn with a clunk on G.
+			s = DeepSynth.new(0.65, 6218)
+			s.noise(0.0, 0.08, 0.12, 6000.0, 3200.0, 3.0, 0.01, 2000.0)
+			for t in [0.1, 0.16, 0.22]:
+				s.clack(t, 0.14, 2400.0)
+				DeepKit.metal(s, t, 3100.0, 0.05, 0.04)
+			s.thump(0.3, 0.22, 140.0, 0.46, 0.25)
+			DeepKit.tok(s, 0.3, 0.3, 500.0)
+			DeepKit.metal(s, 0.3, 392.0, 0.3, 0.2)
+			return DeepKit.fin(s, 0.7)
+		"lock_open":
+			## The latch, the lid's hinge creaking up, coins shifting inside, the lid falling back.
+			s = DeepSynth.new(1.3, 6219)
+			s.clack(0.0, 0.2, 1400.0)
+			DeepKit.creak(s, 0.02, 0.6, 0.16, 70.0, 110.0, 720.0)
+			for _i in range(9):
+				DeepKit.coin(s, 0.38 + s.rng.randf() * 0.5, 0.15)
+			DeepKit.felt(s, 0.62, 130.0, 0.36)
+			DeepKit.ping(s, 0.42, 1568.0, 90.0, 0.16, 0.02)
+			DeepKit.sparkle(s, 0.45, 0.6, 0.07, 6, 2600.0, 6000.0)
+			return DeepKit.fin(s, 0.74)
+		"lock_pry":
+			## Steel dragging on the setting: a gritty scrape chopped by its own judder, a squeal
+			## on top; then the gem giving, a tok and its ring.
+			s = DeepSynth.new(0.85, 6220)
+			var grit := DeepSynth.new(0.55, 6220)
+			grit.noise(0.0, 0.55, 0.3, 2200.0, 3800.0, 1.2, 0.06, 1000.0)
+			grit.tremolo(38.0, 0.75)
+			DeepKit.lay(s, grit.samples, 0.0)
+			DeepKit.creak(s, 0.05, 0.42, 0.12, 120.0, 170.0, 2300.0)
+			DeepKit.tok(s, 0.58, 0.18, 1500.0)
+			DeepKit.ping(s, 0.586, 1318.51, 70.0, 0.2, 0.02)
+			s.lowpass(6500.0)
+			return DeepKit.fin(s, 0.62)
+		"lock_jam":
+			## The bolt grinding, quicker and quicker, and seizing: a dead heavy clunk, no ring.
+			s = DeepSynth.new(0.75, 6221)
+			DeepKit.rattle(s, 0.0, 0.2, 5, 0.16, 1500.0, 0.8)
+			DeepKit.creak(s, 0.0, 0.22, 0.12, 50.0, 90.0, 480.0)
+			s.thump(0.24, 0.3, 120.0, 0.6, 0.35)
+			DeepKit.tok(s, 0.24, 0.34, 380.0)
+			DeepKit.metal(s, 0.24, 196.0, 0.12, 0.16)
+			DeepKit.felt(s, 0.24, 100.0, 0.4)
+			s.lowpass(4200.0)
+			return DeepKit.fin(s, 0.72)
+		"lock_crack":
+			## The gem cracking in its setting: a sharp split, its ring torn in two, shards
+			## singing, the setting rattling, chips.
+			s = DeepSynth.new(1.0, 6222)
+			DeepKit.crack(s, 0.0, 0.4, 2200.0, 0.02)
+			s.noise(0.0, 0.06, 0.34, 10000.0, 2600.0, 4.0, 0.0005, 1500.0)
+			s.bell(0.0, 0.6, 1318.51, 0.16, DeepSynth.GLASS_PARTIALS, 3.0, 0.012)
+			for _i in range(7):
+				s.ping(0.005 + s.rng.randf() * 0.15, s.rng.randf_range(2000.0, 5500.0), s.rng.randf_range(20.0, 50.0), 0.16, 0.02)
+			for t in [0.06, 0.13]:
+				s.clack(t, 0.1, 2600.0)
+			for _i in range(4):
+				DeepKit.tok(s, 0.12 + s.rng.randf() * 0.3, 0.1, s.rng.randf_range(1000.0, 1800.0))
+			return DeepKit.fin(s, 0.78)
+		# --- the Oath Stone ---------------------------------------------------------------------
+		"oath_swear":
+			## The stone humming low (C and G, slow in), grit stirring in it, and the vow sworn:
+			## one clear chime on G.
+			s = DeepSynth.new(1.9, 6223)
+			s.voice(0.0, 1.1, 65.41, 0.22, "triangle", 0.35, 0.6, 2, 20.0, 500.0)
+			s.tone(0.0, 1.6, 98.0, -1.0, 0.1, "sine", 1.3, 0.35)
+			DeepKit.dust(s, 0.1, 0.5, 5, 0.04, 1200.0, 300.0)
+			s.bell(0.38, 1.3, 783.99, 0.26, DeepSynth.CHIME_PARTIALS, 1.9)
+			DeepKit.ping(s, 0.38, 1567.98, 140.0, 0.12, 0.01)
+			return DeepKit.fin(s, 0.7)
+		"oath_kept":
+			## A kept vow pays its carat: the stone's low C, three bells rising (C, E, G) and the
+			## top one glinting.
+			s = DeepSynth.new(1.3, 6224)
+			s.tone(0.0, 0.8, 65.41, -1.0, 0.14, "sine", 2.0, 0.08)
+			var rising: Array = [0, 4, 7]
+			for i in range(rising.size()):
+				s.bell(float(i) * 0.09, 0.8, C6 * pow(2.0, float(rising[i]) / 12.0), 0.2, DeepSynth.CHIME_PARTIALS, 2.2)
+			DeepKit.ping(s, 0.27, 2093.0, 140.0, 0.16, 0.02)
+			DeepKit.sparkle(s, 0.2, 0.6, 0.06, 6, 3000.0, 7000.0)
+			return DeepKit.fin(s, 0.72)
+		"oath_break":
+			## A vow breaking: the stone cracks, three glass notes struck at once that will not
+			## agree (B, C, F sharp), a sour low pair beating under them. Nothing slides.
+			s = DeepSynth.new(1.1, 6225)
+			DeepKit.crack(s, 0.0, 0.36, 1100.0, 0.03)
+			s.noise(0.0, 0.05, 0.3, 10000.0, 3000.0, 4.0, 0.0005, 2000.0)
+			for hz in [987.77, 1046.5, 1479.98]:
+				s.bell(0.0, 0.75, hz, 0.2, DeepSynth.GLASS_PARTIALS, 2.8, 0.006)
+			s.ping(0.0, 146.83, 60.0, 0.2, 0.0)
+			s.ping(0.0, 155.56, 60.0, 0.16, 0.0)
+			s.thump(0.0, 0.25, 110.0, 0.3, 0.2)
+			return DeepKit.fin(s, 0.78)
+		# --- a delver coming up, a Rift keystone, the map ---------------------------------------
+		"delver_swap":
+			## Two Birthstones changing hands: one stone's chime climbing while the other's comes
+			## down past it, meeting on D, a hand's breath of air between them.
+			s = DeepSynth.new(1.1, 6226)
+			s.whoosh(0.0, 0.3, 0.1, 500.0, 2000.0)
+			var up: Array = [783.99, 987.77, 1174.66]
+			var down: Array = [1567.98, 1318.51, 1174.66]
+			for i in range(up.size()):
+				DeepKit.ping(s, 0.04 + float(i) * 0.085, float(up[i]), 90.0, 0.22, 0.02)
+				s.bell(0.08 + float(i) * 0.085, 0.5, float(down[i]), 0.16, DeepSynth.CHIME_PARTIALS, 2.6)
+			DeepKit.felt(s, 0.3, 200.0, 0.18)
+			DeepKit.sparkle(s, 0.3, 0.5, 0.06, 5, 2600.0, 6000.0)
+			return DeepKit.fin(s, 0.66)
+		"keystone_crack":
+			## A keystone cracking out of a fallen boss's hide: heavy stone, the room shaking,
+			## debris, and the keystone ringing out long on D.
+			s = DeepSynth.new(1.7, 6227)
+			DeepKit.stone(s, 0.0, 1.3, 200.0)
+			s.rumble(0.0, 0.7, 0.26)
+			DeepKit.crunch(s, 0.05, 0.4, 8, 0.18, 3000.0, 500.0)
+			s.bell(0.08, 1.5, 587.33, 0.26, DeepSynth.CHIME_PARTIALS, 1.7)
+			DeepKit.ping(s, 0.08, 1174.66, 200.0, 0.16, 0.02)
+			DeepKit.sparkle(s, 0.15, 1.0, 0.07, 8, 2400.0, 6000.0)
+			for _i in range(4):
+				DeepKit.tok(s, 0.15 + s.rng.randf() * 0.4, 0.14, s.rng.randf_range(350.0, 650.0))
+			return DeepKit.fin(s, 0.88)
+		"map_unfold":
+			## Old paper opening fold by fold: crackle and a breath of air, twice, then a soft flap
+			## as it lies flat.
+			s = DeepSynth.new(0.95, 6228)
+			DeepKit.rustle(s, 0.0, 0.22, 16, 0.14, 6000.0, 1500.0)
+			s.whoosh(0.04, 0.22, 0.08, 400.0, 1500.0)
+			DeepKit.rustle(s, 0.28, 0.24, 18, 0.16, 6500.0, 1600.0)
+			s.whoosh(0.32, 0.24, 0.09, 350.0, 1400.0)
+			DeepKit.felt(s, 0.58, 170.0, 0.2)
+			s.noise(0.58, 0.14, 0.08, 1800.0, 600.0, 3.0, 0.004, 300.0)
+			DeepKit.rustle(s, 0.6, 0.18, 6, 0.06, 5000.0, 1500.0)
+			return DeepKit.fin(s, 0.5)
+		# --- helps: party pings, the Sparring Pit, loadout presets, a deadly face ----------------
+		"ping_mark":
+			## A party ping on a creature: two high pings a fifth apart (C, G), quick and dry, so
+			## it reads over a fight.
+			s = DeepSynth.new(0.5, 6229)
+			DeepKit.ping(s, 0.0, 2093.0, 24.0, 0.32, 0.1)
+			DeepKit.ping(s, 0.065, 3135.96, 26.0, 0.2, 0.05)
+			DeepKit.felt(s, 0.0, 260.0, 0.08)
+			return DeepKit.fin(s, 0.6)
+		"spar_bell":
+			## The Sparring Pit's bell: struck twice on G, the second softer, the hammer's tick on
+			## the front, warm, lowpassed.
+			s = DeepSynth.new(2.0, 6230)
+			for strike in [[0.0, 1.0], [0.34, 0.7]]:
+				var t: float = float(strike[0])
+				var a: float = float(strike[1])
+				s.bell(t, 1.5, 392.0, 0.34 * a, DeepSynth.BELL_PARTIALS, 1.5, 0.002)
+				DeepKit.metal(s, t, 1176.0, 0.25, 0.08 * a)
+				s.clack(t, 0.12 * a, 2600.0)
+				s.tone(t, 1.0, 196.0, -1.0, 0.08 * a, "sine", 1.8, 0.004)
+			s.lowpass(5200.0)
+			return DeepKit.fin(s, 0.66)
+		"preset_switch":
+			## A preset applied: three gems clicking into their sockets, quick, rising D, E, G.
+			s = DeepSynth.new(0.5, 6231)
+			var notes: Array = [1174.66, 1318.51, 1567.98]
+			for i in range(notes.size()):
+				var t: float = float(i) * 0.07
+				DeepKit.tok(s, t, 0.26, 880.0 + 60.0 * float(i))
+				s.clack(t, 0.12, 1700.0)
+				s.ping(t + 0.004, float(notes[i]), 30.0, 0.15, 0.0)
+			DeepKit.felt(s, 0.14, 200.0, 0.14)
+			return DeepKit.fin(s, 0.56)
+		"deadly_mark":
+			## A deadly face first marked: a very quiet low tick on felt, nothing in it to tire of.
+			s = DeepSynth.new(0.4, 6232)
+			DeepKit.tok(s, 0.0, 0.12, 300.0)
+			s.ping(0.0, 164.81, 10.0, 0.22, 0.0)
+			DeepKit.felt(s, 0.0, 110.0, 0.2)
+			s.lowpass(2500.0)
+			return DeepKit.fin(s, 0.24)
 	return null

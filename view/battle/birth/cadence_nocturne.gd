@@ -2,7 +2,7 @@ extends "res://view/battle/birth_act.gd"
 ## Cadence's Nocturne: a quiet hand wakes the gems that stayed dark.
 ##
 ## The game shows no total of its own, so the hand's total stands over the tray on a track cut
-## at the stone's rungs (18, 14, 11 and 7 as content has them), a marker on the cell the hand
+## at the stone's rungs (20, 16, 12 and 8 as content has them since December 14, 2026), a marker on the cell the hand
 ## is in and the rung's name beside the number. Every dark gem the hand would wake wears a
 ## small moon for every go before the rail closes: one on the first of them under Hush, one on
 ## each under Nocturne, two each under Small Hours, three under Dead of Night. They stand apart

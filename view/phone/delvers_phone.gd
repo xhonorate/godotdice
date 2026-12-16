@@ -3,7 +3,8 @@ extends RefCounted
 ## phone's approved structure, docs/PHONE_UI.md). A delver: the one looked at on their field at the
 ## left (name, title, framed picture, who they are and their passive, their health, sockets and
 ## dice, the green action), and on ink at the right the six in a line-up over the Birthstone being
-## read (its tiers scroll when they run long; its three stones at the foot). Their sockets: the page
+## read (its tiers scroll when they run long; its three stones at the foot) or, under the second of
+## its two tabs, their Memory (docs/LORE.md section 8). Their sockets: the page
 ## right of the rail on ink, as it was: the way back and who, the sockets as the fight's cards, the
 ## count and the tools, and the vault's stones in a grid that scrolls. Tap a socket, then a stone.
 
@@ -88,7 +89,8 @@ static func _dossier(home: Control, current: String, unlocked: Array) -> void:
 		var stone: Dictionary = Roster.worn_stone(home.profile, who) if open else DeepStone.birthstone(who)
 		var tile := Roster.lineup_tile(row, who, who == key, who == current, open, bool(record.get("fresh", false)), stone, Roster.field_tone(stone),
 			func() -> void:
-				if not Tips.held(row):
+				## Not the lift that ends a hold, nor the one that ends a flick across the two tabs.
+				if not Tips.held(row) and not DelversPage.Swipe.flicked():
 					DelversPage._look_at(home, who))
 		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tile.custom_minimum_size.x = 0
@@ -218,39 +220,63 @@ static func _panel_locked(home: Control, body: VBoxContainer, key: String, stone
 	_numbers(home, body, key, tone, false)
 
 static func _birth_panel(home: Control, holder: Control, key: String, joined: bool, width: float) -> void:
-	## The Birthstone read: its head (the stone, its name and standing, and Wear or Unlock), its
-	## words (or the Unlock's question), its tiers (scrolling when they run long), its three stones.
+	## The Birthstone read: its head (the stone, its name and standing, and at the right end the two
+	## tabs, the Birthstone and the delver's Memory: `_memory_panel`), its words with Wear or Unlock
+	## at their right end (or the Unlock's question), its tiers (scrolling when they run long), its
+	## three stones.
+	var head := DeepUi.hbox(holder, int(DeepUi.pt(6)))
+	head.name = "BirthHead"
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if str(home._birth_tab) == "memory":
+		_memory_panel(home, holder, head, key, width)
+		return
 	var read: String = home.birth_read(key)
 	var stone: Dictionary = DeepStone.birthstone(key, read)
 	var state: String = HomeParts.birth_state(home.profile, key, read)
 	if not joined and state == "worn":
 		state = "owned"
 	var asking: bool = joined and state == "locked" and str(home._birth_sure) == read
-	var head := DeepUi.hbox(holder, int(DeepUi.pt(6)))
-	head.name = "BirthHead"
-	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var emblem := Thumbs.GemThumb.new(stone, DeepUi.pt(30))
 	emblem.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(emblem)
-	var names := DeepUi.vbox(head, 0)
-	names.alignment = BoxContainer.ALIGNMENT_CENTER
-	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	names.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var name_row := DeepUi.hbox(names, int(DeepUi.pt(5)))
+	var name_row := DeepUi.hbox(head, int(DeepUi.pt(5)))
 	name_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var named := DelversPage._display(DeepUi.label(name_row, str(stone.get("name", "")), 17, DeepUi.PAPER), DeepUi.INK_DEEP)
+	DelversPage._state_tag(home, name_row, key, read, state, joined)
+	DeepUi.spacer(head)
+	var tabs := _tabs(home, head, key)
+	## The name has what its standing and the tabs leave it: smaller to fit, then cut short.
+	var room: float = width - DeepUi.pt(30) - DeepUi.pt(6) * 3.0 - tabs.get_combined_minimum_size().x - DeepUi.pt(4)
+	for tag in name_row.get_children():
+		room -= (tag as Control).get_combined_minimum_size().x + DeepUi.pt(5)
+	var asked: int = 17
+	while asked > 13 and DelversPage._wide(str(stone.get("name", "")), asked, DeepUi.display_font()) > room:
+		asked -= 1
+	var named := DelversPage._display(DeepUi.label(name_row, str(stone.get("name", "")), asked, DeepUi.PAPER), DeepUi.INK_DEEP)
 	named.name = "BirthName"
 	named.clip_text = true
 	named.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	named.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	DelversPage._state_tag(home, name_row, key, read, state, joined)
-	if joined and not asking:
-		DelversPage._birth_act(home, head, key, read, state)
+	named.custom_minimum_size.x = maxf(0.0, minf(room, DelversPage._wide(str(stone.get("name", "")), asked, DeepUi.display_font()))) + DeepUi.pt(4)
+	name_row.move_child(named, 0)
 	if asking:
 		DelversPage._ask_row(home, holder, key, read)
 	else:
-		var words: Control = HomeParts.stone_words(holder, str(stone.get("text", "")), stone, 11, DeepUi.MUTED)
+		## What is done with the stone (Wear, Unlock) shares the words' line, at its right end.
+		var line: Control = holder
+		var line_wide: float = 0.0
+		if joined and state != "worn":
+			line = DeepUi.hbox(holder, int(DeepUi.pt(6)))
+			line.name = "BirthLine"
+			line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			DelversPage._birth_act(home, line, key, read, state)
+			line_wide = width - DeepUi.pt(2)
+			for act in line.get_children():
+				line_wide -= (act as Control).get_combined_minimum_size().x + DeepUi.pt(6)
+		var words: Control = HomeParts.stone_words(line, str(stone.get("text", "")), stone, 11, DeepUi.MUTED, line_wide)
 		words.name = "BirthWords"
+		if line != holder:
+			line.move_child(words, 0)
+			words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		if joined and not DeepProfile.stone_conquests(home.profile, key, read).is_empty():
 			var mastered := DeepUi.wrap(holder, MineMap.mastered_in(home.profile, key, read), 11, DeepUi.GOLD_HI)
 			mastered.name = "MasteredIn"
@@ -298,6 +324,33 @@ static func _birth_panel(home: Control, holder: Control, key: String, joined: bo
 		DelversPage._tier_words(line, str(tier.get("text", "")), stone, 11, width - left_w - DeepUi.pt(26))
 	## The three stones, to read (and so to buy and to wear).
 	DelversPage.birth_row(home, holder, key, read, joined, width)
+
+static func _tabs(home: Control, head: HBoxContainer, key: String) -> HBoxContainer:
+	## The head's two tabs (`DelversPage.birth_tabs`), 30 points tall and reaching to a finger's 44.
+	var tabs: HBoxContainer = DelversPage.birth_tabs(home, head, key)
+	tabs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	for tab in tabs.get_children():
+		DeepUi.finger_reach(tab as Control)
+	return tabs
+
+static func _memory_panel(home: Control, holder: Control, head: HBoxContainer, key: String, width: float) -> void:
+	## The delver's Memory, where their Birthstone stood (docs/LORE.md section 8): its title and how
+	## much of it has been heard beside the two tabs, then a row for each place a line comes back to
+	## them. Five rows stand in the column; on a shorter screen they scroll in it.
+	DelversPage._display(DeepUi.label(head, "Memory", 30, DeepUi.PAPER), DeepUi.INK_DEEP).name = "MemoryTitle"
+	DelversPage.memory_count(home, head, key)
+	DeepUi.spacer(head)
+	_tabs(home, head, key)
+	var scroll := ScrollContainer.new()
+	scroll.name = "MemoryList"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.set_meta("may_scroll", true)
+	holder.add_child(scroll)
+	var rows := DeepUi.vbox(scroll, 0)
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	## (As tall as the tallest, three lines of words, so the five stand alike.)
+	DelversPage.memory_rows(home, rows, key, width, DeepUi.pt(49.5))
 
 # --- their sockets -----------------------------------------------------------------------------------
 
@@ -349,6 +402,8 @@ static func _sockets(home: Control, character_key: String) -> void:
 	next.disabled = owned.size() < 2
 	next.custom_minimum_size = Vector2(DeepUi.pt(DeepUi.PHONE_ICON), DeepUi.pt(DeepUi.PHONE_ICON))
 	DeepUi.spacer(head)
+	## Three presets and Save (X3): a tap switches, Save then a slot keeps the sockets there.
+	load("res://view/home/presets_row.gd").phone_row(home, head, character_key)
 	var going := DeepUi.small_label(head, "Going down", DeepUi.GO_HI, Color(0, 0, 0, 0), 11)
 	going.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	## The sockets, a card each, and the Birthstone at the end.

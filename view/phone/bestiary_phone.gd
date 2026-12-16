@@ -73,6 +73,10 @@ static func _detail(home: Control, holder: Control, box: Rect2) -> void:
 		where = "%s · %s" % [str(BestiaryPage.ROLE_WORDS[role][1]), where]
 	var strip: Control = home.panel_strip(holder, where if known else "Not met yet")
 	var top_y: float = strip.position.y + strip.get_combined_minimum_size().y + DeepUi.pt(6)
+	## Spar (X2): a bout in the Sparring Pit, at the right end of the strip's line.
+	if known:
+		var spar: Button = BestiaryPage.spar_key(home, holder, key, strip, box.end.x)
+		top_y = maxf(top_y, spar.position.y + spar.size.y + DeepUi.pt(6))
 	var body := VBoxContainer.new()
 	body.name = "CreatureBody"
 	body.add_theme_constant_override("separation", int(DeepUi.pt(5)))

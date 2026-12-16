@@ -55,7 +55,9 @@ const CHOICE_GLYPHS: Dictionary = {"none": "next", "reroll_cut": "cut", "reroll_
 	"fuse": "flame", "geode_buy": "geode", "etch": "spark", "pattern": "die", "material": "drop", "reset": "flame", "trade_up": "scales", "shrine": "star",
 	"idol": "eye", "echo_stone": "copy", "collector_sell": "coins", "collector_buy": "purse", "heal": "heart", "max_hp": "heart_plus", "ore": "coins", "appraise": "loupe",
 	"acid_appraise": "flask", "tumble": "reroll", "upsize": "rise", "downsize": "fall", "temper": "rise", "raise_face": "rise", "lower_face": "fall",
-	"pry": "pick", "chips": "gem", "wishing_well": "gem", "hollow": "widening_spiral", "polish": "buff_wheel", "chisel": "chisel"}
+	"pry": "pick", "chips": "gem", "wishing_well": "gem", "hollow": "widening_spiral", "polish": "buff_wheel", "chisel": "chisel",
+	"bones": "tumbling_dice", "dig": "pickaxe", "take_pile": "bag", "stray_free": "lock_open", "stray_treat": "heart_plus", "lock_turn": "chest", "lock_pry": "lock_open",
+	"oath": "contract", "delver_swap": "flip", "delver_trade": "twin_stones", "map": "map", "kit_all": "pickaxe"}
 
 const HEAD_LINE_RIGHT: float = 470.0
 
@@ -447,6 +449,13 @@ func _set_head_right() -> void:
 # --- the landing ---------------------------------------------------------------------------------
 
 func _show_landing() -> void:
+	## A keystone a Rift boss gave up still waits on the party's word (K3): the hall asks first.
+	if not DeepDescent.rift_key(_screen.run).is_empty() and not DeepDescent.rift_key(_screen.run).get("votes", {}).has(_screen.local_id):
+		_screen._crossroads.visible = true
+		_screen._cross_title.text = "A keystone in the hall"
+		_screen._cross_sub.text = "The boss you felled was a mine's boss your run passed by. Its keystone cracked out of its hide."
+		_screen._dec15().rift_key_card(_bottom_page())
+		return
 	var unit: Dictionary = _screen.me()
 	var landing: Dictionary = _screen.run.get("landing", {})
 	var taken: String = str(unit.get("respite", ""))
@@ -996,9 +1005,15 @@ func _show_hoard() -> void:
 	DeepUi.clear(_screen._cross_hint)
 	## Who has picked and who is still choosing is on their tabs.
 	_screen._fill_chip()
-	if offers.is_empty() or not chosen.is_empty():
+	## A keystone a Rift boss gave up waits in the hall on the party's word (K3).
+	var keyed: bool = not DeepDescent.rift_key(_screen.run).is_empty()
+	if (offers.is_empty() or not chosen.is_empty()) and not keyed:
 		return
 	var content: VBoxContainer = _bottom_page()
+	if keyed:
+		_screen._dec15().rift_key_card(content)
+	if offers.is_empty() or not chosen.is_empty():
+		return
 	var row := DeepUi.hbox(content, int(DeepUi.pt(8)) if DeepUi.phone else 18)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.name = "HoardRow"
@@ -1080,10 +1095,44 @@ func _show_oddity() -> void:
 	_screen._crossroads.visible = true
 	_screen._set_cross_mark(str(_screen.ODDITY_GLYPHS.get(key, "question")), tone)
 	_screen._cross_title.text = str(oddity.get("name", "Something odd"))
-	_screen._cross_sub.text = str(oddity.get("text", ""))
+	_screen._cross_sub.text = DeepOddities.live_text(key, _screen.run.get("chamber", {}))
 	if key == "COLLECTOR":
 		## Her two cards are one choice: sold a stone, her case is shut (December 5, 2026).
 		_screen._cross_sub.text += " Take one: sell her a stone, or buy hers."
+	if DeepUi.phone:
+		## The phone (docs/ODDITIES_DEC14.md N1): the line is cut to its first sentence, so the
+		## room's piece stands clear between it and the cards; a hold on it says the whole of it.
+		## The hold goes with the line: once another room writes its own, it frees itself.
+		var whole: String = _screen._cross_sub.text
+		var stop: int = -1
+		for mark in [". ", "! ", "? "]:
+			var found: int = whole.find(mark)
+			if found >= 0 and (stop < 0 or found < stop):
+				stop = found
+		var plate: Control = _screen._cross_sub_plate
+		var hold: Control = plate.get_node_or_null("LineHold") if plate != null else null
+		if stop >= 0 and plate != null:
+			var cut: String = whole.substr(0, stop + 1)
+			_screen._cross_sub.text = cut
+			if hold == null:
+				hold = Control.new()
+				hold.name = "LineHold"
+				hold.mouse_filter = Control.MOUSE_FILTER_STOP
+				plate.add_child(hold)
+				var watch := Timer.new()
+				watch.wait_time = 0.25
+				watch.autostart = true
+				hold.add_child(watch)
+				var said: Label = _screen._cross_sub
+				watch.timeout.connect(func() -> void:
+					var kept: String = str(hold.get_meta("cut", ""))
+					if said.text != kept and said.text != DeepUi.phone_words(kept):
+						hold.queue_free())
+			hold.set_meta("cut", cut)
+			hold.tooltip_text = DeepUi.phone_words(whole)
+			Tips.hold(hold, Callable())
+		elif hold != null:
+			hold.queue_free()
 	DeepUi.clear(_screen._cross_hint)
 	## A Smith's Voucher spent on walking in (docs/DEEP_START.md §4): said under the room's
 	## name, with how many are left for the rooms after this one.
@@ -1586,7 +1635,7 @@ func _page_oddity(content: VBoxContainer, headed: bool = true) -> void:
 	var oddity: Dictionary = DeepContent.oddity(key)
 	var tone: Color = _oddity_tone(str(_screen.run.chamber.get("kind", "oddity")))
 	if headed:
-		var head: VBoxContainer = _screen._page_head(content, str(_screen.ODDITY_GLYPHS.get(key, "question")), tone, str(oddity.get("name", "Something odd")), str(oddity.get("text", "")), 36, 16, 760.0)
+		var head: VBoxContainer = _screen._page_head(content, str(_screen.ODDITY_GLYPHS.get(key, "question")), tone, str(oddity.get("name", "Something odd")), DeepOddities.live_text(key, _screen.run.get("chamber", {})), 36, 16, 760.0)
 		_screen._enter(head)
 	var chosen: String = str(unit.get("oddity_choice", ""))
 	if not chosen.is_empty():
@@ -1631,6 +1680,18 @@ func _page_oddity(content: VBoxContainer, headed: bool = true) -> void:
 			leaving = choice
 		else:
 			work.append(choice)
+	## The December 15 cards read the room as it stands (view/run/parts/dec15_rooms.gd): what
+	## each choice says, which are offered at all, and a Cracked Roof's pick of three.
+	var dec15 = _screen._dec15()
+	var lives: Dictionary = {}
+	if dec15.speaks_for(key):
+		if dec15.pick_page(content, key):
+			return
+		for choice in work + ([leaving] if not leaving.is_empty() else []):
+			lives[str(choice.id)] = dec15.live(key, choice, unit)
+		work = work.filter(func(c: Dictionary) -> bool: return not bool(lives[str(c.id)].hidden))
+		if not leaving.is_empty() and bool(lives[str(leaving.id)].hidden):
+			leaving = {}
 	## A chisel in hand (cut with at least once) is the only work there is until it is put down
 	## or breaks: its sheet comes straight back up (review card M3).
 	var holding: Dictionary = _screen.run.get("chamber", {}).get("tries", {}).get(_screen.local_id, {})
@@ -1660,9 +1721,10 @@ func _page_oddity(content: VBoxContainer, headed: bool = true) -> void:
 		## "Upgraded" pill on its corner. Work done to every die asks first, as any work that
 		## wants a pick does.
 		var improved: bool = is_improved(choice)
+		var direct: bool = (not dec15.needs_picker(key, choice)) if lives.has(id) else needs.is_empty()
 		var press := func() -> void:
-			if needs.is_empty() and not improved:
-				_screen.command.emit({"kind": "oddity", "choice": id, "payload": {}})
+			if direct and not improved:
+				_screen.command.emit({"kind": "oddity", "choice": id, "payload": dec15.payload(key, choice) if lives.has(id) else {}})
 				return
 			_screen._oddity_step = id
 			_screen.show_state(_screen.run)
@@ -1692,9 +1754,11 @@ func _page_oddity(content: VBoxContainer, headed: bool = true) -> void:
 			card.mouse_exited.connect(func() -> void: _screen._aim_hp(0))
 			card.tree_exiting.connect(func() -> void: _screen._aim_hp(0))
 		var box := DeepUi.vbox(card, int(DeepUi.pt(4)) if DeepUi.phone else 8)
-		_screen._card_head(card, box, choice_glyph(choice, key), str(DeepOddities.at_pull(choice, pulled).get("label", choice.id)), 14 if DeepUi.phone else 20,
+		_screen._card_head(card, box, choice_glyph(choice, key), str(lives[id].label) if lives.has(id) else str(DeepOddities.at_pull(choice, pulled).get("label", choice.id)), 14 if DeepUi.phone else 20,
 			DeepUi.pt(276) if wide_geode else (DeepUi.pt(150) if DeepUi.phone else 260.0))
-		if choice.has("text"):
+		if lives.has(id):
+			_marked_text(box, str(lives[id].text), 12 if DeepUi.phone else 13, DeepUi.MUTED, DeepUi.pt(150) if DeepUi.phone else 260.0)
+		elif choice.has("text"):
 			_marked_text(box, DeepOddities.choice_text(choice, int(_screen.run.get("depth", 0)), pulled), 12 if DeepUi.phone else 13, DeepUi.MUTED, DeepUi.pt(276) if wide_geode else (DeepUi.pt(150) if DeepUi.phone else 260.0))
 		## What the room is set up for tonight, read before the card is picked rather than after.
 		_tonight_chip(box, choice.get("action", {}))
@@ -1741,12 +1805,17 @@ func _page_oddity(content: VBoxContainer, headed: bool = true) -> void:
 		elif str(choice.get("action", {}).get("kind", "")) == "heal" and int(unit.get("hp", 0)) >= int(unit.get("max_hp", 0)):
 			DeepUi.disable_choice(card)
 			DeepUi.stat(box, "cross_out", "You are at full health: resting would gain nothing.", DeepUi.DIM, 12)
+		if lives.has(id) and not str(lives[id].shut).is_empty():
+			DeepUi.disable_choice(card)
+			DeepUi.stat(box, "cross_out", str(lives[id].shut), DeepUi.DIM, 12)
 		_screen._enter(card, 0.12 + 0.08 * index)
 		index += 1
+	if dec15.speaks_for(key):
+		dec15.side_cards(row, key, unit)
 	## Walking on is not another piece of work: it is the way out, a key in the room's
 	## bottom-right corner, and the work stays centred on its own.
 	if not leaving.is_empty():
-		var out: Button = _screen._way_out(str(leaving.get("label", "Leave it")), func() -> void:
+		var out: Button = _screen._way_out(str(lives[str(leaving.id)].label) if lives.has(str(leaving.id)) else str(leaving.get("label", "Leave it")), func() -> void:
 			_screen.command.emit({"kind": "oddity", "choice": str(leaving.id), "payload": {}}))
 		_screen._enter(out, 0.12 + 0.08 * index)
 
@@ -1829,6 +1898,20 @@ func _tonight_chip(parent: Node, action: Dictionary) -> void:
 		"material":
 			if not str(tonight.get("material", "")).is_empty():
 				_tool_chip(parent, "drop", DeepDice.material_name(str(tonight.material)), str(DeepContent.material(str(tonight.material)).get("text", "")), DiceIcons.material_palette(str(tonight.material)).get("body", DeepUi.ACCENT))
+		"lock_pry":
+			## The gem in the lock, named and shown: yours if you pry alone.
+			var gem: Dictionary = tonight.get("stone", {})
+			if not gem.is_empty():
+				var gem_tone: Color = DeepUi.tier_color(str(DeepStone.grade(gem).tier))
+				var plate := DeepUi.panel(parent, Color(gem_tone, 0.12), Color(gem_tone, 0.7), 8, 8)
+				plate.mouse_filter = Control.MOUSE_FILTER_PASS
+				var gem_line := DeepUi.hbox(plate, 8)
+				StoneCard.mini(gem_line, gem, 36)
+				var gem_words := DeepUi.vbox(gem_line, 1)
+				var gem_named := DeepUi.hbox(gem_words, 8)
+				DeepUi.label(gem_named, DeepUi.skill_name(gem), 13, gem_tone)
+				StoneCard.grade_marks(gem_named, gem, 10)
+				DeepUi.stat(gem_words, "lock_open", "Yours, if you pry alone", Color("ffd76a"), 11)
 		"collector_buy":
 			var held: Dictionary = tonight.get("stone", {})
 			if not held.is_empty():

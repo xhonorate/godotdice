@@ -149,7 +149,15 @@ static func tracker(parent: Node, run: Dictionary, edge: float = -1.0) -> HBoxCo
 	for place in range(slots.size()):
 		Tips.says(socket(row, slots[place], edge, place), slot_words(run, slots[place], place))
 	var held: int = DeepDescent.party_keystones(run).size()
-	var count := DeepUi.label(row, "%d of %d" % [held, slots.size()], 11 if phone else 13, DeepUi.GOLD_HI if held >= slots.size() and not slots.is_empty() else Color("c9c4ff"))
+	## In the Rift the door is behind the party, and what counts is the laws carried, the Rift's
+	## remembered keystones among them (K3, December 15, 2026).
+	var in_rift: bool = DeepContent.is_endless(str(run.get("mine", "")))
+	if in_rift:
+		for extra in DeepDescent.carried_keystones(run):
+			if not slots.any(func(s: Dictionary) -> bool: return str(s.get("mine", "")) == str(extra)):
+				Tips.says(socket(row, DeepDescent.keystone_of(run, str(extra)), edge, slots.size()), slot_words(run, DeepDescent.keystone_of(run, str(extra)), slots.size()))
+	var laws: int = DeepDescent.party_laws(run).size()
+	var count := DeepUi.label(row, ("%s" % DeepUi.plural(laws, "law")) if in_rift else ("%d of %d" % [held, slots.size()]), 11 if phone else 13, DeepUi.GOLD_HI if held >= slots.size() and not slots.is_empty() else Color("c9c4ff"))
 	count.name = "Count"
 	count.add_theme_font_override("font", DeepUi.bold_font())
 	count.size_flags_vertical = Control.SIZE_SHRINK_CENTER

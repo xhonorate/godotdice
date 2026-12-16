@@ -821,7 +821,7 @@ func _test_workshop_oddities(rng: RandomNumberGenerator, ctx: Dictionary) -> voi
 	check(pried.ok and pried.made.size() == 1 and int(p.hp) == 32, "prying a stone loose costs eight health")
 	var chips: Dictionary = DeepOddities.apply({"kind": "chips", "count": 2, "bonus": - 2}, p, {}, rng, ctx)
 	check(chips.ok and chips.made.size() == 2 and p.haul.size() == 4, "the chips are two small stones")
-	for key in ["SMITHY", "CARVER", "TUMBLER", "SEAM", "LOUPE_CABINET", "ACID_BATH", "COLLECTOR", "ECHO_CHAMBER", "WISHING_WELL"]:
+	for key in ["SMITHY", "CARVER", "TUMBLER", "CRACKED_ROOF", "LOUPE_CABINET", "ACID_BATH", "COLLECTOR", "ECHO_CHAMBER", "WISHING_WELL"]:
 		check(DeepOddities.validate(DeepContent.oddity(key)).is_empty(), "%s validates" % key)
 	for kind in ["buy_die", "trade_die", "dice_swap", "grind", "vug", "copy_inclusion", "reveal_inclusions"]:
 		check(not DeepOddities.validate({"name": "x", "choices": [ {"id": "a", "action": {"kind": kind}}, {"id": "b", "action": {"kind": "none"}}]}).is_empty(), "no card can %s any more" % kind)

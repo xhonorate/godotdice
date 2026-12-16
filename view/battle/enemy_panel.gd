@@ -23,6 +23,7 @@ const Sheet = preload("res://view/inspect/creature_ledger.gd")
 const GemIcons = preload("res://view/gems/gem_icons.gd")
 const DockLook = preload("res://view/battle/dock_look.gd")
 const VitalsRing = preload("res://view/battle/vitals_ring.gd")
+const DeadlyMarks = preload("res://view/battle/deadly_marks.gd")
 
 const WIDTH: float = 374.0
 ## The Poster look (the owner's approved hotbar J1 board, November 27, 2026; the mockup's
@@ -602,9 +603,25 @@ func show_foe(unit: Dictionary, _battle: Dictionary, whose: String, lit_move: St
 	if _rows_fresh or landed != shown_move:
 		set_shown(landed)
 	_rows_fresh = false
+	_dress_deadly()
 	_fit_phone_name()
 	_style()
 	reset_size()
+
+# --- deadly-face marks (L, docs/ODDITIES_DEC14.md) -----------------------------------------------
+
+## The reader's marks on every creature ({creature id: {move: mark}}, `DeadlyMarks`): the rows of
+## the one read wear theirs, laid again whenever its rows are.
+var deadly: Dictionary = {}
+
+func set_deadly(marks: Dictionary) -> void:
+	deadly = marks
+	_dress_deadly()
+
+func _dress_deadly() -> void:
+	var mine: Dictionary = deadly.get(enemy_id, {})
+	for name in _rows:
+		DeadlyMarks.dress_row(_rows[name], mine.get(str(name), {}))
 
 func _open() -> void:
 	## Turns the ledger to the creature it now reads: the page kept for it (`_books`) while that
@@ -668,7 +685,8 @@ func _notification(what: int) -> void:
 
 func _keep_book() -> void:
 	## The rows just laid are this creature's page from now (`_books`); past BOOKS_MOST creatures,
-	## the page read longest ago goes.
+	## the page read longest ago goes. They wear their deadly-face marks from the start.
+	_dress_deadly()
 	if enemy_id.is_empty() or _list_owner != enemy_id:
 		return
 	_rows_fresh = true
@@ -1178,7 +1196,9 @@ func _phone_row(parent: Control, move: Dictionary, pips: int, note: String, acro
 	var share: String = ("  (%d of its faces)" % pips) if pips > 0 else ("  (%s)" % note if not note.is_empty() else "")
 	Tips.hold(box, func() -> void:
 		var at: Vector2 = box.get_global_rect().position + (box.get_meta("tip_press_at", box.size * 0.5) as Vector2)
-		Tips.show_word(box, at, "%s: %s%s" % [title, words if not words.is_empty() else "does nothing", share]))
+		## A deadly face's row says so first ("Kills you. Bite: ..."), its mark having no words.
+		var deadly_said: String = str(box.get_meta("deadly_words", ""))
+		Tips.show_word(box, at, "%s%s: %s%s" % [deadly_said + ". " if not deadly_said.is_empty() else "", title, words if not words.is_empty() else "does nothing", share]))
 	return box
 
 static func _mark_cut(said: Label) -> void:

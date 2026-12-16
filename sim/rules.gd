@@ -87,7 +87,8 @@ extends RefCounted
 ##   inclusion's `hp_cost` (Bruise) is not asked first: it can take the last point and down its
 ##   owner (DeepBattle._bleed), and the blow it paid for does not land.
 ##   An effect may carry `of_status`: its amount is then that percent of the status its owner holds
-##   when it lands, so a gem can read what the effects before it have just done. An effect may
+##   when it lands (or of its Block, `block`), so a gem can read what the effects before it have
+##   just done. An effect may
 ##   carry `of_target`: its amount is then that percent of what each target has as it lands
 ##   (`hp_missing`, the health that target is missing; `afflictions`, how many different
 ##   afflictions are on it, see `DeepBattle.afflictions`), worked out for every target on its
@@ -825,8 +826,8 @@ static func validate_effect(effect: Variant, where: String, hostile_side: String
 		errors.append(where + ": each_after gives one of " + ", ".join(EACH_AFTER_GIFTS))
 	if effect.has("overflow") and not str(effect.overflow) in ["block", "damage", "regeneration", "poison", "charged"]:
 		errors.append(where + ": overflow is block, damage, regeneration, poison or charged")
-	if effect.has("of_status") and not str(effect.of_status) in ["spikes", "poison", "ward"]:
-		errors.append(where + ": of_status reads spikes, poison or ward")
+	if effect.has("of_status") and not str(effect.of_status) in ["spikes", "poison", "ward", "block"]:
+		errors.append(where + ": of_status reads spikes, poison, ward or block")
 	if effect.has("of_target") and not str(effect.of_target) in OF_TARGET:
 		errors.append(where + ": of_target reads " + " or ".join(OF_TARGET))
 	if kind == "random_debuff":

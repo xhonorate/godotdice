@@ -21,6 +21,7 @@ extends Node3D
 const Lowpoly = preload("res://view/battle/lowpoly.gd")
 const BattleFx = preload("res://view/battle/battle_fx.gd")
 const Tunnel = preload("res://view/battle/tunnel.gd")
+const Ruins = preload("res://view/battle/ruins.gd")
 
 const SHELL_RX := 12.5
 const SHELL_RY := 8.0
@@ -62,6 +63,9 @@ var _floor_material: Material
 var _seed: int = 0
 var _trails: Array = []
 var _last_ring: Array = []
+## The hall's ruins for this room (ruins.gd), once `plan` has had their places surveyed: the
+## props ask it before they stand (`_ruin_holds`, `_ruin_aside`). Null where the room has none.
+var _ruins: RefCounted = null
 ## The floor and the vault are cut over several steps, a band of rows each, so a room built
 ## while the party walks toward it never asks one frame for the whole of either: the floor
 ## alone was eleven milliseconds. What is half made waits here between steps.
@@ -108,6 +112,11 @@ func plan(new_biome: Dictionary, seed_value: int, exit_count: int = 0, drop: flo
 	steps.append_array([_shell_done, _far_wall])
 	for way in exits:
 		steps.append(_stub.bind(way))
+	## What the kingdom left standing in this hall (ruins.gd, docs/LORE.md section 3). Its pieces
+	## are found their places before the props, which keep off them (`_ruin_holds`): a room's
+	## ruins are its subject, and the scatter stands round them.
+	steps.append_array(Ruins.survey(self))
+	_ruins = get_meta("ruins_plan") if has_meta("ruins_plan") else null
 	for prop in biome.get("props", []):
 		match str(prop):
 			"stalactites": steps.append(_stalactites.bind(18))
@@ -132,6 +141,8 @@ func plan(new_biome: Dictionary, seed_value: int, exit_count: int = 0, drop: flo
 			"void_crystals": steps.append(_void_crystals.bind(12))
 			"pillars": steps.append(_pillars)
 			"braziers": steps.append(_braziers)
+	## And cut after the props, when the scatter before a piece can be taken up.
+	steps.append_array(Ruins.raise(self))
 	steps.append_array([_lights, _clear_interface, _particles])
 	## Fog volumes are drawn by Forward+ alone. Under Compatibility (the web build) they would
 	## be nodes that do nothing, and the mist's fog shader would not even compile.
@@ -402,20 +413,71 @@ func _on_wall(u: float, z: float, inset: float = 0.3) -> Dictionary:
 	var inward := (Vector3(0, SHELL_RY * 0.3, z) - point).normalized()
 	return {"point": point + inward * inset, "normal": inward}
 
-func _free_spot(min_side: float = 5.5, min_back: float = -8.5) -> Vector2:
-	## Somewhere on the floor away from the arena and the line of sight to it.
+func _free_spot(min_side: float = 5.5, min_back: float = -8.5, reach: float = 0.6) -> Vector2:
+	## Somewhere on the floor away from the arena and the line of sight to it, and off the
+	## places the hall's ruins have taken, by `reach` (how far the prop spreads).
 	for _try in range(40):
 		var x := _rng.randf_range(-12.0, 12.0)
 		var z := _rng.randf_range(Z_FAR + 3.0, 3.0)
-		if (absf(x) > min_side or z < min_back) and trail_distance(x, z) > 2.8 and not _hides_furniture(x, z):
+		if (absf(x) > min_side or z < min_back) and trail_distance(x, z) > 2.8 and not _hides_furniture(x, z) and not _ruin_holds(x, z, reach):
 			if absf(x) < 10.5 or z < -14.0:
 				return Vector2(x, z)
-	return Vector2(8.0, -12.0)
+	return _ruin_aside(Vector2(8.0, -12.0), reach, 2.8)
+
+func _ruin_holds(x: float, z: float, reach: float = 0.0, y: float = 0.0, before: float = 2.0) -> bool:
+	## Whether a prop here (reaching `reach` about the point, `y` up) would stand in a place the
+	## hall's ruins have taken, or within `before` of a ruin's front, in the way of whoever looks
+	## at it (ruins.gd `holds`): the ruins are found their places first.
+	return _ruins != null and _ruins.holds(x, z, reach, y, before)
+
+func _ruin_aside(at: Vector2, reach: float, clear: float, hot: bool = false) -> Vector2:
+	## Where a prop with a place of its own (a pool, a lava pool) stands when a ruin has that
+	## place: moved aside, `clear` of the trails, never dropped (ruins.gd `aside`). A `hot` one
+	## (lava) is not moved into a corner of the frame the interface covers (`_in_corner`).
+	return at if _ruins == null else _ruins.aside(at, reach, clear, hot)
+
+func _off_corners(spot: Vector2, turn: Basis, lift: Vector3, box: AABB, min_side: float, min_back: float, reach: float) -> Vector2:
+	## Where a glowing prop of the floor (its mesh's `box`, turned `turn`, raised `lift` off the
+	## floor) stands when the hall's ruins sent it into a part of the frame the interface covers,
+	## where `_clear_interface` would take it out (`_in_corner`): its spot moved in toward the
+	## middle, farther down the room, or nearer and in, a step at a time, then a few draws of the
+	## kind of place `_free_spot` finds. Where none is free and clear, the spot it had. Short,
+	## with no fallback.
+	var inward: float = - signf(spot.x)
+	for k in range(17):
+		var at: Vector2 = spot
+		if k > 0:
+			var step: float = float((k - 1) / 3 + 1)
+			match (k - 1) % 3 if k <= 12 else 3:
+				0: at = Vector2(spot.x + inward * 1.6 * step, spot.y)
+				1: at = Vector2(spot.x * 0.92, spot.y - 2.2 * step)
+				2: at = Vector2(spot.x + inward * 1.2 * step, spot.y + 2.2 * step)
+				_: at = Vector2(_rng.randf_range(-12.0, 12.0), _rng.randf_range(Z_FAR + 3.0, 3.0))
+			if at.y < Z_FAR + 3.0 or at.y > 3.0 or not ((absf(at.x) > min_side or at.y < min_back) and (absf(at.x) < 10.5 or at.y < -14.0)):
+				continue
+			if trail_distance(at.x, at.y) <= 2.8 or _hides_furniture(at.x, at.y) or _ruin_holds(at.x, at.y, reach):
+				continue
+		if not _in_corner(Transform3D(turn, Vector3(at.x, ground(at.x, at.y) - 0.05, at.y) + lift), box):
+			return at
+	return spot
+
+func _in_corner(at: Transform3D, box: AABB) -> bool:
+	## Whether a glowing prop here would be large in a part of the fight's frame the interface
+	## covers, where `_clear_interface` takes it out. A prop the hall's ruins moved is stood
+	## somewhere else instead, so the ruins cost a room none of its lava or its lit crystals.
+	var view := Transform3D(Basis.looking_at(FIGHT_LOOK - FIGHT_EYE, Vector3.UP), FIGHT_EYE).affine_inverse()
+	var lens := Projection.create_perspective(FIGHT_FOV, 16.0 / 9.0, 0.05, 200.0)
+	var zones: Array = INTERFACE_ZONES.duplicate()
+	zones[1] = Rect2(0.66, 0.0, 0.34, float(biome.get("card_zone", 0.26)))
+	return _in_zone(view, lens, at, box, zones)
 
 func _hides_furniture(x: float, z: float) -> bool:
 	## On one of `keep_clear`, or between it and where the party stands at a landing
-	## (LiftHall.VIEWPOINT, x 0 z 5.2), so the cage is never behind a crystal.
+	## (LiftHall.VIEWPOINT, x 0 z 5.2), so the cage is never behind a crystal; or on the old
+	## gatehouse's ground round the cage (gatehouse.gd `ground_plan`, the meta "gatehouse").
 	var at := Vector2(x, z)
+	if has_meta("gatehouse") and Geometry2D.is_point_in_polygon(at, get_meta("gatehouse")):
+		return true
 	var eye := Vector2(0.0, 5.2)
 	for spot in keep_clear:
 		var to: Vector2 = (spot as Vector2) - eye
@@ -526,7 +588,11 @@ func _stalactites(count: int) -> void:
 		var scale := _rng.randf_range(0.6, 1.4)
 		var basis := Basis(Vector3.RIGHT, PI).scaled(Vector3.ONE * scale)
 		basis = Basis(Vector3.UP, _rng.randf_range(0, TAU)) * basis
-		groups[_rng.randi() % 4].append(Transform3D(basis, spot.point + Vector3(0, 0.4, 0)))
+		var group: int = _rng.randi() % 4
+		## (Not down into a ruin that stands up to the vault there.)
+		if _ruin_holds(spot.point.x, spot.point.z, 0.3, spot.point.y - 3.4 * scale):
+			continue
+		groups[group].append(Transform3D(basis, spot.point + Vector3(0, 0.4, 0)))
 	for i in range(4):
 		_multi(variants[i], groups[i], _rock)
 
@@ -647,7 +713,9 @@ func _pools() -> void:
 	material.shader = _water_shader
 	material.set_shader_parameter("tint", biome.get("water_tint", Color(biome.fog).lightened(0.1)))
 	material.set_shader_parameter("glow", biome.get("water_glow", Color(biome.accent)))
-	for spot in [Vector2(-7.5, -3.0), Vector2(7.8, -9.0), Vector2(-4.0, -13.5), Vector2(3.5, 1.5)]:
+	for place in [Vector2(-7.5, -3.0), Vector2(7.8, -9.0), Vector2(-4.0, -13.5), Vector2(3.5, 1.5)]:
+		## (A pool where a ruin stands lies beside the ruin: no pool is lost to one.)
+		var spot: Vector2 = _ruin_aside(place, 2.2, 2.8)
 		if trail_distance(spot.x, spot.y) < 2.8:
 			continue
 		var pool := PlaneMesh.new()
@@ -681,13 +749,19 @@ func _crystals(count: int) -> void:
 	var lights: Array = biome.get("lights", [biome.accent])
 	for i in range(count):
 		var color: Color = lights[i % lights.size()]
-		var spot := _free_spot(5.2, -8.5)
+		var spot := _free_spot(5.2, -8.5, 1.6 if i < 3 else 0.6)
 		var big: bool = i < 3
 		var scale: float = _rng.randf_range(1.6, 2.6) if big else _rng.randf_range(0.6, 1.3)
 		var mesh := Lowpoly.cluster(_rng, color, 5 if big else 4, scale)
 		var material := _glowing(color, 1.2 if big else 0.9)
 		var at := Vector3(spot.x, ground(spot.x, spot.y) - 0.05, spot.y)
-		_place(mesh, material, Transform3D(Basis(Vector3.UP, _rng.randf() * TAU), at), big)
+		var turn := Basis(Vector3.UP, _rng.randf() * TAU)
+		## (One the hall's ruins sent where the interface covers the frame is stood elsewhere:
+		## there `_clear_interface` would take it out, and any lamp near it.)
+		if _ruins != null:
+			spot = _off_corners(spot, turn, Vector3.ZERO, mesh.get_aabb(), 5.2, -8.5, 1.6 if big else 0.6)
+			at = Vector3(spot.x, ground(spot.x, spot.y) - 0.05, spot.y)
+		_place(mesh, material, Transform3D(turn, at), big)
 		_pulse(material, 0.4, _rng.randf_range(0.6, 1.4))
 		if big:
 			_light(at + Vector3(0, scale * 0.8, 0), color, 2.4, 7.0, 0.05, 0.7)
@@ -695,10 +769,18 @@ func _crystals(count: int) -> void:
 	for i in range(6):
 		var color: Color = lights[(i + 1) % lights.size()]
 		var side: float = -1.0 if i % 2 == 0 else 1.0
-		var wall := _on_wall(PI * 0.5 - side * _rng.randf_range(0.6, 1.2), _rng.randf_range(-20.0, 0.0), 0.1)
+		var u: float = PI * 0.5 - side * _rng.randf_range(0.6, 1.2)
+		var z: float = _rng.randf_range(-20.0, 0.0)
+		var wall := _on_wall(u, z, 0.1)
 		var size: float = _rng.randf_range(0.8, 1.5)
 		var mesh := Lowpoly.cluster(_rng, color, 4, size)
-		if not _clear_of_crossroads(wall.point, wall.normal * 1.6 * size, 0.6 * size):
+		## (One that would hang in a ruin, or where the interface covers the frame once a ruin has
+		## the wall it had, hangs along the wall from it: none is lost to one.)
+		for slide in [2.0, -2.0, 4.0, -4.0, 6.0, -6.0, 8.0, -8.0, 10.0, -10.0, 13.0, -13.0, 16.0, -16.0]:
+			if not _ruin_holds(wall.point.x, wall.point.z, 0.6 * size, wall.point.y - 1.2 * size, 0.5) and (_ruins == null or not _in_corner(Transform3D(Basis(Quaternion(Vector3.UP, wall.normal)), wall.point), mesh.get_aabb())):
+				break
+			wall = _on_wall(u, clampf(z + float(slide), -20.0, 0.0), 0.1)
+		if not _clear_of_crossroads(wall.point, wall.normal * 1.6 * size, 0.6 * size) or _ruin_holds(wall.point.x, wall.point.z, 0.6 * size, wall.point.y - 1.2 * size, 0.5):
 			continue
 		var basis := Basis(Quaternion(Vector3.UP, wall.normal))
 		_place(mesh, _glowing(color, 1.1), Transform3D(basis, wall.point))
@@ -722,14 +804,20 @@ func _mushrooms(count: int) -> void:
 	var lights: Array = biome.get("lights", [biome.accent])
 	var stem_material: Material = Lowpoly.cel(biome, "stem")
 	for i in range(count):
-		var spot := _free_spot(6.0, -9.5)
+		var spot := _free_spot(6.0, -9.5, 1.2)
 		var height := _rng.randf_range(1.4, 4.5)
 		var at := Vector3(spot.x, ground(spot.x, spot.y) - 0.05, spot.y)
 		var lean := Basis.from_euler(Vector3(_rng.randf_range(-0.15, 0.15), _rng.randf() * TAU, _rng.randf_range(-0.15, 0.15)))
-		_place(Lowpoly.column(_rng, stem_tone, 7, 0.12 + height * 0.05, height), stem_material, Transform3D(lean, at), true)
+		var stem_mesh := Lowpoly.column(_rng, stem_tone, 7, 0.12 + height * 0.05, height)
 		var color: Color = lights[i % lights.size()]
 		var cap_material := _glowing(color, 0.9, 0.6)
 		var cap_mesh := Lowpoly.cap(_rng, color.darkened(0.35), color.lightened(0.3), 0.5 + height * 0.3, 0.3 + height * 0.08)
+		## (A cap the hall's ruins sent where the interface covers the frame grows elsewhere:
+		## there `_clear_interface` would take it and its lamp out.)
+		if _ruins != null:
+			spot = _off_corners(spot, lean, lean * Vector3(0, height, 0), cap_mesh.get_aabb(), 6.0, -9.5, 1.2)
+			at = Vector3(spot.x, ground(spot.x, spot.y) - 0.05, spot.y)
+		_place(stem_mesh, stem_material, Transform3D(lean, at), true)
 		_place(cap_mesh, cap_material, Transform3D(lean, at + lean * Vector3(0, height, 0)), true)
 		_pulse(cap_material, 0.5, _rng.randf_range(0.5, 1.2))
 		if height > 3.0:
@@ -744,7 +832,11 @@ func _roots(count: int) -> void:
 	for _i in range(count):
 		var wall := _on_wall(_rng.randf_range(0.35, 0.65) * PI, _rng.randf_range(-22.0, 2.0), 0.0)
 		var basis := Basis(Quaternion(Vector3.UP, (wall.normal + Vector3(_rng.randf_range(-0.6, 0.6), 0, _rng.randf_range(-0.4, 0.4))).normalized()))
-		groups[_rng.randi() % 3].append(Transform3D(basis, wall.point))
+		var group: int = _rng.randi() % 3
+		## (Not down into a ruin that stands up to the vault there.)
+		if _ruin_holds(wall.point.x, wall.point.z, 0.3, wall.point.y - 4.5):
+			continue
+		groups[group].append(Transform3D(basis, wall.point))
 	for i in range(3):
 		_multi(variants[i], groups[i], _rock)
 
@@ -754,7 +846,10 @@ func _lava() -> void:
 		_lava_shader.code = LAVA_SHADER
 	var material := ShaderMaterial.new()
 	material.shader = _lava_shader
-	for spot in [Vector3(-8.6, 0, -6.0), Vector3(8.8, 0, -3.0), Vector3(0.0, 0, -15.5), Vector3(-6.0, 0, -18.0), Vector3(7.0, 0, -16.0)]:
+	for place in [Vector3(-8.6, 0, -6.0), Vector3(8.8, 0, -3.0), Vector3(0.0, 0, -15.5), Vector3(-6.0, 0, -18.0), Vector3(7.0, 0, -16.0)]:
+		## (A pool where a ruin stands lies beside the ruin: the Furnace loses no lava to one.)
+		var moved: Vector2 = _ruin_aside(Vector2(place.x, place.z), 2.0, 3.2, true)
+		var spot := Vector3(moved.x, 0.0, moved.y)
 		if trail_distance(spot.x, spot.z) < 3.2:
 			continue
 		var plane := PlaneMesh.new()
@@ -791,17 +886,31 @@ func _lavafalls() -> void:
 	var pool := ShaderMaterial.new()
 	pool.shader = _lava_shader
 	var placed: int = 0
-	for i in range(12):
+	## (Twelve tries for five falls; more where the hall's ruins hold some of the wall.)
+	for i in range(12 if _ruins == null else 30):
 		if placed >= 5:
 			break
 		var side: float = -1.0 if i % 2 == 0 else 1.0
-		var wall := _on_wall(PI * 0.5 - side * _rng.randf_range(0.7, 1.1), _rng.randf_range(-18.0, -3.0), 0.25)
+		var u: float = PI * 0.5 - side * _rng.randf_range(0.7, 1.1)
+		var z: float = _rng.randf_range(-18.0, -3.0)
+		var wall := _on_wall(u, z, 0.25)
+		## (A fall that would come down through a ruin comes down the wall beside it: the
+		## Furnace loses no lava to one.)
+		for slide in [1.5, -1.5, 3.0, -3.0, 4.5, -4.5, 6.0, -6.0, 7.5, -7.5, 9.0, -9.0]:
+			if not _ruin_holds(wall.point.x, wall.point.z, 0.8, 0.0, 0.5):
+				break
+			wall = _on_wall(u, clampf(z + float(slide), -19.0, -2.0), 0.25)
 		var top: Vector3 = wall.point
 		var foot := Vector3(top.x, ground(top.x, top.z), top.z)
 		var height: float = top.y - foot.y
-		if height < 2.0 or not _clear_of_crossroads(foot, Vector3(0, height, 0), 0.7):
+		if height < 2.0 or not _clear_of_crossroads(foot, Vector3(0, height, 0), 0.7) or _ruin_holds(foot.x, foot.z, 0.8, 0.0, 0.5):
 			continue
 		var inward := Vector3(wall.normal.x, 0.0, wall.normal.z).normalized()
+		## (Nor where the interface covers the frame: a fall the ruins sent along the wall toward
+		## the party would only be taken out there again.)
+		if _ruins != null and (_in_corner(Transform3D(Basis.looking_at(-inward, Vector3.UP), (top + foot) * 0.5), AABB(Vector3(-0.75, -height * 0.5, -0.05), Vector3(1.5, height, 0.1)))
+				or _in_corner(Transform3D(Basis.IDENTITY, foot + inward * 0.6), AABB(Vector3(-1.5, 0.0, -1.5), Vector3(3.0, 0.2, 3.0)))):
+			continue
 		var sheet := QuadMesh.new()
 		sheet.size = Vector2(_rng.randf_range(0.7, 1.5), height)
 		_place(sheet, fall, Transform3D(Basis.looking_at(-inward, Vector3.UP), (top + foot) * 0.5))
@@ -841,7 +950,7 @@ func _geode(count: int) -> void:
 				var wall := _on_wall(u, z, -0.2)
 				var tilt: Vector3 = (wall.normal + Vector3(_rng.randf_range(-0.3, 0.3), _rng.randf_range(-0.2, 0.3), _rng.randf_range(-0.3, 0.3))).normalized()
 				var grow: float = _rng.randf_range(0.5, 1.6)
-				if not _clear_of_crossroads(wall.point, tilt * 2.6 * grow, 0.35 * grow):
+				if not _clear_of_crossroads(wall.point, tilt * 2.6 * grow, 0.35 * grow) or _ruin_holds(wall.point.x, wall.point.z, 0.4 * grow, wall.point.y - 2.6 * grow):
 					continue
 				transforms.append(Transform3D(Basis(Quaternion(Vector3.UP, tilt)).scaled(Vector3.ONE * grow), wall.point))
 				break
@@ -873,7 +982,7 @@ func _floating(count: int) -> void:
 		## a rock drawn again until it hangs off to the side or up out of the way, and if
 		## it never does, pushed out to the wall.
 		for _try in range(16):
-			if not _blocks_crossroads(Vector3(x, y, z), scale):
+			if not _blocks_crossroads(Vector3(x, y, z), scale) and not _ruin_holds(x, z, scale, y - scale):
 				break
 			x = _rng.randf_range(-10.0, 10.0)
 			z = _rng.randf_range(-22.0, -6.0)
@@ -882,6 +991,9 @@ func _floating(count: int) -> void:
 			x = signf(x + 0.01) * 10.0
 		if absf(x) < 5.0 and z > -9.0:
 			x = 6.0 * signf(x + 0.01)
+		## (A rock that found no place clear of the hall's ruins is not stood in one.)
+		if _ruin_holds(x, z, scale, y - scale):
+			continue
 		var node := _place(Lowpoly.rock(_rng, biome.rock.lightened(0.08), 0.35, Vector3(1.0, 0.8, 1.0)), _rock, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * scale), Vector3(x, y, z)), false)
 		_floaters.append({"node": node, "base": node.position, "phase": _rng.randf() * TAU, "speed": _rng.randf_range(0.3, 0.8), "amp": _rng.randf_range(0.15, 0.45), "spin": _rng.randf_range(-0.3, 0.3)})
 		if i % 3 == 0:
@@ -955,6 +1067,10 @@ func _pillars() -> void:
 	for z in [0.5, -4.5, -9.5, -14.5]:
 		for side in [-1.0, 1.0]:
 			var x: float = side * 8.2
+			## (Two or three pillars of one side give their places to the hall's great ruin:
+			## ruins.gd `yields`.)
+			if _ruins != null and _ruins.yields(x, z):
+				continue
 			var y := ground(x, z)
 			_place(Lowpoly.column(_rng, stone, 8, 0.75, 8.0), _rock, Transform3D(Basis.IDENTITY, Vector3(x, y - 0.3, z)), true)
 			var ring := CylinderMesh.new()
@@ -972,7 +1088,12 @@ func _braziers() -> void:
 	iron.metallic = 0.7
 	iron.roughness = 0.5
 	for side in [-1.0, 1.0]:
-		var at := Vector3(side * 5.6, ground(side * 5.6, -6.5), -6.5)
+		var place := Vector2(side * 5.6, -6.5)
+		## (One that would stand between the fight's camera and the hall's great ruin stands
+		## aside: the ruin is the hall's subject. ruins.gd `off_great`.)
+		if _ruins != null:
+			place = _ruins.off_great(place, 0.6)
+		var at := Vector3(place.x, ground(place.x, place.y), place.y)
 		_place(Lowpoly.column(_rng, Color("3a3430"), 6, 0.14, 1.3), iron, Transform3D(Basis.IDENTITY, at), true)
 		var bowl := Lowpoly.cap(_rng, Color("3a3430"), Color("1a1410"), 0.5, 0.3, 8)
 		_place(bowl, iron, Transform3D(Basis(Vector3.RIGHT, PI), at + Vector3(0, 1.55, 0)), true)
@@ -1265,9 +1386,10 @@ func _process(delta: float) -> void:
 		var wobble: float = sin(t) * 0.6 + sin(t * 1.7 + 1.1) * 0.3 + sin(t * 2.9) * 0.1
 		light.light_energy = float(f.base) * (1.0 + float(f.amount) * wobble) * (lamp if light == _key_light else 1.0)
 	for f in _floaters:
-		var node: Node3D = f.node
-		if not is_instance_valid(node):
+		## (Asked before it is read into a typed name: a freed rock would throw there.)
+		if not is_instance_valid(f.node):
 			continue
+		var node: Node3D = f.node
 		node.position = f.base + Vector3(0, sin(_clock * float(f.speed) + float(f.phase)) * float(f.amp), 0)
 		node.rotation.y += float(f.spin) * delta
 	for p in _pulsers:

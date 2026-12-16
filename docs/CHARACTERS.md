@@ -147,7 +147,8 @@ _The seven-socket high roller. Every roll is all or nothing._
 
 - **HP** 80 (60 until November 17, 2026). **Dice** five **Gambler's Dice**: d6s whose 6 is a 7 (faces 1 2 3 4 5 7, bowl mean
   18.3). The 7 is the crown, and it is the face Lucky Seven pays on. **Sockets** Gold, Gold, Gold,
-  Gold, Gold, Gold, Rainbow (seven).
+  Gold, Rainbow, Rainbow, Rainbow (seven; six Gold and one Rainbow until the balance review of
+  December 14, 2026).
 - **Passive: All or Nothing.** Florin throws all his dice together or none of them: a reroll throws
   the whole bowl, so no gem's pattern can be chased. Every crown that comes up, on any throw,
   phantom dice and a die a gem turns onto its top face included, adds 1 Resonance; the throws of
@@ -159,8 +160,8 @@ _The seven-socket high roller. Every roll is all or nothing._
     rerolled with the hand and leaves after that turn, unless a Contra Luz keeps the turn's phantoms.
   - Four or more (_On Fire_): next turn High Roller reads double the whole Resonance total.
   - Five or more (_Jackpot_): deal 10× Resonance seven times, and gain 10× Resonance in pyrite (7× until November 18, 2026).
-  - None (_Bust_): lose Resonance in pyrite, as much as the bank holds, then take Resonance as
-    damage. Block soaks it.
+  - None (_Bust_): lose Resonance in pyrite, as much as the bank holds. Until the balance review
+    of December 14, 2026 it then took Resonance as damage too (Block soaked it).
 - **The streak.** What one turn earns the next one rides on, and the battle screen wears it:
   embers off the tray for Heating Up, flames along it for a Hot Streak (the bonus die gold-rimmed),
   burning dice, heat at the screen's edges and his victory face On Fire, a slot machine's lights for
@@ -239,8 +240,8 @@ _Two faces. You choose which one the enemy sees, every turn._ (alt names: Quip, 
   right-click, a long press, or F with the die picked turns it over on the spot, and the button
   reads "Turn over". Shift+right-click still opens the die.
 - **Birthstone: Motley.**
-  - All five dice odd (_the Cruel Face_): deal 4×Res damage to the target (3× until November 18, 2026).
-  - All five dice even (_the Kind Face_): gain 4×Res block (3× until November 18, 2026; Full Motley doubles both, 8×).
+  - Four or five dice odd (_the Cruel Face_): deal 4×Res damage to the target (3× until November 18, 2026; all five until December 14, 2026).
+  - Four or five dice even (_the Kind Face_): gain 4×Res block (3× until November 18, 2026; all five until December 14; Full Motley doubles both, 8×).
   - All five one parity and all distinct, a skip straight like 2-4-6-8-10 or 1-3-5-7-9
     (_Full Motley_): both, doubled, and the target is stunned.
   - **The Changing Face** (October 23, 2026): a face different from last turn's pays double, and
@@ -437,7 +438,7 @@ stones only.
 
 *Spearhead cut, emblem `pennant_lance`, hue b5482a.* Every die showing 6 or more is a pass with the lance, and every kill it makes is a Trophy.
 
-- **Lance**: A die showing 6 or more: deal Resonance, plus 2 for every Trophy (1 before December 2, 2026). A kill is a Trophy.
+- **Lance**: A die showing 6 or more: deal Resonance, plus 1 for every Trophy (1 before December 2, 2026, 2 from then to the balance review of December 14). A kill is a Trophy.
 - **Tourney**: Each other die showing 6 or more: Lance lands again, on the creature with the least health.
 - **Grand Melee**: All five dice showing 6 or more: every Lance lands twice.
 - Deep start: opens with 40% of the skipped mines' floors as Trophies (`head_start`).
@@ -462,16 +463,17 @@ stones only.
 
 *Dart cut, emblem `crescent_note`, hue 5560b8 / 9a9fb0.* A quiet hand wakes the gems that stayed dark.
 
-- **Hush**: A total of 18 or less: the first gem that fizzled this turn fires anyway.
-- **Nocturne** (takes the place of Hush): A total of 14 or less: every gem that fizzled fires.
-- **Small Hours** (takes the place of Hush and Nocturne): A total of 11 or less: and each of them fires twice.
-- **Dead of Night** (takes the place of the other three): A total of 7 or less: each of them fires three times, and every creature is Stunned.
+- **Hush**: A total of 20 or less: the first gem that fizzled this turn fires anyway.
+- **Nocturne** (takes the place of Hush): A total of 16 or less: every gem that fizzled fires.
+- **Small Hours** (takes the place of Hush and Nocturne): A total of 12 or less: and each of them fires twice.
+- **Dead of Night** (takes the place of the other three): A total of 8 or less: each of them fires three times, and every creature is Stunned.
+- The lines were 18, 14, 11 and 7 from November 17 to the balance review of December 14, 2026.
 - The lines were 16, 12 and 9 until November 17, 2026 (lit on 26% of turns then, 37% now). Dead of
   Night was added the same day at the owner's word; its effect is the builder's and awaits a look.
 
 #### Cadence · Arpeggio (2,500 gold)
 
-*Octagon cut, emblem `rising_scale`, hue 6a58b0 / 4fa58a.* Her five dice climb in size. When their numbers climb with them, the scale is played.
+*Octagon cut, emblem `rising_scale`, hue 6a58b0 / 4fa58a.* His five dice climb in size. When their numbers climb with them, the scale is played.
 
 - **Arpeggio**: A scale of three dice or more: each die in it adds its number to your Resonance, then deals half your Resonance to every creature.
 - **Perfect Scale**: All five dice in the scale: play it again. The Resonance keeps climbing.
@@ -506,7 +508,7 @@ stones only.
 
 *Lozenge cut, emblem `patches`, hue c85a9a / 4aa0c0.* The dice go to the gems. The Birthstone counts the colors they fire.
 
-- **Scraps**: Three colors fired: deal twice Resonance for every color that fired (1× until November 18, 2026).
+- **Scraps**: Three colors fired: deal Resonance for every color that fired (1× until November 18, 2026, 2× from then to the balance review of December 14).
 - **Quilt**: Four colors: each color that fired also gives its gift, worth Resonance. Red damage, Blue block, Green healing, Violet poison, Gold pyrite. White gives 1 Charged for each color.
 - **Whole Cloth**: All six: throw all your dice again. Every gem reads the new hand and may fire once more.
 
@@ -525,4 +527,4 @@ stones only.
 
 - **Stand**: A total of 17 to 20: deal 7× Resonance for every point over 16 (1× until November 17, 2026, 5× until November 18).
 - **Twenty-One**: Exactly 21: deal 7× Resonance 21 times, and gain 21 pyrite (until November 18, 2026 it was three blows, of 7× Resonance until November 17 and 35× after; the owner wanted 21 in it, and 7× twenty-one times played level with 21× three times).
-- **Bust** (a penalty): 22 or more: take Resonance damage.
+- **Bust** (a penalty): 22 or more: lose Resonance pyrite (it took Resonance damage until the balance review of December 14, 2026).

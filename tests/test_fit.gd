@@ -12,6 +12,7 @@ const DescentScreen = preload("res://view/run/descent_screen.gd")
 const MarketPage = preload("res://view/home/market_page.gd")
 const DiceIcons = preload("res://view/dice/dice_icons.gd")
 const BattleScreen = preload("res://view/battle/battle_screen.gd")
+const FallRecap = preload("res://view/run/parts/fall_recap.gd")
 
 var checks: int = 0
 var failures: Array = []
@@ -265,6 +266,17 @@ func _workshop(app: Control) -> void:
 				home._bench_socket = picked
 				home.open("delvers", true)
 				await _fits(screen, "the Delvers tab on %s's %s%s" % [str(key), view, " with one picked" if picked >= 0 else ""])
+	## Every delver's Memory, the dossier's other tab, with every line heard (December 15, 2026).
+	home._roster_view = "dossier"
+	home._bench_socket = -1
+	home._birth_tab = "memory"
+	for key in DeepContent.characters_in_unlock_order():
+		home._roster_pick = str(key)
+		home.open("delvers", true)
+		await _fits(screen, "the Delvers tab on %s's Memory, every line heard" % str(key))
+		var rows: Node = home.find_child("MemoryRows", true, false)
+		check(rows != null and rows.get_child_count() == DeepLore.slots(str(key)).size() and home.find_child("BirthLadder", true, false) == null, "%s's Memory has a row for each line, where the Birthstone stood" % str(key))
+	home._birth_tab = "birthstone"
 	await _birthstones(app)
 	## Every page of the sockets' stone picker, as tiles and as a list.
 	for layout in ["grid", "list"]:
@@ -1257,6 +1269,19 @@ func _run(app: Control) -> void:
 	descent.show_state(fell)
 	await _fits(screen, "the end of the day's seam, fallen")
 	descent.daily_best = {}
+	## The death recap (X1): a fall with a long turn kept and two pets lost, opened on its tab.
+	var felled_run: Dictionary = over.duplicate(true)
+	felled_run.outcome = "fallen"
+	var felled: Dictionary = DeepDescent.player(felled_run, app.session.local_id)
+	felled.fall = FallRecap.sample_fall()
+	felled.pets_lost = [{"name": "Bartholomew the Third", "found_mine": "GLASS_VEINS", "fights": 12}, {"name": "Pip", "found_mine": "QUARRY", "fights": 3}, {"name": "Moss"}]
+	descent._over_seen = {}
+	descent._over_tab = "run"
+	descent.show_state(felled_run)
+	check(descent._over_tab == "fall", "a fallen run opens on the recap of its fall")
+	await _fits(screen, "the death recap at the end of a fallen run")
+	check(screen.find_child("FellTo", true, false) != null and screen.find_child("FallBlow", true, false) != null, "the recap names the blow and lists the turn")
+	descent._over_seen = {}
 	descent._end_shown = false
 	descent._pages = {}
 	descent._over_tab = "run"
@@ -2279,6 +2304,12 @@ func _fill(profile: Dictionary) -> void:
 	profile.records.daily_bests = []
 	for i in range(30):
 		profile.records.daily_bests.append({"date": "2026-09-%02d" % (1 + i), "score": 9999999, "gold": 999999})
+	## Every line a delver says heard, and every found line found (docs/LORE.md section 8).
+	for key in DeepContent.characters_in_unlock_order():
+		for slot in DeepLore.slots(str(key)):
+			DeepLore.hear(profile, str(key), str(slot))
+	for place in DeepLore.places():
+		DeepLore.find(profile, str(place))
 
 func check(condition: bool, message: String) -> void:
 	checks += 1

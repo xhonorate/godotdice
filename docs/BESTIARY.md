@@ -945,3 +945,15 @@ against a delver's 65 to 80 health.
 - `taken_since` stays a term (`sim/creatures.gd` context, `DeepRules`); no creature reads it now.
 - Tests: `tests/test_bestiary.gd` (three hits of 5 whatever it took, 7 each in a mine half as hard
   again), `tests/test_phases.gd` (a Venomous remembered Regent's volley lays 4 Poison, a quarter of 15).
+
+## 18. The second tuning round (December 14, 2026)
+
+From the balance review of December 13, 2026 (docs/BALANCE.md, "The second tuning round"; the page and the owner's marks are listed there). Built on the owner's marks:
+
+| Creature | Change |
+| --- | --- |
+| Spore Slime | Its Acid Armour's Poison is plain stacks: it ticks for its number, never weighed by the place (`DeepBattle._damage`, `{"plain": true}`). A rail of many hits still pays a stack a hit. |
+| Prism Golem, Refractor | Refract sends a quarter of every blow back at the party (was half). |
+| The Prismarch | Gathered Light lets the light go as 4 hits of 6, weighed by the place like its other blows; it no longer stores and throws back what it was dealt. |
+| The Assayer | Eat the Rich heals and grows at most 20% (1% for every 10 pyrite the richest player holds, as before, up to 200 pyrite). The Tax is unchanged. |
+| Shard Wyrm | Shatterbreath 7 through Block (was 10). Sharpen stays +2. |

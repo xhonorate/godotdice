@@ -34,7 +34,9 @@ const UNTUNED: PackedStringArray = ["ui_tap", "ui_hover", "ui_back", "die_tumble
 	"hit_drill", "hit_erupt", "hit_burst", "hit_pull", "hit_drink", "creature_die", "cave_rumble", "ore", "pick_strike",
 	"rock_break", "footstep", "rockfall", "crumble", "tunnel", "lift", "buy", "sell", "keep", "chisel", "loupe_spin",
 	"reel_lever", "reel_tick", "reel_stop", "geode_crack", "gem_shatter", "flame", "splash", "claw", "poison", "tally",
-	"boss_fall", "heartbeat", "knock_dull", "boss_rise"]
+	"boss_fall", "heartbeat", "knock_dull", "boss_rise", "bones_throw", "roof_creak", "roof_crack", "roof_fall",
+	"pet_feed", "pet_throw", "pet_bite", "pet_pounce", "pet_cower", "pet_hurt", "lock_key", "lock_pry", "lock_jam",
+	"lock_crack", "map_unfold", "deadly_mark"]
 ## The count is pitched by the Tally itself, tick by tick up the music's scale (see
 ## DeepMusic.tonic and the battle screen's Tally); every other sound that rings follows the
 ## key of the piece playing (`DeepMusic.key_shift`), so a ping is never a tritone off the music.
@@ -45,7 +47,7 @@ const VARIATION: float = 0.035
 ## mechanics. A click that echoes in a cave sounds hollow, and the count has to stay crisp
 ## however fast it runs. Anything named `ui_`, `tick_` or `tally` is dry as well.
 const DRY: PackedStringArray = ["toast", "toast_bad", "unlock", "die_pick", "dice_lock", "depart", "buy", "sell", "keep",
-	"depth_card", "contract_seal", "reel_lever", "reel_tick", "reel_stop"]
+	"depth_card", "contract_seal", "reel_lever", "reel_tick", "reel_stop", "ping_mark", "preset_switch", "deadly_mark"]
 ## The sounds of a control being pressed. A click that rebuilds a bar of buttons puts a new
 ## one under the pointer, and its hover is not news: it is not played this soon after a press.
 const PRESSES: PackedStringArray = ["ui_tap", "ui_confirm", "ui_back", "ui_toggle", "ui_tab", "ui_open", "ui_close", "depart"]
@@ -427,6 +429,11 @@ func emit(sound: String, opts: Dictionary = {}) -> void:
 		return
 	if PRESSES.has(sound):
 		_pressed = now
+	## A name the bank has no recipe for (a screen written ahead of its sound) is silence, and
+	## said once, not every time it is asked for.
+	if not DeepSoundBank.known(sound):
+		_warn_unknown(sound)
+		return
 	## While the bakery is still working, a sound that has not been written yet is skipped
 	## rather than baked here: dropping one click in the first second of the game is better
 	## than spending a frame writing a chord nobody asked to wait for.
@@ -434,9 +441,7 @@ func emit(sound: String, opts: Dictionary = {}) -> void:
 		return
 	var stream: AudioStream = DeepSoundBank.stream(sound)
 	if stream == null:
-		if not _unknown.has(sound):
-			_unknown[sound] = true
-			push_warning("DeepAudio: no sound named '%s'" % sound)
+		_warn_unknown(sound)
 		return
 	_recent[sound] = now
 	var wander: float = float(opts.get("vary", VARIATION if UNTUNED.has(sound) else 0.0))
@@ -456,6 +461,16 @@ func emit(sound: String, opts: Dictionary = {}) -> void:
 		(voice as AudioStreamPlayer2D).global_position = opts.at
 	voice.set_meta("began", now)
 	voice.play()
+
+func _warn_unknown(sound: String) -> void:
+	if _unknown.has(sound):
+		return
+	_unknown[sound] = true
+	push_warning("DeepAudio: no sound named '%s'" % sound)
+
+func unknown_names() -> Array:
+	## The names asked for that the bank has no sound for, each warned about once.
+	return _unknown.keys()
 
 func _free_voice(placed: bool) -> Node:
 	## A silent voice if there is one, otherwise whichever has been sounding longest.

@@ -744,6 +744,10 @@ func _rebuild_chamber() -> void:
 	_depth_label.text = str(biome.name).replace("Warden's Hall", "The Final Hall") if boss else str(biome.name)
 	## The depth is on the strip already: only what kind of room it is is said here.
 	var kind_words: String = ("The bottom of the mine" if boss else "Warden's gate") if bool(biome.warden) else ("Elite" if bool(biome.elite) else "")
+	## A bout in the Sparring Pit (X2) is named for the pit, whatever hall it is fought in.
+	if bool(state.get("spar", false)):
+		_depth_label.text = DeepSparring.TITLE
+		kind_words = ""
 	_biome_label.text = kind_words
 	## What that kind of room means, on its chip's plate as the turn's and the creatures' chips
 	## have theirs, and on the phone's turn card (December 5, 2026: "Elite" said nothing when
@@ -1151,7 +1155,7 @@ func _build_page(page: Page) -> void:
 		page.face_chip.visible = false
 		page.face_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		page.face_chip.mouse_filter = Control.MOUSE_FILTER_PASS
-		page.face_chip.tooltip_text = "Motley reads the whole hand: all odd is the Cruel Face, all even the Kind Face, and all one parity and all different is Full Motley."
+		page.face_chip.tooltip_text = "Motley reads the whole hand: four or more odd dice are the Cruel Face, four or more even the Kind Face, and all one parity and all different is Full Motley."
 	_hint = DeepUi.label(over, "", 13, DockLook.PAPER)
 	## Each says its line on a small ink tab that grows out of the dock's top edge, in the dock's
 	## own ink and gold (the owner's hotbar review F3, December 1, 2026: small outlined words
@@ -1820,6 +1824,8 @@ func show_state(battle: Dictionary, at_depth: int, new_forecast: Dictionary = {}
 		_forget_fight()
 	_rebuild_chamber()
 	_place_creatures()
+	_pet_view().sync()
+	_ping_view().sync()
 	_sync()
 	_sync_fallen()
 
@@ -2186,6 +2192,8 @@ func _sync() -> void:
 	if not _tags_wait():
 		_sync_plates()
 		_sync_enemy_panel()
+	## Deadly-face marks on the tags and the ledger (L, view/battle/deadly_marks.gd; tags made late get theirs as they come).
+	preload("res://view/battle/deadly_marks.gd").sync(self)
 	var locked: bool = bool(unit.get("locked", false))
 	var downed: bool = bool(unit.get("downed", false))
 	var rerolls: int = int(unit.get("rerolls", 0))
@@ -6182,9 +6190,12 @@ func _ledger_right(id: String) -> bool:
 	var at: int = living.map(func(f: Dictionary) -> String: return str(f.get("id", ""))).find(id)
 	return at < 0 or float(at) <= float(living.size() - 1) * 0.5
 
-func _inspect_creature(id: String, _move: String = "") -> void:
+func _inspect_creature(id: String, _move: String = "", look: bool = false) -> void:
 	## A right-click on a creature, or on its tag: the window with its die, turnable, beside
-	## what each face does (its foot opens the Bestiary page).
+	## what each face does (its foot opens the Bestiary page). In a party it first offers the
+	## party's pings (view/battle/ping_view.gd), its close look among them.
+	if not look and _ping_view().offer(id):
+		return
 	var foe: Dictionary = DeepBattle.enemy(state, id)
 	if foe.is_empty() or int(foe.get("hp", 0)) <= 0:
 		return
@@ -7094,6 +7105,15 @@ func _parity_rim(holder: Node, roll: Dictionary, unit: Dictionary) -> void:
 			rim.set_meta("tone", tone)
 			rim.add_theme_stylebox_override("panel", DeepUi.flat(Color(tone, 0.07), Color(tone, 0.8), 10, 0, 2))
 
+static func _face_need(unit: Dictionary, parity: String, dice: int) -> int:
+	## How many dice of `parity` the stone's Face of that parity wants (its trigger's amount),
+	## never more than the dice there are.
+	for tier in unit.get("birthstone", {}).get("tiers", []):
+		var trigger: Dictionary = tier.get("trigger", {})
+		if str(trigger.get("kind", "")) == parity:
+			return mini(maxi(1, dice), int(trigger.get("amount", dice)))
+	return maxi(1, dice)
+
 func _sync_face(page: Page, unit: Dictionary) -> void:
 	## Puck's tray says which face the hand wears and how far it is from a full one, and the
 	## Changing Face what the other face from last turn's would pay: ×2, ×3 as the run goes on.
@@ -7119,11 +7139,16 @@ func _sync_face(page: Page, unit: Dictionary) -> void:
 					even += 1
 				seen[value] = true
 			var cruel: bool = odd >= even
-			var away: int = mini(odd, even)
+			## A Face wakes on so many dice of its parity (four since the balance review of
+			## December 14, 2026), read off the stone; Full Motley still wants every die.
+			var need: int = _face_need(unit, "odd" if cruel else "even", odd + even)
+			var away: int = maxi(0, need - maxi(odd, even))
 			var full: String = "the Cruel Face" if cruel else "the Kind Face"
 			var words: String = "%d cruel · %d kind" % [odd, even]
-			if away == 0 and odd + even > 0:
-				words += " · Full Motley" if seen.size() == odd + even else " · " + full
+			if mini(odd, even) == 0 and odd + even > 0 and seen.size() == odd + even:
+				words += " · Full Motley"
+			elif away == 0 and odd + even > 0:
+				words += " · " + full
 			elif away > 0:
 				words += " · %s from %s" % ["one" if away == 1 else str(away), full]
 			page.face_chip.text = words
@@ -7279,9 +7304,27 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 # --- events --------------------------------------------------------------------------------
 
+func _pet_view():
+	## The pets standing with the party (view/battle/pet_view.gd), made the first time asked.
+	if _pets_made == null or not is_instance_valid(_pets_made):
+		_pets_made = load("res://view/battle/pet_view.gd").new(self)
+		add_child(_pets_made)
+	return _pets_made
+
+var _pets_made = null
+var _pings_made = null
+
+func _ping_view():
+	if _pings_made == null or not is_instance_valid(_pings_made):
+		_pings_made = load("res://view/battle/ping_view.gd").new(self)
+		add_child(_pings_made)
+	return _pings_made
+
 func perform(event: Dictionary) -> void:
 	## Animate one battle event against the state already shown.
 	var kind: String = str(event.get("kind", ""))
+	_pet_view().perform(event)
+	_ping_view().perform(event)
 	if kind == "turn_begin":
 		selected.clear()
 		## Anything a turn left held has lapsed by now (`_shown` lets go at planning).
@@ -7650,7 +7693,10 @@ func perform(event: Dictionary) -> void:
 				_fx.flash(Vector3(0, 3, ARC_Z), DeepUi.ACCENT, 8.0, 14.0, 1.2, 2.0)
 			else:
 				DeepAudio.play("defeat")
-				_announce("The party falls", DeepUi.BAD, "Everything loose will be salvaged", 2.4)
+				if bool(state.get("spar", false)):
+					_announce("Beaten", DeepUi.BAD, "A bout in the pit: nothing is lost", 2.4)
+				else:
+					_announce("The party falls", DeepUi.BAD, "Everything loose will be salvaged", 2.4)
 				_camera.defeat()
 				var tween := create_tween()
 				tween.tween_property(_screen_fx, "desaturate", 0.85, 1.4)
@@ -11940,7 +11986,9 @@ const BANNER_TOP: float = 96.0
 
 func _victory_words() -> Array:
 	## The title a won fight ends on: a Warden or the final boss by name, and what its death
-	## opens; any other fight just takes the chamber.
+	## opens; any other fight just takes the chamber. A bout in the Sparring Pit opens nothing.
+	if bool(state.get("spar", false)):
+		return ["You won the bout", DeepSparring.TITLE]
 	var fallen: Array = state.get("enemies", []).filter(func(e: Dictionary) -> bool:
 		return bool(e.get("warden", false)) and int(e.get("hp", 0)) <= 0 and not bool(e.get("fled", false)))
 	if fallen.is_empty():

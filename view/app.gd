@@ -154,6 +154,7 @@ func _ready() -> void:
 	home.mine_chosen.connect(func(mine: String) -> void: session.choose_mine(mine))
 	home.daily_chosen.connect(func(date: String) -> void: session.choose_daily(date))
 	home.hazard_chosen.connect(func(tier: int) -> void: session.choose_hazard(tier))
+	home.spar_requested.connect(spar)
 	home.host_requested.connect(_host)
 	home.join_requested.connect(_join)
 	home.steam_host_requested.connect(_host_steam)
@@ -183,7 +184,12 @@ func _ready() -> void:
 	menu.settings_changed.connect(_apply_settings)
 	menu.player_name_changed.connect(_rename_player)
 	menu.closed.connect(_menu_closed)
-	menu.abandon_requested.connect(func() -> void: session.send({"kind": "abandon"}))
+	menu.abandon_requested.connect(func() -> void:
+		## A bout in the Sparring Pit is simply left: nothing is at stake to abandon.
+		if DeepSparring.is_bout(session.run):
+			spar_leave()
+			return
+		session.send({"kind": "abandon"}))
 	menu.leave_requested.connect(_leave_party)
 	menu.join_requested.connect(_join_steam)
 	menu.rejoin_requested.connect(_rejoin)
@@ -633,6 +639,10 @@ func _on_invited(lobby_id: String) -> void:
 
 func _on_run_started(state: Dictionary) -> void:
 	_save_touched()
+	## A bout in the Sparring Pit costs nothing and is told to nobody (`_spar_started`).
+	if DeepSparring.is_bout(state):
+		_spar_started()
+		return
 	## Said once the run's screen is up (below), so it stands over the room and not in its dock.
 	var said: Array = []
 	## Each lapidary pays their own way down, once, as the run reaches them.
@@ -731,12 +741,17 @@ func _on_run_event(event: Dictionary) -> void:
 	_descent.handle(event)
 	_descent.show_state(session.run)
 	_note_conquest(session.run)
+	## The bout is over: its plate, once the fight's own title has had its moment.
+	if event.has("spar") and DeepSparring.is_bout(session.run):
+		_spar_over(event.spar)
+	elif DeepSparring.is_bout(session.run):
+		_place_spar_pieces()
 
 func _note_conquest(run: Dictionary) -> void:
 	## A mine's final boss is dead. What it opens holds whether or not the party rides up (see
 	## DeepProfile.grant_conquest), so it is opened now, and said in the boss's hall, rather
-	## than when the cage reaches the workshop. The day's seam opens nothing.
-	if run.is_empty() or not run.get("daily", {}).is_empty() or not bool(run.get("records", {}).get("boss", false)):
+	## than when the cage reaches the workshop. The day's seam opens nothing, nor does a bout.
+	if run.is_empty() or not run.get("daily", {}).is_empty() or not bool(run.get("records", {}).get("boss", false)) or DeepSparring.is_bout(run):
 		return
 	var mine_key: String = str(run.get("mine", ""))
 	var key: String = "%s:%s" % [str(run.get("run_id", "")), mine_key]
@@ -845,6 +860,9 @@ func _exit_tree() -> void:
 		Engine.remove_meta("steam_face")
 
 func _on_run_ended(results: Dictionary) -> void:
+	## (A bout never ends this way, and would bring nothing home if it did.)
+	if DeepSparring.is_bout(session.run):
+		return
 	_forget_party_run()
 	## The records as they stood, so the over page can say what the run moved forward.
 	_ensure_descent()
@@ -940,6 +958,116 @@ func _back_home() -> void:
 	_home_held -= 1
 	_refresh_home()
 
+# --- the Sparring Pit (X2, December 15, 2026) ------------------------------------------------------
+##
+## A bout with a creature from the Bestiary (DeepSparring): the loadout as it stands, the real
+## battle screen and rules, nothing won or lost. The session plays it like a run that is never
+## saved or told to a party; the workshop takes nothing home from it and goes back to the
+## Bestiary when it is left, at any moment.
+
+const SparPit = preload("res://view/run/spar_pit.gd")
+## Every bout of a sitting its own number, so the battle screen never takes one for the last.
+var _spar_bouts: int = 0
+
+func spar(creature_key: String) -> void:
+	if session.in_run() and not DeepSparring.is_bout(session.run):
+		return
+	var why: String = DeepSparring.refusal(profile, creature_key)
+	if why.is_empty() and session.in_party():
+		why = "the Sparring Pit is for one: leave the party to spar"
+	if not why.is_empty():
+		toast(why, DeepUi.BAD)
+		return
+	_spar_bouts += 1
+	var where: Dictionary = DeepSparring.place(profile, creature_key)
+	var bout: Dictionary = DeepSparring.new_bout(member(), session.local_id, creature_key, where, randi(), _spar_bouts)
+	var result: Dictionary = session.start_spar(bout)
+	if not bool(result.get("ok", false)):
+		toast(str(result.get("error", "")), DeepUi.BAD)
+
+func _spar_started() -> void:
+	## The bell, the pit's card over the change of screens, the room built behind it, and the
+	## way out standing in its corner. No fare, no day's seam, nothing saved.
+	Tips.hide_all()
+	SparPit.clear(self)
+	var bout: int = _spar_bouts
+	var cover: Control = SparPit.card(self, session.run)
+	DeepAudio.play("spar_bell")
+	if not DeepUi.headless():
+		await get_tree().process_frame
+	await _await_descent()
+	if not DeepSparring.is_bout(session.run) or bout != _spar_bouts:
+		return
+	_descent.bind(session.local_id, session.forecast)
+	_descent.show_state(session.run)
+	home.visible = false
+	_descent.visible = true
+	_marks_sent = {}
+	SparPit.leave_key(self, spar_leave)
+	_place_spar_pieces.call_deferred()
+	if cover != null and cover.has_method("reveal"):
+		cover.reveal()
+
+func _spar_room() -> Rect2:
+	## The part of the screen over the fight's dock and under its strip, in this control's
+	## coordinates: where the pit's key and plate stand.
+	var whole := Rect2(Vector2.ZERO, size)
+	if _descent == null:
+		return whole
+	var battle: Variant = _descent.get("_battle")
+	var top: float = DeepUi.safe_top + (DeepUi.pt(44) if DeepUi.phone else 64.0)
+	var strip: Variant = _descent.get("_strip")
+	if strip is Control and (strip as Control).is_visible_in_tree():
+		top = maxf(top, (strip as Control).get_global_rect().end.y - global_position.y)
+	var foot: float = size.y - (battle.dock_height() if battle != null and battle.has_method("dock_height") else 200.0)
+	var left: float = DeepUi.safe_left + DeepUi.pt(8) if DeepUi.phone else 24.0
+	var right: float = size.x - (DeepUi.safe_right + DeepUi.pt(8) if DeepUi.phone else 24.0)
+	return Rect2(left, top, right - left, maxf(0.0, foot - top))
+
+func _place_spar_pieces() -> void:
+	if not DeepSparring.is_bout(session.run):
+		return
+	var room: Rect2 = _spar_room()
+	var gap: float = DeepUi.pt(6) if DeepUi.phone else 12.0
+	SparPit.place_leave(self, Rect2(room.position, room.size - Vector2(0, gap)))
+
+func _spar_over(summary: Dictionary) -> void:
+	## The fight's own title first (won, or fallen), then the bout's plate: Spar again, or back.
+	SparPit.hide_leave(self)
+	var bout: int = _spar_bouts
+	var key: String = str(summary.get("creature", ""))
+	var show_plate := func() -> void:
+		if bout != _spar_bouts or not DeepSparring.is_bout(session.run):
+			return
+		SparPit.end_plate(self, summary, func() -> void: spar(key), spar_leave, _spar_room())
+	if DeepUi.headless():
+		show_plate.call()
+		return
+	get_tree().create_timer(SparPit.END_AFTER, true, false, true).timeout.connect(show_plate)
+
+func spar_leave() -> void:
+	## Out of the pit, whenever the player likes: back to the Bestiary on the creature sparred.
+	if not DeepSparring.is_bout(session.run):
+		return
+	var key: String = str(session.run.spar.get("creature", ""))
+	_spar_bouts += 1
+	SparPit.clear(self)
+	_home_held += 1
+	session.paused = false
+	session.hurried = false
+	session.leave_run()
+	Tips.hide_all()
+	if _descent != null:
+		_descent.visible = false
+	home.visible = true
+	if not key.is_empty():
+		home._bestiary_pick = key
+	home.open("bestiary", true, false)
+	_home_held -= 1
+	_refresh_home()
+	SparPit.wipe(self)
+	DeepAudio.play("ui_back", {"volume": 0.8})
+
 func toast(text: String, color: Color, glyph: String = "") -> void:
 	## A refusal from the rules is a lowercase fragment ("not enough pyrite"); said on its own
 	## in a toast it reads as a sentence. Toasts already written as one are left alone.
@@ -1028,8 +1156,8 @@ func _menu_context() -> Dictionary:
 	var context: Dictionary = {"in_run": in_run, "host": session.is_host, "solo": session.status == "local", "phase": str(session.run.get("phase", "")),
 		"depth": int(session.run.get("depth", 0)), "mine": str(DeepContent.mine(str(session.run.get("mine", ""))).get("name", "The mine")),
 		"player_name": str(profile.get("name", DeepProfile.DEFAULT_NAME)),
-		## A daily dig keeps nothing, so the menu's abandon words differ.
-		"daily": not session.run.get("daily", {}).is_empty()}
+		## A daily dig keeps nothing, so the menu's abandon words differ; a bout risks nothing.
+		"daily": not session.run.get("daily", {}).is_empty(), "spar": in_run and DeepSparring.is_bout(session.run)}
 	## A guest whose host's game has gone: the run is waiting on a line that is not there.
 	## `host_retry`: the host's address is being tried again every few seconds, and the guest
 	## drops straight back into the seat when the run reopens (November 21, 2026).
@@ -1152,6 +1280,7 @@ func _apply_settings(starting: bool = false) -> void:
 	DeepAudio.levels(settings)
 	DeepMusic.levels(settings)
 	ScreenFx.calm = bool(settings.get("reduced_motion", false))
+	preload("res://view/battle/deadly_marks.gd").set_enabled(bool(settings.get("deadly_marks", true)))
 	_apply_run_settings()
 	session.speed = maxf(1.0, float(settings.get("speed", 1.0)))
 	session.count_pace = clampf(float(settings.get("count", 1.0)), 0.0, 1.0)

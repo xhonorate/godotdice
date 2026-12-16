@@ -17,6 +17,7 @@ const Roster = preload("res://view/home/roster.gd")
 const Plates = preload("res://view/ui/plates.gd")
 const Tips = preload("res://view/ui/tips.gd")
 const Keystones = preload("res://view/run/parts/keystones.gd")
+const FallRecap = preload("res://view/run/parts/fall_recap.gd")
 
 func _init(screen) -> void:
 	_screen = screen
@@ -144,7 +145,11 @@ func _page_over(content: VBoxContainer) -> void:
 	## and the player's picture and name; then the tabs with the run's news beside them, and
 	## the tab's pane, the way home always green at its foot right.
 	var party: bool = _screen.run.get("players", []).size() > 1
-	if (_screen._over_tab == "party" and not party) or not _screen._over_tab in ["run", "way", "party"]:
+	## A fall's recap (X1, fall_recap.gd): its own tab, and the one a fallen run opens on.
+	var fell: bool = FallRecap.shows(_screen.run, _screen.me())
+	if _screen._over_seen.is_empty() and fell and FallRecap.FIRST and _screen._over_tab == "run":
+		_screen._over_tab = "fall"
+	if (_screen._over_tab == "party" and not party) or (_screen._over_tab == "fall" and not fell) or not _screen._over_tab in ["run", "way", "party", "fall"]:
 		_screen._over_tab = "run"
 	if _screen._over_seen.is_empty():
 		DeepAudio.play("defeat" if str(_screen.run.get("outcome", "")) == "fallen" else "victory")
@@ -158,7 +163,7 @@ func _page_over(content: VBoxContainer) -> void:
 	tabs_row.name = "OverTabs"
 	var tabs := DeepUi.hbox(tabs_row, int(DeepUi.pt(4)) if phone else 8)
 	tabs.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	for entry in OVER_TABS:
+	for entry in ([FallRecap.TAB] if fell else []) + OVER_TABS:
 		if str(entry[0]) == "party" and not party:
 			continue
 		var tab := DeepUi.tab_button(tabs, str(entry[1]), str(entry[2]), _screen._over_tab == str(entry[0]), _show_over_tab.bind(str(entry[0])), 13 if phone else 16)
@@ -182,6 +187,8 @@ func _page_over(content: VBoxContainer) -> void:
 		_screen._over_foot.name = "OverFoot"
 		_screen._over_foot.alignment = BoxContainer.ALIGNMENT_CENTER
 	match _screen._over_tab:
+		"fall":
+			FallRecap.page(self, pane, animate)
 		"party":
 			_page_over_party(pane, animate)
 		"way":

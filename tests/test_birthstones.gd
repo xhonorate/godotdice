@@ -246,7 +246,7 @@ func _test_renown() -> void:
 	var e: Dictionary = fired(run_turn(f))
 	check(lit(e) == ["Lance"] and hits(tier(e, "Lance")).size() == 1 and int(hits(tier(e, "Lance"))[0].amount) == 10, "a die showing 6: one Lance of Resonance")
 	check(DeepBattle.trophies(f.unit) == 0, "no kill, no Trophy")
-	## A kill is a Trophy, and every Trophy is two points on the Lance (one before December 2, 2026).
+	## A kill is a Trophy, and every Trophy is a point on the Lance (two from December 2 to December 14, 2026).
 	f = fight("ARDOR", "RENOWN", [6, 1, 2, 3, 4])
 	foe(f).hp = 5
 	e = fired(run_turn(f))
@@ -254,7 +254,7 @@ func _test_renown() -> void:
 	f = fight("ARDOR", "RENOWN", [6, 1, 2, 3, 4])
 	f.unit.run_counts = {DeepBattle.TROPHIES: 4}
 	e = fired(run_turn(f))
-	check(int(hits(tier(e, "Lance"))[0].amount) == 18, "four Trophies: the Lance deals Resonance and eight")
+	check(int(hits(tier(e, "Lance"))[0].amount) == 14, "four Trophies: the Lance deals Resonance and four")
 	## Tourney: every other die showing 6 or more is another Lance, at the weakest.
 	f = fight("ARDOR", "RENOWN", [6, 6, 6, 7, 1], 10, ["CAVE_TICK", "RAIL_RAT"])
 	foe(f, "e1").hp = 50
@@ -339,14 +339,15 @@ func _forced(events: Array) -> Array:
 
 func _test_nocturne() -> void:
 	var rail: Array = [stone("HEARTWOOD"), stone("PETRIFY")]
-	var f: Dictionary = fight("CADENCE", "NOCTURNE", [1, 2, 3, 4, 5], 10, ["CAVE_TICK"], rail)
+	## Lines at 20, 16, 12 and 8 (balance review, December 14, 2026; they were 18, 14, 11 and 7).
+	var f: Dictionary = fight("CADENCE", "NOCTURNE", [2, 3, 4, 4, 5], 10, ["CAVE_TICK"], rail)
 	var events: Array = run_turn(f)
 	var e: Dictionary = fired(events)
-	check(lit(e) == ["Hush"] and _forced(events) == ["HEARTWOOD"], "a total of 15: Hush wakes the first gem that stayed dark (%s)" % str(_forced(events)))
-	f = fight("CADENCE", "NOCTURNE", [1, 2, 3, 1, 5], 10, ["CAVE_TICK"], rail)
+	check(lit(e) == ["Hush"] and _forced(events) == ["HEARTWOOD"], "a total of 18: Hush wakes the first gem that stayed dark (%s)" % str(_forced(events)))
+	f = fight("CADENCE", "NOCTURNE", [1, 2, 3, 4, 5], 10, ["CAVE_TICK"], rail)
 	events = run_turn(f)
 	e = fired(events)
-	check(lit(e) == ["Nocturne"] and bool(tier(e, "Hush").get("eclipsed", false)) and _forced(events) == ["HEARTWOOD", "PETRIFY"], "a total of 12: Nocturne wakes them all (%s)" % str(_forced(events)))
+	check(lit(e) == ["Nocturne"] and bool(tier(e, "Hush").get("eclipsed", false)) and _forced(events) == ["HEARTWOOD", "PETRIFY"], "a total of 15: Nocturne wakes them all (%s)" % str(_forced(events)))
 	f = fight("CADENCE", "NOCTURNE", [1, 1, 2, 2, 3], 10, ["CAVE_TICK"], rail)
 	events = run_turn(f)
 	e = fired(events)
@@ -359,8 +360,8 @@ func _test_nocturne() -> void:
 	check(lit(e) == ["Dead of Night"] and bool(tier(e, "Small Hours").get("eclipsed", false)) and _forced(events) == ["HEARTWOOD", "HEARTWOOD", "HEARTWOOD", "PETRIFY", "PETRIFY", "PETRIFY"],
 		"a total of 7: Dead of Night wakes each of them three times (%s)" % str(_forced(events)))
 	check(hits(tier(e, "Dead of Night"), "stun").size() == 2, "and stuns every creature (%d)" % hits(tier(e, "Dead of Night"), "stun").size())
-	f = fight("CADENCE", "NOCTURNE", [2, 3, 4, 5, 6], 10, ["CAVE_TICK"], rail)
-	check(not bool(fired(run_turn(f)).get("fired", true)), "a total of 20 is not a quiet hand")
+	f = fight("CADENCE", "NOCTURNE", [3, 4, 5, 5, 6], 10, ["CAVE_TICK"], rail)
+	check(not bool(fired(run_turn(f)).get("fired", true)), "a total of 23 is not a quiet hand")
 	## A gem that fired is not woken, and with nothing dark the tier fires on nothing.
 	f = fight("CADENCE", "NOCTURNE", [1, 2, 3, 4, 5], 10, ["CAVE_TICK"], [stone("STRIKE"), stone("PETRIFY")])
 	events = run_turn(f)
@@ -585,7 +586,8 @@ func _test_blackjack() -> void:
 	f = fight("FLORIN", "BLACKJACK", [7, 7, 5, 2, 1])
 	var hp: int = int(f.unit.hp)
 	e = fired(run_turn(f))
-	check(lit(e) == ["Bust"] and str(hits(tier(e, "Bust"))[0].target) == "a" and int(f.unit.hp) == hp - int(e.resonance), "22: a Bust, and he takes Resonance himself")
+	## A Bust costs pyrite, not health (balance review F1, December 14, 2026).
+	check(lit(e) == ["Bust"] and hits(tier(e, "Bust"), "lose_pyrite").size() == 1 and hits(tier(e, "Bust"), "damage").is_empty() and int(f.unit.hp) == hp, "22: a Bust, and it costs him Resonance pyrite, not health")
 	f = fight("FLORIN", "BLACKJACK", [1, 2, 3, 4, 5])
 	check(not bool(fired(run_turn(f)).get("fired", true)), "16 or less: the stone stays dark")
 	check(bool(DeepContent.birthstone_def("FLORIN", "BLACKJACK").tiers[2].get("penalty", false)), "Bust is marked as a loss for the screens")

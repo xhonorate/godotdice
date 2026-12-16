@@ -635,8 +635,12 @@ func _screen() -> void:
 	check(not lit.is_empty() and lit.all(func(l: Array) -> bool: return str(l[0]) == str(l[1]) and bool(l[2]) and str(l[3]).begins_with(str(l[0]))), "each throw grows the die on the tag, says its face over it and lights it in the ledger: %s" % str(lit))
 	check(not shut.is_empty() and shut.all(func(s: Array) -> bool: return str(s[0]).is_empty() and not bool(s[1]) and str(s[2]).is_empty()), "the die goes back as the action ends: %s" % str(shut))
 	check(events.any(func(e: Dictionary) -> bool: return str(e.kind) == "enemy_move"), "the creatures acted")
-	## Right-click: the die window.
-	battle._inspect_creature("e0", "")
+	## Right-click in a party planning its turn: the party's pings first (X4, December 15, 2026),
+	## their "Look closer" the die window; once the turn resolves, the die window at once.
+	var pinged: bool = str(battle.state.get("phase", "")) == "planning" and battle._ping_view().offer("e0")
+	check(not pinged or battle._ping_view()._menu != null, "in a party planning its turn a right-click offers the pings")
+	battle._ping_view().close_menu()
+	battle._inspect_creature("e0", "", true)
 	await process_frame
 	var window: Control = battle._die_window
 	var first: Array = Look.face_dice(party_state.enemies[0])[0].moves

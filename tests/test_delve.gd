@@ -61,7 +61,8 @@ func _test_plays_to_an_end() -> void:
 		check(int(row.birth.hurt) <= own, "what the Birthstone cost is among the bot's own doing")
 		check(int(row.birth.hurt) == 0 or int(row.birth.tiers.get("Bust", 0)) > 0, "only a Bust costs the stone's owner health (%s, %d)" % [str(row.birth.tiers), int(row.birth.hurt)])
 		if character == "FLORIN":
-			check(int(row.birth.tiers.get("Bust", 0)) == 0 or int(row.birth.hurt) > 0, "and Florin's Busts did")
+			## A Bust costs pyrite only since the balance review of December 14, 2026 (F1).
+			check(int(row.birth.hurt) == 0, "and Florin's Busts cost him no health (%d)" % int(row.birth.hurt))
 		## The gems' tally: nothing fired more often than the turns it sat.
 		for skill in row.gems:
 			check(int(row.gems[skill].turns) >= 1, "%s sat on the rail" % str(skill))

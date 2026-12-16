@@ -117,8 +117,24 @@ func _test_mixer() -> void:
 	DeepAudio.from(null, "toast")
 	DeepAudio.reveal_stone(DeepStone.make("STRIKE", 8, 2, 5, ["STAR"], {}, "test"))
 	check(true, "playing without a mixer does nothing at all")
+	## A screen can be written ahead of its sound: a name the bank has no recipe for is silence
+	## and one warning, however often (or however late) it is asked for, never an error.
+	var mixer := DeepAudio.new()
+	mixer.emit("no_such_sound_yet")
+	mixer.emit("no_such_sound_yet", {"gap": 0.0})
+	mixer.emit("no_such_sound_yet", {"delay": 0.2, "at": Vector2(4, 4)})
+	check(mixer.unknown_names() == ["no_such_sound_yet"], "a sound with no recipe is warned about once and played as nothing")
+	mixer.free()
+	check(not DeepSoundBank.baked("no_such_sound_yet"), "asking for a sound with no recipe does not shelve it")
 
 # --- the music -------------------------------------------------------------------------------
+
+## Fool's Bones, the Cracked Roof, pets, the Jeweled Lock, the Oath Stone, a delver coming up,
+## Rift keystones, party pings, the Sparring Pit, loadout presets, deadly faces (Dec 14, 2026).
+const DEC14_SOUNDS: Array = ["bones_throw", "bones_white", "bones_black", "roof_creak", "roof_crack", "roof_fall",
+	"crown_chime", "pet_free", "pet_feed", "pet_throw", "pet_bite", "pet_pounce", "pet_guard", "pet_cower", "pet_hurt",
+	"pet_fall", "pet_fanfare", "lock_key", "lock_open", "lock_pry", "lock_jam", "lock_crack", "oath_swear", "oath_kept",
+	"oath_break", "delver_swap", "keystone_crack", "map_unfold", "ping_mark", "spar_bell", "preset_switch", "deadly_mark"]
 
 const VOICES: Array = ["pad_warm", "pad_glass", "pad_choir", "pad_dark", "bass_sub", "bass_pluck", "bass_saw",
 	"lead_flute", "lead_bell", "lead_glass", "lead_pluck", "lead_marimba", "lead_reed"]
@@ -276,6 +292,15 @@ func _test_director() -> void:
 	check(not DeepAudio.dry("hit_bite") and not DeepAudio.dry("footstep") and not DeepAudio.dry("victory"), "blows, steps and the big moments are played in the room")
 	for name in DeepAudio.DRY:
 		check(DeepSoundBank.known(name), "a dry sound is in the bank: " + name)
+	for name in DeepAudio.UNTUNED + DeepAudio.COUNTED:
+		check(DeepSoundBank.known(name), "a sound the mixer pitches by name is in the bank: " + name)
+	for name in DEC14_SOUNDS:
+		check(DeepSoundBank.known(name), "the December 14 rooms and helps have their sound: " + name)
+	var deadly: AudioStreamWAV = DeepSoundBank.stream("deadly_mark") as AudioStreamWAV
+	check(deadly != null and _peak_of(deadly) < 0.3 and deadly.get_length() < 0.5, "a deadly face's first mark stays a short whisper")
+	var fallen: AudioStreamWAV = DeepSoundBank.stream("pet_fanfare") as AudioStreamWAV
+	check(fallen != null and fallen.get_length() >= 2.0 and fallen.get_length() <= 3.2, "a fallen pet's fanfare takes its time (2 to 3 seconds)")
+	check(DeepAudio.dry("ping_mark") and DeepAudio.dry("deadly_mark") and not DeepAudio.dry("roof_fall"), "a party ping reads dry over a fight; a cave-in is in the room")
 	check(float(DeepMusic.SFX_SEND.reverb) < float(DeepMusic.MUSIC_SEND.reverb) and float(DeepMusic.SFX_SEND.echo) < float(DeepMusic.MUSIC_SEND.echo) and not bool(DeepMusic.SFX_SEND.repeats), "the effects hear less of the room than the music, and one slap of it")
 	check(DeepSynth.RATE >= 44100, "the bank is written at full bandwidth, so a crack keeps its top")
 	check(DeepMusic.heat("explore") == 0.0 and DeepMusic.heat("fight") > 0.0 and DeepMusic.heat("warden") > DeepMusic.heat("elite") and DeepMusic.heat("elite") > DeepMusic.heat("fight"), "the bus runs hotter the bigger the fight")

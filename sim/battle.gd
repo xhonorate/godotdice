@@ -469,6 +469,7 @@ static func command(state: Dictionary, player_id: String, cmd: Dictionary, rng_d
 				return _refuse("you have locked in")
 			if int(unit.get("rerolls", 0)) <= 0:
 				return _refuse("no rerolls left")
+			_test_vow(unit, "no_rerolls")
 			var wanted: Array = cmd.get("dice", []).map(func(d: Variant) -> String: return str(d))
 			var allowed: Array = DeepDice.rerollable(unit.hand)
 			var chosen: Array = wanted.filter(func(d: String) -> bool: return allowed.has(d))
@@ -554,7 +555,28 @@ static func command(state: Dictionary, player_id: String, cmd: Dictionary, rng_d
 				return _refuse("no such creature")
 			unit.target = str(foe.id)
 			return {"ok": true, "event": _event(state, "target", {"unit": player_id, "enemy": unit.target})}
+		"ping":
+			## A party ping (X4, December 15, 2026): a mark on a creature for the rest of the
+			## party, in this player's seat color, until the turn ends. Again on the same
+			## creature with the same word takes it off.
+			var marked: Dictionary = enemy(state, str(cmd.get("enemy", "")))
+			var word: String = str(cmd.get("mark", ""))
+			if marked.is_empty() or int(marked.hp) <= 0:
+				return _refuse("no such creature")
+			if not word in PING_MARKS:
+				return _refuse("mark it Mine, Focus or Stun it")
+			if not state.has("pings"):
+				state.pings = {}
+			var had: Dictionary = state.pings.get(player_id, {})
+			if str(had.get("enemy", "")) == str(marked.id) and str(had.get("mark", "")) == word:
+				state.pings.erase(player_id)
+				return {"ok": true, "event": _event(state, "ping", {"unit": player_id, "enemy": str(marked.id), "mark": "", "off": true})}
+			state.pings[player_id] = {"enemy": str(marked.id), "mark": word}
+			return {"ok": true, "event": _event(state, "ping", {"unit": player_id, "enemy": str(marked.id), "mark": word})}
 	return _refuse("unknown battle command " + kind)
+
+## A party ping's words (X4): this one is mine, everyone hit this one, stun this one.
+const PING_MARKS: Array = ["mine", "focus", "stun"]
 
 ## Sleight (Puck's shift) turns one die over onto a face of the other parity: the face whose
 ## number mirrors the one it shows (a 2 on a d6 to its 5, as a real die's opposite sides add
@@ -622,6 +644,8 @@ static func start_resolution(state: Dictionary) -> Dictionary:
 	if str(state.get("phase", "")) != "planning":
 		return {}
 	state.phase = "resolving"
+	## A party's pings are for the turn they were made in.
+	state.erase("pings")
 	var queue: Array = []
 	for unit in state.players:
 		## Whoever each player is pointed at as the turn begins is who their gems fire at,
@@ -639,6 +663,10 @@ static func start_resolution(state: Dictionary) -> Dictionary:
 		if not unit.get("birthstone", {}).is_empty():
 			queue.append({"kind": "birthstone", "unit": unit.id})
 		queue.append({"kind": "rail_end", "unit": unit.id})
+		## Their pet throws its own die once their rail has run (docs/ODDITIES_DEC14.md R3).
+		var pal: Dictionary = pet_of(state, str(unit.id))
+		if not pal.is_empty() and int(pal.get("hp", 0)) > 0:
+			queue.append({"kind": "pet", "unit": str(pal.id)})
 	## Finale (the Crown Keystone's law): one echo for the party once every rail has run, while
 	## the creatures' Block still stands as the rails left it, and one for the creatures once
 	## they have all acted, before the tick (`_finale`).
@@ -759,9 +787,14 @@ static func _perform(state: Dictionary, s: Dictionary, rng_dice: RandomNumberGen
 				return {}
 			if _spent(unit):
 				return _spend_rail(state, unit)
-			return resolve_gem(state, unit, int(s.socket), {"retrigger": bool(s.get("retrigger", false)), "scale": int(s.get("scale", 100)),
+			var fired: Dictionary = resolve_gem(state, unit, int(s.socket), {"retrigger": bool(s.get("retrigger", false)), "scale": int(s.get("scale", 100)),
 				"replay": bool(s.get("replay", false)), "force": bool(s.get("force", false)), "as_skill": str(s.get("as_skill", "")), "each": s.get("each", {}),
 				"quiet": bool(s.get("quiet", false))}, rng_dice)
+			if str(fired.get("kind", "")) == "gem_fire":
+				unit.last_fire = _fire_sum(fired.get("effects", []))
+			return fired
+		"pet":
+			return _pet_act(state, s, rng_dice)
 		"mortar":
 			return _fire_mortars(state, rng_dice)
 		"birthstone":
@@ -995,7 +1028,8 @@ static func _perform(state: Dictionary, s: Dictionary, rng_dice: RandomNumberGen
 					_check_outcome(state)
 				return _event(state, "enemy_end", closing)
 			var tense: bool = DeepCreatures.suspense(foe, dice.slice(index, available))
-			var roll: Dictionary = DeepDice.roll_one(dice[index], rng_creatures)
+			## (`forced_faces` only ever stands on a copy `deadly_faces` plays, never on the fight.)
+			var roll: Dictionary = _forced_roll(foe, dice[index], index) if foe.has("forced_faces") else DeepDice.roll_one(dice[index], rng_creatures)
 			roll.turn_tag = int(state.turn)
 			## An action die: the face it landed on is a move (`DeepCreatures.face_die`).
 			var landed: Dictionary = dice[index].get("faces", [])[int(roll.get("face", 0))] if int(roll.get("face", 0)) < dice[index].get("faces", []).size() else {}
@@ -1385,6 +1419,8 @@ static func resolve_gem(state: Dictionary, unit: Dictionary, socket: int, opts: 
 	## A Bruise's price can take the last of it: then its owner is down, and the gem's blow,
 	## paid for with the last of them, does not land (`fell`).
 	var fell: bool = _bleed(unit, hp_cost)
+	if hp_cost > 0:
+		_note_price(state, unit, stone, hp_cost)
 	## A gem rings only from a socket that shows its color (a Rainbow shows every gem, an opal
 	## is shown by nothing else): its Resonance, and a point more for Harmony. In any other
 	## socket it rings for nothing, takes no Harmony and gives none to the gem after it (the
@@ -3749,6 +3785,10 @@ static func _targets(state: Dictionary, source: Dictionary, target: String, inte
 			return friends
 		"allies_other":
 			return friends.filter(func(u: Dictionary) -> bool: return str(u.id) != str(source.id))
+		"pet_owner":
+			## A pet's Guard, Lick or Hackles: its own delver.
+			var keeper: Dictionary = player(state, str(source.get("owner", "")))
+			return [keeper] if not keeper.is_empty() and int(keeper.get("hp", 0)) > 0 and not bool(keeper.get("downed", false)) else []
 		"heroes":
 			return foes if not is_player else friends
 		"hero_least_block", "hero_most_hp", "hero_most_gold", "hero_top_damage", "hero_top_dealt":
@@ -3890,6 +3930,22 @@ static func _apply(state: Dictionary, source: Dictionary, effect: Dictionary, rn
 			targets = _targets(state, source, target_kind, intent_target)
 		## A Barrage's hits each land their own die's number (`hit_amount`).
 		var worth: int = DeepRules.hit_amount(effect, count)
+		## A blow on every delver lands on their pets too, at a share, and a gem's Block or
+		## healing for every ally reaches them (docs/ODDITIES_DEC14.md R3).
+		var pets_too: Array = []
+		if str(source.get("side", "")) == "enemy" and target_kind == "heroes" and kind in ["damage", "lose_hp"]:
+			pets_too = _pets_in_reach(state)
+		elif str(source.get("side", "")) == "player" and not bool(source.get("is_pet", false)) and target_kind in ["allies", "allies_other"] and kind in ["block", "heal"]:
+			pets_too = living_pets(state)
+		## A vow sworn at the Oath Stone: a gem's Block or healing on its delver breaks it.
+		if kind in ["block", "heal"] and str(source.get("side", "")) == "player" and not bool(source.get("is_pet", false)) and worth > 0:
+			for target in targets:
+				if not bool(target.get("is_pet", false)):
+					_test_vow(target, "no_block" if kind == "block" else "no_healing")
+		for pal in pets_too:
+			if done(state):
+				break
+			results.append(_apply_one(state, source, pal, kind, pet_share(worth) if str(source.get("side", "")) == "enemy" else worth, effect, rng, reactions))
 		for target in targets:
 			var hit: Dictionary = _apply_one(state, source, target, kind, worth, effect, rng, reactions)
 			results.append(hit)
@@ -3934,6 +3990,12 @@ static func _color_drinker(state: Dictionary, source: Dictionary) -> Dictionary:
 			if colors.has(color):
 				return foe
 	return {}
+
+static func owner_measure(source: Dictionary, measure: String) -> int:
+	## What an `of_status` amount reads off its owner: a status it holds, or its Block.
+	if measure == "block":
+		return int(source.get("block", 0))
+	return int(source.get("statuses", {}).get(measure, 0))
 
 static func target_measure(target: Dictionary, measure: String) -> int:
 	## What an `of_target` amount reads off one target (DeepRules.OF_TARGET).
@@ -4008,9 +4070,10 @@ static func _apply_one(state: Dictionary, source: Dictionary, target: Dictionary
 		drawn = true
 	if effect.has("from_result"):
 		amount = DeepRules.sat_muldiv(int(reactions.get("result_" + str(effect.from_result), 0)), amount, 100)
-	## A share of what its owner carries as it lands: a Caltrop's Spikes, a Hemlock's Poison.
+	## A share of what its owner carries as it lands: a Caltrop's Spikes, a Hemlock's Poison, a
+	## Bash's Block (its own just gained included; balance review G4, December 14, 2026).
 	if effect.has("of_status"):
-		amount = DeepRules.sat_muldiv(int(source.get("statuses", {}).get(str(effect.of_status), 0)), amount, 100)
+		amount = DeepRules.sat_muldiv(owner_measure(source, str(effect.of_status)), amount, 100)
 	## A share of what this target has as it lands, worked out for each one: a Shelter's block
 	## is the health each ally is missing, a Flawless Hex's loss so much an affliction on it.
 	if effect.has("of_target"):
@@ -5732,14 +5795,21 @@ static func _damage(state: Dictionary, source: Dictionary, target: Dictionary, a
 		out.lifeline = rescued
 	if marked > 0:
 		out.marked_spent = marked
+	if not is_enemy_target:
+		_note_hurt(state, source, target, out, reactive, pure)
 	if str(target.get("side", "")) == "player":
 		target.block_lost_accum = int(target.get("block_lost_accum", 0)) + absorbed
 		tally_add(target, "taken", loss)
 		tally_add(target, "blocked", absorbed)
+		if bool(target.get("is_pet", false)) and loss > 0:
+			target.hits = int(target.get("hits", 0)) + 1
 		if int(target.hp) <= 0:
 			target.downed = true
 			target.block = 0
 			out.downed = true
+			if bool(target.get("is_pet", false)):
+				target.fell = true
+				out.pet_fell = true
 			tally_add(target, "downs", 1)
 		## A thief takes with every hit that draws blood: three pyrite, or three times that
 		## for a Gilded one.
@@ -5901,10 +5971,12 @@ static func _damage(state: Dictionary, source: Dictionary, target: Dictionary, a
 		out.envenom = _apply_one(state, source, target, "poison", venom, {}, rng, reactions)
 		if thorned:
 			_flawless_note(state, source, str(source.envenom_thorns), "thorns")
-	## Acid Armour: whoever hits it takes Poison for it.
+	## Acid Armour: whoever hits it takes Poison for it. A stack for every hit is already the
+	## price of a rail of many hits, so these are plain stacks (balance review C1, December 14,
+	## 2026): they tick for their number, never weighed by the place as a creature's blows are.
 	var acid: int = DeepCreatures.trait_value(target, "acid_armour", 0) if is_enemy_target else 0
 	if not reactive and not pure and amount > 0 and acid > 0 and str(source.get("side", "")) == "player" and int(source.get("hp", 0)) > 0:
-		out.acid = _apply_one(state, target, source, "poison", acid, {}, rng, reactions)
+		out.acid = _apply_one(state, target, source, "poison", acid, {"plain": true}, rng, reactions)
 	## A Bramble's Thorns, a delver's Acid Armour: every hit a creature lands on its owner, blocked
 	## or not, leaves that much Poison on the creature.
 	var thorns: int = int(target.get("statuses", {}).get("thorns", 0)) if str(target.get("side", "")) == "player" else 0
@@ -6100,6 +6172,8 @@ static func _rout(state: Dictionary, boss: Dictionary, killer: Dictionary) -> Ar
 static func _enemy_act(state: Dictionary, foe: Dictionary, move: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
 	var results: Array = []
 	var reactions: Dictionary = {}
+	## The move its blows land as, for the party's side to remember what hit them (`_note_hurt`).
+	foe.blow_name = str(move.get("move", ""))
 	for effect in move.get("effects", []):
 		results.append_array(_apply(state, foe, effect, rng, "", reactions))
 		if done(state):
@@ -6277,6 +6351,8 @@ static func _tick_wound(state: Dictionary, unit: Dictionary, tick: Dictionary, r
 		var crossed: Array = _thresholds(state, unit, rng)
 		if not crossed.is_empty():
 			tick.thresholds = crossed
+	if str(unit.get("side", "")) != "enemy":
+		_note_tick_hurt(state, unit, tick)
 
 static func _tick(state: Dictionary, rng: RandomNumberGenerator = null) -> Dictionary:
 	var ticks: Array = []
@@ -6464,6 +6540,9 @@ static func _begin_turn(state: Dictionary, rng_dice: RandomNumberGenerator, rng_
 			unit.erase("clung")
 		## Retain preserves part of the unspent Block once. Spikes stay for the fight.
 		_reset_defenses(unit)
+		var pal: Dictionary = pet_of(state, str(unit.id))
+		if not pal.is_empty():
+			_reset_defenses(pal)
 		## What was held up only until this turn (a Thornwork's Spikes) comes down.
 		if unit.get("timed", null) is Dictionary:
 			for status in unit.timed:
@@ -6736,9 +6815,10 @@ static func _close_cleared(state: Dictionary) -> void:
 
 # --- forecast ----------------------------------------------------------------------------
 
-static func forecast(state: Dictionary, player_id: String) -> Dictionary:
+static func forecast(state: Dictionary, player_id: String, keep: Variant = null) -> Dictionary:
 	## What the rail would do with the hand as it stands: per socket, and in total. Runs the
 	## real gem code on a copy of the fight, with coins landing heads and nothing queued.
+	## `keep`, a dictionary, is handed the copy as the rail left it (`copy`: `deadly_faces`).
 	var copy: Dictionary = state.duplicate(true)
 	copy.phase = "resolving"
 	## A Finale's book starts clean: only this rail's hits are in the running for the echo.
@@ -6857,7 +6937,347 @@ static func forecast(state: Dictionary, player_id: String) -> Dictionary:
 		if not echo.is_empty():
 			totals.damage += int(echo.hit.get("raw", 0))
 			outlook.finale = {"unit": str(echo.unit), "target": str(echo.target), "amount": int(echo.amount), "stone_id": str(echo.get("stone_id", "")), "hit": echo.hit}
+	if keep is Dictionary:
+		keep.copy = copy
 	return outlook
+
+# --- deadly faces ------------------------------------------------------------------------------
+##
+## Deadly-face marks (L, docs/ODDITIES_DEC14.md, approved December 14, 2026): the faces of the
+## creatures that would put someone on the party's side down this turn if they land, worked out on
+## copies of the fight with the hand as it stands. Never on the fight itself, and never with a
+## chance in it: a face kills or it does not.
+
+## The most pairs of faces tried together for one reading: a room crowded with many-faced
+## creatures stops there rather than hold the frame.
+const DEADLY_PAIRS_MOST: int = 160
+## How a face's marks outrank each other where one face is tried more than one way.
+const DEADLY_RANK: Dictionary = {"saved": 1, "pair": 2, "kill": 3}
+
+static func deadly_faces(state: Dictionary, player_id: String, watch_id: String = "") -> Dictionary:
+	## {creature id: {move name: mark}} for the faces that would put `watch_id` down this turn: the
+	## player themselves when it is empty, or any unit on the party's side by its id (a pet in
+	## `state.pets`). A mark is {kind, move, faces, partners}:
+	##   kind "kill": the face does it on its own; "pair": only beside another face, of another
+	##     creature or of another of this one's dice, each named in `partners` [{unit, name,
+	##     move}]; "saved": it would on its own, and a Lifeline catches it.
+	##   faces: every [die, face] of that creature's dice (as they will be thrown) showing the move.
+	## Counted after `player_id`'s rail has fired as `forecast` plays it (their Block, healing,
+	## kills, stuns and Binds), and its close (a Second Wind); nobody else's rail is played. Then
+	## the creatures' half of the turn is played on copies of that, Strength, Enrage, the laws and
+	## the end of the turn's ticks and all, the chosen faces landing and every other die landing
+	## blank (`_forced_roll`). A face is never marked for a fall the turn brings anyway: when the
+	## watched unit falls with nothing landing at all, no face is the one that does it.
+	## The whole reading at once; a screen works it through a few tries a frame instead
+	## (`deadly_job`, `deadly_step`).
+	var job: Dictionary = deadly_job(state, player_id, watch_id)
+	deadly_step(job)
+	return job.out
+
+static func deadly_job(state: Dictionary, player_id: String, watch_id: String = "") -> Dictionary:
+	## A reading of `deadly_faces`, ready to be worked through (`deadly_step`): the rail already
+	## played on its copy (the forecast), the tries still to make. `job.out` holds the marks once
+	## `job.done`. A job holds copies only: the fight can go on changing under it.
+	var job: Dictionary = {"done": true, "out": {}}
+	if str(state.get("phase", "")) != "planning":
+		return job
+	var me: Dictionary = player(state, player_id)
+	if me.is_empty() or bool(me.get("downed", false)) or int(me.get("hp", 0)) <= 0:
+		return job
+	var watch: String = player_id if watch_id.is_empty() else watch_id
+	var seen: Dictionary = _side_unit(state, watch)
+	if seen.is_empty() or bool(seen.get("downed", false)) or int(seen.get("hp", 0)) <= 0:
+		return job
+	var base: Dictionary = _deadly_base(state, player_id, watch)
+	if base.is_empty():
+		return job
+	## Every face that can land, one try a move a die: its other faces showing that move land the same.
+	var faces: Array = []
+	for foe in base.get("enemies", []):
+		if int(foe.get("hp", 0)) <= 0 or int(enemy(state, str(foe.get("id", ""))).get("hp", 0)) <= 0:
+			continue
+		var dice: Array = DeepCreatures.effective_dice(foe)
+		for at in range(dice.size()):
+			var on_die: Dictionary = {}
+			var list: Array = dice[at].get("faces", [])
+			for index in range(list.size()):
+				var move: String = str(list[index].get("move", "")) if list[index] is Dictionary else ""
+				if move.is_empty():
+					continue
+				if on_die.has(move):
+					on_die[move].faces.append([at, index])
+					continue
+				on_die[move] = {"unit": str(foe.id), "name": str(foe.get("name", "")), "die": at, "face": index, "move": move, "faces": [[at, index]]}
+				faces.append(on_die[move])
+	return {"done": false, "out": {}, "base": base, "watch": watch, "faces": faces, "at": 0, "solo": {}, "marks": {},
+		"partners": [], "pairs": [], "pair_at": 0, "paired": false,
+		## Pairs may be left untried when neither face does anything but take health off, and the two
+		## together cannot reach the health left (see `_deadly_pairs`); never under Shatter, whose
+		## broken Block doubles a blow, or deep in the Rift, where part of a blow gets past Block.
+		"bounded": not law(base, "SHATTER") and int(base.get("chip_pct", 0)) <= 0}
+
+static func deadly_step(job: Dictionary, budget_usec: int = 0) -> bool:
+	## Works on a reading for about `budget_usec` microseconds (to the end when 0 or less), a try
+	## at a time; true once it is done and `job.out` holds its marks.
+	var until: int = Time.get_ticks_usec() + budget_usec
+	while not bool(job.get("done", true)):
+		_deadly_next(job)
+		if budget_usec > 0 and Time.get_ticks_usec() >= until:
+			break
+	return bool(job.get("done", true))
+
+static func _deadly_next(job: Dictionary) -> void:
+	## One try of a reading: the turn with nothing landing first, then each face alone, then the
+	## pairs still in question; then the marks are written out.
+	var base: Dictionary = job.base
+	var watch: String = str(job.watch)
+	if not job.has("still"):
+		job.still = _deadly_try(base, {}, watch)
+		if bool(job.still.down):
+			job.done = true
+		return
+	var still: Dictionary = job.still
+	if int(job.at) < job.faces.size():
+		var entry: Dictionary = job.faces[int(job.at)]
+		job.at = int(job.at) + 1
+		## One creature's move lands the same off any of its dice: tried once.
+		var key: String = "%s|%s" % [entry.unit, entry.move]
+		if not job.solo.has(key):
+			job.solo[key] = _deadly_try(base, {entry.unit: {entry.die: entry.face}}, watch)
+		var tried: Dictionary = job.solo[key]
+		if bool(tried.down):
+			_deadly_mark(job.marks, entry, "kill")
+			return
+		if bool(tried.saved) and not bool(still.saved):
+			_deadly_mark(job.marks, entry, "saved")
+		## Only a face that changed something can be half of a pair: hurt, laid a status, or
+		## stirred a creature (its Strength, its rally, a creature called in).
+		if str(tried.sign) != str(still.sign):
+			entry.lost = maxi(0, int(still.ehp) - int(tried.ehp))
+			entry.pure = str(tried.self_sign) == str(still.self_sign) and str(tried.foe_sign) == str(still.foe_sign)
+			job.partners.append(entry)
+		return
+	if not bool(job.paired):
+		job.paired = true
+		job.pairs = _deadly_pairs(job)
+		return
+	if int(job.pair_at) < job.pairs.size():
+		var pair: Array = job.pairs[int(job.pair_at)]
+		job.pair_at = int(job.pair_at) + 1
+		var a: Dictionary = pair[0]
+		var b: Dictionary = pair[1]
+		var forced: Dictionary = {a.unit: {a.die: a.face}}
+		if a.unit == b.unit:
+			forced[a.unit][b.die] = b.face
+		else:
+			forced[b.unit] = {b.die: b.face}
+		if bool(_deadly_try(base, forced, watch).down):
+			_deadly_mark(job.marks, a, "pair", b)
+			_deadly_mark(job.marks, b, "pair", a)
+		return
+	for unit_id in job.marks:
+		var by_move: Dictionary = {}
+		for move in job.marks[unit_id]:
+			var mark: Dictionary = job.marks[unit_id][move]
+			if str(mark.kind) != "pair":
+				mark.partners = []
+			by_move[move] = mark
+		job.out[unit_id] = by_move
+	job.done = true
+
+static func _deadly_pairs(job: Dictionary) -> Array:
+	## The pairs of faces still worth trying together: each from another creature, or another die
+	## of the same one, a move against a move once. A pair of faces that only take health (no status
+	## laid, no creature stirred) is left out when all they took alone, Block and health, falls
+	## short of the health left: together they can do no more than both (`deadly_job`'s `bounded`).
+	var out: Array = []
+	var seen: Dictionary = {}
+	var partners: Array = job.partners
+	var room: int = int(job.still.hp)
+	for i in range(partners.size()):
+		for j in range(i + 1, partners.size()):
+			var a: Dictionary = partners[i]
+			var b: Dictionary = partners[j]
+			var same: bool = a.unit == b.unit
+			if same and a.die == b.die:
+				continue
+			var ends: Array = ["%s|%s" % [a.unit, a.move], "%s|%s" % [b.unit, b.move]]
+			ends.sort()
+			var key: String = ("same:" if same else "") + "+".join(ends)
+			if seen.has(key):
+				continue
+			seen[key] = true
+			if bool(job.bounded) and bool(a.pure) and bool(b.pure) and int(a.lost) + int(b.lost) < room:
+				continue
+			out.append([a, b])
+			if out.size() >= DEADLY_PAIRS_MOST:
+				return out
+	return out
+
+static func _deadly_mark(marks: Dictionary, entry: Dictionary, kind: String, partner: Dictionary = {}) -> void:
+	## Marks one face's move on its creature, keeping the strongest mark it has been given.
+	if not marks.has(entry.unit):
+		marks[entry.unit] = {}
+	var mark: Dictionary = marks[entry.unit].get(entry.move, {})
+	if mark.is_empty():
+		mark = {"kind": kind, "move": str(entry.move), "faces": [], "partners": []}
+		marks[entry.unit][entry.move] = mark
+	elif int(DEADLY_RANK.get(kind, 0)) > int(DEADLY_RANK.get(str(mark.kind), 0)):
+		mark.kind = kind
+	for face in entry.faces:
+		if not mark.faces.has(face):
+			mark.faces.append(face)
+	if not partner.is_empty():
+		var named: Dictionary = {"unit": str(partner.unit), "name": str(partner.name), "move": str(partner.move)}
+		if not mark.partners.has(named):
+			mark.partners.append(named)
+
+static func _side_unit(state: Dictionary, id: String) -> Dictionary:
+	## A unit on the party's side by its id: a player, or anything standing with them (a pet).
+	for unit in state.get("players", []) + state.get("pets", []):
+		if unit is Dictionary and str(unit.get("id", "")) == id:
+			return unit
+	return {}
+
+static func _deadly_base(state: Dictionary, player_id: String, watch: String) -> Dictionary:
+	## The fight as `player_id`'s rail leaves it, ready for the creatures' half of the turn: the
+	## forecast's copy (the fight itself, copied, when a Stun or a revive keeps the rail from
+	## firing), the rail's close, and the creatures' steps queued as `start_resolution` queues
+	## them, for the creatures standing as the turn opens. {} when nothing is left to play (every
+	## creature fell to the rail).
+	var me: Dictionary = player(state, player_id)
+	var copy: Dictionary = {}
+	var fires: bool = int(me.get("statuses", {}).get("stun", 0)) <= 0 and int(me.get("eligible_turn", 1)) <= int(state.get("turn", 0))
+	if fires:
+		var kept: Dictionary = {}
+		forecast(state, player_id, kept)
+		copy = kept.get("copy", {})
+		if copy.is_empty():
+			return {}
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 3
+		_perform(copy, {"kind": "rail_end", "unit": player_id}, rng, rng)
+	else:
+		copy = state.duplicate(true)
+	if done(copy):
+		return {}
+	copy.phase = "resolving"
+	copy.erase("cleared")
+	var queue: Array = [{"kind": "creatures_begin"}]
+	for foe in state.get("enemies", []):
+		if int(foe.get("hp", 0)) > 0:
+			queue.append({"kind": "enemy_begin", "unit": str(foe.id)})
+	if law(copy, "FINALE"):
+		queue.append({"kind": "finale", "side": "enemy"})
+	queue.append({"kind": "tick"})
+	copy.queue = queue
+	## Whom the copy is played for: whatever picks one of the party's side at random may aim it there.
+	copy.deadly_watch = watch
+	return copy
+
+static func _deadly_try(base: Dictionary, forced: Dictionary, watch: String) -> Dictionary:
+	## The creatures' half of the turn played once on a copy of `base`, each creature landing the
+	## faces `forced` names for it ({creature id: {die: face}}) and every other die blank. What it
+	## left the watched unit: {down, saved (a Lifeline caught it), sign (what the turn changed,
+	## to tell a face that did something from one that did nothing)}.
+	var copy: Dictionary = base.duplicate(true)
+	for foe in copy.get("enemies", []):
+		foe.forced_faces = forced.get(str(foe.get("id", "")), {})
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var guard: int = 0
+	while not copy.queue.is_empty() and not done(copy) and guard < 600:
+		guard += 1
+		_perform(copy, copy.queue.pop_front(), rng, rng)
+	var unit: Dictionary = _side_unit(copy, watch)
+	var down: bool = unit.is_empty() or int(unit.get("hp", 0)) <= 0 or bool(unit.get("downed", false))
+	var before: Dictionary = _side_unit(base, watch)
+	var saved: bool = not down and bool(unit.get("lifeline_used", false)) and not bool(before.get("lifeline_used", false))
+	## What the turn left the unit (its health and Block, `ehp` the two together) and its statuses,
+	## and what it left the creatures that bears on their blows.
+	var hp: int = maxi(0, int(unit.get("hp", 0)))
+	var block: int = maxi(0, int(unit.get("block", 0)))
+	var self_sign: String = str([unit.get("statuses", {}), bool(unit.get("lifeline_used", false))])
+	var foes: Array = [copy.get("enemies", []).size()]
+	for foe in copy.get("enemies", []):
+		foes.append([str(foe.get("id", "")), int(foe.get("hp", 0)) > 0, int(foe.get("statuses", {}).get("strength", 0)), int(foe.get("empowered", 0)),
+			int(foe.get("rally_bonus", 0)), int(foe.get("damage_bonus", 0)), int(foe.get("escalate_bonus", 0)), int(foe.get("dice_upgrade", 0))])
+	var foe_sign: String = str(foes)
+	return {"down": down, "saved": saved, "hp": hp, "ehp": hp + block, "self_sign": self_sign, "foe_sign": foe_sign,
+		"sign": "%d|%d|%s|%s" % [hp, block, self_sign, foe_sign]}
+
+static func _forced_roll(foe: Dictionary, die: Dictionary, index: int) -> Dictionary:
+	## A throw chosen rather than thrown, for `deadly_faces`' copies of the fight: the face
+	## `foe.forced_faces` names for this die, or a blank (it lands no move) for a die it does not.
+	var faces: Array = die.get("faces", [])
+	var at: int = int(foe.get("forced_faces", {}).get(index, -1))
+	var landed: bool = at >= 0 and at < faces.size()
+	var face: Dictionary = faces[at] if landed and faces[at] is Dictionary else {}
+	return {"die_id": str(die.get("id", "")), "shape": str(die.get("shape", "D6")), "material": str(die.get("material", "")),
+		"value": DeepDice.face_value(face) if landed else 0, "face": at if landed else faces.size(), "kind": str(face.get("kind", "plain")) if landed else "blank",
+		"top": DeepDice.top(die), "held": false, "rerolls": 0, "locked": false, "explosions": 0, "climbed": false, "shattered": false, "phantom": false}
+
+# --- the fall ------------------------------------------------------------------------------------
+##
+## The death recap (X1, docs/ODDITIES_DEC14.md): every unit on the party's side keeps what hurt it
+## this turn line by line (`hurts`: {turn, hp_from, lines}), and the moment one goes down the line
+## that did it and the turn so far are kept as its `fall`, which the run carries to its end page
+## (`DeepDescent._settle_fight`). A line: {kind ("blow", "poison", "burn", "seep", "price"), by,
+## name, move, thrown, soaked, loss, hp_after, lifeline, laws}.
+
+## The most lines a turn keeps (a rail of many small hits on a delver is summed by the page).
+const HURTS_MOST: int = 40
+
+static func _note_hurt(state: Dictionary, source: Dictionary, target: Dictionary, out: Dictionary, reactive: bool, pure: bool) -> void:
+	## A blow that landed on the party's side (`_damage`): who threw it, as what, and what it did.
+	var line: Dictionary = {"kind": "blow", "by": str(source.get("id", "")), "name": str(source.get("name", "")), "move": _hurt_move(state, source, target, reactive, pure),
+		"thrown": int(out.get("raw", 0)), "soaked": int(out.get("absorbed", 0)), "loss": int(out.get("hp_loss", 0)), "hp_after": int(target.get("hp", 0))}
+	if int(out.get("lifeline", 0)) > 0:
+		line.lifeline = int(out.lifeline)
+	if out.get("laws", null) is Array:
+		line.laws = out.laws.map(func(n: Dictionary) -> String: return str(n.get("law", "")))
+	_hurt_line(state, target, line)
+
+static func _hurt_move(state: Dictionary, source: Dictionary, target: Dictionary, reactive: bool, pure: bool) -> String:
+	## What a blow on the party's side was, in words: a creature's move, its Spikes, the Finale's
+	## echo, or the delver's own gem.
+	if bool(state.get("echoing", false)):
+		return "Finale"
+	if str(source.get("side", "")) == "enemy":
+		if reactive:
+			return "Spikes" if int(source.get("statuses", {}).get("spikes", 0)) > 0 else "Thrown back"
+		return str(source.get("blow_name", ""))
+	if str(source.get("id", "")) == str(target.get("id", "")):
+		return "Its price" if pure else "Your own gem"
+	return ""
+
+static func _note_tick_hurt(state: Dictionary, unit: Dictionary, tick: Dictionary) -> void:
+	## A round of Poison, Burn or Seep on the party's side (`_tick_wound`).
+	var line: Dictionary = {"kind": str(tick.get("kind", "poison")), "loss": int(tick.get("amount", 0)), "soaked": int(tick.get("soaked", 0)), "hp_after": int(unit.get("hp", 0))}
+	if int(tick.get("lifeline", 0)) > 0:
+		line.lifeline = int(tick.lifeline)
+	_hurt_line(state, unit, line)
+
+static func _note_price(state: Dictionary, unit: Dictionary, stone: Dictionary, loss: int) -> void:
+	## Blood a delver's own gem asked for as it fired (a Bruise, a Bloodletting).
+	_hurt_line(state, unit, {"kind": "price", "name": str(DeepStone.skill_of(stone).get("name", stone.get("skill", ""))), "loss": loss, "hp_after": int(unit.get("hp", 0))})
+
+static func _hurt_line(state: Dictionary, unit: Dictionary, line: Dictionary) -> void:
+	## Keeps a line on this turn's list, starting the list afresh on a new turn, and keeps the
+	## turn as the unit's fall when this line is the one that put it down.
+	if int(line.get("loss", 0)) <= 0 and int(line.get("soaked", 0)) <= 0 and int(line.get("thrown", 0)) <= 0:
+		return
+	var turn: int = int(state.get("turn", 0))
+	var hurts: Variant = unit.get("hurts", null)
+	if not hurts is Dictionary or int(hurts.get("turn", -1)) != turn or int(hurts.get("seq", -1)) > int(state.get("seq", 0)):
+		hurts = {"turn": turn, "hp_from": int(line.get("hp_after", 0)) + int(line.get("loss", 0)), "lines": []}
+		unit.hurts = hurts
+	hurts.seq = int(state.get("seq", 0))
+	hurts.lines.append(line)
+	if hurts.lines.size() > HURTS_MOST:
+		hurts.lines.pop_front()
+	if int(line.get("hp_after", 1)) <= 0 and int(line.get("loss", 0)) > 0:
+		unit.fall = {"turn": turn, "depth": int(state.get("depth", 0)), "hp_from": int(hurts.get("hp_from", 0)), "blow": line.duplicate(true), "lines": hurts.lines.duplicate(true)}
 
 # --- events --------------------------------------------------------------------------------
 
@@ -6892,3 +7312,145 @@ static func _event(state: Dictionary, kind: String, fields: Dictionary) -> Dicti
 
 static func _refuse(error: String) -> Dictionary:
 	return {"ok": false, "error": error}
+
+# --- pets (December 15, 2026; docs/ODDITIES_DEC14.md R3) -------------------------------------
+##
+## A pet is a unit of its own in `state.pets` (DeepPets.fighter): on the players' side for the
+## blows it throws, never one of `state.players`. After its delver's rail it throws its own
+## die at their target. A blow that lands on every delver lands on it too, at `hit_share`
+## percent, unless it is hiding (Cower, Blink). Gems that Block or heal every ally reach it.
+
+static func pet(state: Dictionary, id: String) -> Dictionary:
+	for unit in state.get("pets", []):
+		if str(unit.id) == id:
+			return unit
+	return {}
+
+static func pet_of(state: Dictionary, owner_id: String) -> Dictionary:
+	for unit in state.get("pets", []):
+		if str(unit.get("owner", "")) == owner_id:
+			return unit
+	return {}
+
+static func living_pets(state: Dictionary) -> Array:
+	return living(state.get("pets", []))
+
+static func _pets_in_reach(state: Dictionary) -> Array:
+	## The pets a blow on every delver lands on: standing, and not hiding.
+	return living_pets(state).filter(func(p: Dictionary) -> bool: return not bool(p.get("hidden", false)))
+
+static func pet_share(amount: int) -> int:
+	## What of a blow on every delver lands on a pet.
+	if amount <= 0:
+		return 0
+	return maxi(1, int(ceil(float(amount) * float(DeepPets.section().get("hit_share", 50)) / 100.0)))
+
+static func _fire_sum(effects: Array) -> Dictionary:
+	## What a gem did, by kind, for an Echo Sprite to echo.
+	var out: Dictionary = {"damage": 0, "block": 0, "heal": 0, "poison": 0}
+	for effect in effects:
+		var kind: String = str(effect.get("kind", ""))
+		if not out.has(kind):
+			continue
+		var amount: int = int(effect.get("raw", effect.get("amount", 0))) if kind == "damage" else int(effect.get("amount", 0))
+		out[kind] = DeepRules.sat_add(int(out[kind]), maxi(0, amount))
+	return out
+
+static func _pet_act(state: Dictionary, s: Dictionary, rng: RandomNumberGenerator) -> Dictionary:
+	## A pet's throw, after its delver's rail: one face of its die, done at their target.
+	var unit: Dictionary = pet(state, str(s.unit))
+	if unit.is_empty() or int(unit.get("hp", 0)) <= 0 or done(state):
+		return {}
+	var owner: Dictionary = player(state, str(unit.get("owner", "")))
+	if owner.is_empty() or bool(owner.get("downed", false)) or targetable(state.enemies).is_empty():
+		return {}
+	unit.firing_target = aim(owner)
+	unit.hidden = false
+	var faces: Array = DeepPets.faces(unit)
+	if faces.is_empty():
+		return {}
+	var face: int = rng.randi_range(0, faces.size() - 1)
+	var move: Dictionary = faces[face]
+	unit.face = face
+	var amount: int = DeepPets.amount(unit, move)
+	var results: Array = []
+	var said: Dictionary = {}
+	match str(move.get("kind", "")):
+		"damage":
+			results = _apply(state, unit, {"kind": "damage", "amount": amount, "target": "enemy"}, rng)
+		"damage_all":
+			results = _apply(state, unit, {"kind": "damage", "amount": amount, "target": "enemies"}, rng)
+		"block_owner":
+			results = _apply(state, unit, {"kind": "block", "amount": amount, "target": "pet_owner"}, rng)
+		"block_both":
+			results = _apply(state, unit, {"kind": "block", "amount": amount, "target": "pet_owner"}, rng)
+			results.append_array(_apply(state, unit, {"kind": "block", "amount": amount, "target": "self"}, rng))
+		"heal_owner":
+			results = _apply(state, unit, {"kind": "heal", "amount": amount, "target": "pet_owner"}, rng)
+		"pyrite_after":
+			unit.fetched = int(unit.get("fetched", 0)) + amount
+			said.fetched = amount
+		"stone_after":
+			unit.dug = int(unit.get("dug", 0)) + 1
+			said.dug = 1
+		"cower":
+			unit.hidden = true
+			said.hidden = true
+		"blink":
+			results = _apply(state, unit, {"kind": "damage", "amount": amount, "target": "enemy"}, rng)
+			unit.hidden = true
+			said.hidden = true
+		"gnaw":
+			var bitten: Dictionary = enemy(state, aim(unit))
+			if bitten.is_empty() or int(bitten.hp) <= 0:
+				bitten = default_target(targetable(state.enemies))
+			var off: int = int(bitten.get("block", 0)) if bool(move.get("all", false)) else amount
+			if off > 0:
+				results = _apply(state, unit, {"kind": "remove_block", "amount": off, "target": "enemy"}, rng)
+			if not done(state):
+				results.append_array(_apply(state, unit, {"kind": "damage", "amount": DeepPets.amount(unit, move, "then"), "target": "enemy"}, rng))
+		"grip":
+			results = _apply(state, unit, {"kind": "damage", "amount": amount, "target": "enemy"}, rng)
+			if not done(state):
+				results.append_array(_apply(state, unit, {"kind": "stun", "amount": 1, "target": "enemy"}, rng))
+		"stun_all":
+			results = _apply(state, unit, {"kind": "stun", "amount": 1, "target": "enemies"}, rng)
+		"poison_all":
+			results = _apply(state, unit, {"kind": "poison", "amount": amount, "target": "enemies"}, rng)
+		"thorns_owner":
+			results = _apply(state, unit, {"kind": "thorns", "amount": amount, "target": "pet_owner", "until": "next_turn"}, rng)
+		"guard_thorns":
+			results = _apply(state, unit, {"kind": "block", "amount": DeepPets.amount(unit, move, "block"), "target": "pet_owner"}, rng)
+			results.append_array(_apply(state, unit, {"kind": "thorns", "amount": DeepPets.amount(unit, move, "thorns"), "target": "pet_owner", "until": "next_turn"}, rng))
+		"echo":
+			## The last gem its delver's rail fired, again, at a share.
+			var last: Dictionary = owner.get("last_fire", {})
+			var share: int = int(move.get("share", 25))
+			for kind in ["damage", "poison"]:
+				var echoed: int = DeepRules.sat_muldiv(int(last.get(kind, 0)), share, 100)
+				if echoed > 0 and not done(state):
+					results.append_array(_apply(state, unit, {"kind": kind, "amount": echoed, "target": "enemy"}, rng))
+			for kind in ["block", "heal"]:
+				var echoed: int = DeepRules.sat_muldiv(int(last.get(kind, 0)), share, 100)
+				if echoed > 0:
+					results.append_array(_apply(state, unit, {"kind": kind, "amount": echoed, "target": "pet_owner"}, rng))
+			said.echo = last.duplicate()
+	unit.dealt_turn = 0
+	for hit in results:
+		if str(hit.get("kind", "")) == "damage":
+			unit.dealt_turn = int(unit.dealt_turn) + int(hit.get("hp_loss", 0))
+	_check_outcome(state)
+	var fields: Dictionary = {"unit": str(unit.id), "owner": str(owner.id), "face": face, "faces": faces.size(), "die": str(unit.get("die", "D4")),
+		"move": str(move.get("name", "")), "move_kind": str(move.get("kind", "")), "glyph": str(move.get("glyph", "")), "amount": amount,
+		"words": DeepPets.face_words(unit, move), "effects": results, "hidden": bool(unit.get("hidden", false)), "duration": BASE_DURATION.enemy_move + 0.35}
+	fields.merge(said)
+	return _event(state, "pet_move", fields)
+
+static func _test_vow(unit: Dictionary, vow: String) -> void:
+	## A delver under the Oath Stone's vow (DeepDescent's `run_mods.oath`) has just done what it
+	## forbids: the fight notes it, and the run breaks the oath when the fight settles.
+	var oath: Dictionary = unit.get("run_mods", {}).get("oath", {})
+	if oath.is_empty() or bool(oath.get("broken", false)) or bool(oath.get("kept", false)):
+		return
+	if (oath.get("vows", []) as Array).has(vow) and str(unit.get("oath_break", "")).is_empty():
+		unit.oath_break = vow

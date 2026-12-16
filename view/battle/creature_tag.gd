@@ -24,6 +24,7 @@ const Plates = preload("res://view/ui/plates.gd")
 const ScreenFx = preload("res://view/battle/screen_fx.gd")
 const CameraRig = preload("res://view/battle/camera_rig.gd")
 const DockLook = preload("res://view/battle/dock_look.gd")
+const DeadlyMarks = preload("res://view/battle/deadly_marks.gd")
 
 signal pressed
 signal inspect
@@ -746,7 +747,7 @@ func _sync_pills(foe: Dictionary) -> void:
 		var pill := _pill(entry.mark, entry.kind, (str(entry.name) + (" " if not str(entry.value).is_empty() else "")) if named else "", str(entry.value))
 		var move: Dictionary = entry.move
 		var share: String = "%d of %d faces" % [int(entry.count), faces_total]
-		Tips.attach(pill, func() -> Control: return Plates.words(str(move.get("name", "")), Look.text(_foe, move), share, Look.ink(str(entry.kind))), {"tone": Look.ink(str(entry.kind))})
+		Tips.attach(pill, func() -> Control: return DeadlyMarks.on_plate(Plates.words(str(move.get("name", "")), Look.text(_foe, move), share, Look.ink(str(entry.kind))), pill.get_meta("deadly", {})), {"tone": Look.ink(str(entry.kind))})
 		_pill_of[str(entry.name)] = pill
 	for move in matched:
 		## Its faces' marks side by side: the one face as many times as it must land, or each
@@ -768,6 +769,48 @@ func _sync_pills(foe: Dictionary) -> void:
 		var tone: Color = Look.ink(Look.kind_of(move))
 		Tips.attach(pill, func() -> Control: return Plates.words(str(move.get("name", "")), words, note, tone), {"tone": tone})
 		_pill_of[str(move.get("name", ""))] = pill
+	_dress_deadly()
+
+# --- deadly-face marks (L, docs/ODDITIES_DEC14.md) -----------------------------------------------
+
+## The marks on its faces that would put the reader down this turn ({move: mark}, `DeadlyMarks`),
+## and what they were last told, so the same marks are not laid again.
+var _deadly: Dictionary = {}
+var _deadly_key: String = ""
+## The phone's one strip after its health (it has no pills).
+var _deadly_strip: Control = null
+
+func set_deadly(marks: Dictionary) -> void:
+	var key: String = str(marks)
+	if key == _deadly_key:
+		return
+	_deadly_key = key
+	_deadly = marks
+	_dress_deadly()
+
+func deadly() -> Dictionary:
+	return _deadly
+
+func _dress_deadly() -> void:
+	## Each pill whose move is marked wears the mark (the desk); the phone's strip shows while any is.
+	if not DeepUi.phone:
+		for name in _pill_of:
+			DeadlyMarks.dress_pill(_pill_of[name], _deadly.get(str(name), {}))
+		return
+	if _deadly.is_empty():
+		if _deadly_strip != null and is_instance_valid(_deadly_strip):
+			_deadly_strip.visible = false
+		return
+	if _deadly_strip == null or not is_instance_valid(_deadly_strip):
+		_deadly_strip = DeadlyMarks.TagStrip.new()
+		_deadly_strip.connect("tapped", func() -> void: pressed.emit())
+		## The card a hold brings up keeps Details, the creature's close look, as the tag's hold opens.
+		Tips.hold(_deadly_strip, func() -> void: inspect.emit())
+		_head.add_child(_deadly_strip)
+	_deadly_strip.visible = true
+	_deadly_strip.call("set_marks", _deadly, str(_foe.get("name", "")))
+	if not DeepUi.headless() and is_inside_tree():
+		DeepUi.pulse(_deadly_strip, 1.12, 0.22)
 
 func _row_width(entries: Array, matched: Array, named: bool) -> float:
 	## How wide the row of chips stands, worked out from the words as the chips set them.

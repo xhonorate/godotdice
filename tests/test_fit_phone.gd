@@ -101,6 +101,18 @@ func _workshop(app: Control) -> void:
 	home._roster_view = "sockets"
 	home.open("roster", true)
 	await _fits(screen, "a delver's sockets")
+	## Every delver's Memory, the dossier's other tab, with every line heard (December 15, 2026):
+	## its rows may scroll in their column, and on this screen all of them stand.
+	home._roster_view = "dossier"
+	home._birth_tab = "memory"
+	for key in DeepContent.characters_in_unlock_order():
+		home._roster_pick = str(key)
+		home.open("roster", true)
+		await _fits(screen, "%s's Memory, every line heard" % str(key))
+		var rows: Node = home.find_child("MemoryRows", true, false)
+		check(rows is Control and rows.get_child_count() == DeepLore.slots(str(key)).size() and rows.get_parent() is ScrollContainer and (rows as Control).size.y <= (rows.get_parent() as Control).size.y + 0.5,
+			"%s's Memory shows a row for each line without scrolling" % str(key))
+	home._birth_tab = "birthstone"
 	await _birthstones(app)
 	home._vault_view = "collection"
 	home.open("vault", true)
@@ -756,6 +768,21 @@ func _run(app: Control) -> void:
 	await _fits(screen, "the end of a run")
 	descent._show_over_tab("haul")
 	await _fits(screen, "the end of a run, its haul")
+	## The death recap (X1): a real fall's end, with a long turn kept and pets lost, on its tab.
+	var felled_run: Dictionary = app.session.run.duplicate(true)
+	felled_run.erase("abandoned")
+	felled_run.outcome = "fallen"
+	var felled: Dictionary = DeepDescent.player(felled_run, app.session.local_id)
+	felled.fall = load("res://view/run/parts/fall_recap.gd").sample_fall()
+	felled.pets_lost = [{"name": "Bartholomew the Third", "found_mine": "GLASS_VEINS", "fights": 12}, {"name": "Pip", "found_mine": "QUARRY", "fights": 3}, {"name": "Moss"}]
+	descent._over_seen = {}
+	descent._over_tab = "run"
+	descent.show_state(felled_run)
+	check(descent._over_tab == "fall", "a fallen run opens on the recap of its fall (phone)")
+	await _fits(screen, "the death recap at the end of a fallen run")
+	descent._over_tab = "run"
+	descent._over_seen = {}
+	descent.show_state(app.session.run)
 
 func _quarry_deep_cards(descent: Control, run: Dictionary, me_id: String) -> void:
 	## December 7, 2026: the deep cards the Quarry deals (a Bag of Dice and a Smith's Voucher as
@@ -1638,6 +1665,12 @@ func _fill(profile: Dictionary) -> void:
 	for key in DeepContent.section("creatures"):
 		profile.bestiary[str(key)] = {"met": 99999, "slain": 99999, "lost": 9999, "mines": everywhere.duplicate(), "first": "2026-10-15", "fresh": index % 2 == 0}
 		index += 1
+	## Every line a delver says heard, and every found line found (docs/LORE.md section 8).
+	for key in DeepContent.characters_in_unlock_order():
+		for slot in DeepLore.slots(str(key)):
+			DeepLore.hear(profile, str(key), str(slot))
+	for place in DeepLore.places():
+		DeepLore.find(profile, str(place))
 
 func check(condition: bool, message: String) -> void:
 	checks += 1

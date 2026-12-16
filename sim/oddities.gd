@@ -14,7 +14,10 @@ extends RefCounted
 const ACTIONS: Array = ["none", "reroll_cut", "reroll_clarity", "push_clarity", "remove_inclusion", "fuse", "geode_buy", "etch", "pattern", "material", "reset",
 	"trade_up", "shrine", "idol", "echo_stone", "collector_sell", "collector_buy", "heal", "ore",
 	"appraise", "acid_appraise", "tumble", "upsize", "downsize", "temper", "raise_face", "lower_face", "pry", "chips", "wishing_well", "hollow",
-	"polish", "chisel", "max_hp"]
+	"polish", "chisel", "max_hp",
+	## December 15, 2026 (docs/ODDITIES_DEC14.md): Fool's Bones, the Cracked Roof, a Stray, the
+	## Jeweled Lock, the Oath Stone, a Delver Coming Up, and the Dead Man's Kit's map.
+	"bones", "dig", "take_pile", "stray_free", "stray_treat", "lock_turn", "lock_pry", "oath", "delver_swap", "delver_trade", "map", "kit_all"]
 ## The carver's chisel (review card M3): the chance in a hundred that it breaks on each cut,
 ## first cut first, when the card does not say. Past the list's end it always breaks.
 const CHISEL_BREAKS: Array = [30, 40, 50, 60, 100]
@@ -23,7 +26,13 @@ const SIZES: Array = DeepDice.TIERS
 const HOLLOW_LEAST_DICE: int = 3
 ## Actions the room has to lay something out before anybody chooses: the Collector's case is
 ## rolled when the chamber opens, and the Idol's grip is rolled the first time it is pulled.
-const OFFERS: Array = ["collector_buy", "geode_buy", "pattern", "etch", "material"]
+const OFFERS: Array = ["collector_buy", "geode_buy", "pattern", "etch", "material", "stray_free", "lock_pry", "oath", "delver_swap"]
+## Fool's Bones: the six faces in order (the room's piece draws the same marks).
+const BONES_FACES: Array = ["stone", "ore", "carat", "die", "max_hp", "void"]
+## The finds of a dig under the Cracked Roof, by how many times this delver has dug.
+const ROOF_FINDS: Array = ["chips", "raw", "heavy", "read", "choose"]
+## The Jeweled Lock's picks: these choices wait for the whole party (DeepDescent).
+const LOCK_KINDS: Array = ["lock_turn", "lock_pry"]
 
 static func validate(def: Variant) -> Array:
 	if not def is Dictionary:
@@ -1064,8 +1073,520 @@ static func apply(action: Dictionary, player: Dictionary, payload: Dictionary, r
 			out.voided = {"stone_id": str(stone.id), "die_index": at, "from_socket": from_socket, "rides": DeepStone.rider_place(player, str(stone.id))}
 			out.message = "The Hollow takes a die (%s). %s comes away Void: it takes no socket until the run ends." % [
 				DeepDice.describe(fed), str(DeepStone.skill_of(stone).get("name", stone.get("skill", "")))]
+		"bones":
+			## Fool's Bones (round three R1): one throw of the big die. Every face pays once;
+			## a face that has paid is black and takes instead, and both grow with the throws.
+			var tries: Dictionary = (ctx.get("tries", {}) as Dictionary).duplicate(true)
+			var spent: Array = tries.get("spent", [])
+			if spent.size() >= BONES_FACES.size():
+				return _refuse("every face is black")
+			var n: int = int(tries.get("throws", 0)) + 1
+			var face: int = rng.randi_range(0, BONES_FACES.size() - 1)
+			var black: bool = spent.has(face)
+			var said: String = _bones_face(action, player, face, black, n, rng, mine, depth, ctx, out)
+			if not black:
+				spent.append(face)
+			tries.throws = n
+			tries.spent = spent
+			var log: Array = tries.get("log", [])
+			log.append({"face": face, "black": black, "n": n, "words": said})
+			tries.log = log
+			out.tries = tries
+			out.bones = {"face": face, "black": black, "n": n, "words": said, "spent": spent.duplicate()}
+			out.again = spent.size() < BONES_FACES.size()
+			out.message = said if out.again else said + " Every face is black now."
+		"dig":
+			## Under the Cracked Roof (round three R2). The roof is the room's, shared by the
+			## party (`ctx.roof`, the chamber's own); the pile is this delver's.
+			var tries: Dictionary = (ctx.get("tries", {}) as Dictionary).duplicate(true)
+			var roof: Dictionary = ctx.get("roof", {})
+			if bool(roof.get("fallen", false)):
+				return _refuse("the roof is down")
+			var choose: Array = tries.get("choose", [])
+			if not choose.is_empty():
+				## One gem of three, picked: onto the pile it goes.
+				var pick: int = int(payload.get("pick", -1))
+				if pick < 0 or pick >= choose.size():
+					return _refuse("choose one of the three")
+				var pile_now: Array = tries.get("pile", [])
+				pile_now.append(choose[pick])
+				tries.pile = pile_now
+				tries.choose = []
+				out.tries = tries
+				out.again = true
+				out.dug = {"picked": pick, "stone": (choose[pick] as Dictionary).duplicate(true)}
+				out.message = "%s goes on the pile." % DeepStone.name(choose[pick])
+				return out
+			var crown: int = int(roof.get("crown", 0))
+			var cracked: Array = roof.get("cracked", [])
+			var face: int = rng.randi_range(0, 5)
+			out.dug = {"face": face, "crown": face == crown}
+			if cracked.has(face):
+				roof.fallen = true
+				var cost: int = int(action.get("hp", 12))
+				player.hp = maxi(1, int(player.get("hp", 0)) - cost)
+				out.hp_lost = cost
+				var buried: Array = tries.get("pile", [])
+				tries.buried = buried.size()
+				tries.pile = []
+				out.tries = tries
+				out.fallen = true
+				out.dug.buried = buried.size()
+				out.message = "The die lands on a crack and the roof comes down. %s, and you lose %d health." % ["Your pile is buried" if not buried.is_empty() else "Nothing was on the pile", cost]
+				return out
+			var digs: int = int(tries.get("digs", 0)) + 1
+			var found: Array = []
+			var stage: String = "choose" if face == crown else str(ROOF_FINDS[mini(digs, ROOF_FINDS.size()) - 1])
+			match stage:
+				"chips":
+					for _i in range(2):
+						found.append(DeepForge.roll_stone(rng, mine, depth, -2, {"run": ctx.get("run", ""), "source": "roof"}))
+				"raw":
+					found.append(DeepForge.roll_stone(rng, mine, depth, 0, {"run": ctx.get("run", ""), "source": "roof"}))
+				"heavy":
+					var heavy: Dictionary = DeepForge.roll_stone(rng, mine, depth, 2, {"run": ctx.get("run", ""), "source": "roof"})
+					heavy.carat = mini(int(heavy.carat) + 3, DeepStone.carat_max())
+					found.append(heavy)
+				"read":
+					var read: Dictionary = DeepForge.roll_stone(rng, mine, depth, 2, {"run": ctx.get("run", ""), "source": "roof"})
+					read.cut = mini(int(read.get("cut", 0)) + 1, DeepContent.cuts().size() - 1)
+					read.appraised = true
+					read.inclusions_revealed = true
+					found.append(read)
+				"choose":
+					tries.choose = _three_gems(rng, mine, depth, str(ctx.get("run", "")), float(action.get("opal_pct", 25)) if face == crown else 0.0)
+					out.dug.choose = (tries.choose as Array).duplicate(true)
+			var pile: Array = tries.get("pile", [])
+			pile.append_array(found)
+			tries.pile = pile
+			tries.digs = digs
+			## One more whole face cracks (never the crown).
+			var whole: Array = []
+			for index in range(6):
+				if index != crown and not cracked.has(index):
+					whole.append(index)
+			if not whole.is_empty():
+				var crack: int = int(whole[rng.randi_range(0, whole.size() - 1)])
+				cracked.append(crack)
+				roof.cracked = cracked
+				out.dug.crack = crack
+			out.dug.found = found.duplicate(true)
+			out.tries = tries
+			out.again = true
+			if face == crown:
+				out.message = "The die lands on the crown. The best of the seam is under your hands: choose one gem of three."
+			elif stage == "choose":
+				out.message = "You dig deep. Choose one gem of three for the pile."
+			else:
+				out.message = "The die holds. You add %s to the pile." % _series(found.map(func(f: Dictionary) -> String: return _lower_first(found_words(f))))
+		"take_pile":
+			var pile: Array = (ctx.get("tries", {}) as Dictionary).get("pile", [])
+			if pile.is_empty():
+				return _refuse("the pile is empty")
+			for stone in pile:
+				var taken: Dictionary = (stone as Dictionary).duplicate(true)
+				player.haul.append(taken)
+				out.made.append(taken)
+			out.message = "You walk off with the pile: %d %s." % [pile.size(), "stone" if pile.size() == 1 else "stones"]
+		"stray_free":
+			## A Stray (round three R3): the snare's creature is yours for the run. With one at
+			## your heel already, it goes free and this one follows you instead.
+			var offer: Dictionary = ctx.get("offer", {})
+			var key: String = str(offer.get("pet", DeepPets.for_mine(str(mine.get("key", "")))))
+			if not str(offer.get("taken_by", "")).is_empty():
+				return _refuse("someone has already freed it")
+			var at: int = int(payload.get("name_at", offer.get("names_at", 0)))
+			var had: Dictionary = player.get("pet", {})
+			if not had.is_empty():
+				out.pet_gone = had.duplicate(true)
+			player.pet = DeepPets.make(key, at, mine, depth)
+			out.pet = (player.pet as Dictionary).duplicate(true)
+			if had.is_empty():
+				out.message = "The snare springs open. %s is yours now." % str(player.pet.name)
+			else:
+				out.message = "%s goes free, and %s follows you instead." % [str(had.get("name", "Your pet")), str(player.pet.name)]
+		"stray_treat":
+			var pet: Dictionary = player.get("pet", {})
+			if pet.is_empty() or int(pet.get("hp", 0)) <= 0:
+				return _refuse("you have no pet to treat")
+			out.fed = DeepPets.feed(pet)
+			out.pet = pet.duplicate(true)
+			out.message = "%s eats the bait. Its die is a %s now." % [str(pet.get("name", "Your pet")), str(pet.die).to_lower()]
+		"oath":
+			## The Oath Stone (round two R4, option a). The first vow pledges a gem on the rail;
+			## a second can be sworn on the same gem before walking on.
+			var vows: Array = (ctx.get("offer", {}) as Dictionary).get("vows", [])
+			var slot: int = int(action.get("slot", 0))
+			if slot < 0 or slot >= vows.size():
+				return _refuse("no such vow")
+			var vow: String = str(vows[slot])
+			var tries: Dictionary = (ctx.get("tries", {}) as Dictionary).duplicate(true)
+			if not player.has("run_mods"):
+				player.run_mods = {}
+			var oath: Dictionary = player.run_mods.get("oath", {})
+			if tries.has("oath"):
+				if oath.is_empty() or (oath.get("vows", []) as Array).has(vow):
+					return _refuse("you have sworn that one")
+				oath.vows.append(vow)
+				out.oath = oath.duplicate(true)
+				out.message = "Two vows on one gem: it gains 2 carats a fight you win keeping both."
+				return out
+			if not oath.is_empty() and not bool(oath.get("broken", false)) and not bool(oath.get("kept", false)):
+				return _refuse("you are already sworn")
+			var stone: Dictionary = {}
+			for candidate in DeepStone.rail_stones(player):
+				if str(candidate.get("id", "")) == str(payload.get("stone_id", "")):
+					stone = candidate
+			if stone.is_empty():
+				return _refuse("pledge a gem on your rail")
+			player.run_mods.oath = {"vows": [vow], "stone_id": str(stone.id), "gained": 0, "mine": str(mine.get("key", "")), "broken": false, "kept": false}
+			tries.oath = [vow]
+			tries.stone_id = str(stone.id)
+			out.tries = tries
+			out.again = true
+			out.oath = (player.run_mods.oath as Dictionary).duplicate(true)
+			out.message = "You swear on your %s. Keep the vow and it grows a carat with every fight you win." % str(DeepStone.skill_of(stone).get("name", stone.get("skill", "")))
+		"delver_swap":
+			var delver: String = str((ctx.get("offer", {}) as Dictionary).get("delver", ""))
+			if delver.is_empty():
+				return _refuse("nobody is here")
+			if not player.get("borrowed", {}).is_empty():
+				return _refuse("you already wear another delver's Birthstone")
+			player.borrowed = {"character": delver, "mine": str(mine.get("key", "")),
+				"own": {"birthstone": (player.get("birthstone", {}) as Dictionary).duplicate(true), "birthstone_key": str(player.get("birthstone_key", "")),
+					"birthstone_of": str(player.get("birthstone_of", "")), "passive": (player.get("passive", {"kind": "none"}) as Dictionary).duplicate(true)}}
+			DeepBattle.wear(player, delver, "")
+			player.passive = (DeepContent.character(delver).get("passive", {"kind": "none"}) as Dictionary).duplicate(true)
+			out.borrowed = (player.borrowed as Dictionary).duplicate(true)
+			out.message = "You wear %s until this mine's boss falls." % str(player.birthstone.get("name", "their Birthstone"))
+		"delver_trade":
+			var given: Dictionary = find_stone(player, str(payload.get("stone_id", "")))
+			if given.is_empty():
+				return _refuse("choose a stone from your bag")
+			if DeepStone.is_locked(given):
+				return _refuse("a Knot cannot leave its socket")
+			remove_stone(player, str(given.id))
+			out.lost.append(str(given.id))
+			var got: Dictionary = DeepForge.roll_stone(rng, mine, depth, float(action.get("bonus", 2)), {"run": ctx.get("run", ""), "source": "delver"})
+			player.haul.append(got)
+			out.made.append(got)
+			out.message = "You trade blind. Theirs is %s." % found_words(got)
+		"map":
+			## The Dead Man's Kit's map: the chart lights up (DeepDescent reads `map`).
+			out.map = true
+			out.message = "His map shows every tunnel left in this mine."
+		"kit_all":
+			## Everything in the kit, for the health it takes to dig it out: his loupe reads your
+			## two heaviest raw stones, his map lights the chart, his purse is yours.
+			var cost: int = int(action.get("hp", 6))
+			player.hp = maxi(1, int(player.get("hp", 0)) - cost)
+			out.hp_lost = cost
+			var raws: Array = player.get("haul", []).filter(func(st: Dictionary) -> bool: return not bool(st.get("appraised", false)) and not DeepStone.is_geode(st))
+			raws.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.get("carat", 0)) > int(b.get("carat", 0)))
+			var read: Array = []
+			for stone in raws.slice(0, maxi(0, int(action.get("most", 2)))):
+				stone.appraised = true
+				stone.inclusions_revealed = true
+				out.changed.append(stone.duplicate(true))
+				read.append(DeepStone.name(stone))
+			if read.size() > 1:
+				out.revealed = out.changed.duplicate(true)
+			var taken: int = ore_amount(action, depth)
+			player.ore = int(player.get("ore", 0)) + taken
+			out.map = true
+			out.message = "You dig it all out and lose %d health. %s%d pyrite, and the map." % [cost, ("Through the loupe: %s. " % _series(read)) if not read.is_empty() else "", taken]
 		_:
 			return _refuse("unknown oddity action")
+	return out
+
+# --- Fool's Bones and the Cracked Roof -----------------------------------------------------------
+
+static func bones_value(action: Dictionary, face: int, black: bool, n: int) -> int:
+	## The number on a face at throw `n`: what it pays, or what it takes.
+	match str(BONES_FACES[face]):
+		"stone", "void":
+			return n * maxi(1, int(action.get("luck", 1)))
+		"ore":
+			return mini(100, n * int(action.get("ore_pct", 10))) if black else n * int(action.get("ore", 40))
+		"carat":
+			return n * maxi(1, int(action.get("carats", 1)))
+		"die":
+			return n * maxi(1, int(action.get("sizes", 1)))
+		"max_hp":
+			return n * int(action.get("hp", 10)) if black else n * int(action.get("max_hp", 4))
+	return n
+
+static func bones_words(action: Dictionary, face: int, black: bool, n: int) -> String:
+	## What a face pays or takes at throw `n`, as a line of the room's ledger.
+	var v: int = bones_value(action, face, black, n)
+	var s: String = "" if v == 1 else "s"
+	match str(BONES_FACES[face]):
+		"stone":
+			return "lose a raw stone" if black else "a raw stone, luck +%d" % v
+		"ore":
+			return ("lose %d%% of your pyrite" % v) if black else ("%d pyrite" % v)
+		"carat":
+			return ("every gem −%d carat%s" % [v, s]) if black else ("+%d carat%s on a rail gem" % [v, s])
+		"die":
+			return ("your smallest die %d size%s smaller" % [v, s]) if black else ("your biggest die %d size%s bigger" % [v, s])
+		"max_hp":
+			return ("−%d HP" % v) if black else ("+%d max HP" % v)
+		"void":
+			return "an appraised gem destroyed" if black else "a Void gem, luck +%d" % v
+	return ""
+
+static func _bones_face(action: Dictionary, player: Dictionary, face: int, black: bool, n: int, rng: RandomNumberGenerator, mine: Dictionary, depth: int, ctx: Dictionary, out: Dictionary) -> String:
+	## One face of Fool's Bones, landed: what it does, and the words for it.
+	var v: int = bones_value(action, face, black, n)
+	match str(BONES_FACES[face]):
+		"stone":
+			if black:
+				var raws: Array = player.get("haul", []).filter(func(st: Dictionary) -> bool: return not bool(st.get("appraised", false)) and not DeepStone.is_geode(st))
+				if raws.is_empty():
+					return "Black: it would take a raw stone, and you carry none."
+				var gone: Dictionary = raws[rng.randi_range(0, raws.size() - 1)]
+				remove_stone(player, str(gone.id))
+				out.lost.append(str(gone.id))
+				return "Black: a raw stone (%s) crumbles to dust." % DeepStone.raw_name(gone)
+			var lucky: Dictionary = mine.duplicate()
+			lucky.luck = DeepForge.mine_luck(mine) + v
+			var stone: Dictionary = DeepForge.roll_stone(rng, lucky, depth, 0, {"run": ctx.get("run", ""), "source": "bones"})
+			player.haul.append(stone)
+			out.made.append(stone)
+			return "White: %s." % _lower_first(found_words(stone))
+		"ore":
+			if black:
+				var lost: int = int(player.get("ore", 0)) * v / 100
+				player.ore = int(player.get("ore", 0)) - lost
+				out.ore_lost = lost
+				return "Black: %d pyrite gone (%d%%)." % [lost, v]
+			player.ore = int(player.get("ore", 0)) + v
+			out.ore_won = v
+			return "White: %d pyrite." % v
+		"carat":
+			var gems: Array = DeepStone.rail_stones(player).filter(func(st: Dictionary) -> bool: return bool(st.get("appraised", false)))
+			if black:
+				var every: Array = gems.duplicate()
+				for stone in player.get("haul", []):
+					if bool(stone.get("appraised", false)) and not DeepStone.is_geode(stone):
+						every.append(stone)
+				var dented: int = 0
+				for stone in every:
+					if DeepStone.dent(stone, v) > 0:
+						dented += 1
+						out.changed.append(stone.duplicate(true))
+				return ("Black: every gem loses %d carat%s for the run." % [v, "" if v == 1 else "s"]) if dented > 0 else "Black: your gems are as light as they go."
+			if gems.is_empty():
+				return "White: it would weigh a gem on your rail, and there is none."
+			var lucky_gem: Dictionary = gems[rng.randi_range(0, gems.size() - 1)]
+			var added: int = DeepStone.polish(lucky_gem, v)
+			out.changed.append(lucky_gem.duplicate(true))
+			out.polished = {"stone_id": str(lucky_gem.id), "from": int(lucky_gem.carat) - added, "to": int(lucky_gem.carat), "socket": player.get("rail", []).find(lucky_gem)}
+			return "White: your %s gains %d carat%s for the run." % [str(DeepStone.skill_of(lucky_gem).get("name", "")), added, "" if added == 1 else "s"]
+		"die":
+			var dice: Array = player.get("dice", [])
+			var way: int = -1 if black else 1
+			var pick: Dictionary = {}
+			for die in dice:
+				var at: int = SIZES.find(str(die.get("shape", "")))
+				if at < 0 or (way > 0 and at >= SIZES.size() - 1) or (way < 0 and at <= 0):
+					continue
+				if pick.is_empty():
+					pick = die
+					continue
+				var best: int = SIZES.find(str(pick.get("shape", "")))
+				if (way > 0 and at > best) or (way < 0 and at < best):
+					pick = die
+			if pick.is_empty():
+				return "Black: every die is as small as dice come." if black else "White: every die is as big as dice come."
+			var steps: int = v
+			while steps > 1 and not resize_refusal(pick, way * steps).is_empty():
+				steps -= 1
+			var was: String = DeepDice.describe(pick)
+			resize(pick, way * steps)
+			out.dice.append(pick.duplicate(true))
+			return ("Black: your %s files down to a %s." if black else "White: your %s grows into a %s.") % [was, DeepDice.describe(pick)]
+		"max_hp":
+			if black:
+				var before: int = int(player.get("hp", 0))
+				player.hp = maxi(1, before - v)
+				out.hp_lost = before - int(player.hp)
+				return "Black: you lose %d health." % (before - int(player.hp))
+			player.max_hp = int(player.get("max_hp", 0)) + v
+			player.hp = int(player.get("hp", 0)) + v
+			out.max_hp = v
+			return "White: +%d max HP for the run." % v
+		"void":
+			if black:
+				var gems: Array = []
+				for stone in DeepStone.rail_stones(player):
+					gems.append(stone)
+				for stone in player.get("haul", []):
+					gems.append(stone)
+				gems = gems.filter(func(st: Dictionary) -> bool: return bool(st.get("appraised", false)) and not DeepStone.is_geode(st) and not bool(st.get("lent", false)) and not DeepStone.is_locked(st))
+				if gems.is_empty():
+					return "Black: it would take a gem, and you have none it can reach."
+				var lost_gem: Dictionary = gems[rng.randi_range(0, gems.size() - 1)]
+				remove_stone(player, str(lost_gem.id))
+				DeepStone.normalize_rail(player)
+				out.lost.append(str(lost_gem.id))
+				out.broke = {"field": "bones", "stone": lost_gem.duplicate(true)}
+				return "Black: your %s shatters." % DeepStone.name(lost_gem)
+			var lucky: Dictionary = mine.duplicate()
+			lucky.luck = DeepForge.mine_luck(mine) + v
+			var stone: Dictionary = DeepForge.roll_stone(rng, lucky, depth, 0, {"run": ctx.get("run", ""), "source": "bones"})
+			stone.appraised = true
+			stone.inclusions_revealed = true
+			stone.voided = true
+			var host: int = hollow_host(player, stone)
+			if host >= 0:
+				DeepStone.normalize_rail(player)
+				player.riders[host].append(stone)
+			else:
+				player.haul.append(stone)
+			out.made.append(stone)
+			return "White: a Void %s." % DeepStone.name(stone)
+	return ""
+
+static func _three_gems(rng: RandomNumberGenerator, mine: Dictionary, depth: int, run: String, opal_pct: float) -> Array:
+	## One gem of three, appraised, each a different color where the rock allows; one of them
+	## an opal `opal_pct` times in a hundred.
+	var out: Array = []
+	var opals: Array = opal_skills()
+	var opal_at: int = rng.randi_range(0, 2) if not opals.is_empty() and DeepRng.chance(rng, opal_pct) else -1
+	var colors: Array = []
+	for index in range(3):
+		var stone: Dictionary = {}
+		for _try in range(6):
+			stone = DeepForge.roll_stone(rng, mine, depth, 3, {"run": run, "source": "roof"}, "", opals if index == opal_at else [])
+			if index == opal_at or not colors.has(str(DeepStone.skill_of(stone).get("color", ""))):
+				break
+		colors.append(str(DeepStone.skill_of(stone).get("color", "")))
+		stone.appraised = true
+		stone.inclusions_revealed = true
+		out.append(stone)
+	return out
+
+static func opal_skills() -> Array:
+	## The opals a room can turn up: never a Transcendent.
+	return DeepContent.section("skills").keys().filter(func(k: Variant) -> bool:
+		var def: Dictionary = DeepContent.skill(str(k))
+		return str(def.get("color", "")) == "OPAL" and not bool(def.get("transcendent", false)) and str(def.get("rarity", "")) != "TRANSCENDENT")
+
+static func _lower_first(words: String) -> String:
+	return words.substr(0, 1).to_lower() + words.substr(1) if not words.is_empty() else words
+
+static func roof_odds(roof: Dictionary) -> Dictionary:
+	## The beam's die as it stands: {cracked, crown, whole} faces of six.
+	var cracked: int = (roof.get("cracked", []) as Array).size()
+	return {"cracked": cracked, "crown": 1, "whole": maxi(0, 6 - 1 - cracked)}
+
+static func roof_find(digs: int) -> String:
+	## What the next dig of a delver who has dug `digs` times finds, in words.
+	match str(ROOF_FINDS[mini(digs + 1, ROOF_FINDS.size()) - 1]):
+		"chips": return "two small stones"
+		"raw": return "a raw stone"
+		"heavy": return "a heavy raw stone"
+		"read": return "an appraised gem a Cut finer"
+	return "one gem of three"
+
+# --- live words: cards whose choices read the room as it stands --------------------------------
+
+static func live_text(key: String, chamber: Dictionary) -> String:
+	## A card's own line with its names filled in (the stray, the delver).
+	var text: String = str(DeepContent.oddity(key).get("text", ""))
+	var offer: Dictionary = chamber.get("offer", {})
+	if text.contains("{creature}"):
+		text = text.replace("{creature}", DeepPets.name_of(str(offer.get("pet", ""))))
+	if text.contains("{delver}"):
+		text = text.replace("{delver}", str(DeepContent.character(str(offer.get("delver", ""))).get("name", "A delver")))
+	return text
+
+static func live_choice(key: String, choice: Dictionary, chamber: Dictionary, unit: Dictionary, depth: int) -> Dictionary:
+	## How one choice reads for this delver right now: {label, text, hidden, shut}. `shut` is
+	## why it cannot be taken ("" when it can); `hidden` keeps it off the card altogether.
+	var kind: String = str(choice.get("action", {}).get("kind", "none"))
+	var tries: Dictionary = chamber.get("tries", {}).get(str(unit.get("id", "")), {})
+	var offer: Dictionary = chamber.get("offer", {})
+	var out: Dictionary = {"label": str(choice.get("label", "")), "text": choice_text(choice, depth, int(tries.get("done", 0))), "hidden": false, "shut": ""}
+	match key:
+		"FOOLS_BONES":
+			if kind == "bones":
+				var n: int = int(tries.get("throws", 0)) + 1
+				var black: int = (tries.get("spent", []) as Array).size()
+				out.label = "Throw the bones" if n == 1 else "Throw again"
+				if n == 1:
+					out.text = "Throw 1, and every face pays: **+4 max HP**, **40 pyrite**, **+1 carat** on a rail gem, **a bigger die**, **a raw stone**, or **a Void gem**."
+				else:
+					out.text = "Throw %d. A white face pays **×%d**. **%d in 6** it lands black." % [n, n, black]
+				if black >= BONES_FACES.size():
+					out.shut = "Every face is black."
+			elif kind == "none" and int(tries.get("throws", 0)) > 0:
+				out.label = "Walk away"
+		"CRACKED_ROOF":
+			var pile: Array = tries.get("pile", [])
+			var roof: Dictionary = chamber.get("roof", {})
+			var choosing: bool = not (tries.get("choose", []) as Array).is_empty()
+			match kind:
+				"dig":
+					var digs: int = int(tries.get("digs", 0))
+					var odds: Dictionary = roof_odds(roof)
+					out.label = ["Dig", "Dig again", "Dig a third time", "Dig a fourth time"][mini(digs, 3)] if digs < 4 else "Dig deeper"
+					if int(odds.cracked) == 0:
+						out.text = "No face is cracked yet, so this dig is safe: **%s**. Then a face of the beam's die cracks." % roof_find(digs)
+					else:
+						out.text = "The die is thrown first. **%d in 6** the roof falls: the pile is buried, **%d HP**. **1 in 6** the crown: **one gem of three**. Otherwise **%s**." % [int(odds.cracked), int(choice.get("action", {}).get("hp", 12)), roof_find(digs)]
+					out.hidden = choosing
+					if bool(roof.get("fallen", false)):
+						out.shut = "The roof is down."
+				"take_pile":
+					out.hidden = pile.is_empty() or choosing
+					out.text = "Walk off with %s." % _series(pile.map(func(f: Dictionary) -> String: return _lower_first(found_words(f))))
+				"none":
+					out.hidden = not pile.is_empty() or choosing
+		"STRAY":
+			var has: bool = not unit.get("pet", {}).is_empty() and int(unit.pet.get("hp", 0)) > 0
+			var creature: String = DeepPets.name_of(str(offer.get("pet", "")))
+			match kind:
+				"stray_free":
+					if has:
+						out.label = "Take the %s" % creature.to_lower()
+						out.text = "**%s goes free**, and the %s follows you instead, starting on **a d4**." % [str(unit.pet.get("name", "Your pet")), creature.to_lower()]
+					if not str(offer.get("taken_by", "")).is_empty():
+						out.shut = "It already follows someone else."
+				"stray_treat":
+					out.hidden = not has
+					if has:
+						var pet: Dictionary = unit.pet
+						var grows: String = ("%s to %s" % [str(pet.die).to_lower(), DeepPets.next_die(pet).to_lower()]) if not DeepPets.topped(pet) else "+10% on every number"
+						out.label = "Give %s the bait" % str(pet.get("name", "yours"))
+						out.text = "Let the %s go. %s eats the bait for free: **%s**, **+%d max HP**, and healed as if it rested." % [creature.to_lower(), str(pet.get("name", "Your pet")), grows, int(DeepPets.section().get("feed_hp", 4))]
+				"chips":
+					out.hidden = has
+		"OATH_STONE":
+			if kind == "oath":
+				var vows: Array = offer.get("vows", [])
+				var slot: int = int(choice.get("action", {}).get("slot", 0))
+				var vow_key: String = str(vows[slot]) if slot < vows.size() else ""
+				var vow: Dictionary = DeepContent.oddity(key).get("vows", {}).get(vow_key, {})
+				out.label = str(vow.get("label", "Swear a vow"))
+				var sworn: Array = tries.get("oath", [])
+				if not sworn.is_empty():
+					out.hidden = sworn.has(vow_key)
+					out.label = "Also: %s" % str(vow.get("short", vow.get("label", "")))
+					out.text = "%s Two vows: **2 carats** a fight." % str(vow.get("text", ""))
+				else:
+					out.text = "%s Pledge a gem on your rail: each fight you win keeping it, the gem gains **a carat**. Break it and they're gone." % str(vow.get("text", ""))
+			elif kind == "none" and not (tries.get("oath", []) as Array).is_empty():
+				out.label = "Walk on"
+		"DELVER_UP":
+			var who: Dictionary = DeepContent.character(str(offer.get("delver", "")))
+			var stone_name: String = str(DeepContent.birthstone_def(str(offer.get("delver", "")), "").get("name", "their Birthstone"))
+			out.text = out.text.replace("{delver}", str(who.get("name", "they"))).replace("{birthstone}", stone_name)
+			if kind == "delver_swap" and not unit.get("borrowed", {}).is_empty():
+				out.shut = "You already wear another delver's Birthstone."
+	if out.text.contains("{pet}"):
+		out.text = out.text.replace("{pet}", str(unit.get("pet", {}).get("name", "Your pet")))
 	return out
 
 # --- what a room lays out before anyone chooses ---------------------------------------------
@@ -1093,6 +1614,30 @@ static func offer_for(def: Dictionary, rng: RandomNumberGenerator, mine: Diction
 		if kind == "geode_buy":
 			var found: Dictionary = DeepEconomy.roll_run_geode(rng, str(mine.get("key", "")), {"run": run}, "ge%08x" % rng.randi())
 			return {"stone": found, "price": DeepEconomy.run_geode_price(found.geode)}
+		match kind:
+			"stray_free":
+				## The mine's stray, and the name it first answers to.
+				var pet_key: String = DeepPets.for_mine(str(mine.get("key", "")))
+				return {"pet": pet_key, "names_at": rng.randi_range(0, maxi(0, DeepPets.def(pet_key).get("names", []).size() - 1))}
+			"lock_pry":
+				## The gem in the lock, drawn as a hoard draws one; one time in five an opal.
+				var opals: Array = opal_skills()
+				var opal: bool = not opals.is_empty() and DeepRng.chance(rng, float(action.get("opal_pct", 20)))
+				var gem: Dictionary = DeepForge.roll_stone(rng, mine, depth, float(action.get("bonus", 4)), {"run": run, "source": "lock"}, "", opals if opal else [])
+				gem.appraised = true
+				gem.inclusions_revealed = true
+				return {"stone": gem}
+			"oath":
+				## Three vows of the card's five.
+				var every: Array = def.get("vows", {}).keys()
+				every.sort()
+				var drawn: Array = []
+				while drawn.size() < 3 and not every.is_empty():
+					drawn.append(every.pop_at(rng.randi_range(0, every.size() - 1)))
+				return {"vows": drawn}
+			"delver_swap":
+				## Who climbs past is picked by the descent, which knows the party.
+				return {"delver": ""}
 		if kind != "collector_buy":
 			continue
 		var stone: Dictionary = DeepForge.roll_stone(rng, mine, depth, int(action.get("bonus", 4)),
@@ -1134,7 +1679,7 @@ static func idol_price(action: Dictionary, done: int) -> int:
 	return maxi(0, int(action.get("hp", 3)) + int(action.get("hp_step", 2)) * done)
 
 ## The work paid for in health: a pry at a seam, an Idol's pull, a stone in the acid.
-const HP_WORK: Array = ["idol", "pry", "acid_appraise"]
+const HP_WORK: Array = ["idol", "pry", "acid_appraise", "kit_all"]
 
 static func hp_price(action: Dictionary, tries: Dictionary = {}, count: int = 1) -> int:
 	## What this work costs in health: the Idol's next pull (after `tries.done`), a pry's cut,
@@ -1142,6 +1687,8 @@ static func hp_price(action: Dictionary, tries: Dictionary = {}, count: int = 1)
 	match str(action.get("kind", "")):
 		"idol":
 			return idol_price(action, int(tries.get("done", 0)))
+		"kit_all":
+			return int(action.get("hp", 6))
 		"pry":
 			return maxi(0, int(action.get("hp", 8)))
 		"acid_appraise":

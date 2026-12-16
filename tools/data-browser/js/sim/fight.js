@@ -1901,8 +1901,8 @@ export function applyOne(state, source, target, kind, amount, effect, rng, react
 		drawn = true;
 	}
 	if (effect.from_result) amount = satMulDiv(I(reactions[`result_${effect.from_result}`]), amount, 100);
-	// A share of what its owner carries as it lands: a Caltrop's Spikes, a Hemlock's Poison.
-	if (effect.of_status) amount = satMulDiv(I((source.statuses || {})[effect.of_status]), amount, 100);
+	// A share of what its owner carries as it lands: a Caltrop's Spikes, a Hemlock's Poison, a Bash's Block.
+	if (effect.of_status) amount = satMulDiv(effect.of_status === 'block' ? I(source.block) : I((source.statuses || {})[effect.of_status]), amount, 100);
 	// A share of what this target has as it lands, for each one: a Shelter, a Flawless Hex.
 	if (effect.of_target) amount = satMulDiv(targetMeasure(target, effect.of_target), amount, 100);
 	const out = { kind, target: target.id, amount };

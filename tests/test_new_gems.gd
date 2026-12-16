@@ -115,7 +115,16 @@ func blue() -> void:
 
 	f = setup()
 	f.player.block = 40
-	check(fired(fire(f, "BASH", [20, 1, 2, 3, 4])) and int(f.foe.hp) == 980 and int(f.player.block) == 40, "Bash: half your Block as damage, the Block kept")
+	check(fired(fire(f, "BASH", [20, 1, 2, 3, 4])) and int(f.player.block) == 60 and int(f.foe.hp) == 970, "Bash: Block equal to the highest roll, then half your Block as damage, the Block kept (balance review G4, December 14, 2026): %d Block, %d hp" % [int(f.player.block), int(f.foe.hp)])
+	f = setup()
+	fire(f, "BASH", [20, 1, 2, 3, 4], true)
+	## Block 20 x 1.5 for a Flawless stone, then all of it on the steps (a Flawless stone's 1.5
+	## magnitude is a sixth of a step: 116%).
+	check(int(f.player.block) == 30 and int(f.foe.hp) == 1000 - 34, "a Flawless Bash deals all of its Block, its own included: %d Block, %d hp" % [int(f.player.block), int(f.foe.hp)])
+	f = setup()
+	f.player.block = 40
+	var bash: Dictionary = DeepStone.make("BASH", 1, 4, 3)
+	check(DeepStone.total_amount(DeepStone.evaluate(bash, [roll_of(0, 20), roll_of(1, 2)])) == 20, "what an Echo repeats of a Bash is its Block: its blow is a share until it lands")
 
 	f = setup()
 	f.player.block = 40
@@ -223,6 +232,10 @@ func red() -> void:
 	f = setup()
 	f.player.hp = 600
 	check(fired(fire(f, "GRUDGE", [1, 2, 3, 4, 5])) and int(f.foe.hp) == 1000 - 320, "Grudge: 80% of the missing health at Perfect")
+	f = setup()
+	f.player.hp = 600
+	fire(f, "GRUDGE", [1, 2, 3, 4, 5], false, 13)
+	check(int(f.foe.hp) == 1000 - 640, "a 13-carat Grudge reads its share on the steps, twice 80%% (not the whole curve's four times; balance review G3, December 14, 2026): %d hp" % int(f.foe.hp))
 
 	f = setup()
 	fire(f, "HONE", [1, 2, 3, 4, 5])
@@ -238,7 +251,8 @@ func red() -> void:
 	check(fired(fire(f, "TEMPER", [12, 1, 2, 3, 4])) and int(f.player.statuses.get("strength", 0)) == 1, "Temper: Strength for a high die")
 	DeepBattle._apply(f.state, f.player, {"kind": "damage", "target": "enemy", "amount": 10, "repeat": 2}, f.rng.dice)
 	check(int(f.foe.hp) == 1000 - 22, "and every blow deals a point more")
-	check(not fired(fire(f, "TEMPER", [11, 1, 2, 3, 4])), "a Perfect Temper needs a 12")
+	## A die showing 12 / 11 / 10 / 9 / 8 by Cut since the balance review of December 14, 2026 (was 20 down to 12).
+	check(not fired(fire(f, "TEMPER", [7, 1, 2, 3, 4])), "a Perfect Temper needs an 8")
 
 	f = setup()
 	check(fired(fire(f, "BLOODLETTING", [2, 4, 6, 8, 10])) and int(f.player.hp) == 996 and is_equal_approx(float(f.player.amplify), 1.5), "Bloodletting: 4 health for 50% on the next gem")

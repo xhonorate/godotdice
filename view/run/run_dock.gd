@@ -361,6 +361,26 @@ func left_stack() -> float:
 	var stack: float = _tab_bar.get_combined_minimum_size().y + 6.0 if _tab_bar != null and _tab_bar.visible else 0.0
 	return maxf(left_rise(), stack)
 
+func speaker() -> Dictionary:
+	## Where the reader's delver stands on the dock, for what rises from there (their words:
+	## view/run/parts/lore_lines.gd), every box as it stands on the screen: `top` the dock's top
+	## line, `face` their face on the slab, `stand` the chips standing on the dock's left end; in
+	## a party `tabs`, every seat tab with its chips, `tab` the reader's own plate and `tab_face`
+	## their face on it. Nothing while the dock is not drawn.
+	if _dock == null or not is_visible_in_tree() or _ring == null or not is_instance_valid(_ring) or _slab == null or not is_instance_valid(_slab):
+		return {}
+	var out: Dictionary = {"top": _dock.get_global_rect().position.y, "face": _ring.portrait.get_global_rect(), "stand": _slab.chips_rect(),
+		"tabs": [], "tab": Rect2(), "tab_face": Rect2()}
+	if _tab_bar != null and _tab_bar.visible:
+		for id in _tabs:
+			var tab: Variant = _tabs[id]
+			if is_instance_valid(tab) and tab is BattleScreen.SeatTab and (tab as Control).is_visible_in_tree():
+				out.tabs.append((tab as Control).get_global_rect())
+				if str(id) == local_id:
+					out.tab = (tab as BattleScreen.SeatTab).face.get_global_rect()
+					out.tab_face = (tab as BattleScreen.SeatTab).portrait.get_global_rect()
+	return out
+
 # --- the party's tabs --------------------------------------------------------------------------
 
 func _sync_tabs() -> void:

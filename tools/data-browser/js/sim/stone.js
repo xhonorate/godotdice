@@ -406,8 +406,9 @@ export function evaluate(stone, hand, c = {}) {
 // The headline number of an evaluation: what an Echo repeats and the forecast sums.
 export function totalAmount(evaluation, kinds = ['damage', 'block', 'heal']) {
 	let total = 0;
-	// A share of what each target has (`of_target`, a Shelter's block) is a percentage until it lands.
-	for (const effect of evaluation.effects || []) if (kinds.includes(effect.kind) && !('of_target' in effect)) total += Rules.effectTotal(effect);
+	// A share of what each target has (`of_target`, a Shelter's block) or of what its owner holds
+	// (`of_status`, a Bash's Block) is a percentage until it lands.
+	for (const effect of evaluation.effects || []) if (kinds.includes(effect.kind) && !('of_target' in effect) && !('of_status' in effect)) total += Rules.effectTotal(effect);
 	return total;
 }
 
@@ -415,7 +416,7 @@ export function totalAmount(evaluation, kinds = ['damage', 'block', 'heal']) {
 export function totals(evaluation) {
 	const out = {};
 	for (const effect of evaluation.effects || []) {
-		if ('of_target' in effect) continue;
+		if ('of_target' in effect || 'of_status' in effect) continue;
 		const expectedProcs = effect.scaled ? 1 : effect.procs + effect.proc_chance / 100;
 		const amount = (effect.per_hit ? Rules.effectTotal(effect) : effect.amount * Math.max(1, I(effect.repeat))) * expectedProcs;
 		out[effect.kind] = (out[effect.kind] || 0) + amount;

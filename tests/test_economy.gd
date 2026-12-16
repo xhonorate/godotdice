@@ -399,9 +399,9 @@ func _test_seam_and_fragile_find() -> void:
 	## Prying out "the big one" never gives less than a Small stone, even in the Quarry.
 	var quarry: Dictionary = DeepContent.mine("QUARRY")
 	var pry: Dictionary = {}
-	for choice in DeepContent.section("oddities").get("SEAM", {}).get("choices", []):
-		if str(choice.get("id", "")) == "pry":
-			pry = choice.action
+	## The Glittering Seam left the deck (December 15, 2026: the Cracked Roof took its place);
+	## its pry is still a kind of work, asked for a Small stone.
+	pry = {"kind": "pry", "bonus": 3, "hp": 8, "min_size": "SMALL"}
 	check(str(pry.get("min_size", "")) == "SMALL", "the seam's pry asks for a Small stone at least")
 	var smallest: int = 99
 	for seed_value in range(120):

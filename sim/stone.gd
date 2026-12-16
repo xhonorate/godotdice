@@ -257,12 +257,27 @@ static func polish(stone: Dictionary, carats: int = 1) -> int:
 	stone.polished = polished(stone) + (after - before)
 	return after - before
 
+static func dent(stone: Dictionary, carats: int = 1) -> int:
+	## `carats` fewer on the stone for the rest of the run (a black face of Fool's Bones,
+	## December 15, 2026), never below one carat: kept as a Polish below nought, so the
+	## stone goes home at its own weight (`unpolish`). Returns the carats it really lost.
+	var before: int = int(stone.get("carat", 1))
+	var after: int = maxi(1, before - maxi(0, carats))
+	if after >= before:
+		return 0
+	stone.carat = after
+	stone.polished = polished(stone) - (before - after)
+	return before - after
+
 static func unpolish(stone: Dictionary) -> Dictionary:
 	## The stone as it goes home: a Polish lasts the run, so its carats come off (never below
-	## one carat). The mark goes with them, so a second call changes nothing.
+	## one carat). The mark goes with them, so a second call changes nothing. A dent (a Polish
+	## below nought) comes back off the same way.
 	var lent: int = polished(stone)
 	if lent > 0:
 		stone.carat = maxi(1, int(stone.get("carat", 1)) - lent)
+	elif lent < 0:
+		stone.carat = mini(carat_max(), int(stone.get("carat", 1)) - lent)
 	stone.erase("polished")
 	return stone
 
@@ -1015,11 +1030,12 @@ static func evaluate(stone: Dictionary, hand: Array, c: Dictionary = {}) -> Dict
 
 static func total_amount(evaluation: Dictionary, kinds: Array = ["damage", "block", "heal"]) -> int:
 	## The headline number of an evaluation: what Echo repeats and the forecast sums.
-	## An amount written as a share of what each target has (`of_target`, a Shelter's block) is
-	## a percentage until it lands, not a number, so it is left out.
+	## An amount written as a share of what each target has (`of_target`, a Shelter's block) or of
+	## what its owner holds (`of_status`, a Bash's Block) is a percentage until it lands, not a
+	## number, so it is left out.
 	var total: int = 0
 	for effect in evaluation.get("effects", []):
-		if str(effect.kind) in kinds and not effect.has("of_target"):
+		if str(effect.kind) in kinds and not effect.has("of_target") and not effect.has("of_status"):
 			## A Barrage's hits each count for what they land (`DeepRules.effect_total`).
 			total += DeepRules.effect_total(effect)
 	return total

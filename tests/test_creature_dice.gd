@@ -429,6 +429,9 @@ func acid_armour() -> void:
 	unit.statuses.erase("poison")
 	DeepBattle._damage(f.state, unit, f.foe, 4, f.rng.dice)
 	check(int(unit.statuses.get("poison", 0)) == 1, "a hit on a Spore Slime poisons whoever threw it")
+	## Plain stacks (balance review C1, December 14, 2026): deep down they tick for their number.
+	f.state.creature_damage_pct = 360
+	check(DeepBattle.tick_amount(f.state, unit, 1) == 1, "and its acid Poison is not weighed by the place: %d" % DeepBattle.tick_amount(f.state, unit, 1))
 
 func paradox_moth() -> void:
 	var f: Dictionary = setup(["PARADOX_MOTH"], 1)
@@ -466,11 +469,13 @@ func gathered_light() -> void:
 		if str(escort.get("escort_of", "")) == str(f.foe.id):
 			escort.hp = 0
 	DeepBattle._damage(f.state, f.state.players[0], f.foe, 40, f.rng.dice)
-	check(int(f.foe.charging.get("stored", 0)) == 40, "it keeps count of what it is dealt")
+	## Since the balance review of December 14, 2026 (C3) it no longer stores what it is dealt:
+	## the light goes as a fixed volley, whatever the party threw at it.
+	check(not bool(f.foe.charging.get("store", false)), "it no longer keeps count of what it is dealt")
 	force(f.foe, 0, "Brilliance")
 	var all: Array = turn(f)
 	var released: Array = all.filter(func(e: Dictionary) -> bool: return str(e.get("kind", "")) == "enemy_move" and bool(e.get("release", false)))
-	check(not released.is_empty(), "and throws it back as its next action opens")
+	check(not released.is_empty() and released[0].effects.size() == 4 * f.state.players.size(), "and lets go 4 hits at every player as its next action opens (%d)" % (released[0].effects.size() if not released.is_empty() else 0))
 
 func called_moves() -> void:
 	var f: Dictionary = setup(["PIT_MOLE"])
