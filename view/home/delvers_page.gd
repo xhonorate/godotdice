@@ -26,6 +26,8 @@ const HoldPress = preload("res://view/ui/hold_press.gd")
 const PresetsRow = preload("res://view/home/presets_row.gd")
 const LoreParts = preload("res://view/home/lore_parts.gd")
 const Swipe = preload("res://view/ui/swipe.gd")
+const Stills = preload("res://view/ui/stills.gd")
+const Inspector = preload("res://view/inspect/inspector.gd")
 
 ## The order the socket picker last laid its stones out in, and what for: {key (the delver and
 ## the browser's sort), socket, order (skills)}. Setting a stone does not move the rest under
@@ -119,7 +121,7 @@ static func _dossier(home: Control, current: String, unlocked: Array) -> void:
 	if joined:
 		_panel_open(home, panel, key, key == current, worn, tone)
 	else:
-		_panel_locked(home, panel, key, worn, tone)
+		_panel_asleep(home, panel, key, worn, tone)
 	_lineup(home, work, current, unlocked)
 	var holder := Control.new()
 	holder.name = "BirthstoneArea"
@@ -354,37 +356,42 @@ static func _rule(row: Node) -> void:
 	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(rule)
 
-static func _panel_locked(home: Control, panel: Control, key: String, stone: Dictionary, tone: Color) -> void:
-	## A delver not joined yet: a poster in their color, their silhouette in a tall frame, a
-	## padlock and LOCKED beside it, and how they join (`delvers_locked.png`).
-	var frame := Roster.Frame.new(key, stone, true, tone, FRAME_LOCKED + Vector2(12, 12))
+static func _panel_asleep(home: Control, panel: Control, key: String, stone: Dictionary, tone: Color) -> void:
+	## A delver not woken yet (docs/SHARDS.md, mocks shards_page_d and shards_wake_d): their
+	## Birthstone in three pieces in the tall frame, the found ones lit; ASLEEP beside it, the
+	## pieces counted on a plate, and where each is found, ticked when it is. Once all three are
+	## found the stone is whole: it rings in the frame, WHOLE stands beside it, and Wake <Name>
+	## (or a press on the stone) wakes them.
+	var sleep: Dictionary = Roster.shard_state(home.profile, key)
+	var whole: bool = bool(sleep.whole)
+	var named: String = str(DeepContent.character(key).get("name", key))
+	var frame := Roster.Frame.new("", {}, true, tone, FRAME_LOCKED + Vector2(12, 12))
 	frame.name = "DelverFrame"
 	frame.position = FRAME_AT
-	frame.tooltip_text = "Locked. " + Roster.unlock_hint(key) + "."
+	frame.tooltip_text = ("%s's stone is whole. Press it to wake %s." % [named, Roster.pronoun(key, 1)]) if whole else Roster.unlock_hint(key) + "."
 	panel.add_child(frame)
+	shard_stone(home, frame, key, stone, sleep)
 	home.enter(frame, 0.18)
 	var column := VBoxContainer.new()
-	column.name = "LockedWord"
+	column.name = "AsleepWord"
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_theme_constant_override("separation", 22)
+	column.add_theme_constant_override("separation", 18 if not whole else 22)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(column)
 	_place(column, LOCK_BOX)
-	var pad := Padlock.new(Vector2(132, 150))
-	pad.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	column.add_child(pad)
-	var word := DeepUi.facet_name(column, "Locked", 76, DeepUi.PAPER, DeepUi.INK, HORIZONTAL_ALIGNMENT_CENTER)
-	word.name = "LockedTitle"
-	## How they join, and whether the way there is open yet.
-	var progress: String = Roster.unlock_progress(key, home.profile)
-	var plate := DeepUi.plate(column, tone, 14.0, 8.0)
-	plate.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var lines := DeepUi.vbox(plate, 4)
-	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var how := _semibold(DeepUi.wrap(lines, Roster.unlock_hint(key) + ".", 17, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_CENTER, LOCK_BOX.size.x - 60.0))
-	how.name = "UnlockHint"
-	if not progress.is_empty():
-		DeepUi.wrap(lines, progress + ".", 15, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER, LOCK_BOX.size.x - 60.0).name = "UnlockProgress"
+	var word := DeepUi.facet_name(column, "Whole" if whole else "Asleep", 76, DeepUi.PAPER, DeepUi.INK, HORIZONTAL_ALIGNMENT_CENTER)
+	word.name = "AsleepTitle"
+	pieces_plate(column, key, sleep, stone, tone)
+	if whole:
+		## The waking: the green key, and the stone itself (`shard_stone`).
+		var wake_key := DeepUi.go_button(column, "spark", "Wake %s" % named, func() -> void: wake(home, key))
+		wake_key.name = "WakeDelver"
+		wake_key.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		wake_key.tooltip_text = "%s wakes, and goes down with you from now on." % named
+		var or_stone := _semibold(DeepUi.label(column, "or press %s stone" % Roster.pronoun(key, 2), 15, DeepUi.on_field(tone), HORIZONTAL_ALIGNMENT_CENTER))
+		or_stone.name = "OrStone"
+	else:
+		where_plate(column, home, key, sleep, tone, LOCK_BOX.size.x)
 	home.enter(column, 0.24)
 	## Their numbers, as a joined delver's are read: health, sockets, dice.
 	var stats := _stats_card(home, panel, key, tone, false)
@@ -392,26 +399,115 @@ static func _panel_locked(home: Control, panel: Control, key: String, stone: Dic
 	stats.custom_minimum_size.y = 92.0
 	stats.size.y = 92.0
 
-class Padlock extends Control:
-	## The board's padlock (`.qfd-lockgfx`): a paper body with its shaded half, an ink keyhole, a
-	## shackle, and a hard ink shadow.
-	func _init(least: Vector2) -> void:
-		custom_minimum_size = least
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-	func _draw() -> void:
-		var w: float = size.x
-		var h: float = size.y
-		var body := Rect2(Vector2(0, h * 0.42), Vector2(w * 0.94, h * 0.52))
-		var drop := Vector2(8, 8)
-		draw_rect(Rect2(body.position + drop, body.size), DeepUi.INK)
-		draw_arc(Vector2(body.position.x + body.size.x * 0.5, body.position.y) + drop * 0.5, body.size.x * 0.32, PI, TAU, 24, DeepUi.INK, w * 0.11)
-		draw_arc(Vector2(body.position.x + body.size.x * 0.5, body.position.y), body.size.x * 0.32, PI, TAU, 24, DeepUi.MUTED, w * 0.1)
-		draw_rect(Rect2(body.position, Vector2(body.size.x * 0.5, body.size.y)), DeepUi.PAPER)
-		draw_rect(Rect2(body.position + Vector2(body.size.x * 0.5, 0), Vector2(body.size.x * 0.5, body.size.y)), DeepUi.MUTED.lightened(0.15))
-		var key_at := body.position + Vector2(body.size.x * 0.5, body.size.y * 0.38)
-		draw_circle(key_at, body.size.x * 0.07, DeepUi.INK)
-		draw_colored_polygon(PackedVector2Array([key_at + Vector2(-body.size.x * 0.05, 0), key_at + Vector2(body.size.x * 0.05, 0),
-			key_at + Vector2(body.size.x * 0.08, body.size.y * 0.42), key_at + Vector2(-body.size.x * 0.08, body.size.y * 0.42)]), DeepUi.INK)
+static func shard_stone(home: Control, frame: Control, key: String, stone: Dictionary, sleep: Dictionary) -> Control:
+	## The stone in its three pieces, laid in the frame's window (`Roster.ShardStone`). Whole, a
+	## press or a tap on it wakes the delver.
+	var window: Rect2 = frame.call("window_rect")
+	var pieces := Roster.ShardStone.new(stone, sleep.get("found", []), bool(sleep.get("whole", false)), Roster.stone_tone(stone), window.size, key)
+	pieces.position = window.position
+	pieces.size = window.size
+	frame.add_child(pieces)
+	frame.resized.connect(func() -> void:
+		var room: Rect2 = frame.call("window_rect")
+		pieces.position = room.position
+		pieces.size = room.size)
+	if bool(sleep.get("whole", false)):
+		pieces.pressed = func() -> void: wake(home, key)
+		pieces.tooltip_text = DeepUi.phone_words("Click to wake %s" % str(DeepContent.character(key).get("name", key)))
+	return pieces
+
+static func pieces_plate(parent: Node, key: String, sleep: Dictionary, stone: Dictionary, tone: Color) -> PanelContainer:
+	## How many pieces of the three are found, on an ink plate: the pips in the stone's color and
+	## "2 of 3 pieces".
+	var phone: bool = DeepUi.phone
+	var plate := DeepUi.plate(parent, tone, DeepUi.pt(6) if phone else 14.0, DeepUi.pt(4) if phone else 8.0)
+	plate.name = "PiecesPlate"
+	plate.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var row := DeepUi.hbox(plate, int(DeepUi.pt(5)) if phone else 12)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(Roster.ShardPips.new(sleep.get("found", []), Roster.stone_tone(stone), DeepUi.pt(13) if phone else 26.0))
+	var said := DeepUi.label(row, "%d of %d pieces" % [int(sleep.get("count", 0)), DeepProfile.SHARD_SOURCES.size()], 13 if phone else 19, DeepUi.PAPER)
+	said.name = "PiecesCount"
+	said.add_theme_font_override("font", DeepUi.bold_font())
+	said.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	plate.tooltip_text = Roster.unlock_hint(key) + "."
+	return plate
+
+static func where_plate(parent: Node, home: Control, key: String, sleep: Dictionary, tone: Color, width: float) -> PanelContainer:
+	## Where the pieces are, on an ink plate: the hall, then a line a source (its boss the first
+	## time it falls, a shard rock in a vein, an elite won there), each ticked once its piece is
+	## found, and what three pieces do (round 12's rule, docs/SHARDS.md).
+	var phone: bool = DeepUi.phone
+	var plate := DeepUi.plate(parent, tone, DeepUi.pt(6) if phone else 16.0, DeepUi.pt(4) if phone else 8.0)
+	plate.name = "WherePlate"
+	plate.size_flags_horizontal = Control.SIZE_FILL if phone else Control.SIZE_SHRINK_CENTER
+	var lines := DeepUi.vbox(plate, int(DeepUi.pt(2)) if phone else 8)
+	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var head := DeepUi.small_label(lines, "The pieces, in %s" % Roster.hall_words(str(sleep.get("hall", ""))), DeepUi.GOLD_HI, Color(0, 0, 0, 0), 11 if phone else 13)
+	head.name = "WhereHead"
+	var mark_edge: float = DeepUi.pt(11) if phone else 20.0
+	var words_wide: float = width - (DeepUi.pt(12) if phone else 32.0) - mark_edge - (DeepUi.pt(5) if phone else 10.0)
+	for source in DeepProfile.SHARD_SOURCES:
+		var found: bool = (sleep.get("found", []) as Array).has(source)
+		var row := DeepUi.hbox(lines, int(DeepUi.pt(5)) if phone else 10)
+		row.name = "Source_" + str(source)
+		row.set_meta("found", found)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if found:
+			var tick := DeepUi.icon(row, "check", mark_edge, DeepUi.GO_HI, "Found")
+			tick.name = "Tick"
+			tick.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		else:
+			var open := Roster.ShardPips.new([], DeepUi.DIM, mark_edge, 1)
+			open.name = "Open"
+			open.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+			row.add_child(open)
+		var said := _semibold(DeepUi.wrap(row, Roster.source_words(key, str(source), home.profile), 11 if phone else 16, DeepUi.MUTED if found else DeepUi.PAPER))
+		said.name = "Words"
+		said.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if not phone:
+			said.custom_minimum_size.x = words_wide
+	if not phone:
+		## (The phone says it beside the pieces' count, where the page has room for it.)
+		var close := _semibold(DeepUi.wrap(lines, "Three pieces wake %s." % Roster.pronoun(key, 1), 15, DeepUi.DIM))
+		close.name = "WakeHow"
+		close.custom_minimum_size.x = width - 32.0
+	return plate
+
+# --- the waking (docs/SHARDS.md) ---------------------------------------------------------------------
+
+static func wake(home: Control, key: String) -> void:
+	## A whole stone pressed (Wake <Name>, or the stone itself): the delver wakes
+	## (DeepProfile.wake) to today's unlock sound, their page is drawn again with them awake, their
+	## still plays over it, then today's "A new delver" sheet. A second whole stone is woken the same
+	## way after: once the sheet is put away, the page turns to it.
+	if Stills.showing() or not DeepProfile.wake(home.profile, key):
+		return
+	DeepAudio.play("unlock")
+	home._roster_pick = key
+	home._roster_view = "dossier"
+	home.profile_changed.emit()
+	Stills.play([Stills.waking(key)], func() -> void:
+		Inspector.lapidary(key)
+		next_whole(home), home)
+
+static func next_whole(home: Control) -> void:
+	## The next whole stone's page, once the sheet over the workshop is put away (at once if there
+	## is none): whole stones wake one at a time, in the order they were finished.
+	var turn := func() -> void:
+		if not is_instance_valid(home) or str(home.tab) != "delvers":
+			return
+		var whole: Array = DeepProfile.whole_stones(home.profile)
+		if whole.is_empty():
+			return
+		home._roster_pick = str(whole[0])
+		home._roster_view = "dossier"
+		home._render()
+	var sheet: Variant = Inspector._sheet if Inspector.is_open() else null
+	if sheet is Node and is_instance_valid(sheet):
+		(sheet as Node).tree_exited.connect(turn, CONNECT_ONE_SHOT)
+	else:
+		turn.call()
 
 class Ring extends Control:
 	## A socket at a glance on the dossier's card (`.qfd-ring`): a slate disc in a ring of the
@@ -463,9 +559,10 @@ static func _lineup(home: Control, work: Control, current: String, unlocked: Arr
 	work.add_child(count)
 	_place(count, COUNT)
 	var big := DeepUi.label(count, "%d of %d" % [unlocked.size(), order.size()], 24, DeepUi.PAPER)
+	big.name = "AwakeCount"
 	big.add_theme_font_override("font", DeepUi.bold_font())
 	big.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_semibold(DeepUi.label(count, "unlocked", 16, DeepUi.MUTED)).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_semibold(DeepUi.label(count, "awake", 16, DeepUi.MUTED)).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var marks := Marks.new(unlocked.size(), order.size())
 	marks.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	count.add_child(marks)
@@ -482,7 +579,7 @@ static func _lineup(home: Control, work: Control, current: String, unlocked: Arr
 		var joined: bool = bool(record.get("unlocked", false))
 		var worn: Dictionary = Roster.worn_stone(home.profile, key) if joined else DeepStone.birthstone(key)
 		var tile := Roster.lineup_tile(row, key, key == home._roster_pick, key == current, joined, bool(record.get("fresh", false)), worn,
-			Roster.field_tone(worn), func() -> void: _look_at(home, key))
+			Roster.field_tone(worn), func() -> void: _look_at(home, key), home.profile)
 		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		hold_to_go(home, tile, key, joined, current)
 		home.enter(tile, 0.12 + 0.03 * index)

@@ -236,14 +236,11 @@ ordinary reason, and each is found in one place.
 | The Warrens | A label on a garden bed | Bed 9, pears. The fruit came in early this year and it was twice the usual size. We sent a basket up to the palace. |
 | The Furnace | Chalked on a board by the east forge | The east fire has been burning for nine days with nothing in it. We tried sand and then water. Work around it for now. |
 | The Hollow | A notice on the throne room door | There are no audiences this week. The king has gone down to see the new cut. |
-| The gate | Scratched into the stone with a knife | Ardor. Vesper. Cadence. Rue. Puck. |
-| The Rift | Chalked on the first wall | Day 212. We broke into open cave at noon. We let down 300 feet of line and there was still no floor, so I have sent up for more rope. |
-
-The gate has five names on it, and there were six heroes. Florin was the last one there.
+| The Rift | Chalked on a slab of the old bedrock | Day 212 of the Deep Cut. Three drills broken on this rock this week and not a scratch to show for it. The king is bringing his Wardens down in the morning. |
 
 What the six let slip. Each delver has four lines after their first words: one in a hall that
-is not theirs, one in their own hall, one at the gate, and one in the Rift. Twenty-three are kept
-(rounds 6 to 8). The last one, Florin's in a hall that is not his, is in review (db `lore9`).
+is not theirs, one in their own hall, one at the gate, and one in the Rift. All twenty-four are kept
+(rounds 6 to 9). Florin's in a hall that is not his was picked last, in round 9 (db `lore9`, December 16, 2026).
 
 | Delver | Where | The line |
 |---|---|---|
@@ -256,34 +253,35 @@ is not theirs, one in their own hall, one at the gate, and one in the Rift. Twen
 | Vesper | At the gate | They told me the pardon would be ready when this was shut. Well, it's shut. Who do I see about that? |
 | Vesper | In the Rift | I like to have a way out picked before I go in anywhere. I haven't found one here yet. |
 | Cadence | At a keystone, in any hall | I cut that keystone myself and it took most of a year, so please don't drop it. |
-| Cadence | In the Glass Veins | Keep your voice down in here. Glass carries sound a long way, and I spent a night making sure this hall stayed quiet. |
+| Cadence | In the Glass Veins | Keep your voice down in here. I studied in these glass halls for most of my life, and they carry every sound. |
 | Cadence | At the gate | That is my seal, and it has held for longer than I built it to. |
 | Cadence | In the Rift | I have wanted to see this side of the gate for a very long time. Give me a moment to look at it. |
 | Rue | In the Seeps | People used to come down here to sit in the water. It was warm then, and it was supposed to be good for the joints. |
 | Rue | In the Warrens | I remember this garden. I stopped here to rest for a minute because my legs were tired. |
-| Rue | At the gate | I had counted out the medicine for six of us as far as this gate. I think the last two went on with what was left. |
+| Rue | At the gate | I had counted out the medicine for five of us as far as this gate. When I stopped in the gardens, I gave the last three everything I had left. |
 | Rue | In the Rift | I keep looking for what is wrong with these creatures so that I can treat it, and I can't find anything. |
 | Puck | In the Quarry | I followed them in and hid behind a cart, right about here. By the time they found me it was too far to send me back. |
 | Puck | In the Furnace | This is where I got the whole hall to chase me. It was the best trick I ever did, and nobody was left to see it. |
-| Puck | At the gate | By the end it was only me and the prince. He laughed at one of my jokes, just the one, and then he went on down. |
+| Puck | At the gate | I never made it this far. I told the prince my best joke in the forges and he didn't laugh. I hope it came to him on the way down. |
 | Puck | In the Rift | I've got nothing for this crowd. Give me a minute. |
-| Florin | In a hall that is not his | In review. |
+| Florin | In the Warrens | The court used to walk in these gardens after dinner. I came for the fruit and kept out of the conversation. |
 | Florin | In the Hollow | My father held court down here because the gold made him look taller. It worked on most people. |
 | Florin | At the gate | Before there was a gate, this was the deepest dig in Paragon. People came down on their days off just to look into it. |
 | Florin | In the Rift | I'll give you good odds that there is no bottom to this. I would be glad to lose that bet. |
 
-### Lines the December 16 story contradicts
+### Lines fitted to the December 16 story
 
-These were approved and built before the story changed. They are still in the game as written.
-Each needs the owner's call: rewrite it, or keep it as it is.
+Five lines built before the story changed were rewritten on December 16, 2026, at the owner's
+word ("fix the lore contradictions to fit based on the most recent overall draft"). The tables
+above hold the new text.
 
-| Line | Why it no longer fits |
+| Line | What changed |
 |---|---|
-| The gate's scratched names: "Ardor. Vesper. Cadence. Rue. Puck." | They are in the old order of falling. The new order is Ardor, Vesper, Rue, Puck, Cadence. |
-| Puck at the gate: "By the end it was only me and the prince." | Cadence was still with Florin after Puck fell in the Furnace. By the end it was Cadence and the prince. |
-| Rue at the gate: "I think the last two went on with what was left." | Three went on after Rue: Puck, Cadence, and Florin. |
-| Cadence in his own hall, the Glass Veins: "…I spent a night making sure this hall stayed quiet." | Cadence fell in the Hollow. In the game his `home` is still `GLASS_VEINS`, so this line plays as the hall where he stayed behind. The Hollow is already Florin's `home`. |
-| The Rift's chalk note: "Day 212. We broke into open cave at noon…" | It may not fit. It reads as a quiet breakthrough by a crew, and in the new story the Wardens blasted the rock open and everyone near it was Fractured. |
+| The gate's scratched names | Dropped (owner, December 17, 2026: "Forget about the names scratched at the gate."). Nothing is written at the gate; the game shows no tag there. |
+| Puck at the gate | She fell in the Furnace before the end, so she no longer says she was with the prince at the last. |
+| Rue at the gate | She counted for five, since Puck was never invited (owner). Three went on after her (Puck, Cadence, and Florin), and she gave them her last potions in the gardens. |
+| Cadence in the Glass Veins | He fell in the Hollow. The Glass Veins stays his hall in the game (`home`), as the halls he studied in all his life, so the line no longer says he stayed behind there. |
+| The Rift's chalk note | Now written before the Wardens broke through, dated "Day 212 of the Deep Cut" (owner): the bedrock that broke the drills, and the king bringing his Wardens down. It sits on a slab of that bedrock. |
 
 Text rules for anything the player reads are in the project's style notes (serial comma, US
 spelling, straight apostrophes, "…").
@@ -303,21 +301,13 @@ notes with ordinary details. His notes on the delvers' lines in round 6:
 
 ## 9. Not decided
 
-- The five lines in section 8 that the December 16 story contradicts.
-- Cadence's hall in the game. His `home` is `GLASS_VEINS`, and he now falls in the Hollow,
-  which is Florin's `home`. If he moves, nobody's hall is the Glass Veins.
 - Who set each keystone, now that the six did not each stay behind to hold one (section 5).
 - Whether the story's Wardens are the game's Wardens. Each mine's bosses are written as
   "Warden of the Quarry" and so on, and the Rift has Rift Wardens. Whether the king himself is
   met anywhere is also open.
-- How each delver is unlocked. Today the Nth different mine boss beaten brings the Nth delver
-  (`DeepProfile.bosses_to_meet`); the owner was unsure about a new rule.
-- Where the still pictures play and what they show. The owner wants still pictures with writing
-  over plain backgrounds, and marked the first plan "Change" without a note.
-- The scenery pass: ruins and hall pieces for each mine. The owner, December 15, 2026: "Need
-  to update 3d models of each cave based on new lore - more like ruins of an old kingdom rather
-  than empty mineshafts". Started that day (`view/battle/ruins.gd`).
-- Florin's line in a hall that is not his. Round 9 (db `lore9`) was never marked.
+- Settled December 17, 2026 (lore page rounds 10 to 12): a delver is woken by the three pieces
+  of their Birthstone, and still pictures play at each waking and at the gate (docs/SHARDS.md);
+  the opening's stills wait for the tutorial (Todo.md).
 - A sprite of each delver remembering, for the speech plate. The owner's note: "Maybe have a
   specific sprite for each character for remembering (once delver images are added)". The
   delvers' faces are off today.
@@ -335,8 +325,8 @@ kept), and found lines kept in the Bestiary.
 - The lines are the pack's `lore` section (`content/deep_cut.json`): `delvers.<KEY>` with
   `home`, `woken`, `hall` (`{mine | below | event: "keystone", text}`), `own`, `gate`, `rift`;
   `found.<PLACE>` with `tag`, `on`, `text`; and `titles` for the Memory rows. A place is a
-  mine's key, `GATE`, or `RIFT`. The words on the paper tags ("A notice", "A rule board",
-  "Painted words", "A label", "A chalk board", "Scratches", "Chalk marks") were written for the
+  mine's key, `GATE` (nothing is written there since December 17, 2026), or `RIFT`. The words on the paper tags ("A notice", "A rule board",
+  "Painted words", "A label", "A chalk board", "Chalk marks") were written for the
   build and have not been reviewed.
 - `sim/lore.gd` (`DeepLore`) is the whole rule: `slots`, `line`, `where`, `due(profile,
   character, moment)`, `hear`, `found_line`, `places`, `band_places`, `found_due`, `find`,

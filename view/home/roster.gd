@@ -33,24 +33,67 @@ static func resting_mood(unit: Dictionary) -> String:
 		return "bloodied"
 	return "idle"
 
+# --- a sleeping delver's stone (docs/SHARDS.md, December 17, 2026) --------------------------------
+##
+## Every delver but the first sleeps until their Birthstone is whole: three pieces, all found in
+## their own hall (DeepProfile.shard_hall), one from each source (SHARD_SOURCES: the hall's boss the
+## first time it falls, a shard rock in one of its veins, an elite won there). The player wakes
+## them at the workshop by pressing the whole stone.
+
+## The owner's pronouns for the six (December 15, 2026): subject, object, possessive.
+const PRONOUNS: Dictionary = {"ARDOR": ["they", "them", "their"], "VESPER": ["she", "her", "her"], "CADENCE": ["he", "him", "his"],
+	"RUE": ["she", "her", "her"], "PUCK": ["she", "her", "her"], "FLORIN": ["he", "him", "his"]}
+
+static func pronoun(key: String, form: int = 1) -> String:
+	## 0 subject ("she"), 1 object ("her"), 2 possessive ("her"); "they" for a delver not listed.
+	return str(PRONOUNS.get(key, ["they", "them", "their"])[clampi(form, 0, 2)])
+
+static func hall_words(mine_key: String) -> String:
+	## A hall named mid-sentence: "the Seeps", "the Glass Veins".
+	var named: String = DeepContent.mine_name(mine_key)
+	return "the " + named.substr(4) if named.begins_with("The ") else named
+
+static func shard_state(profile: Dictionary, key: String) -> Dictionary:
+	## Where a delver stands on the way to waking: {asleep, found (sources in SHARD_SOURCES order),
+	## count, whole, hall}. Awake (or the starter): asleep is false.
+	var record: Dictionary = profile.get("characters", {}).get(key, {}) if profile.get("characters", {}) is Dictionary else {}
+	var hall: String = DeepProfile.shard_hall(key)
+	var asleep: bool = not hall.is_empty() and not bool(record.get("unlocked", false))
+	var found: Array = DeepProfile.shards(profile, key) if asleep else []
+	return {"asleep": asleep, "found": found, "count": found.size(), "whole": asleep and DeepProfile.stone_whole(profile, key), "hall": hall}
+
 static func unlock_hint(key: String) -> String:
-	## What earns a locked delver (December 2026): the bosses of so many different mines beaten,
-	## in any runs and any order (DeepProfile.bosses_to_meet).
-	var need: int = DeepProfile.bosses_to_meet(key)
-	if need <= 0:
+	## How a sleeping delver wakes: "Asleep until her Birthstone is whole: three pieces, all in the
+	## Seeps".
+	var hall: String = DeepProfile.shard_hall(key)
+	if hall.is_empty():
 		return ""
-	return "Joins once you have beaten the bosses of %s" % ("one mine" if need == 1 else "%d different mines" % need)
+	return "Asleep until %s Birthstone is whole: three pieces, all in %s" % [pronoun(key, 2), hall_words(hall)]
 
 static func unlock_progress(key: String, profile: Dictionary) -> String:
-	## How far the lapidary is along it: "2 of 3 beaten so far: the Quarry, the Seeps".
-	var need: int = DeepProfile.bosses_to_meet(key)
-	if need <= 0:
+	## How far the stone is along: "2 of 3 pieces found", or "Whole".
+	if DeepProfile.shard_hall(key).is_empty():
 		return ""
-	var beaten: Array = DeepProfile.bosses_beaten(profile)
-	var said: String = "%d of %d beaten so far" % [mini(beaten.size(), need), need]
-	if not beaten.is_empty():
-		said += ": " + ", ".join(beaten.map(func(k: Variant) -> String: return DeepContent.mine_name(str(k))))
-	return said
+	if DeepProfile.stone_whole(profile, key):
+		return "Whole"
+	return "%d of %d pieces found" % [DeepProfile.shard_count(profile, key), DeepProfile.SHARD_SOURCES.size()]
+
+static func source_words(key: String, source: String, profile: Dictionary) -> String:
+	## Where one piece of a sleeping delver's stone is found, a line of the page's plate. The hall's
+	## boss is named once it has been met (the Bestiary's rule: no creature named before it is met).
+	var hall: String = DeepProfile.shard_hall(key)
+	match source:
+		"boss":
+			var boss: String = str(DeepContent.mine(hall).get("boss", ""))
+			var met: bool = not boss.is_empty() and profile.get("bestiary", {}) is Dictionary and profile.get("bestiary", {}).has(boss)
+			if met:
+				return "%s, the first time it falls" % str(DeepContent.creature(boss).get("name", "Its boss"))
+			return "Its boss, the first time it falls"
+		"vein":
+			return "A shard rock in one of its veins"
+		"elite":
+			return "An elite fight won there"
+	return ""
 
 static func wardens_beaten(profile: Dictionary) -> int:
 	var count: int = 0
@@ -178,7 +221,7 @@ class Portrait extends Control:
 		worn = wearing
 		key = character_key
 		if locked:
-			var lock := DeepUi.icon(self, "lock", edge.x * 0.22, DeepUi.PAPER, "Locked")
+			var lock := DeepUi.icon(self, "lock", edge.x * 0.22, DeepUi.PAPER, "Asleep")
 			lock.position = Vector2(edge.x * 0.39, edge.y * 0.36)
 			## The plate (or the tile it sits on) says how this delver joins; the lock must not answer for it.
 			lock.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -534,12 +577,198 @@ class Pips extends Control:
 			var y: float = (size.y - edge) * 0.5
 			draw_colored_polygon(PackedVector2Array([Vector2(x + lean, y), Vector2(x + edge, y), Vector2(x + edge - lean, y + edge), Vector2(x, y + edge)]), on if i < lit else off)
 
-static func lineup_tile(parent: Node, key: String, looked: bool, chosen: bool, unlocked: bool, fresh: bool, worn: Dictionary, tone: Color, pressed: Callable) -> Button:
+class ShardPips extends Control:
+	## The pieces of a sleeping delver's stone as three small crystals (the shards mocks' pips):
+	## each piece found lit in the stone's color, each still to find a dashed outline.
+	var lit: Array = [false, false, false]
+	var tone: Color = DeepUi.PAPER
+	var tall: float = 14.0
+	func _init(found: Array, stone_tone: Color, height: float, count: int = 3) -> void:
+		## `count` 1: a single crystal, the open mark beside a piece still to find.
+		lit = []
+		for source in DeepProfile.SHARD_SOURCES.slice(0, count):
+			lit.append(found.has(source))
+		tone = stone_tone
+		tall = height
+		name = "ShardPips"
+		var wide: float = height * 0.62
+		custom_minimum_size = Vector2(wide * lit.size() + height * 0.24 * (lit.size() - 1), height)
+		size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	static func crystal(box: Rect2) -> PackedVector2Array:
+		## A crystal's outline in `box`: a point at the top and the bottom, its shoulders a third down.
+		var p: Vector2 = box.position
+		var s: Vector2 = box.size
+		return PackedVector2Array([p + Vector2(s.x * 0.5, 0), p + Vector2(s.x, s.y * 0.27), p + Vector2(s.x, s.y * 0.76),
+			p + Vector2(s.x * 0.5, s.y), p + Vector2(0, s.y * 0.76), p + Vector2(0, s.y * 0.27)])
+	func _draw() -> void:
+		var wide: float = tall * 0.62
+		var top: float = (size.y - tall) * 0.5
+		for i in range(lit.size()):
+			var box := Rect2(Vector2(i * (wide + tall * 0.24), top), Vector2(wide, tall))
+			var shape: PackedVector2Array = crystal(box)
+			if lit[i]:
+				draw_colored_polygon(shape, tone)
+				## Its lit face: the left half a shade lighter, as a cut stone catches the light.
+				draw_colored_polygon(PackedVector2Array([shape[0], shape[3], shape[4], shape[5]]), tone.lightened(0.28))
+			else:
+				var ring := shape.duplicate()
+				ring.append(shape[0])
+				draw_dashed_line(ring[0], ring[1], Color(DeepUi.DIM, 0.9), 1.4, 2.5)
+				for j in range(1, ring.size() - 1):
+					draw_dashed_line(ring[j], ring[j + 1], Color(DeepUi.DIM, 0.9), 1.4, 2.5)
+
+class ShardStone extends Control:
+	## A sleeping delver's Birthstone in its three pieces, standing in their frame (docs/SHARDS.md):
+	## the stone cut along two cracks, one piece a source (the hall's boss above, the vein's below
+	## left, the elite's below right). A piece found is the stone itself; one still to find is its
+	## dark shadow, set a little apart. Whole, the pieces close up with the light behind showing
+	## through the cracks, rings stand round it, and a press (or a tap) on it wakes the delver.
+	## The stone is the waking still's picture of it (assets/stills/stone_<delver>.webp, the first
+	## Birthstone as its live thumb draws it), or its photograph where there is none.
+	const SHADOW := Color(0.13, 0.14, 0.2, 1.0)
+	## The pieces, in units of the stone's square: the two cracks meet a little right of centre. An
+	## edge of the square (0 or 1) stands for the edge of the whole picture.
+	const PIECES: Dictionary = {
+		"boss": [Vector2(0, 0), Vector2(1, 0), Vector2(1, 0.45), Vector2(0.72, 0.4), Vector2(0.55, 0.47), Vector2(0.42, 0.36), Vector2(0.28, 0.44), Vector2(0, 0.4)],
+		"vein": [Vector2(0, 0.4), Vector2(0.28, 0.44), Vector2(0.42, 0.36), Vector2(0.55, 0.47), Vector2(0.48, 0.6), Vector2(0.56, 0.7), Vector2(0.47, 0.82), Vector2(0.52, 1), Vector2(0, 1)],
+		"elite": [Vector2(0.55, 0.47), Vector2(0.72, 0.4), Vector2(1, 0.45), Vector2(1, 1), Vector2(0.52, 1), Vector2(0.47, 0.82), Vector2(0.56, 0.7), Vector2(0.48, 0.6)]}
+	## Which way each piece stands off from the others while the stone is broken.
+	const APART: Dictionary = {"boss": Vector2(0.15, -1.0), "vein": Vector2(-1.0, 0.55), "elite": Vector2(1.0, 0.6)}
+	## The still's picture of a stone is this many times the stone's square across (stones.gd).
+	const ART_ROOM: float = 1.7
+	var stone: Dictionary = {}
+	var found: Array = []
+	var whole: bool = false
+	var tone: Color = DeepUi.PAPER
+	## () -> void: the whole stone pressed.
+	var pressed: Callable = Callable()
+	var _art: Texture2D = null
+	## How many of the stone's squares across its picture is.
+	var _room: float = ART_ROOM
+	var _clock: float = 0.0
+	var _hover: bool = false
+	var _down: bool = false
+
+	func _init(birthstone: Dictionary, pieces: Array, is_whole: bool, light: Color, least: Vector2, character: String = "") -> void:
+		name = "ShardStone"
+		stone = birthstone
+		found = pieces
+		whole = is_whole
+		tone = light
+		custom_minimum_size = least
+		mouse_filter = Control.MOUSE_FILTER_STOP if whole else Control.MOUSE_FILTER_PASS
+		if whole:
+			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			mouse_entered.connect(func() -> void:
+				_hover = true
+				queue_redraw())
+			mouse_exited.connect(func() -> void:
+				_hover = false
+				queue_redraw())
+		var path: String = "res://assets/stills/stone_%s.webp" % (character if not character.is_empty() else str(stone.get("character", ""))).to_lower()
+		if ResourceLoader.exists(path):
+			_art = load(path)
+		elif not stone.is_empty():
+			## No picture kept: the stone's photograph, as its thumb shows it.
+			var thumbs = load("res://view/gems/thumbs.gd")
+			var key: String = thumbs.gem_key(stone)
+			var shot: Texture2D = thumbs.request(key, "gem", {"stone": stone}, func(texture: Texture2D) -> void:
+				if is_instance_valid(self):
+					_use_photo(texture))
+			if shot != null:
+				_use_photo(shot)
+		set_process(whole and not DeepUi.headless())
+
+	func _use_photo(texture: Texture2D) -> void:
+		_art = texture
+		_room = float(texture.get_width()) / load("res://view/gems/thumbs.gd").GEM_EDGE if texture != null else 1.0
+		queue_redraw()
+
+	func lit(source: String) -> bool:
+		return found.has(source)
+
+	func _process(delta: float) -> void:
+		_clock += delta
+		queue_redraw()
+
+	func _gui_input(event: InputEvent) -> void:
+		if not whole or not event is InputEventMouseButton or event.button_index != MOUSE_BUTTON_LEFT:
+			return
+		if event.pressed:
+			_down = true
+			accept_event()
+		elif _down:
+			_down = false
+			accept_event()
+			if Rect2(Vector2.ZERO, size).has_point(event.position) and pressed.is_valid():
+				pressed.call()
+
+	func _draw() -> void:
+		var reach: float = minf(size.x, size.y) * 0.86
+		if reach <= 1.0:
+			return
+		var centre: Vector2 = size * 0.5
+		var square := Rect2(centre - Vector2(reach, reach) * 0.5, Vector2(reach, reach))
+		var art := Rect2(centre - Vector2(reach, reach) * _room * 0.5, Vector2(reach, reach) * _room)
+		if whole:
+			## Whole and ringing: its light behind it (it shows through the cracks), and rings round
+			## it, one of them spreading out and fading over and over.
+			var glow: float = reach * (1.3 + (0.12 if _hover else 0.0))
+			draw_texture_rect(DeepUi.glow_texture(), Rect2(centre - Vector2(glow, glow) * 0.5, Vector2(glow, glow)), false, Color(tone.lightened(0.45), 0.85))
+			for ring in [0.56, 0.68]:
+				draw_arc(centre, reach * ring, 0.0, TAU, 72, Color(DeepUi.PAPER, 0.45), maxf(1.5, reach * 0.009), true)
+			var spread: float = fmod(_clock / 2.4, 1.0)
+			draw_arc(centre, reach * lerpf(0.56, 0.92, spread), 0.0, TAU, 72, Color(DeepUi.PAPER, 0.42 * (1.0 - spread)), maxf(1.5, reach * 0.009), true)
+		if _art == null:
+			return
+		## Broken, the pieces stand apart; whole, a hair apart, for the light between them.
+		var gap: float = maxf(1.2, reach * 0.006) if whole else maxf(2.0, reach * 0.024)
+		for source in DeepProfile.SHARD_SOURCES:
+			var away: Vector2 = (APART[source] as Vector2).normalized() * gap
+			var points := PackedVector2Array()
+			var uvs := PackedVector2Array()
+			for corner in PIECES[source]:
+				var at := Vector2(_edge((corner as Vector2).x, square.position.x, reach, art.position.x, art.end.x),
+					_edge((corner as Vector2).y, square.position.y, reach, art.position.y, art.end.y))
+				uvs.append((at - art.position) / art.size)
+				points.append(at + away)
+			draw_colored_polygon(points, Color.WHITE if found.has(source) else SHADOW, uvs, _art)
+
+	static func _edge(unit: float, from: float, reach: float, low: float, high: float) -> float:
+		## A point of a piece on the screen: on the square's edge, the picture's edge.
+		if unit <= 0.0:
+			return low
+		if unit >= 1.0:
+			return high
+		return from + unit * reach
+
+class WholeDot extends Control:
+	## A whole stone's mark on its delver's tile: a gold dot on an ink ring at its top right corner.
+	func _init(edge: float) -> void:
+		name = "WholeDot"
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size = Vector2(edge, edge)
+		anchor_left = 1.0
+		anchor_right = 1.0
+		offset_left = -edge * 0.72
+		offset_right = edge * 0.28
+		offset_top = -edge * 0.28
+		offset_bottom = edge * 0.72
+	func _draw() -> void:
+		var r: float = minf(size.x, size.y) * 0.5
+		draw_circle(size * 0.5, r, DeepUi.INK)
+		draw_circle(size * 0.5, r * 0.72, DeepUi.GOLD_HI)
+
+static func lineup_tile(parent: Node, key: String, looked: bool, chosen: bool, unlocked: bool, fresh: bool, worn: Dictionary, tone: Color, pressed: Callable, profile: Dictionary = {}) -> Button:
 	## One delver in the work area's line-up (the mockups' `.qfd-dvt`): a slate slab with their
 	## picture on a block of their color (dark while they are theirs, bright behind a locked
 	## silhouette), their name leaning, their title and their standing. The one looked at is a slab
 	## of their color with ink on it. A button: hover lifts it a shade, the keyboard rings it.
+	## A sleeper's standing is their stone's pieces (`profile` given): the pips and "2 of 3", or a
+	## gold dot on the tile and "Whole" once the stone is whole (docs/SHARDS.md).
 	var character: Dictionary = DeepContent.character(key)
+	var sleep: Dictionary = shard_state(profile, key) if not unlocked and not profile.is_empty() else {}
 	var stone: Dictionary = worn if not worn.is_empty() else DeepStone.birthstone(key)
 	var b := Button.new()
 	b.name = "Delver_" + key
@@ -557,15 +786,15 @@ static func lineup_tile(parent: Node, key: String, looked: bool, chosen: bool, u
 			fill = tone.lightened(0.06)
 		b.add_theme_stylebox_override(state, DeepUi.poster_box(fill, Color(0, 0, 0, 0), 0.0, lean, 0.0))
 	b.add_theme_stylebox_override("focus", DeepUi.focus_box(lean, 4.0))
-	b.tooltip_text = str(character.get("text", "")) if unlocked else "Locked. " + unlock_hint(key) + "."
+	b.tooltip_text = str(character.get("text", "")) if unlocked else unlock_hint(key) + "."
 	parent.add_child(b)
 	var ink: Color = DeepUi.family(tone).ink if looked else DeepUi.PAPER
 	var column := VBoxContainer.new()
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.alignment = BoxContainer.ALIGNMENT_BEGIN
-	column.add_theme_constant_override("separation", int(DeepUi.pt(1)) if phone else 4)
+	column.add_theme_constant_override("separation", 0 if phone else 4)
 	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	column.offset_top = DeepUi.pt(4) if phone else 10.0
+	column.offset_top = DeepUi.pt(3) if phone else 10.0
 	b.add_child(column)
 	## The picture on its block.
 	var pic_size: Vector2 = Vector2(DeepUi.pt(40), DeepUi.pt(36)) if phone else Vector2(104, 110)
@@ -626,19 +855,37 @@ static func lineup_tile(parent: Node, key: String, looked: bool, chosen: bool, u
 	foot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var standing: Array = ["heart", "%d" % int(character.get("hp", 0)), DeepUi.MUTED]
 	if not unlocked:
-		standing = ["lock", "Locked", DeepUi.DIM]
+		standing = ["lock", "Asleep", DeepUi.DIM]
 	elif chosen:
 		standing = ["check", "Going down", DeepUi.GO_HI]
 	elif fresh:
 		standing = ["star", "New", DeepUi.GO_HI]
 	var said_tone: Color = ink if looked else standing[2]
-	DeepUi.icon(foot, str(standing[0]), DeepUi.pt(10) if phone else 13.0, said_tone).mouse_filter = Control.MOUSE_FILTER_IGNORE
-	## The phone's tile is a finger wide: the one going down is said by its tick alone.
-	if not (phone and chosen):
-		DeepUi.label(foot, str(standing[1]), 11 if phone else 13, said_tone).add_theme_font_override("font", DeepUi.bold_font())
+	if not sleep.is_empty() and bool(sleep.asleep):
+		## A sleeper: their stone's pieces in its own color, and how many ("2 of 3"; the phone's
+		## "2/3"), or "Whole" in gold once it is.
+		var whole: bool = bool(sleep.whole)
+		var pips := ShardPips.new(sleep.found, stone_tone(stone) if not looked else ink, DeepUi.pt(8) if phone else 14.0)
+		foot.add_child(pips)
+		var count: String = "Whole" if whole else (("%d/%d" if phone else "%d of %d") % [int(sleep.count), DeepProfile.SHARD_SOURCES.size()])
+		var said := DeepUi.label(foot, count, 11 if phone else 13, ink if looked else (DeepUi.GOLD_HI if whole else DeepUi.MUTED))
+		said.name = "Pieces"
+		said.add_theme_font_override("font", DeepUi.bold_font())
+		b.tooltip_text = "%s is asleep. %s: %s." % [str(character.get("name", key)), unlock_hint(key), unlock_progress(key, profile).to_lower()]
+		if whole:
+			b.tooltip_text = "%s's stone is whole. Wake %s on %s page." % [str(character.get("name", key)), pronoun(key, 1), pronoun(key, 2)]
+			var dot := WholeDot.new(DeepUi.pt(8) if phone else 20.0)
+			b.add_child(dot)
+	else:
+		DeepUi.icon(foot, str(standing[0]), DeepUi.pt(10) if phone else 13.0, said_tone).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		## The phone's tile is a finger wide: the one going down is said by its tick alone.
+		if not (phone and chosen):
+			DeepUi.label(foot, str(standing[1]), 11 if phone else 13, said_tone).add_theme_font_override("font", DeepUi.bold_font())
 	for node in column.find_children("*", "Control", true, false):
 		(node as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.custom_minimum_size = Vector2(0, DeepUi.pt(68) if phone else 212.0)
+	## (The phone's 70 points hold the picture, the name and the foot: at 68 the foot's words stood
+	## past the tile's foot, ink off the slab of the one looked at, December 17, 2026.)
+	b.custom_minimum_size = Vector2(0, DeepUi.pt(70) if phone else 212.0)
 	if pressed.is_valid():
 		b.pressed.connect(pressed)
 	return b

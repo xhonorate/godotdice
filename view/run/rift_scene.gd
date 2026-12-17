@@ -362,6 +362,9 @@ func _finish() -> void:
 	if kind == "sealed" and door != null and is_instance_valid(door):
 		door.rest()
 	finished.emit()
+	if kind == "open":
+		## The gate's still, the first time this player opens the door (docs/SHARDS.md).
+		load("res://view/ui/stills.gd").gate_once(self)
 	if _after.is_valid():
 		_after.call()
 	queue_free()

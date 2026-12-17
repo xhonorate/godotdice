@@ -447,7 +447,9 @@ func member() -> Dictionary:
 		"gold": int(profile.get("gold", 0)), "insured": bool(profile.get("outfit", {}).get("insure", false)), "sockets": DeepProfile.open_sockets(profile, character_key),
 		"daily_state": DeepEconomy.daily_state(profile), "showcase": DeepProfile.showcase(profile),
 		"hazard_top": DeepProfile.hazard_top(profile), "hazard_open": DeepProfile.open_mines(profile, DeepProfile.hazard_top(profile)),
-		"brought": profile.get("brought", {}), "seen_rise": DeepBestiary.risers(profile)}
+		"brought": profile.get("brought", {}), "seen_rise": DeepBestiary.risers(profile),
+		## The pieces of sleeping delvers' Birthstones this player still lacks (docs/SHARDS.md).
+		"shards_wanted": DeepProfile.shards_wanted(profile)}
 
 func _kit(loadout: Dictionary) -> Dictionary:
 	## What the lobby is told whenever the profile changes: who goes down, wearing what,
@@ -456,7 +458,7 @@ func _kit(loadout: Dictionary) -> Dictionary:
 	## started, never the fall just come home from.
 	var fields: Dictionary = {}
 	for key in ["character", "birthstone", "rail", "dice", "gold", "insured", "sockets", "daily_state", "showcase", "hazard_top", "hazard_open",
-			"last_depth", "last_outcome", "last_warden_unbeaten", "brought", "seen_rise"]:
+			"last_depth", "last_outcome", "last_warden_unbeaten", "brought", "seen_rise", "shards_wanted"]:
 		fields[key] = loadout[key]
 	return fields
 
@@ -892,12 +894,8 @@ func _take_home(results: Dictionary, player_id: String) -> Dictionary:
 	Inspector.vault = profile.get("vault", {})
 	if not applied.get("unlocked", []).is_empty():
 		DeepAudio.play("unlock")
+	## (A boss no longer brings a delver: they wake at the workshop, docs/SHARDS.md.)
 	for unlocked in applied.get("unlocked", []):
-		if unlocked.has("character"):
-			var character: Dictionary = DeepContent.character(str(unlocked.character))
-			var title: String = DeepContent.character_title(str(unlocked.character))
-			toast("Unlocked: %s" % title, DeepUi.ACCENT, "person")
-			Inspector.lapidary(str(unlocked.character))
 		if unlocked.has("mine") and int(unlocked.get("hazard", 0)) > 0:
 			## A mine opened again on a Hazard tier: worth a word, not a ceremony.
 			toast("Hazard %d: %s is open" % [int(unlocked.hazard), DeepContent.mine_name(str(unlocked.mine))], DeepUi.ACCENT, "pick")

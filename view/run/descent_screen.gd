@@ -34,6 +34,7 @@ const Plates = preload("res://view/ui/plates.gd")
 const Tips = preload("res://view/ui/tips.gd")
 const DieFx = preload("res://view/ui/die_fx.gd")
 const Keystones = preload("res://view/run/parts/keystones.gd")
+const ShardMarks = preload("res://view/run/shard_marks.gd")
 const RiftScene = preload("res://view/run/rift_scene.gd")
 
 signal command(cmd: Dictionary)
@@ -555,6 +556,9 @@ func bind(player_id: String, forecast: Callable) -> void:
 	## Nor does a delver owe this run a word left over from the last.
 	if _lore_made != null:
 		_lore_made.reset()
+	## Nor a piece's card or ring (docs/SHARDS.md).
+	if _shards_made != null:
+		_shards_made.reset()
 	## The last run's room is forgotten too: a new run at the head it ended on (a dig abandoned
 	## at the shaft head) is built afresh, out of the dark and grey its fall left on the stage.
 	_stage.place = {}
@@ -705,6 +709,8 @@ func show_state(state: Dictionary) -> void:
 		_keystones_made.sync_room()
 	## What the delver has to say here, and what is found written down (docs/LORE.md section 8).
 	_lore().sync()
+	## A piece of a sleeping delver's stone the run found for this player (docs/SHARDS.md).
+	_shards().sync()
 	_map.show_run(run)
 	var phase: String = str(run.get("phase", ""))
 	## Remember the chamber and the fight as they were: when either ends the state moves on
@@ -1572,6 +1578,8 @@ func handle(event: Dictionary) -> void:
 	## event (a motherlode's spoils, the landing, the fight beginning) rides inside it.
 	if event.has("entered"):
 		handle(event.entered)
+	## A piece of a sleeping delver's stone, found for this player: given and saved at once.
+	_shards().heard(event)
 	## A Black Opal took a gem from the bag as the fight opened.
 	for entry in event.get("absorbed", []):
 		if str(entry.get("unit", "")) == local_id:
@@ -2581,8 +2589,18 @@ func _tell_news() -> void:
 	## over it; so does a note being read (`LoreLines.holds_news`).
 	if _lore_made != null and _lore_made.holds_news():
 		return
+	## A piece's card (docs/SHARDS.md) waits for its ring to have the room; once the run is over the
+	## haul card's row says it instead.
+	if str(_news[0].get("kind", "")) == "shard":
+		if phase == "over":
+			_news.pop_front()
+			return
+		if not _shards().ready_to_tell(_news[0]):
+			return
 	var item: Dictionary = _news.pop_front()
 	match str(item.get("kind", "")):
+		"shard":
+			_shards().show_card(item)
 		"character":
 			DeepAudio.play("unlock")
 			Inspector.lapidary(str(item.key))
@@ -3014,6 +3032,10 @@ func _show_vein() -> void:
 	var key_rock: Dictionary = DeepDescent.key_rock(run)
 	var stuck: bool = not key_rock.is_empty() and bool(key_rock.get("cracked", false)) and not bool(key_rock.get("freed", false))
 	var waits: bool = not DeepDescent.keystone_pending(run).is_empty()
+	## The shard rock (docs/SHARDS.md): cracked, a piece of a sleeping delver's stone wants so many
+	## more swings, each at the vein's price, and a swing at it is never refused.
+	var shard_rock: Dictionary = _shards().rock(run)
+	var shard_stuck: bool = not shard_rock.is_empty() and bool(shard_rock.get("cracked", false)) and not bool(shard_rock.get("freed", false))
 	## A rock still pointed at when the room redraws (after a swing) keeps its new price on the ring.
 	var aimed: int = 0
 	if face != null:
@@ -3035,10 +3057,15 @@ func _show_vein() -> void:
 					if on and bool(mine.get("mining", false)) and not _strike_pending and not rock_now.is_empty() and int(rock_now.get("spot", -1)) == place and bool(rock_now.get("cracked", false)) and not bool(rock_now.get("freed", false)):
 						live = true
 						price = mini(price, maxi(0, int(mine.get("hp", 0)) - 1))
+					## So does the cracked shard rock.
+					var shard_now: Dictionary = _shards().rock(run)
+					if on and bool(mine.get("mining", false)) and not _strike_pending and not shard_now.is_empty() and int(shard_now.get("spot", -1)) == place and bool(shard_now.get("cracked", false)) and not bool(shard_now.get("freed", false)):
+						live = true
+						price = mini(price, maxi(0, int(mine.get("hp", 0)) - 1))
 					_aim_hp(price if live else 0)})
 			## A cracked key rock is never shut to a swing (the sim takes what it can and leaves
 			## whoever swung on 1 health); nothing is struck while a freed keystone waits on the party.
-			var keyed: bool = str(spot.get("kind", "")) == "keystone" and bool(spot.get("cracked", false))
+			var keyed: bool = (str(spot.get("kind", "")) == "keystone" and bool(spot.get("cracked", false))) or (str(spot.get("kind", "")) == "shard" and _shards().cracked_spot(spot))
 			var open: bool = mining and str(spot.get("taken", "")).is_empty() and not _strike_pending and not waits and (int(unit.get("hp", 0)) > cost or keyed)
 			_stage.enable_pick(id, open)
 			face.set_open(place, open)
@@ -3052,6 +3079,8 @@ func _show_vein() -> void:
 		_cross_sub.text = "Swing as often as you like. The next swing costs %s." % ("nothing" if cost <= 0 else "%d health" % cost)
 		if int(unit.get("hp", 0)) <= cost:
 			_cross_sub.text = "Another swing would finish you. Put the pick down."
+		if shard_stuck:
+			_cross_sub.text = _shards().stuck_words(str(shard_rock.get("character", "")), int(shard_rock.get("left", 0)))
 		if stuck:
 			_cross_sub.text = Keystones.stuck_words(int(key_rock.get("left", 0)))
 		if waits:
@@ -3088,6 +3117,8 @@ func _show_vein() -> void:
 			lines.append("Bad air: %d HP on top of every swing." % DeepDescent.VUG_HP)
 		if stuck:
 			lines.append("The keystone: every swing at it costs the vein's own price, still climbing. A swing there is never refused: at worst it leaves you at 1 HP.")
+		if shard_stuck:
+			lines.append(_shards().legend_words(str(shard_rock.get("character", ""))))
 		legend.name = "VeinLegend"
 		legend.mouse_filter = Control.MOUSE_FILTER_STOP
 		legend.tooltip_text = "\n".join(lines)
@@ -3095,6 +3126,7 @@ func _show_vein() -> void:
 		_fill_chip()
 		_keystones().sync_tag()
 		_keystones().sync_card()
+		_shards().sync_tag()
 		return
 	DeepUi.stat(row, "pick", "%s so far" % DeepUi.plural(swings, "swing"), DeepUi.ACCENT, 12, "Every few swings the next one costs another point of health.")
 	DeepUi.stat(row, "heart", ("next swing free" if cost <= 0 else "next swing: %d HP" % cost), DeepUi.BAD if cost > 0 else DeepUi.GOOD, 12)
@@ -3111,9 +3143,17 @@ func _show_vein() -> void:
 		keyed_row.name = "KeystoneLine"
 		Keystones.KeystoneMarks.mark(keyed_row, str(key_rock.get("mine", "")), 18.0)
 		DeepUi.label(keyed_row, "the keystone: the vein's price, still climbing", 12, Color("c9b8ff")).size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if shard_stuck:
+		## The cracked shard rock's own line: its piece, and that its price is the vein's.
+		var shard_row := DeepUi.hbox(row, 6)
+		shard_row.name = "ShardLine"
+		var who: String = str(shard_rock.get("character", ""))
+		ShardMarks.piece(shard_row, who, 18.0)
+		DeepUi.label(shard_row, "the piece: the vein's price, still climbing", 12, ShardMarks.tones(who)[2]).size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_fill_chip()
 	_keystones().sync_tag()
 	_keystones().sync_card()
+	_shards().sync_tag()
 
 func _rock_place(global_index: int) -> int:
 	## Where a spot stands on the face of the rock, or -1 when it is not on it.
@@ -3144,12 +3184,20 @@ func _vein_struck(event: Dictionary) -> void:
 			show_state(run)
 		return
 	var keyed: Dictionary = event.get("keystone", {}) if event.get("keystone", {}) is Dictionary else {}
+	## The shard rock (docs/SHARDS.md), known by its spot in the room's own record of the vein.
+	var shard_spot: Dictionary = {}
+	for spot in run.get("chamber", {}).get("vein", _last_chamber.get("vein", {})).get("spots", []):
+		if int(spot.get("index", -1)) == spot_id and str(spot.get("kind", "")) == "shard":
+			shard_spot = spot
 	if not bool(event.get("through", true)):
 		## The pick bit and the rock held. Nothing comes out of it; the spot stays open.
 		if not _headless:
 			_stage.vein_strike(index, _seat_color(unit_id), mine, hazard, false)
 			if not keyed.is_empty() and bool(keyed.get("cracked", false)):
 				DeepAudio.play("grade_exquisite", {"volume": 0.7})
+			if not shard_spot.is_empty() and bool(event.get("shard", {}).get("cracked", int(event.get("struck", 0)) == 1)):
+				## The first swing cracks it, and a glimpse of the piece shows through its crust.
+				DeepAudio.play("keystone_crack", {"volume": 0.8})
 			if mine:
 				var left: int = int(event.get("hardness", 1)) - int(event.get("struck", 0))
 				## As loud as a find and held as long again: a swing that brings nothing out has
@@ -3158,6 +3206,9 @@ func _vein_struck(event: Dictionary) -> void:
 				if not keyed.is_empty():
 					## The key rock: its first swing shows the keystone; the rest count it out.
 					said = "A keystone!" if bool(keyed.get("cracked", false)) else "%s more" % Keystones.count_words(left).capitalize()
+				elif not shard_spot.is_empty():
+					## The shard rock: its first swing shows the piece; the rest count it out.
+					said = ("A piece of %s stone!" % _shards().whose(str(shard_spot.get("character", "")))) if bool(event.get("shard", {}).get("cracked", int(event.get("struck", 0)) == 1)) else "%s more" % Keystones.count_words(left).capitalize()
 				var spot_at: Vector2 = _stage.pick_rect("spot:%d" % spot_id).get_center()
 				if int(event.get("hp_cost", 0)) > 0:
 					DeepUi.float_text(self, spot_at + Vector2(0, -28), "-%d" % int(event.hp_cost), DeepUi.BAD, float_px(18), 55.0, 1.0)
@@ -3174,6 +3225,20 @@ func _vein_struck(event: Dictionary) -> void:
 		else:
 			_stage.vein_strike(index, _seat_color(unit_id), mine, hazard)
 		show_state(run)
+		return
+	if str(result.get("kind", "")) == "shard" or not shard_spot.is_empty():
+		## The last swing at the shard rock: the piece comes out of it whole and rings out over it
+		## (the part's `ring`, from the piece the event carried), and nothing else is thrown.
+		if _headless:
+			DeepAudio.play("pick_strike", {"gap": 0.0})
+		else:
+			_stage.vein_strike(index, _seat_color(unit_id), mine, hazard)
+		if bool(event.get("finished", false)):
+			## The rock is spent: the piece has its moment before the way on opens.
+			_hold_page("vein", {"stage": "flight"})
+			_later(1.8, _after_vein.bind(int(_hold.token)))
+		else:
+			show_state(run)
 		return
 	if _headless:
 		DeepAudio.play("pick_strike", {"gap": 0.0})
@@ -3395,6 +3460,8 @@ func _pick_chip(box: VBoxContainer, id: String) -> bool:
 				return false
 			if str(spots[index].get("kind", "")) == "keystone":
 				return _keystones().chip(box, spots[index])
+			if str(spots[index].get("kind", "")) == "shard":
+				return _shards().chip(box, spots[index])
 			var glint: String = str(spots[index].get("glint", "dull"))
 			var words: Array = VEIN_WORDS.get(glint, VEIN_WORDS.dull)
 			var tone: Color = {"rich": RICH_TONE, "bright": Color("ffcf5a"), "glint": DeepUi.INFO}.get(glint, DeepUi.MUTED)
@@ -4192,6 +4259,22 @@ func _lore():
 	if _lore_made == null:
 		_lore_made = _load_part(LORE_PART).new(self)
 	return _lore_made
+
+## The Birthstone shards' part (view/run/parts/shards.gd; docs/SHARDS.md): a piece found is given to
+## this player's profile and saved, rings out where it came from, and its card waits in line with the
+## run's news; the shard rock's plate and bill in a vein; the run end's rows. `show_state` hands it
+## every state (`sync`) and `handle` every event (`heard`).
+const SHARDS_PART: String = "res://view/run/parts/shards.gd"
+var _shards_made = null
+
+func _shards():
+	if _shards_made == null:
+		_shards_made = _load_part(SHARDS_PART).new(self)
+	return _shards_made
+
+func _shard_card_up() -> bool:
+	## A piece's card stands over the room.
+	return _shards_made != null and _shards_made.card() != null
 
 func _rooms():
 	## The part, loaded and made the first time it is asked for.
@@ -7093,8 +7176,8 @@ func _hint_clickable(live: bool) -> void:
 # --- strip -----------------------------------------------------------------------------------
 
 func _reading() -> bool:
-	## A close look or an appraisal is open over the room.
-	return Inspector.is_open() or Appraisal.is_open()
+	## A close look or an appraisal is open over the room, or a piece's card.
+	return Inspector.is_open() or Appraisal.is_open() or _shard_card_up()
 
 func _last_landing_before(depth: int) -> int:
 	## The lift the party came down from, or the shaft head.
@@ -7756,7 +7839,7 @@ func _keys_covered() -> bool:
 	## Something stands over the page (the bench, a close look, the ask, a mine's sheet, the
 	## Hollow's rite): the page's keys wait until it is gone.
 	return _bench.is_open() or Inspector.is_open() or (_ask != null and _ask.is_open()) or Appraisal.is_open() \
-		or (_conquest_sheet != null and is_instance_valid(_conquest_sheet)) or (_rite != null and is_instance_valid(_rite))
+		or (_conquest_sheet != null and is_instance_valid(_conquest_sheet)) or (_rite != null and is_instance_valid(_rite)) or _shard_card_up()
 
 static func _key_ready(control: Variant) -> bool:
 	## On screen, and not still easing in: a page just drawn takes no key until it can be seen.

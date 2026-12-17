@@ -34,10 +34,11 @@ func _test_pack() -> void:
 	for key in DeepContent.section("characters"):
 		homes[DeepLore.home(str(key))] = true
 	check(homes.size() == DeepContent.section("characters").size(), "six delvers, six halls")
-	## A found line in every mine, one at the gate, and they read top to bottom.
+	## A found line in every mine, read top to bottom. Nothing is written at the gate (the owner
+	## dropped its scratched names on December 17, 2026).
 	var places: Array = DeepLore.places()
-	check(places.size() == DeepContent.section("mines").size() + 1, "a found line for every mine and the gate: %s" % str(places))
-	check(places.front() == "QUARRY" and places[-2] == DeepLore.GATE and places.back() == DeepLore.RIFT, "the Quarry first, the gate before the Rift: %s" % str(places))
+	check(places.size() == DeepContent.section("mines").size() and not places.has(DeepLore.GATE), "a found line for every mine, none at the gate: %s" % str(places))
+	check(places.front() == "QUARRY" and places.back() == DeepLore.RIFT, "the Quarry first, the Rift last: %s" % str(places))
 	for place in places:
 		var found: Dictionary = DeepLore.found_line(str(place))
 		check(not str(found.get("tag", "")).is_empty() and not str(found.get("on", "")).is_empty() and not str(found.get("text", "")).is_empty(), "%s's found line has its tag, what it is on, and its words" % str(place))
@@ -49,7 +50,7 @@ func _test_pack() -> void:
 
 func _test_slots() -> void:
 	check(DeepLore.slots("ARDOR") == DeepLore.SLOTS, "Ardor has all five lines")
-	check(DeepLore.slots("FLORIN") == ["woken", "own", "gate", "rift"], "Florin has no hall line yet: %s" % str(DeepLore.slots("FLORIN")))
+	check(DeepLore.slots("FLORIN") == ["woken", "hall", "own", "gate", "rift"], "Florin has all five lines: %s" % str(DeepLore.slots("FLORIN")))
 	check(DeepLore.where("ARDOR", "woken") == "Woken" and DeepLore.where("ARDOR", "hall") == "In the halls", "Ardor's rows: woken, then the halls")
 	check(DeepLore.where("ARDOR", "own") == "The Quarry" and DeepLore.where("ARDOR", "gate") == "The gate" and DeepLore.where("ARDOR", "rift") == "The Rift", "Ardor's rows name the Quarry, the gate, and the Rift")
 	check(DeepLore.where("VESPER", "hall") == "The Furnace" and DeepLore.where("VESPER", "own") == "The Seeps", "Vesper's hall line is the Furnace's, her own the Seeps'")
@@ -86,23 +87,25 @@ func _test_moments() -> void:
 	DeepLore.hear(profile, "CADENCE", "woken")
 	check(DeepLore.due(profile, "CADENCE", {"kind": "keystone"}) == "hall", "Cadence speaks at a keystone")
 	check(DeepLore.due(profile, "CADENCE", {"kind": "mine", "mine": "WARRENS"}).is_empty(), "and not on walking into a hall that is not his")
-	## Florin has no hall line, so nothing is due for one anywhere.
+	## Florin's hall line is the Warrens' (picked December 16, 2026), and only there.
 	DeepLore.hear(profile, "FLORIN", "woken")
-	check(DeepLore.due(profile, "FLORIN", {"kind": "mine", "mine": "SEEPS"}).is_empty() and DeepLore.due(profile, "FLORIN", {"kind": "keystone"}).is_empty(), "Florin's missing line is never due")
+	check(DeepLore.due(profile, "FLORIN", {"kind": "mine", "mine": "SEEPS"}).is_empty() and DeepLore.due(profile, "FLORIN", {"kind": "keystone"}).is_empty(), "Florin's hall line is not due outside the Warrens")
+	check(DeepLore.due(profile, "FLORIN", {"kind": "mine", "mine": "WARRENS"}) == "hall", "Florin's hall line is the Warrens'")
 	check(DeepLore.due(profile, "FLORIN", {"kind": "mine", "mine": "GEODE"}) == "own", "the Hollow is Florin's own")
-	check(not DeepLore.hear(profile, "FLORIN", "hall"), "a line that is not written cannot be heard")
-	check(DeepLore.heard_count(profile, "FLORIN") == 1 and DeepLore.slots("FLORIN").size() == 4, "Florin: 1 of 4")
+	check(DeepLore.hear(profile, "FLORIN", "hall") and not DeepLore.hear(profile, "FLORIN", "hall"), "a line is heard once")
+	check(DeepLore.heard_count(profile, "FLORIN") == 2 and DeepLore.slots("FLORIN").size() == 5, "Florin: 2 of 5")
 	## Someone who is not a delver, or a moment that is not one, says nothing.
 	check(DeepLore.due(profile, "NOBODY", quarry).is_empty() and DeepLore.due(profile, "ARDOR", {}).is_empty() and DeepLore.due(profile, "ARDOR", {"kind": "mine"}).is_empty(), "no delver, no moment, no line")
 
 func _test_found() -> void:
 	var profile: Dictionary = DeepProfile.new_profile("T")
-	check(DeepLore.found_due(profile, "QUARRY") and DeepLore.found_due(profile, DeepLore.GATE), "nothing is found at first")
+	check(DeepLore.found_due(profile, "QUARRY") and DeepLore.found_due(profile, DeepLore.RIFT), "nothing is found at first")
+	check(not DeepLore.found_due(profile, DeepLore.GATE) and not DeepLore.find(profile, DeepLore.GATE), "nothing is written at the gate, so nothing is found there")
 	check(DeepLore.find(profile, "QUARRY") and not DeepLore.find(profile, "QUARRY"), "a line is found once")
 	check(DeepLore.found(profile, "QUARRY") and not DeepLore.found_due(profile, "QUARRY"), "and then it is kept")
 	check(not DeepLore.find(profile, "NOWHERE") and not DeepLore.found_due(profile, "NOWHERE"), "nothing is found where nothing is written")
 	check(DeepLore.band_places("SEEPS") == ["SEEPS"], "a mine's band keeps its own line")
-	check(DeepLore.band_places(DeepLore.RIFT) == [DeepLore.GATE, DeepLore.RIFT], "the Rift's band keeps the gate's line too")
+	check(DeepLore.band_places(DeepLore.RIFT) == [DeepLore.RIFT], "the Rift's band keeps its own line")
 	check(DeepLore.place_name(DeepLore.GATE) == "The gate" and DeepLore.place_name("GEODE") == "The Hollow", "places have their names")
 
 func _test_profile() -> void:
@@ -122,6 +125,6 @@ func _test_profile() -> void:
 	## It survives the save file's round trip.
 	var kept: Dictionary = DeepProfile.new_profile("T")
 	DeepLore.hear(kept, "RUE", "woken")
-	DeepLore.find(kept, DeepLore.GATE)
+	DeepLore.find(kept, "SEEPS")
 	var back: Variant = JSON.parse_string(JSON.stringify(kept))
-	check(back is Dictionary and DeepLore.heard(back, "RUE", "woken") and DeepLore.found(back, DeepLore.GATE), "what is heard and found comes back from a save")
+	check(back is Dictionary and DeepLore.heard(back, "RUE", "woken") and DeepLore.found(back, "SEEPS"), "what is heard and found comes back from a save")

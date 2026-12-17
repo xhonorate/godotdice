@@ -476,7 +476,7 @@ static func _going_down(home: Control, parent: VBoxContainer) -> void:
 		## Each plate is lit by the Birthstone that delver goes down in.
 		var wears: Dictionary = Roster.worn_stone(home.profile, str(key)) if unlocked else {}
 		var portrait := Roster.Portrait.new(str(key), Vector2(DeepUi.pt(34), DeepUi.pt(34)), not unlocked, str(key) == current, false, wears)
-		portrait.tooltip_text = Roster.named(str(key), wears) if unlocked else "Locked. " + Roster.unlock_hint(str(key)) + "."
+		portrait.tooltip_text = Roster.named(str(key), wears) if unlocked else Roster.unlock_hint(str(key)) + "."
 		faces.add_child(portrait)
 		if unlocked:
 			portrait.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND

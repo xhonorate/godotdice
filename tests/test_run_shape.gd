@@ -403,27 +403,29 @@ func _test_conquest_by_slot() -> void:
 	check(legacy.any(func(u: Dictionary) -> bool: return str(u.get("mine", "")) == "SEEPS"), "a conquest with no place in a run opens the mine below, as before")
 
 func _test_delvers_by_count() -> void:
+	## A boss kill brings no delver any more (docs/SHARDS.md, December 17, 2026): every delver but
+	## the first sleeps until their Birthstone is whole (tests/test_shards.gd). What is still
+	## counted here is the bosses beaten, on any tier.
 	var order: Array = DeepContent.characters_in_unlock_order()
-	check(order.size() >= 4 and DeepProfile.bosses_to_meet(str(order[0])) == 0, "the starter waits for no boss")
-	for at in range(1, order.size()):
-		check(DeepProfile.bosses_to_meet(str(order[at])) == at, "%s joins after %d different bosses" % [str(order[at]), at])
 	var profile: Dictionary = DeepProfile.new_profile("Count")
 	var joined_by: Callable = func(granted: Array) -> Array:
 		return granted.filter(func(u: Dictionary) -> bool: return u.has("character")).map(func(u: Dictionary) -> String: return str(u.character))
 	check(DeepProfile.bosses_beaten(profile).is_empty() and not bool(profile.characters[str(order[1])].unlocked), "nobody joins before a boss falls")
-	check(joined_by.call(DeepProfile.grant_conquest(profile, "QUARRY", 0, 1)) == [str(order[1])], "the first boss brings the second delver")
-	check(joined_by.call(DeepProfile.grant_conquest(profile, "QUARRY", 1, 1)).is_empty() and DeepProfile.bosses_beaten(profile) == ["QUARRY"], "the same boss on another tier brings nobody")
-	check(joined_by.call(DeepProfile.grant_conquest(profile, "GEODE", 0, 2)) == [str(order[2])] and not bool(profile.characters[str(order[3])].unlocked), "a second different boss, whichever mine, brings the third")
-	check(joined_by.call(DeepProfile.grant_conquest(profile, "SEEPS", 2, 3)) == [str(order[3])], "a third, on any tier, the fourth")
-	check(DeepProfile.bosses_beaten(profile).size() == 3, "three different bosses beaten: %s" % str(DeepProfile.bosses_beaten(profile)))
-	## An old profile whose bosses fell under an earlier rule is brought up to date.
+	check(joined_by.call(DeepProfile.grant_conquest(profile, "QUARRY", 0, 1)).is_empty(), "nor when the first boss falls")
+	check(joined_by.call(DeepProfile.grant_conquest(profile, "QUARRY", 1, 1)).is_empty() and DeepProfile.bosses_beaten(profile) == ["QUARRY"], "the same boss on another tier counts once")
+	check(joined_by.call(DeepProfile.grant_conquest(profile, "GEODE", 0, 2)).is_empty() and joined_by.call(DeepProfile.grant_conquest(profile, "SEEPS", 2, 3)).is_empty(),
+		"a second and a third different boss bring nobody either")
+	check(DeepProfile.bosses_beaten(profile).size() == 3 and DeepProfile.unlocked_characters(profile) == [str(order[0])], "three different bosses beaten: %s" % str(DeepProfile.bosses_beaten(profile)))
+	## An old profile whose bosses fell under an earlier rule keeps whoever they brought, and the
+	## halls it beat give their boss's piece.
 	var old: Dictionary = DeepProfile.new_profile("Old")
 	for key in ["QUARRY", "SEEPS"]:
 		old.mines[key].boss = true
 		old.mines[key].unlocked = true
+	DeepProfile.unlock_character(old, str(order[1]))
 	DeepProfile.upgrade(old)
-	check(bool(old.characters[str(order[1])].unlocked) and bool(old.characters[str(order[2])].unlocked) and (order.size() < 4 or not bool(old.characters[str(order[3])].unlocked)),
-		"an old profile with two bosses beaten has the two delvers they bring, and no more")
+	check(bool(old.characters[str(order[1])].unlocked) and not bool(old.characters[str(order[2])].unlocked) and DeepProfile.shards(old, "VESPER").is_empty(),
+		"an old profile keeps the delver a boss brought it, and nobody more joins")
 
 func _test_old_saves() -> void:
 	## A run saved before forks has no `shape`: it goes down its mine's `next`, every mine as

@@ -136,12 +136,12 @@ func _memory(app: Control, phone: bool, form: String) -> void:
 	await _frames(2)
 	check(home._roster_pick != "ARDOR" and str(home._birth_tab) == "memory" and home.find_child("MemoryRows", true, false) != null, "%s: stepping to the next delver keeps Memory open (%s)" % [form, home._roster_pick])
 	home.step_character(-1)
-	## Florin has no hall line: four rows, counted of four.
+	## Florin's last line came in on December 16, 2026: five rows, counted of five, like the rest.
 	home._roster_pick = "FLORIN"
 	home.open("delvers", true)
 	await _frames(2)
-	check(_rows(home).size() == 4 and home.find_child("Memory_hall", true, false) == null, "%s: Florin's Memory has four rows" % form)
-	check(_count_on(home.find_child("BirthTab_memory", true, false)) == of_words % [0, 4] and _said(home.find_child("MemoryCount", true, false)) == "0 of 4", "%s: counted of four" % form)
+	check(_rows(home).size() == 5 and home.find_child("Memory_hall", true, false) != null, "%s: Florin's Memory has five rows" % form)
+	check(_count_on(home.find_child("BirthTab_memory", true, false)) == of_words % [0, 5] and _said(home.find_child("MemoryCount", true, false)) == "0 of 5", "%s: counted of five" % form)
 	await _fits(screen, "%s: Florin's Memory" % form)
 	## Every delver with every line heard: the page holds them all.
 	for key in DeepContent.characters_in_unlock_order():
@@ -245,21 +245,18 @@ func _bestiary(app: Control, phone: bool, form: String) -> void:
 		check(box.get_child(box.get_child_count() - 1) is GridContainer and found.get_index() > 0 and found.get_index() < box.get_child_count() - 1, "%s: the line stands between the band's head and its creatures" % form)
 	var quarry: Node = home.find_child("Stratum_QUARRY", true, false)
 	check(quarry.find_child("FoundBlank", true, false) != null and quarry.find_children("Found_*", "", true, false).is_empty(), "%s: the Quarry's band still waits" % form)
-	## The Rift's band keeps the gate's line as well as its own.
+	## The Rift's band keeps its own line (nothing is written at the gate since December 17, 2026).
 	var rift: Node = home.find_child("Stratum_" + DeepLore.RIFT, true, false)
-	check(rift.find_child("Found_" + DeepLore.GATE, true, false) == null and rift.find_children("FoundBlank", "", true, false).size() == 1, "%s: with neither found, the Rift's band has one quiet row" % form)
-	DeepLore.find(profile, DeepLore.GATE)
+	check(rift.find_child("Found_" + DeepLore.GATE, true, false) == null and rift.find_children("FoundBlank", "", true, false).size() == 1, "%s: with nothing found, the Rift's band has one quiet row" % form)
+	DeepLore.find(profile, DeepLore.RIFT)
 	home.open("bestiary", true)
 	await _frames(3)
 	rift = home.find_child("Stratum_" + DeepLore.RIFT, true, false)
-	var gate: Node = rift.find_child("Found_" + DeepLore.GATE, true, false)
-	check(gate != null and _said(gate.find_child("Words", true, false)) == str(DeepLore.found_line(DeepLore.GATE).text), "%s: the gate's line is kept under the Rift's band" % form)
-	check(rift.find_child("Found_" + DeepLore.RIFT, true, false) == null and rift.find_children("FoundBlank", "", true, false).size() == 1, "%s: and the Rift's own is still to find" % form)
-	for key in DeepContent.mines_in_order():
-		if str(key) != DeepLore.RIFT:
-			check(home.find_child("Stratum_" + str(key), true, false).find_child("Found_" + DeepLore.GATE, true, false) == null, "%s: %s's band does not hold the gate's line" % [form, str(key)])
-	## Everything found: a line under every band, two under the Rift's (the gate's first), no
-	## quiet row, and the list still fits its window across and scrolls down it.
+	var chalk: Node = rift.find_child("Found_" + DeepLore.RIFT, true, false)
+	check(chalk != null and _said(chalk.find_child("Words", true, false)) == str(DeepLore.found_line(DeepLore.RIFT).text), "%s: the Rift's line is kept under its band" % form)
+	check(rift.find_child("Found_" + DeepLore.GATE, true, false) == null and rift.find_children("FoundBlank", "", true, false).is_empty(), "%s: and no gate row stands with it" % form)
+	## Everything found: a line under every band, no quiet row, and the list still fits its
+	## window across and scrolls down it.
 	for place in DeepLore.places():
 		DeepLore.find(profile, str(place))
 	home.open("bestiary", true)

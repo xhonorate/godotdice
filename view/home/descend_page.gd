@@ -203,7 +203,7 @@ static func _picker(home: Control, page: Control, current: String) -> void:
 		var wears: Dictionary = Roster.worn_stone(home.profile, str(key)) if unlocked else {}
 		var face := Roster.Portrait.new(str(key), Vector2(42, 42), not unlocked, str(key) == current, false, wears)
 		face.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		face.tooltip_text = Roster.named(str(key), wears) if unlocked else "Locked. " + Roster.unlock_hint(str(key)) + "."
+		face.tooltip_text = Roster.named(str(key), wears) if unlocked else Roster.unlock_hint(str(key)) + "."
 		row.add_child(face)
 		if str(key) == current:
 			face.tooltip_text += "\nGoing down. Right-click for their page."

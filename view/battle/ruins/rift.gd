@@ -374,6 +374,9 @@ func _fit_air(box: Vector3, at: Vector3, yaw: float, size: float, side: float) -
 			return _refuse("a-arc")
 		if high > _ceiling(p.x, p.y) - 0.5:
 			return _refuse("a-roof")
+		## (Never over a landing's furniture, its gatehouse, or the line to the cage.)
+		if room._hides_furniture(p.x, p.y):
+			return _refuse("a-furniture")
 		for k in [0.0, 0.5, 1.0]:
 			if room._blocks_crossroads(Vector3(p.x, lerpf(low, high, float(k)), p.y), 0.5):
 				return _refuse("a-cross")

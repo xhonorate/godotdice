@@ -23,6 +23,11 @@ extends Node3D
 ## it. A wall that appears in the middle of a room reads as a backdrop rolled in rather than
 ## as the place the party is standing; blocks of rock lying about the floor read as a mine.
 ##
+## A shard rock (docs/SHARDS.md) is the key rock again in the color of the sleeping delver's stone
+## whose piece it holds (its spot's `tone`): dull rock breathing that glow, cracked by its first swing
+## to show the piece under a crust of rock, more of it every swing, and the piece out whole on the
+## last.
+##
 ## Stands at the arena in room space. Nobody walks round it: a spent vein sinks into the
 ## floor before the party goes on. Knows nothing of the rules: it is told what each boulder
 ## looks like, which are taken and by whom, and when one is struck.
@@ -94,9 +99,12 @@ const LODE: Array = [
 ## Where the party stands to look at the vein, in this node's space (the stage's home, seen
 ## from where the vein is set down in the room).
 const VIEW := Vector3(0.0, 2.1, 10.5)
-const TONES: Dictionary = {"rich": Color("fff1a6"), "bright": Color("ffcf5a"), "glint": Color("8fd0ff"), "dull": Color("a09080"), "key": Color("9a7bff")}
-const SPARKS: Dictionary = {"rich": 14, "bright": 9, "glint": 5, "dull": 2, "key": 3}
-const CRYSTALS: Dictionary = {"rich": 5, "bright": 3, "glint": 2, "dull": 0, "key": 0}
+const TONES: Dictionary = {"rich": Color("fff1a6"), "bright": Color("ffcf5a"), "glint": Color("8fd0ff"), "dull": Color("a09080"), "key": Color("9a7bff"), "shard": Color("c9b8ff")}
+const SPARKS: Dictionary = {"rich": 14, "bright": 9, "glint": 5, "dull": 2, "key": 3, "shard": 3}
+const CRYSTALS: Dictionary = {"rich": 5, "bright": 3, "glint": 2, "dull": 0, "key": 0, "shard": 0}
+## The rocks that glow like the key rock: a swell and a fade, then plain rock; lit steadily once
+## cracked, a thing stuck fast inside (the key rock's keystone, the shard rock's piece).
+const HELD: Array = ["key", "shard"]
 ## The key rock (docs/RUN_SHAPE.md "Keystones and laws", the owner's KT4): dull rock that
 ## breathes a void glow, a swell and a fade this many seconds long with so many seconds of
 ## plain rock between. The gold and blue glows breathe too, slower and softer (KT_ALL), so the
@@ -190,7 +198,7 @@ func build(biome: Dictionary, spots: Array, seed_value: int, is_hazard: bool, gr
 	add_child(lamp)
 	for index in range(_layout.size()):
 		var spot: Dictionary = spots[index] if index < spots.size() else {"glint": "dull"}
-		_spots.append(_nodule(index, str(spot.get("glint", "dull")), rng))
+		_spots.append(_nodule(index, str(spot.get("glint", "dull")), rng, spot.get("tone", null)))
 
 func _mounds(rock: Color, dark: Color, rng: RandomNumberGenerator) -> void:
 	## The low scree in the gaps (MOUNDS): a handful of small flat dark pieces to a mound,
@@ -405,11 +413,14 @@ func _seam_of(block: MeshInstance3D, lie: Dictionary) -> Vector3:
 		return Vector3(lie.at) + Vector3(0.0, _floor_at(lie.at) + size * 0.78, size * 0.78)
 	return VIEW + toward * (nearest - 0.12)
 
-func _nodule(index: int, glint: String, rng: RandomNumberGenerator) -> Dictionary:
+func _nodule(index: int, glint: String, rng: RandomNumberGenerator, own_tone: Variant = null) -> Dictionary:
 	var holder := Node3D.new()
 	holder.position = spot_point(index)
 	add_child(holder)
 	var tone: Color = TONES.get(glint, TONES.dull)
+	## A shard rock glows in its own stone's color.
+	if glint == "shard" and own_tone is Color:
+		tone = own_tone
 	var rich: bool = glint == "rich"
 	## The lump and its crystal keep in proportion to the rock they are in: a motherlode's
 	## near rocks are small.
@@ -444,14 +455,15 @@ func _nodule(index: int, glint: String, rng: RandomNumberGenerator) -> Dictionar
 		sparks.append({"node": spark, "phase": rng.randf() * TAU, "rate": rng.randf_range(1.5, 3.5)})
 	var light := OmniLight3D.new()
 	light.light_color = tone
-	light.light_energy = 1.5 if rich else (0.9 if glint == "bright" else (0.45 if glint == "glint" else (1.5 if glint == "key" else 0.0)))
-	light.omni_range = 2.6 if rich or glint == "key" else 1.8
+	light.light_energy = 1.5 if rich else (0.9 if glint == "bright" else (0.45 if glint == "glint" else (1.5 if glint in HELD else 0.0)))
+	light.omni_range = 2.6 if rich or glint in HELD else 1.8
 	light.position = Vector3(0, 0, 0.6)
 	light.shadow_enabled = false
 	holder.add_child(light)
-	## The key rock's glow hangs in the air round it as the rich rocks' does, in the Rift's violet.
+	## The key rock's glow hangs in the air round it as the rich rocks' does, in the Rift's violet;
+	## the shard rock's in its stone's color.
 	var halo: Sprite3D = null
-	if glint == "key":
+	if glint in HELD:
 		halo = Sprite3D.new()
 		halo.texture = DeepUi.glow_texture()
 		halo.shaded = false
@@ -460,7 +472,7 @@ func _nodule(index: int, glint: String, rng: RandomNumberGenerator) -> Dictionar
 		halo.modulate = Color(tone, 0.0)
 		halo.position = Vector3(0, 0.05, 0.34)
 		holder.add_child(halo)
-	return {"holder": holder, "lump": lump, "crystals": crystals, "sparks": sparks, "light": light, "glint": glint, "base": light.light_energy,
+	return {"holder": holder, "lump": lump, "crystals": crystals, "sparks": sparks, "light": light, "glint": glint, "base": light.light_energy, "tone": tone,
 		"hover": false, "open": true, "taken": false, "hole": null, "halo": halo, "cracked": false, "key": null,
 		"crust": {}, "shown": -1.0, "target": 0.0, "held": 0, "due_key": null, "due_hollow": null, "picture": null,
 		"breath": rng.randf() * TAU, "period": rng.randf_range(BREATH.x, BREATH.y), "began": -100.0, "next": 1.4, "rest": rng.randf_range(KEY_REST.x, KEY_REST.y)}
@@ -559,6 +571,14 @@ func glow_now(index: int) -> void:
 		_spots[index].began = _clock
 		_spots[index].next = _clock + float(_spots[index].rest)
 
+func glint_of(index: int) -> String:
+	## How a rock shows itself ("shard", "key", "taken"...): a suite's handle on it.
+	return str(_spots[index].glint) if index >= 0 and index < _spots.size() else ""
+
+func tone_of(index: int) -> Color:
+	## The color a rock glows in (a shard rock's is its stone's): a suite's handle on it.
+	return Color(_spots[index].get("tone", TONES.dull)) if index >= 0 and index < _spots.size() else Color.BLACK
+
 func is_cracked(index: int) -> bool:
 	return index >= 0 and index < _spots.size() and bool(_spots[index].get("cracked", false))
 
@@ -641,7 +661,7 @@ func _open_crack(index: int, stone: Texture2D) -> void:
 	dark.vertex_color_is_srgb = true
 	dark.roughness = 1.0
 	dark.emission_enabled = true
-	dark.emission = Color(TONES.key).lerp(Color("14101f"), 0.6)
+	dark.emission = Color(spot.get("tone", TONES.key)).lerp(Color("14101f"), 0.6)
 	dark.emission_energy_multiplier = 0.12
 	hole.material_override = dark
 	hole.scale = Vector3.ONE * 0.5 * fit
@@ -866,7 +886,7 @@ func strike(index: int, fx: Node3D, heavy: bool) -> Vector3:
 	var holder: Node3D = spot.holder
 	## Out of the tree (a headless check) there is no world to burst in: the spot's own place.
 	var at: Vector3 = holder.global_position + global_transform.basis.z * 0.3 if is_inside_tree() else holder.position
-	var tone: Color = TONES.get(str(spot.glint), TONES.dull)
+	var tone: Color = spot.get("tone", TONES.get(str(spot.glint), TONES.dull)) if str(spot.glint) != "taken" else TONES.get(str(spot.glint), TONES.dull)
 	if fx != null and is_instance_valid(fx):
 		fx.sparks(at, tone.lightened(0.3) if spot.glint != "dull" else Color("ffd8a0"), 40 if heavy else 22, 6.0, 0.6, 0.06)
 		fx.shards(at, Color("8d8479"), 10 if heavy else 6, 3.2, 0.12, 1.0)
@@ -904,7 +924,7 @@ func _process(delta: float) -> void:
 		## rise and fall that never goes out; dull rock and a spent hole as they were.
 		var breath: float = 0.85 + 0.15 * sin(_clock * 2.0)
 		var height: float = 1.0
-		if glint == "key":
+		if glint in HELD:
 			if bool(spot.cracked):
 				breath = 0.78 + 0.22 * sin(_clock * 2.4)
 				height = 0.5
@@ -924,7 +944,7 @@ func _process(delta: float) -> void:
 		for spark in spot.sparks:
 			var twinkle: float = maxf(0.0, sin(_clock * float(spark.rate) + float(spark.phase)))
 			var shown: float = twinkle * lit * (0.55 if glint == "dull" else 1.0) * (1.0 + hover * 0.5)
-			if glint == "key":
+			if glint in HELD:
 				## A few pale glints, at the glow's height only.
 				shown = (0.35 + 0.65 * twinkle) * lit * height * height
 			elif glint != "dull" and glint != "taken":

@@ -95,6 +95,9 @@
     "fork_offers": 2,
     "keystones_on": true,
     "keystone_swings": { "3": 45, "4": 35, "5": 15, "6": 5 },
+    "shard_vein_chance": 25,
+    "shard_elite_chance": 33.3,
+    "shard_swings": { "1": 40, "2": 40, "3": 20 },
     "run_slots": [
       {
         "depth": 16,
@@ -13980,7 +13983,7 @@
           "event": "keystone",
           "text": "I cut that keystone myself and it took most of a year, so please don't drop it."
         },
-        "own": "Keep your voice down in here. Glass carries sound a long way, and I spent a night making sure this hall stayed quiet.",
+        "own": "Keep your voice down in here. I studied in these glass halls for most of my life, and they carry every sound.",
         "gate": "That is my seal, and it has held for longer than I built it to.",
         "rift": "I have wanted to see this side of the gate for a very long time. Give me a moment to look at it."
       },
@@ -13992,7 +13995,7 @@
           "text": "People used to come down here to sit in the water. It was warm then, and it was supposed to be good for the joints."
         },
         "own": "I remember this garden. I stopped here to rest for a minute because my legs were tired.",
-        "gate": "I had counted out the medicine for six of us as far as this gate. I think the last two went on with what was left.",
+        "gate": "I had counted out the medicine for five of us as far as this gate. When I stopped in the gardens, I gave the last three everything I had left.",
         "rift": "I keep looking for what is wrong with these creatures so that I can treat it, and I can't find anything."
       },
       "PUCK": {
@@ -14003,16 +14006,34 @@
           "text": "I followed them in and hid behind a cart, right about here. By the time they found me it was too far to send me back."
         },
         "own": "This is where I got the whole hall to chase me. It was the best trick I ever did, and nobody was left to see it.",
-        "gate": "By the end it was only me and the prince. He laughed at one of my jokes, just the one, and then he went on down.",
+        "gate": "I never made it this far. I told the prince my best joke in the forges and he didn't laugh. I hope it came to him on the way down.",
         "rift": "I've got nothing for this crowd. Give me a minute."
       },
       "FLORIN": {
         "home": "GEODE",
         "woken": "Either I won, or this is a very poor afterlife.",
+        "hall": {
+          "mine": "WARRENS",
+          "text": "The court used to walk in these gardens after dinner. I came for the fruit and kept out of the conversation."
+        },
         "own": "My father held court down here because the gold made him look taller. It worked on most people.",
         "gate": "Before there was a gate, this was the deepest dig in Paragon. People came down on their days off just to look into it.",
         "rift": "I'll give you good odds that there is no bottom to this. I would be glad to lose that bet."
       }
+    },
+    "stills": {
+      "wakings": {
+        "ARDOR": "Captain of Paragon's gate guard, who trained every recruit in the Quarry.",
+        "VESPER": "A thief who knew the flooded passages beneath Paragon better than the keepers who ran them.",
+        "CADENCE": "A scholar of the stones, who spent most of his life studying in the glass halls.",
+        "RUE": "An apothecary who grew her own herbs in the Warrens and treated half of Paragon.",
+        "PUCK": "A harlequin who played Paragon's market squares for whatever the crowd threw her.",
+        "FLORIN": "A prince of Paragon, the king's youngest son, and the best card player at court."
+      },
+      "gate": [
+        "With Cadence holding the Wardens back behind him, Florin stood alone at the gate beneath the Hollow. He closed the seal with a working he only half understood, and bet everything on it holding.",
+        "The seal answers to the Crown's blood, and yours has just opened it again."
+      ]
     },
     "found": {
       "QUARRY": {
@@ -14045,15 +14066,10 @@
         "on": "A notice on the throne room door",
         "text": "There are no audiences this week. The king has gone down to see the new cut."
       },
-      "GATE": {
-        "tag": "Scratches",
-        "on": "Scratched into the stone with a knife",
-        "text": "Ardor. Vesper. Cadence. Rue. Puck."
-      },
       "RIFT": {
         "tag": "Chalk marks",
-        "on": "Chalked on the first wall",
-        "text": "Day 212. We broke into open cave at noon. We let down 300 feet of line and there was still no floor, so I have sent up for more rope."
+        "on": "Chalked on a slab of the old bedrock",
+        "text": "Day 212 of the Deep Cut. Three drills broken on this rock this week and not a scratch to show for it. The king is bringing his Wardens down in the morning."
       }
     }
   },

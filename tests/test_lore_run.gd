@@ -510,9 +510,8 @@ func _gate() -> void:
 	await _spoken(lore)
 	await _wait(LoreLines.TAG_WAIT + 0.3)
 	check(str(run.phase) == "hoard" and lore.plate() == null and not DeepLore.heard(app.profile, "RUE", "gate"), "over the hoard's pedestals nobody speaks")
-	check(lore.tag() != null and lore.tag().text == str(DeepLore.found_line(DeepLore.GATE).tag), "the gate's tag stands in the hall from the moment its boss is dead")
-	_tag_stands(lore, descent, "the door hall's hoard")
-	var stood: Button = lore.tag()
+	## (Nothing is written at the gate since December 17, 2026, so no tag stands in its hall.)
+	check(lore.tag() == null, "no tag stands in the door's hall: nothing is written at the gate")
 	## The hall the player's, the beaten mine's sheet waiting its turn: the delver's word first.
 	run.phase = "landing"
 	run.hoard = {}
@@ -525,9 +524,7 @@ func _gate() -> void:
 	check(descent._conquest_item.is_empty() and not descent._news.is_empty(), "the beaten mine's sheet waits while the delver speaks")
 	_plate_stands(lore, descent, "the door's hall")
 	await _wait(LoreLines.TAG_WAIT + 0.3)
-	check(lore.tag() == stood and stood.modulate.a > 0.9, "the tag stays through the hall's two beats")
-	_tag_stands(lore, descent, "the door's hall")
-	check(not DeepLore.found(app.profile, DeepLore.GATE), "never pressed, the gate's line is not found")
+	check(lore.tag() == null and not DeepLore.found(app.profile, DeepLore.GATE), "and none comes in the hall's second beat")
 	## The next press lets the sheet through.
 	await _press(Vector2(canvas.x * 0.5, descent._body.get_global_rect().position.y + 4.0))
 	await _wait(LoreLines.SAY_OUT + 0.2)
@@ -537,22 +534,16 @@ func _gate() -> void:
 	descent.show_state(run)
 	await _spoken(lore)
 	check(lore.plate() == null and DeepLore.heard_count(app.profile, "RUE") == 2, "the gate's line is said once")
-	## The tag pressed in the hall.
-	var tag: Button = lore.tag()
-	if tag != null:
-		tag.pressed.emit()
-		await _frames(2)
-	check(lore.note_open() and DeepLore.found(_saved(), DeepLore.GATE), "the gate's tag opens its note, found and saved")
-	_note_stands(lore, DeepLore.found_line(DeepLore.GATE), "the gate's note")
-	## The party moves on under an open note: it is put away.
+	## A note asked for at the gate opens nothing, and the party moves on as ever.
+	lore.open_note(DeepLore.GATE)
+	await _frames(1)
+	check(not lore.note_open(), "there is no note to open at the gate")
 	var gone: Dictionary = run.duplicate(true)
 	gone.phase = "over"
 	gone.outcome = "conquered"
-	lore.open_note(DeepLore.GATE)
-	await _frames(1)
 	descent.show_state(gone)
 	await _frames(2)
-	check(not lore.note_open() and lore.tag() == null and lore.plate() == null, "the run moved on, the note is put away with the room")
+	check(not lore.note_open() and lore.tag() == null and lore.plate() == null, "the run moved on, and nothing of the room is left up")
 	descent.show_state(run)
 	await _frames(2)
 

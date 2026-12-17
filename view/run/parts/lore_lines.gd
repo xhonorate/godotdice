@@ -198,6 +198,9 @@ func _room_free() -> bool:
 	var run: Dictionary = _screen.run
 	if run.is_empty() or not _screen.is_visible_in_tree() or _screen._walking or _screen.rift_playing() or DeepDescent.in_battle(run) or not _screen._hold.is_empty():
 		return false
+	## The gate's still over the screen (view/ui/stills.gd): the delver's Rift line waits for it.
+	if load("res://view/ui/stills.gd").showing():
+		return false
 	if _screen._keys_covered() or note_open() or not DeepDescent.keystone_pending(run).is_empty():
 		return false
 	for held in [_screen._twin_plate, _screen._find_plate]:

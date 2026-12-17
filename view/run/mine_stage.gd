@@ -32,6 +32,7 @@ const GemRock = preload("res://view/gems/gem_rock.gd")
 const GemView = preload("res://view/gems/gem_view.gd")
 const DiceIcons = preload("res://view/dice/dice_icons.gd")
 const VeinFace = preload("res://view/battle/vein_face.gd")
+const ShardMarks = preload("res://view/run/shard_marks.gd")
 const KeystoneMarks = preload("res://view/run/keystone_marks.gd")
 const Stall = preload("res://view/battle/stall.gd")
 const WishingWell = preload("res://view/battle/wishing_well.gd")
@@ -1726,7 +1727,7 @@ func vein(spots: Array, hazard: bool, finders: Dictionary) -> Node3D:
 		## Built where it will rest, before it is handed to the room: `set_business` starts it
 		## 2.6 below the floor and lifts it into place, and blocks bedded against the floor
 		## from down there came up hanging that far above it.
-		face.build(room.biome, spots, room_seed(place) + 17, hazard, func(x: float, z: float) -> float: return room.ground(x, z))
+		face.build(room.biome, lit_spots(spots), room_seed(place) + 17, hazard, func(x: float, z: float) -> float: return room.ground(x, z))
 		## The blocks lie either side of the way through, so nobody rounds them.
 		set_business(key, face, 0.0)
 		_lead_eye(room_look("vein"))
@@ -1741,7 +1742,25 @@ func vein(spots: Array, hazard: bool, finders: Dictionary) -> Node3D:
 			var held_by: String = str(spots[index].get("mine", ""))
 			face.crack(index, KeystoneMarks.texture(held_by, "held", 128), KeystoneMarks.image(held_by, "held", 128))
 			face.expose(index, key_shown(spots[index]), fresh)
+		elif str(spots[index].get("kind", "")) == "shard" and bool(spots[index].get("cracked", false)):
+			## The shard rock, cracked (docs/SHARDS.md): the piece of a sleeping delver's stone shows
+			## through its crust, more of it every swing, and comes out whole on the last.
+			var whose: String = str(spots[index].get("character", ""))
+			face.crack(index, ShardMarks.piece_texture(whose, 128), ShardMarks.piece_image(whose, 128))
+			face.expose(index, key_shown(spots[index]), fresh)
 	return face
+
+static func lit_spots(spots: Array) -> Array:
+	## The spots as the rock is told them: a shard rock carries its stone's color, which it glows in.
+	var out: Array = []
+	for spot in spots:
+		if str(spot.get("kind", "")) == "shard":
+			var lit: Dictionary = spot.duplicate()
+			lit.tone = ShardMarks.tone(str(spot.get("character", "")))
+			out.append(lit)
+		else:
+			out.append(spot)
+	return out
 
 static func key_shown(spot: Dictionary) -> float:
 	## How much of a cracked key rock's keystone its swings have knocked free: 0 at the swing

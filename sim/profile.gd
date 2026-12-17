@@ -39,7 +39,8 @@ static func new_profile(name: String = DEFAULT_NAME) -> Dictionary:
 	var profile: Dictionary = {"schema": SCHEMA, "id": "pf%08x" % randi(), "name": name, "gold": 0, "vault": {}, "seen": [],
 		"bowl": [], "characters": {}, "current_character": DeepContent.starter_character(), "mines": {}, "tray": [],
 		"records": {"runs": 0, "extractions": 0, "falls": 0, "conquests": 0, "stones_kept": 0, "commissions": 0, "best": {}}, "history": [], "next_id": 1,
-		"daily": {}, "weekly": {}, "favorites": [], "outfit": {"insure": false}, "conquest_paid": [], "warden_paid": [], "charged_run": "", "bestiary": {}, "lore": {}}
+		"daily": {}, "weekly": {}, "favorites": [], "outfit": {"insure": false}, "conquest_paid": [], "warden_paid": [], "charged_run": "", "bestiary": {}, "lore": {},
+		"shards": {}, "shards_whole": []}
 	for key in DeepContent.section("characters"):
 		var character: Dictionary = DeepContent.character(str(key))
 		var unlocked: bool = bool(character.get("starter", false))
@@ -82,7 +83,8 @@ static func repair(profile: Dictionary) -> bool:
 	var blank: Dictionary = {"id": "pf%08x" % randi(), "name": DEFAULT_NAME, "gold": 0, "vault": {}, "seen": [], "bowl": [],
 		"current_character": DeepContent.starter_character(), "mines": {}, "tray": [],
 		"records": {"runs": 0, "extractions": 0, "falls": 0, "conquests": 0, "stones_kept": 0, "commissions": 0, "best": {}}, "history": [], "next_id": 1,
-		"daily": {}, "weekly": {}, "favorites": [], "outfit": {"insure": false}, "conquest_paid": [], "charged_run": "", "bestiary": {}, "lore": {}}
+		"daily": {}, "weekly": {}, "favorites": [], "outfit": {"insure": false}, "conquest_paid": [], "charged_run": "", "bestiary": {}, "lore": {},
+		"shards": {}, "shards_whole": []}
 	var numbers: Array = [TYPE_INT, TYPE_FLOAT]
 	for key in blank:
 		var have: Variant = profile.get(key, null)
@@ -93,6 +95,8 @@ static func repair(profile: Dictionary) -> bool:
 		changed = true
 		if key == "mines":
 			ensure_mines(profile)
+	if _mend_shards(profile):
+		changed = true
 	return changed
 
 static func upgrade(profile: Dictionary) -> bool:
@@ -130,11 +134,14 @@ static func upgrade(profile: Dictionary) -> bool:
 	if profile.has("records") and not profile.records.has("commissions"):
 		profile.records.commissions = 0
 		changed = true
-	## A lapidary joins for every different mine whose boss has fallen (December 2026,
-	## `lapidaries_due`), so bosses beaten under an older rule bring them now.
-	if profile.has("characters") and profile.has("bowl"):
-		if not _bring_lapidaries(profile).is_empty():
-			changed = true
+	## A boss kill no longer brings a delver (docs/SHARDS.md, December 17, 2026): a sleeping
+	## delver whose hall's final boss this save has already beaten has the boss's piece of their
+	## stone. Delvers a boss brought under the older rules stay awake.
+	if profile.get("characters", null) is Dictionary:
+		var beaten: Array = bosses_beaten(profile)
+		for key in profile.characters:
+			if beaten.has(shard_hall(str(key))) and grant_shard(profile, str(key), "boss"):
+				changed = true
 	for key in profile.get("characters", {}):
 		if not profile.characters[key].has("sockets"):
 			profile.characters[key].sockets = starting_rail_cap()
@@ -401,8 +408,8 @@ static func next_locked_character(profile: Dictionary) -> String:
 	return ""
 
 static func lapidary_mine(character_key: String) -> String:
-	## The mine a lapidary belongs to, the one under the boss whose fall brings them; "" for
-	## the starter.
+	## The mine a lapidary belongs to, their hall, where the pieces of their Birthstone lie
+	## (docs/SHARDS.md); "" for the starter.
 	for key in DeepContent.mines_in_order():
 		if str(DeepContent.mine(str(key)).get("lapidary", "")) == character_key:
 			return str(key)
@@ -412,39 +419,197 @@ static func bosses_beaten(profile: Dictionary) -> Array:
 	## Every mine whose final boss this lapidary has seen fall, on any tier.
 	var out: Array = []
 	var books: Array = [profile.get("mines", {})]
-	for tier in profile.get("hazard", {}).get("tiers", {}):
-		books.append(profile.hazard.tiers[tier].get("mines", {}))
+	var hazard: Variant = profile.get("hazard", {})
+	var tiers: Variant = hazard.get("tiers", {}) if hazard is Dictionary else {}
+	for tier in (tiers if tiers is Dictionary else {}):
+		if tiers[tier] is Dictionary:
+			books.append(tiers[tier].get("mines", {}))
 	for book in books:
+		if not book is Dictionary:
+			continue
 		for key in book:
-			if bool(book[key].get("boss", false)) and not out.has(str(key)):
+			if book[key] is Dictionary and bool(book[key].get("boss", false)) and not out.has(str(key)):
 				out.append(str(key))
 	return out
 
-static func bosses_to_meet(character_key: String) -> int:
-	## How many different mines' bosses must fall before this lapidary joins: the first after
-	## the starter needs one, the next two, and so on (December 2026, review card R8; owner:
-	## to be rethought later, docs/RUN_SHAPE.md). 0 for the starter or no such lapidary.
-	var order: Array = DeepContent.characters_in_unlock_order()
-	var at: int = order.find(character_key)
-	return maxi(0, at)
+# --- Birthstone shards: how a delver is woken (docs/SHARDS.md) -------------------------------
+##
+## Ardor is awake from the start. Every other delver sleeps until their Birthstone is whole and
+## the player wakes them (`wake`). A sleeping delver's stone is three pieces, all found in their
+## own hall (`shard_hall`), one from each source: the hall's final boss the first time it falls,
+## a shard rock in one of its plain veins, and an elite won there (DeepDescent finds them; a
+## run's finds are given to the profile by `take_shards`). A boss kill wakes nobody.
+##
+## On the profile:
+##   shards: {<delver>: [<source>, ...]}   the pieces found, in the order they were found
+##   shards_whole: [<delver>, ...]         stones made whole and not yet woken, in the order
+##                                          they were finished (two in one run wake one at a time)
 
-static func _bring_lapidaries(profile: Dictionary) -> Array:
-	## Whoever is due by the bosses beaten and not met yet joins now. Returns their keys.
-	var beaten: int = bosses_beaten(profile).size()
-	var joined: Array = []
+## The three places a stone's pieces come from, in the order a stone's pieces are listed.
+const SHARD_SOURCES: Array = ["boss", "vein", "elite"]
+
+static func shard_hall(character_key: String) -> String:
+	## The hall a delver's pieces lie in: the mine whose lapidary they are. "" for the starter.
+	return lapidary_mine(character_key)
+
+static func _asleep(profile: Dictionary, character_key: String) -> bool:
+	## A delver with a hall who has not been woken (nor brought by an older rule).
+	var characters: Variant = profile.get("characters", {})
+	if not characters is Dictionary or not characters.get(character_key, null) is Dictionary:
+		return false
+	return not shard_hall(character_key).is_empty() and not bool(characters[character_key].get("unlocked", false))
+
+static func shards(profile: Dictionary, character_key: String) -> Array:
+	## The pieces of a delver's stone this player has found, in `SHARD_SOURCES` order.
+	var book: Variant = profile.get("shards", {})
+	var had: Variant = book.get(character_key, []) if book is Dictionary else []
+	if not had is Array:
+		return []
+	return SHARD_SOURCES.filter(func(source: String) -> bool: return (had as Array).has(source))
+
+static func shard_count(profile: Dictionary, character_key: String) -> int:
+	return shards(profile, character_key).size()
+
+static func stone_whole(profile: Dictionary, character_key: String) -> bool:
+	## All three pieces found and the delver still asleep: waiting to be woken.
+	return _asleep(profile, character_key) and shard_count(profile, character_key) == SHARD_SOURCES.size()
+
+static func whole_stones(profile: Dictionary) -> Array:
+	## Every whole stone whose delver is still asleep, in the order they were finished: the
+	## workshop wakes them one at a time in this order.
+	var out: Array = []
+	var listed: Variant = profile.get("shards_whole", [])
+	for key in (listed if listed is Array else []):
+		if key is String and stone_whole(profile, key) and not out.has(key):
+			out.append(key)
+	## A whole stone the list lost (a damaged save) still wakes, after the ones it kept.
 	for key in DeepContent.characters_in_unlock_order():
-		var need: int = bosses_to_meet(str(key))
-		if need > 0 and need <= beaten and unlock_character(profile, str(key)):
-			joined.append(str(key))
-	return joined
+		if stone_whole(profile, str(key)) and not out.has(str(key)):
+			out.append(str(key))
+	return out
 
-static func lapidary_boss_mine(character_key: String) -> String:
-	## The mine whose final boss brings this lapidary: the one above the mine they belong to.
-	var home: String = lapidary_mine(character_key)
-	for key in DeepContent.mines_in_order():
-		if not home.is_empty() and str(DeepContent.mine(str(key)).get("next", "")) == home:
-			return str(key)
-	return ""
+static func grant_shard(profile: Dictionary, character_key: String, source: String) -> bool:
+	## A piece of a sleeping delver's stone, found. True if it was new, so the caller knows to
+	## save. A piece already held, an unknown source and a delver already awake give nothing.
+	if not source in SHARD_SOURCES or not _asleep(profile, character_key):
+		return false
+	if not profile.get("shards", null) is Dictionary:
+		profile["shards"] = {}
+	var book: Dictionary = profile.shards
+	if not book.get(character_key, null) is Array:
+		book[character_key] = []
+	if (book[character_key] as Array).has(source):
+		return false
+	book[character_key].append(source)
+	if stone_whole(profile, character_key):
+		if not profile.get("shards_whole", null) is Array:
+			profile["shards_whole"] = []
+		if not (profile.shards_whole as Array).has(character_key):
+			profile.shards_whole.append(character_key)
+	return true
+
+static func wake(profile: Dictionary, character_key: String) -> bool:
+	## The player presses a whole stone: its delver wakes, exactly as one who joined always did
+	## (`unlock_character`: their own dice in the bowl, their sockets set from the vault), and
+	## the stone leaves the whole list. True if they were woken.
+	if not stone_whole(profile, character_key):
+		return false
+	if not unlock_character(profile, character_key):
+		return false
+	if profile.get("shards_whole", null) is Array:
+		profile.shards_whole.erase(character_key)
+	return true
+
+static func shards_wanted(profile: Dictionary) -> Dictionary:
+	## The pieces this player still lacks, by hall: {<mine>: {character, missing: [sources]}},
+	## sources in `SHARD_SOURCES` order. Whole stones and woken delvers want nothing. Sent down
+	## with the player (DeepDescent's `players[i].shards_wanted`); a daily dig ignores it.
+	var out: Dictionary = {}
+	for key in DeepContent.characters_in_unlock_order():
+		if not _asleep(profile, str(key)):
+			continue
+		var found: Array = shards(profile, str(key))
+		var missing: Array = SHARD_SOURCES.filter(func(source: String) -> bool: return not found.has(source))
+		if not missing.is_empty():
+			out[shard_hall(str(key))] = {"character": str(key), "missing": missing}
+	return out
+
+static func clean_shards_wanted(value: Variant) -> Dictionary:
+	## A `shards_wanted` table as a run may take it: from a guest's join data or a run's config,
+	## where a field of the wrong kind is dropped rather than handed to the rules. Each hall must
+	## be a mine whose lapidary is the delver named, and its sources known ones.
+	var out: Dictionary = {}
+	if not value is Dictionary or (value as Dictionary).size() > 16:
+		return out
+	for mine_key in value:
+		var entry: Variant = value[mine_key]
+		if not mine_key is String or not entry is Dictionary:
+			continue
+		var character_key: Variant = entry.get("character", "")
+		if not character_key is String or character_key.is_empty() or shard_hall(character_key) != mine_key:
+			continue
+		var said: Variant = entry.get("missing", [])
+		if not said is Array:
+			continue
+		var missing: Array = SHARD_SOURCES.filter(func(source: String) -> bool: return (said as Array).has(source))
+		if not missing.is_empty():
+			out[mine_key] = {"character": character_key, "missing": missing}
+	return out
+
+static func take_shards(profile: Dictionary, found: Array, player_id: String = "") -> Array:
+	## Gives this player the pieces a run found: `found` is the run's record
+	## (`DeepDescent.shards_found(run)`, each piece with `to`, the players it went to) or this
+	## player's own list from the run's results (`results.shards[player_id]`). With a
+	## `player_id`, a piece whose `to` does not name them is not theirs. A piece already held
+	## gives nothing, so the run screen calls this on every event and settling calls it again.
+	## Returns the pieces that were new, each {character, source, mine, count, whole}; save the
+	## profile when it is not empty.
+	var out: Array = []
+	for piece in found:
+		if not piece is Dictionary:
+			continue
+		var to: Variant = piece.get("to", null)
+		if not player_id.is_empty() and to is Array and not (to as Array).has(player_id):
+			continue
+		var character_key: String = str(piece.get("character", ""))
+		var source: String = str(piece.get("source", ""))
+		if not grant_shard(profile, character_key, source):
+			continue
+		out.append({"character": character_key, "source": source, "mine": str(piece.get("mine", shard_hall(character_key))),
+			"count": shard_count(profile, character_key), "whole": stone_whole(profile, character_key)})
+	return out
+
+static func _mend_shards(profile: Dictionary) -> bool:
+	## A damaged or hand-edited record of pieces: unknown delvers and sources go, a source
+	## listed twice is listed once, and the whole list holds only whole stones still asleep,
+	## each once (any whole stone it lost is put back at its end). True if anything changed.
+	var changed: bool = false
+	if not profile.get("shards", null) is Dictionary:
+		profile["shards"] = {}
+		changed = true
+	var book: Dictionary = profile.shards
+	for key in book.keys():
+		var had: Variant = book[key]
+		if not key is String or shard_hall(str(key)).is_empty() or not had is Array:
+			book.erase(key)
+			changed = true
+			continue
+		var kept: Array = []
+		for source in had:
+			if source is String and source in SHARD_SOURCES and not kept.has(source):
+				kept.append(source)
+		if kept.is_empty():
+			book.erase(key)
+			changed = true
+		elif kept != had:
+			book[key] = kept
+			changed = true
+	var listed: Variant = profile.get("shards_whole", null)
+	var whole: Array = whole_stones(profile)
+	if not listed is Array or listed != whole:
+		profile["shards_whole"] = whole
+		changed = true
+	return changed
 
 static func unlocked_characters(profile: Dictionary) -> Array:
 	var out: Array = []
@@ -904,8 +1069,10 @@ static func tidy(profile: Dictionary) -> bool:
 static func apply_result(profile: Dictionary, result: Dictionary, player_id: String) -> Dictionary:
 	## Hauls go to the tray, dice to the bowl, records are written, unlocks granted. A run
 	## that pushed on through several mines writes a record in each. A mine's final boss opens
-	## the mine below and brings that mine's lapidary into the workshop; both hold whether or
-	## not the party lived to ride up, because the news was carried further down instead.
+	## the mine below whether or not the party lived to ride up, because the news was carried
+	## further down instead. The pieces of Birthstones the run found for this player
+	## (`results.shards`) are given again: the run screen gave each the moment it was found, so
+	## only one it missed is new here (`shards` in what this returns).
 	var mine_key: String = str(result.get("mine", ""))
 	var visited: Array = result.get("mines", [])
 	if visited.is_empty():
@@ -966,6 +1133,10 @@ static func apply_result(profile: Dictionary, result: Dictionary, player_id: Str
 		profile.records.dailies = int(profile.records.get("dailies", 0)) + 1
 	## Every creature the party met goes in the bestiary, the day's seam's as much as any.
 	var first_met: Array = DeepBestiary.merge(profile, result.get("bestiary", {}))
+	## A piece of a Birthstone is kept the moment it is found, whatever became of the run.
+	var found: Variant = result.get("shards", {})
+	var mine_found: Variant = found.get(player_id, []) if found is Dictionary else []
+	var pieces: Array = take_shards(profile, mine_found if mine_found is Array else [], player_id)
 	var mine_result: Dictionary = result.get("players", {}).get(player_id, {})
 	## Every mine whose boss fell goes on the record of the Birthstone this player wore (a stone
 	## the day lent from another delver keeps no record).
@@ -1085,14 +1256,16 @@ static func apply_result(profile: Dictionary, result: Dictionary, player_id: Str
 	## with everything else, and is kept when the haul is settled. Anything on the tray already
 	## known to be fragile (an older save's) breaks now.
 	clear_shattered(profile)
-	return {"tray": brought, "unlocked": unlocked, "kept": [], "shattered": shattered, "purses": purses, "vault_spent": spent, "daily": dug, "first_met": first_met}
+	return {"tray": brought, "unlocked": unlocked, "kept": [], "shattered": shattered, "purses": purses, "vault_spent": spent, "daily": dug, "first_met": first_met,
+		"shards": pieces}
 
 static func grant_conquest(profile: Dictionary, mine_key: String, tier: int, slot: int = 0) -> Array:
-	## A mine's final boss is dead: the mine below opens on this tier, the Rift's opening
-	## raises the Hazard ladder, and the mine below's lapidary comes to the workshop. All of it
-	## holds whether or not the party lives to ride up, so it is granted the moment the boss
-	## falls, and again (finding it done) when the run comes home. Returns what was new:
-	## {mine, hazard?}, {tier}, {character}, as apply_result reports them.
+	## A mine's final boss is dead: the mine below opens on this tier and the Rift's opening
+	## raises the Hazard ladder. All of it holds whether or not the party lives to ride up, so
+	## it is granted the moment the boss falls, and again (finding it done) when the run comes
+	## home. Returns what was new: {mine, hazard?}, {tier}, as apply_result reports them. It
+	## brings no delver (docs/SHARDS.md): the boss's piece of a sleeping delver's stone is the
+	## run's to find (DeepDescent) and `take_shards`'s to give.
 	tier = clampi(tier, 0, DeepContent.hazard_max())
 	var records: Dictionary = mine_records(profile, tier)
 	if not records.has(mine_key):
@@ -1117,8 +1290,6 @@ static func grant_conquest(profile: Dictionary, mine_key: String, tier: int, slo
 			var raised: int = _raise_hazard(profile, tier)
 			if raised > 0:
 				unlocked.append({"tier": raised})
-	for joined in _bring_lapidaries(profile):
-		unlocked.append({"character": joined})
 	return unlocked
 
 static func warden_mark(mine_key: String, index: int) -> String:

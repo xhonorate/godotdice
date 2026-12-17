@@ -27,6 +27,7 @@ const Thumbs = preload("res://view/gems/thumbs.gd")
 const Tips = preload("res://view/ui/tips.gd")
 const Plates = preload("res://view/ui/plates.gd")
 const Keystones = preload("res://view/run/parts/keystones.gd")
+const Shards = preload("res://view/run/parts/shards.gd")
 
 const NUMERALS: Array = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
 const COUNT_WORDS: Array = ["no", "one", "two", "three", "four", "five", "six"]
@@ -164,11 +165,9 @@ static func _door(parent: Control, view: Dictionary, at: Vector2, edge: float, g
 	return maxf(0.0, x - gap)
 
 static func opened_line(view: Dictionary) -> String:
-	## What the kill opened, as one quiet line (the new delver has had a sheet of its own already).
+	## What the kill opened, as one quiet line. A boss's fall brings no delver (docs/SHARDS.md: a
+	## delver wakes from their whole stone, at home).
 	var said: Array = []
-	for entry in view.get("unlocked", []):
-		if entry.has("character"):
-			said.append("%s joined the workshop" % str(DeepContent.character(str(entry.character)).get("name", entry.character)))
 	## Beside a sealed door the Rift is not said to be open: the profile's record of it (the
 	## third boss's kill opens it there, `DeepProfile.grant_conquest`) is not this run's door.
 	var sealed: bool = bool(view.get("sealed", false))
@@ -247,23 +246,12 @@ static func view_of(run: Dictionary, profile: Dictionary, item: Dictionary = {},
 		var tuning: Dictionary = DeepDescent.slot_tuning(slot)
 		var cap: int = int(tuning.get("carat", {}).get("cap", 0))
 		caps[slot] = mini(cap + DeepForge.hazard_carats(tuning, lifted_by), DeepStone.carat_max()) if cap > 0 else 0
-	var beaten: Array = DeepProfile.bosses_beaten(profile) if not profile.is_empty() else [mine_key]
-	if not beaten.has(mine_key):
-		beaten.append(mine_key)
-	var joins: Dictionary = {}
 	var met: Array = []
 	var looked: Array = []
 	for row in tiers:
 		looked.append_array(row)
 	looked.append_array(offers)
 	for key in looked:
-		## A mine further down is reached with a boss more behind it: who joins counts those too.
-		var ahead: Array = beaten.duplicate()
-		for index in range(tiers.size()):
-			if tiers[index].has(str(key)):
-				for extra in range(maxi(0, index - been.size())):
-					ahead.append("?%d" % extra)
-		joins[str(key)] = joins_after(profile, ahead, str(key))
 		for creature in DeepBestiary.in_mine(str(key)):
 			if DeepBestiary.known(profile, str(creature)) or int(run.get("bestiary", {}).get(str(creature), {}).get("met", 0)) > 0:
 				met.append(str(creature))
@@ -305,13 +293,15 @@ static func view_of(run: Dictionary, profile: Dictionary, item: Dictionary = {},
 		"purse": int(item.get("purse", 0)), "fare": DeepDescent.lift_cost(run), "slot": DeepDescent.run_slot(run), "slots": DeepDescent.run_mines(),
 		"won": DeepDescent.run_won(run), "been": been, "passed": passed, "offers": offers, "read": "",
 		"pick": mine_pick if not mine_pick.is_empty() else (str(offers[0]) if not offers.is_empty() else ""),
-		"tiers": tiers, "reach": reach, "shapes": shapes, "caps": caps, "joins": joins, "met": met, "picks": picks,
+		"tiers": tiers, "reach": reach, "shapes": shapes, "caps": caps, "met": met, "picks": picks,
 		"wardens": wardens, "warden_keys": warden_keys, "unseen": unseen,
 		## The Rift's door (docs/RUN_SHAPE.md "Keystones and laws"): its sockets, what it is short
 		## of, and whether the won run ends here because of it.
 		"keystones": DeepDescent.keystone_slots(run), "missing": DeepDescent.keystones_missing(run),
 		"sealed": DeepDescent.keystones_on(run) and DeepDescent.run_won(run) and offers.is_empty() and not DeepDescent.rift_open(run),
-		"known_gems": not profile.is_empty(), "kept": profile.get("vault", {}).keys(), "seen": profile.get("seen", []).duplicate(), "wanted": _wanted(profile)}
+		"known_gems": not profile.is_empty(), "kept": profile.get("vault", {}).keys(), "seen": profile.get("seen", []).duplicate(), "wanted": _wanted(profile),
+		## This player's sleepers whose pieces lie in a hall on the map (docs/SHARDS.md): their pips.
+		"shards": Shards.wanted_view(run, profile)}
 
 static func _wanted(profile: Dictionary) -> Dictionary:
 	## The open commissions as {skill: what bringing one home pays} (QX_FORK, December 7, 2026).
@@ -344,18 +334,6 @@ static func _state_at(run: Dictionary, mine_key: String, done: Array) -> Diction
 		if run.has(field):
 			state[field] = run[field]
 	return state
-
-static func joins_after(profile: Dictionary, beaten: Array, mine_key: String) -> String:
-	## Who comes to the workshop when this mine's boss falls: the next delver due by the number of
-	## different mine bosses beaten (DeepProfile.bosses_to_meet), if this boss would be a new one.
-	if profile.is_empty() or mine_key.is_empty() or DeepContent.is_endless(mine_key) or beaten.has(mine_key):
-		return ""
-	var joined: Array = DeepProfile.unlocked_characters(profile) if not profile.is_empty() else []
-	for key in DeepContent.characters_in_unlock_order():
-		var need: int = DeepProfile.bosses_to_meet(str(key))
-		if need > 0 and need <= beaten.size() + 1 and not joined.has(str(key)):
-			return str(key)
-	return ""
 
 static func state_of(view: Dictionary, key: String) -> String:
 	## How a mine stands on the map: here (beaten just now), cleared, pick, offer, open (kept open
@@ -785,6 +763,8 @@ static func _plate_desk(plate: Control, view: Dictionary, key: String, row: int,
 			reach_said.text = "MINE %s · CLEARED" % slot_numeral(row + 1)
 			reach_said.add_theme_color_override("font_color", DeepUi.ACCENT_HI)
 		_seats(plate, view, key, Vector2(18, top + 40))
+		## A sleeper's pips under how it is reached, left of its boss.
+		_shard_pips(plate, view, key, Vector2(18, art - 6.0), true, false, 15.0)
 		_name_text(plate, DeepContent.mine_name(key), 30, name_tone, tone.darkened(0.6), Vector2(18, art + 26.0), size.x - 36.0)
 		_text(plate, tag_of(key), 15, ink, Vector2(18, art + 64.0), size.x - 36.0, true)
 		_plate_foot(plate, view, key, state, tone)
@@ -810,6 +790,8 @@ static func _plate_desk(plate: Control, view: Dictionary, key: String, row: int,
 		_text(plate, "Opens %s" % " · ".join(opens), 14, tone.lightened(0.4) if state == "pick" else muted_on(tone), Vector2(20, size.y - 38), text_w)
 	if state == "passed":
 		_stamp(plate, Vector2(20, size.y - 44), 170.0)
+	## A sleeper's pips at the plate's foot right, under its boss (the mock shards_route_d).
+	_shard_pips(plate, view, key, Vector2(size.x - 18.0, size.y - 42.0), true, true)
 
 static func _commission_tab(plate: Control, view: Dictionary, key: String, row: int) -> void:
 	## The gold tab on a mine's plate when an open commission wants one of its gems: "1 commission"
@@ -933,10 +915,29 @@ static func _plate_phone(plate: Control, view: Dictionary, key: String, row: int
 		_:
 			label = _via(view, key)
 	var line := _text(plate, label, 11, label_tone, Vector2(label_x, DeepUi.pt(4)), size.x - art - label_x - DeepUi.pt(4), true)
+	var said_w: float = minf(line.get_theme_font("font").get_string_size(line.text, HORIZONTAL_ALIGNMENT_LEFT, -1, line.get_theme_font_size("font_size")).x, line.size.x)
+	var after: float = label_x + said_w + DeepUi.pt(4)
 	if state in ["pick", "offer"]:
-		var wide: float = line.get_theme_font("font").get_string_size(line.text, HORIZONTAL_ALIGNMENT_LEFT, -1, line.get_theme_font_size("font_size")).x
-		_seats(plate, view, key, Vector2(label_x + wide + DeepUi.pt(4), DeepUi.pt(6)))
+		after += _seats(plate, view, key, Vector2(after, DeepUi.pt(6)))
+	## A sleeper's pips after the line (the mock shards_route_p), held by a finger for what they say;
+	## on a narrow plate they keep inside it, short of the boss, and the line gives way to them.
+	var entry: Dictionary = view.get("shards", {}).get(key, {})
+	if not entry.is_empty() and not endless:
+		var pill: Control = Shards.plate_pips(plate, entry, key, Vector2.ZERO, false)
+		var x: float = minf(after, size.x - art - pill.size.x - DeepUi.pt(1))
+		pill.position = Vector2(x, DeepUi.pt(4) + DeepUi.pt(7) - pill.size.y * 0.5).round()
+		if x < after:
+			var keep: float = maxf(DeepUi.pt(20), x - label_x - DeepUi.pt(1))
+			line.custom_minimum_size.x = keep
+			line.size.x = keep
 	_name_text(plate, named, 17 if row == 1 else 15, name_tone, tone.darkened(0.6), Vector2(pad, size.y * 0.42), size.x - pad * 2.0 - art * 0.4)
+
+static func _shard_pips(plate: Control, view: Dictionary, key: String, at: Vector2, named: bool, right: bool = false, pip_px: float = -1.0) -> void:
+	## The pips of this player's sleeper whose pieces lie in this hall (docs/SHARDS.md), if any.
+	var entry: Dictionary = view.get("shards", {}).get(key, {})
+	if entry.is_empty() or DeepContent.is_endless(key):
+		return
+	Shards.plate_pips(plate, entry, key, at, named, right, pip_px)
 
 static func _via(view: Dictionary, key: String) -> String:
 	## The phone's few words for how a mine III is reached: "via Seeps", "via either".
@@ -1268,7 +1269,7 @@ static func by_color(skills: Array) -> Array:
 
 static func numbers_line(view: Dictionary, key: String) -> String:
 	## "22 depths · Wardens at 8 and 16 · stones up to 11 ct (up from 7) · ×3.4 tougher, ×1.5 harder
-	## than the Quarry · its boss brings Cadence".
+	## than the Quarry".
 	var shape: Dictionary = view.get("shapes", {}).get(key, {})
 	var slot: int = int(shape.get("slot", int(view.get("slot", 1)) + 1))
 	var caps: Dictionary = view.get("caps", {})
@@ -1295,9 +1296,6 @@ static func numbers_line(view: Dictionary, key: String) -> String:
 		var wardens: Array = view.get("wardens", [])
 		if not wardens.is_empty():
 			parts.append("its Wardens are the bosses you passed by")
-	var joins: String = str(view.get("joins", {}).get(key, ""))
-	if not joins.is_empty():
-		parts.append("its boss brings %s" % str(DeepContent.character(joins).get("name", joins)))
 	return " · ".join(parts)
 
 static func _stone_of(skill_key: String) -> Dictionary:

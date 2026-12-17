@@ -327,7 +327,8 @@ func _add_member(id: String, member: Dictionary) -> void:
 		"ready": bool(said.get("ready", false)), "connected": true, "last_depth": int(said.get("last_depth", 0)), "last_outcome": str(said.get("last_outcome", "")),
 		"last_warden_unbeaten": bool(said.get("last_warden_unbeaten", false)), "gold": int(said.get("gold", 0)), "insured": bool(said.get("insured", false)), "sockets": int(said.get("sockets", DeepProfile.starting_rail_cap())),
 		"daily_state": str(said.get("daily_state", "locked")), "showcase": said.get("showcase", []),
-		"hazard_top": int(said.get("hazard_top", 0)), "hazard_open": said.get("hazard_open", []), "seen_rise": said.get("seen_rise", []), "brought": said.get("brought", {})}
+		"hazard_top": int(said.get("hazard_top", 0)), "hazard_open": said.get("hazard_open", []), "seen_rise": said.get("seen_rise", []), "brought": said.get("brought", {}),
+		"shards_wanted": said.get("shards_wanted", {})}
 	lobby.members[id] = record
 	if not lobby.order.has(id):
 		lobby.order.append(id)
@@ -486,6 +487,12 @@ static func clean_member_fields(fields: Dictionary) -> Dictionary:
 			"last_depth", "gold", "sockets":
 				if (value is int or value is float) and is_finite(float(value)):
 					out[key] = maxi(0, int(value))
+			"shards_wanted":
+				## The pieces of sleeping delvers' Birthstones a member still lacks, by hall
+				## (DeepProfile.shards_wanted, docs/SHARDS.md): sent down with them, so a piece
+				## found in a party goes to everyone who lacks it.
+				if value is Dictionary:
+					out.shards_wanted = DeepProfile.clean_shards_wanted(value)
 			"brought":
 				## A member's best find from their last haul, for the party line ("Rue brought
 				## home an Exquisite Prism", review card E3). It was never let through, so the
@@ -655,7 +662,7 @@ func start_run(seed_value: int = 0) -> Dictionary:
 			"birthstone": DeepContent.birthstone_key(str(member.character), str(member.get("birthstone", ""))),
 			"last_depth": int(member.get("last_depth", 0)), "last_outcome": str(member.get("last_outcome", "")), "last_warden_unbeaten": bool(member.get("last_warden_unbeaten", false)),
 			"sockets": int(member.get("sockets", DeepProfile.starting_rail_cap())), "insured": bool(member.get("insured", false)),
-			"seen_rise": member.get("seen_rise", [])})
+			"seen_rise": member.get("seen_rise", []), "shards_wanted": member.get("shards_wanted", {})})
 	var chosen_seed: int = seed_value if seed_value != 0 else randi()
 	## Every run its own id, whatever its seed: the fare is charged once per run id and a
 	## share of a run is handed over once per run id, so a seed typed in again must not make

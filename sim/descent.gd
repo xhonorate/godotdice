@@ -85,7 +85,8 @@ static func new_run(config: Dictionary) -> Dictionary:
 	## config: seed (int), mine (key), run_id, boons (bool, default true),
 	##   players: [{id, name, character, rail: [stones|null], dice: [die instances], last_depth, last_outcome,
 	##   last_warden_unbeaten (see DeepBoons.standing), sockets (how many the lapidary has open; three by default), insured (bool),
-	##   birthstone (the key of the variant Birthstone they wear; "" or left out for their first)}]
+	##   birthstone (the key of the variant Birthstone they wear; "" or left out for their first),
+	##   shards_wanted (DeepProfile.shards_wanted: the Birthstone pieces they still lack, by hall)}]
 	var seed_value: int = int(config.get("seed", randi()))
 	var mine_key: String = str(config.get("mine", DeepContent.starter_mine()))
 	var mine_def: Dictionary = DeepContent.mine(mine_key)
@@ -164,6 +165,10 @@ static func new_run(config: Dictionary) -> Dictionary:
 			"last_outcome": str(entry.get("last_outcome", "")), "last_warden_unbeaten": bool(entry.get("last_warden_unbeaten", false)), "insured": bool(entry.get("insured", false)), "temps": [],
 			"altar_done": "", "vault_spent": [], "transcended": [],
 			"stats": DeepBattle.fresh_stats()}, true)
+		## The pieces of sleeping delvers' Birthstones this player still lacks, by hall
+		## (docs/SHARDS.md): from their own profile, or a guest's join data. The day's seam
+		## gives none.
+		unit.shards_wanted = DeepProfile.clean_shards_wanted(entry.get("shards_wanted", {})) if daily.is_empty() else {}
 		state.players.append(unit)
 		if not daily.is_empty():
 			## What the day's rail rule puts in the bag (a Sealed Tray, a Big Haul), and for a
@@ -1974,6 +1979,9 @@ static func step(state: Dictionary) -> Dictionary:
 			wrapped.spar = DeepSparring.settle(state, str(b.outcome))
 		else:
 			wrapped.settle = _settle_fight(state, str(b.outcome))
+			## A piece of a Birthstone the fight gave rides on the event itself (`shards`).
+			if wrapped.settle.has("shards"):
+				wrapped.shards = wrapped.settle.shards.duplicate(true)
 	return wrapped
 
 static func _sync_fighters(state: Dictionary) -> void:
@@ -2138,6 +2146,10 @@ static func _settle_fight(state: Dictionary, outcome: String) -> Dictionary:
 		_start_salvage(state)
 		settle.salvage = state.salvage.duplicate(true)
 		return settle
+	## A delver's hall's final boss, or an elite won there, may give a piece of their Birthstone.
+	var piece: Dictionary = _fight_shard(state, kind)
+	if not piece.is_empty():
+		settle.shards = [piece]
 	if kind == "warden":
 		state.records.wardens.append(int(state.depth))
 		if run_is_boss(state, int(state.depth)):
@@ -2610,6 +2622,10 @@ static func _dig_vein(state: Dictionary, streams: Dictionary, hazard: bool, moth
 		var at: int = rng.randi_range(0, VEIN_SPOTS - 1)
 		spots[at] = {"index": at, "kind": "keystone", "glint": "key", "taken": "", "result": {}, "hardness": 1 + after, "struck": 0,
 			"mine": str(state.get("mine", "")), "cracked": false}
+	## The shard rock (docs/SHARDS.md): while anyone in the party lacks the vein's piece of this
+	## hall's delver, a plain vein may hold it in one of its other rocks.
+	if not motherlode and not hazard:
+		_lay_shard_rock(state, spots)
 	state.chamber.vein = {"spots": spots, "hazard": hazard, "rich": rich}
 	for unit in state.players:
 		unit.strikes = 0
@@ -2672,8 +2688,9 @@ static func _strike(state: Dictionary, unit: Dictionary, spot_index: int) -> Dic
 	var hazard: bool = bool(state.chamber.vein.get("hazard", false))
 	var cost: int = swing_cost(state, unit)
 	## A swing at the key rock is never refused (KR_SWING2): it costs the vein's own climbing
-	## price like any other, takes what it can, and leaves whoever swung on 1 health.
-	var keyed: bool = str(spot.get("kind", "")) == "keystone"
+	## price like any other, takes what it can, and leaves whoever swung on 1 health. A swing at
+	## a shard rock is the same (docs/SHARDS.md).
+	var keyed: bool = str(spot.get("kind", "")) in ["keystone", "shard"]
 	if keyed:
 		cost = mini(cost, maxi(0, int(unit.hp) - 1))
 	elif int(unit.hp) - cost <= 0:
@@ -2686,6 +2703,8 @@ static func _strike(state: Dictionary, unit: Dictionary, spot_index: int) -> Dic
 	var fields: Dictionary = {"unit": unit.id, "spot": spot_index, "struck": int(spot.struck),
 		"hardness": int(spot.get("hardness", 1)), "hp_cost": cost, "swings": int(unit.strikes),
 		"next_cost": swing_cost(state, unit), "through": through, "result": {}}
+	if str(spot.get("kind", "")) == "shard":
+		return _strike_shard_rock(state, unit, spot, fields, streams)
 	if keyed:
 		return _strike_key_rock(state, unit, spot, fields, streams)
 	if not through:
@@ -2944,7 +2963,11 @@ static func keystone_bill(state: Dictionary, unit_id: String) -> Dictionary:
 	## {swings, costs: [each swing's price], total, pays, floor}. `pays` is what it would really
 	## take of them and `floor` whether that leaves them on 1 health (a swing at the key rock is
 	## never refused). {} until it has cracked, and once it is out.
-	var rock: Dictionary = key_rock(state)
+	return _rock_bill(state, unit_id, key_rock(state))
+
+static func _rock_bill(state: Dictionary, unit_id: String, rock: Dictionary) -> Dictionary:
+	## What freeing a cracked rock that never refuses a swing (the key rock, a shard rock) costs
+	## this player from here. See `keystone_bill`.
 	var unit: Dictionary = player(state, unit_id)
 	if rock.is_empty() or unit.is_empty() or not bool(rock.cracked) or bool(rock.freed):
 		return {}
@@ -3067,6 +3090,188 @@ static func _close_keystone(state: Dictionary) -> Dictionary:
 	if not toss.is_empty():
 		out.toss = toss
 	return out
+
+# --- Birthstone shards (docs/SHARDS.md) ------------------------------------------------------
+##
+## A sleeping delver's Birthstone is three pieces, all in their own hall (the mine whose
+## `lapidary` they are): the hall's final boss gives one the first time it falls, a shard rock
+## in one of its plain veins one, and an elite won there one. Each player brings the pieces
+## they still lack (`players[i].shards_wanted`, DeepProfile.shards_wanted); a piece is only
+## looked for while somebody in the party lacks it, and found, it goes to everyone who does,
+## standing or fallen. The day's seam brings nobody's (it gives none) and the Rift is nobody's hall.
+##
+## Every roll draws on a stream of its own (`state.shard_rng`), made the first time one is
+## needed: a run where nobody lacks a piece draws nothing more than it ever did, and one where
+## somebody does finds the same rock, fights and dice as without.
+##
+## A piece found is recorded in `state.shards_found` and rides on the event that found it as
+## `event.shards`: [{kind: "shard", character, source, mine, to: [player ids], depth}]. Every
+## client gives its own player's to its own profile (DeepProfile.take_shards).
+
+## The pack's `shard_vein_chance`, `shard_elite_chance` and `shard_swings`, if it has none.
+const SHARD_VEIN_CHANCE: float = 25.0
+const SHARD_ELITE_CHANCE: float = 33.3
+const SHARD_SWINGS: Dictionary = {"1": 40, "2": 40, "3": 20}
+
+static func hall_delver(state: Dictionary) -> String:
+	## The delver whose hall the party is in, whose pieces lie here: "" in a mine that is
+	## nobody's (the Quarry, the Rift) and on the day's seam.
+	if not state.get("daily", {}).is_empty():
+		return ""
+	return str(DeepContent.mine(str(state.get("mine", ""))).get("lapidary", ""))
+
+static func shard_wanted(state: Dictionary, source: String, unit_id: String = "") -> bool:
+	## Whether anyone in the party (or the one player named) still lacks this hall's piece from
+	## this source (DeepProfile.SHARD_SOURCES).
+	var character: String = hall_delver(state)
+	if character.is_empty():
+		return false
+	var mine_key: String = str(state.get("mine", ""))
+	for unit in state.get("players", []):
+		if not unit_id.is_empty() and str(unit.get("id", "")) != unit_id:
+			continue
+		var wanted: Variant = unit.get("shards_wanted", {})
+		var entry: Variant = wanted.get(mine_key, {}) if wanted is Dictionary else {}
+		if entry is Dictionary and str(entry.get("character", "")) == character and entry.get("missing", []) is Array and (entry.missing as Array).has(source):
+			return true
+	return false
+
+static func shards_found(state: Dictionary) -> Array:
+	## Every piece this run has found, in the order found: {kind: "shard", character, source,
+	## mine, to, depth}. What each client gives its own player from (DeepProfile.take_shards).
+	var found: Variant = state.get("shards_found", [])
+	return found if found is Array else []
+
+static func _shard_rng(state: Dictionary) -> RandomNumberGenerator:
+	var saved: Variant = state.get("shard_rng", null)
+	if saved is Dictionary:
+		return DeepRng.restore({"shards": saved}).shards
+	return DeepRng.streams(int(state.get("seed", 0)), ["shards"]).shards
+
+static func _keep_shard_rng(state: Dictionary, rng: RandomNumberGenerator) -> void:
+	state.shard_rng = DeepRng.save({"shards": rng}).shards
+
+static func _find_shard(state: Dictionary, source: String) -> Dictionary:
+	## This hall's piece from this source, found: it goes to every player who lacks it, standing
+	## or fallen, and none of them looks for it again this run. Returns the piece as recorded,
+	## or {} if nobody lacked it.
+	var character: String = hall_delver(state)
+	if character.is_empty():
+		return {}
+	var mine_key: String = str(state.get("mine", ""))
+	var to: Array = []
+	for unit in state.get("players", []):
+		var wanted: Variant = unit.get("shards_wanted", {})
+		var entry: Variant = wanted.get(mine_key, {}) if wanted is Dictionary else {}
+		if not entry is Dictionary or str(entry.get("character", "")) != character or not entry.get("missing", []) is Array or not (entry.missing as Array).has(source):
+			continue
+		to.append(str(unit.id))
+		var missing: Array = (entry.missing as Array).filter(func(s: Variant) -> bool: return str(s) != source)
+		if missing.is_empty():
+			wanted.erase(mine_key)
+		else:
+			entry.missing = missing
+	if to.is_empty():
+		return {}
+	var piece: Dictionary = {"kind": "shard", "character": character, "source": source, "mine": mine_key, "to": to, "depth": int(state.get("depth", 0))}
+	if not state.get("shards_found", null) is Array:
+		state.shards_found = []
+	state.shards_found.append(piece)
+	return piece.duplicate(true)
+
+static func _fight_shard(state: Dictionary, kind: String) -> Dictionary:
+	## A fight won in a delver's hall: its final boss gives the boss's piece to whoever lacks
+	## it, and an elite gives the elite's piece one time in three (`shard_elite_chance`), rolled
+	## once for the party and only while somebody lacks it. The found piece, or {}.
+	if kind == "warden" and run_is_boss(state, int(state.get("depth", 0))) and not bool(mine_of(state).get("endless", false)):
+		return _find_shard(state, "boss")
+	if kind != "elite" or not shard_wanted(state, "elite"):
+		return {}
+	var rng: RandomNumberGenerator = _shard_rng(state)
+	var hit: bool = DeepRng.chance(rng, float(DeepContent.constant("shard_elite_chance", SHARD_ELITE_CHANCE)))
+	_keep_shard_rng(state, rng)
+	return _find_shard(state, "elite") if hit else {}
+
+static func _lay_shard_rock(state: Dictionary, spots: Array) -> void:
+	## A plain vein in a delver's hall, while somebody lacks its piece: one time in four
+	## (`shard_vein_chance`) one of its rocks is the shard rock, never the key rock. It glows in
+	## the stone's color (glint `shard`). The first swing cracks it, and `shard_swings` more free
+	## it, each at the striker's own vein price; a swing at it is never refused (`_strike`).
+	if not shard_wanted(state, "vein"):
+		return
+	var rng: RandomNumberGenerator = _shard_rng(state)
+	if DeepRng.chance(rng, float(DeepContent.constant("shard_vein_chance", SHARD_VEIN_CHANCE))):
+		var odds: Variant = DeepContent.constant("shard_swings", SHARD_SWINGS)
+		if not odds is Dictionary or (odds as Dictionary).is_empty():
+			odds = SHARD_SWINGS
+		var weights: Dictionary = {}
+		for more in odds:
+			weights[str(more)] = float(odds[more])
+		var after: int = maxi(1, int(DeepRng.weighted_key(rng, weights)))
+		var free: Array = []
+		for spot in spots:
+			if int(spot.get("index", 0)) < VEIN_SPOTS and str(spot.get("kind", "")) != "keystone":
+				free.append(int(spot.index))
+		if not free.is_empty():
+			var at: int = int(free[rng.randi_range(0, free.size() - 1)])
+			spots[at] = {"index": at, "kind": "shard", "glint": "shard", "taken": "", "result": {}, "hardness": 1 + after, "struck": 0,
+				"character": hall_delver(state), "mine": str(state.get("mine", "")), "cracked": false}
+	_keep_shard_rng(state, rng)
+
+static func shard_rock(state: Dictionary) -> Dictionary:
+	## The shard rock of the vein the party stands at: {spot, character, mine, cracked, left,
+	## freed}, `left` the swings it still wants once it has cracked (-1 before). {} where the
+	## vein has none.
+	var vein: Variant = state.get("chamber", {}).get("vein", {})
+	for spot in (vein.get("spots", []) if vein is Dictionary else []):
+		if str(spot.get("kind", "")) == "shard":
+			var cracked: bool = bool(spot.get("cracked", false))
+			return {"spot": int(spot.get("index", 0)), "character": str(spot.get("character", "")), "mine": str(spot.get("mine", "")), "cracked": cracked,
+				"left": maxi(0, int(spot.get("hardness", 1)) - int(spot.get("struck", 0))) if cracked else -1,
+				"freed": not str(spot.get("taken", "")).is_empty()}
+	return {}
+
+static func shard_bill(state: Dictionary, unit_id: String) -> Dictionary:
+	## What freeing the cracked shard rock costs this player from here, as `keystone_bill` says it.
+	return _rock_bill(state, unit_id, shard_rock(state))
+
+static func shard_move(state: Dictionary, unit_id: String, keep: int = 1) -> Dictionary:
+	## The next swing at this vein's shard rock for a walker of the run (the balance bot, a tool,
+	## a test), while the rest of its bill leaves `keep` health; {} for nothing to do about one.
+	if str(state.get("phase", "")) != "chamber" or in_battle(state) or not keystone_pending(state).is_empty():
+		return {}
+	var unit: Dictionary = player(state, unit_id)
+	var rock: Dictionary = shard_rock(state)
+	if unit.is_empty() or bool(unit.get("downed", false)) or not bool(unit.get("mining", false)) or rock.is_empty() or bool(rock.freed):
+		return {}
+	var spot: Dictionary = state.chamber.vein.spots[int(rock.spot)]
+	var total: int = 0
+	for ahead in range(maxi(0, int(spot.get("hardness", 1)) - int(spot.get("struck", 0)))):
+		total += swing_cost_at(state, int(unit.get("strikes", 0)) + ahead)
+	if int(unit.get("hp", 0)) - total >= maxi(1, keep):
+		return {"kind": "strike", "spot": int(rock.spot)}
+	return {}
+
+static func _strike_shard_rock(state: Dictionary, unit: Dictionary, spot: Dictionary, fields: Dictionary, streams: Dictionary) -> Dictionary:
+	## A swing at the shard rock, already paid for. The first cracks it and shows the piece; the
+	## last frees it, and the vein's piece goes to everyone in the party who lacks it.
+	var character: String = str(spot.get("character", ""))
+	var mine_key: String = str(spot.get("mine", state.get("mine", "")))
+	var first: bool = not bool(spot.get("cracked", false))
+	spot.cracked = true
+	var left: int = maxi(0, int(spot.get("hardness", 1)) - int(spot.get("struck", 0)))
+	state.rng = DeepRng.save(streams)
+	if left > 0:
+		fields.shard = {"character": character, "mine": mine_key, "cracked": first, "left": left}
+		return {"ok": true, "event": _event(state, "vein_strike", fields)}
+	spot.taken = str(unit.id)
+	spot.result = {"kind": "shard", "character": character, "mine": mine_key}
+	fields.result = spot.result.duplicate(true)
+	var piece: Dictionary = _find_shard(state, "vein")
+	fields.shard = {"character": character, "mine": mine_key, "freed": true, "left": 0, "to": piece.get("to", []).duplicate()}
+	if not piece.is_empty():
+		fields.shards = [piece]
+	return _settle_vein(state, _event(state, "vein_strike", fields))
 
 # --- oddities, smithies and carvers -------------------------------------------------------
 ##
@@ -4861,6 +5066,15 @@ static func results(state: Dictionary) -> Dictionary:
 		out.keystones = keystone_slots(state)
 	## The creatures the party met, for every player's bestiary.
 	out.bestiary = state.get("bestiary", {}).duplicate(true)
+	## The pieces of Birthstones each player found, in the order found: {character, source, mine}
+	## (docs/SHARDS.md). Each was kept the moment it was found; settling gives them again.
+	out.shards = {}
+	for unit in state.players:
+		out.shards[str(unit.id)] = []
+	for piece in shards_found(state):
+		for id in piece.get("to", []):
+			if out.shards.has(str(id)):
+				out.shards[str(id)].append({"character": str(piece.get("character", "")), "source": str(piece.get("source", "")), "mine": str(piece.get("mine", ""))})
 	for unit in state.players:
 		## A Polish lasts the run: what goes home goes home at its own weight.
 		var home: Array = coming_home(state, unit).map(func(s: Dictionary) -> Dictionary: return DeepStone.unpolish(s.duplicate(true)))

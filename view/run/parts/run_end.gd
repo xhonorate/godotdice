@@ -613,13 +613,15 @@ func _page_over_run(pane: VBoxContainer, animate: bool) -> void:
 	for index in range(sums.size()):
 		var entry: Array = sums[index]
 		_stat_tile(tiles, str(entry[0]), entry[1], int(entry[2]), str(entry[3]), str(entry[4]), animate, 0.15 + 0.1 * float(index))
-	DeepUi.gap(pane, DeepUi.pt(2) if phone else 24.0)
+	## Pieces of a sleeper's stone on the haul card (docs/SHARDS.md) take some of the page's air.
+	var pieces: bool = not _screen._shards().end_groups(_screen.run, str(_screen.local_id)).is_empty()
+	DeepUi.gap(pane, DeepUi.pt(2) if phone else (12.0 if pieces else 24.0))
 	var lower := DeepUi.hbox(pane, int(DeepUi.pt(8)) if phone else 40)
 	lower.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var jewel := _jewel_card(lower, unit, stats)
 	if animate:
 		DeepUi.pop_in(jewel, 0.7, 0.94, 0.26)
-	var right := DeepUi.vbox(lower, int(DeepUi.pt(6)) if phone else 20)
+	var right := DeepUi.vbox(lower, int(DeepUi.pt(6)) if phone else (10 if pieces else 20))
 	right.custom_minimum_size.x = DeepUi.pt(250) if phone else OVER_RIGHT
 	right.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var card: Control = _daily_card(right) if not _screen.run.get("daily", {}).is_empty() else _haul_card(right)
@@ -935,17 +937,20 @@ func _haul_card(parent: Node) -> Control:
 	var carried: Array = DeepDescent.coming_home(_screen.run, unit)
 	var haul: Array = carried.filter(func(s: Dictionary) -> bool: return not DeepStone.known_fragile(s))
 	var lost: Array = unit.get("shattered", []) + carried.filter(func(s: Dictionary) -> bool: return DeepStone.known_fragile(s))
+	## Pieces of a sleeper's stone found (docs/SHARDS.md) take rows under the count: the card is
+	## set tighter for them, so the way home keeps its place under it.
+	var pieces: bool = not _screen._shards().end_groups(_screen.run, str(_screen.local_id)).is_empty()
 	var card := PanelContainer.new()
 	card.name = "HaulStrip"
 	var face := DeepUi.poster_box(DeepUi.SLATE, DeepUi.GOLD_SHADOW, DeepUi.pt(3) if phone else 7.0, DeepUi.pt(4) if phone else 10.0, 0.0)
 	face.content_margin_left = DeepUi.pt(10) if phone else 30.0
 	face.content_margin_right = DeepUi.pt(10) if phone else 30.0
-	face.content_margin_top = DeepUi.pt(5) if phone else 20.0
-	face.content_margin_bottom = DeepUi.pt(5) if phone else 18.0
+	face.content_margin_top = DeepUi.pt(5) if phone else (12.0 if pieces else 20.0)
+	face.content_margin_bottom = DeepUi.pt(5) if phone else (10.0 if pieces else 18.0)
 	_screen.wear(card, face)
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(card)
-	var lines := DeepUi.vbox(card, int(DeepUi.pt(2)) if phone else 10)
+	var lines := DeepUi.vbox(card, int(DeepUi.pt(2)) if phone else (4 if pieces else 10))
 	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var head := DeepUi.hbox(lines, 8)
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -966,11 +971,11 @@ func _haul_card(parent: Node) -> Control:
 		DeepUi.label(head, " · ".join(kinds), 11 if phone else 15, DeepUi.MUTED).add_theme_font_override("font", DeepUi.semibold_font())
 	var row := DeepUi.hbox(lines, int(DeepUi.pt(5)) if phone else 14)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var count := DeepUi.label(row, str(haul.size()), 24 if phone else 64, DeepUi.PAPER)
+	var count := DeepUi.label(row, str(haul.size()), 24 if phone else (44 if pieces else 64), DeepUi.PAPER)
 	count.add_theme_font_override("font", DeepUi.bold_font())
 	if not DeepUi.headless():
 		count.material = DeepUi.lean_material()
-	var coming := DeepUi.label(row, "coming home", 13 if phone else 24, DeepUi.MUTED)
+	var coming := DeepUi.label(row, "coming home", 13 if phone else (20 if pieces else 24), DeepUi.MUTED)
 	coming.add_theme_font_override("font", DeepUi.bold_font())
 	coming.size_flags_vertical = Control.SIZE_SHRINK_END
 	DeepUi.spacer(row)
@@ -996,6 +1001,8 @@ func _haul_card(parent: Node) -> Control:
 		said.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		DeepUi.icon(said, "split_shield", DeepUi.glyph_px(11) if phone else 16.0, DeepUi.CORAL_TEXT).size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		DeepUi.label(said, "%d shattered" % lost.size(), 12 if phone else 16, DeepUi.CORAL_TEXT).add_theme_font_override("font", DeepUi.bold_font())
+	## A row for each stone a piece of was found, kept however the run ended (docs/SHARDS.md).
+	_screen._shards().end_rows(lines)
 	return card
 
 func _daily_card(parent: Node) -> Control:

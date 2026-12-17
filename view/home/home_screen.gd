@@ -925,8 +925,16 @@ func open(tab_name: String, keep_view: bool = false, draw: bool = true) -> void:
 	## Older names are still understood (the map, the roster, the shop, the ledger). With
 	## `draw` false the tab is only chosen, for a `refresh` about to draw it anyway.
 	tab_name = {"map": "descend", "roster": "delvers", "lapidaries": "delvers", "shop": "market", "commissions": "market", "ledger": "profile", "appraise": "vault"}.get(tab_name, tab_name)
+	## A stone made whole down the mine: the workshop opens on its delver's page (docs/SHARDS.md).
+	var waking: String = _whole_to_show(tab_name, keep_view)
+	if not waking.is_empty():
+		tab_name = "delvers"
 	if tab_name != tab and not keep_view:
 		_reset_views(tab_name)
+	if not waking.is_empty():
+		_roster_pick = waking
+		_roster_view = "dossier"
+		_bench_socket = -1
 	if tab_name != tab:
 		## A rework's result is read where it was done: leaving the tab lets it go.
 		_rework_done = {}
@@ -942,6 +950,24 @@ func open(tab_name: String, keep_view: bool = false, draw: bool = true) -> void:
 	_birth_swap = false
 	if draw:
 		_render()
+
+## The whole stones the workshop has opened on already this session (`_whole_to_show`).
+var _whole_shown: Array = []
+
+func _whole_to_show(tab_name: String, keep_view: bool) -> String:
+	## Coming home (the workshop opened at Descend, the haul settled) with a stone made whole that
+	## the workshop has not opened on yet: the delver whose stone was finished first, whose page it
+	## opens on instead. Once a session, so Descend is a press away after.
+	if tab_name != "descend" or keep_view or homecoming():
+		return ""
+	var whole: Array = DeepProfile.whole_stones(profile)
+	var fresh: Array = whole.filter(func(key: Variant) -> bool: return not _whole_shown.has(str(key)))
+	if fresh.is_empty():
+		return ""
+	for key in whole:
+		if not _whole_shown.has(str(key)):
+			_whole_shown.append(str(key))
+	return str(whole[0])
 
 func _reset_views(tab_name: String) -> void:
 	match tab_name:

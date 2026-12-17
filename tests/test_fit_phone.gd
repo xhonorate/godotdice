@@ -58,6 +58,7 @@ func _init() -> void:
 	_fill(app.profile)
 	app._profile_changed()
 	await _workshop(app)
+	await _shards_home(app)
 	await _swipes(app)
 	await _conquest_fork(app)
 	await _menu(app)
@@ -67,6 +68,7 @@ func _init() -> void:
 	await _run(app)
 	await _worn_run(app)
 	await _keystones(app)
+	await _shards_run(app)
 	print("Fit (phone): %d assertions, %d failures" % [checks, failures.size()])
 	for failure in failures:
 		printerr("FAIL: " + str(failure))
@@ -1701,3 +1703,174 @@ func _haul_phases(app: Control, view: Node) -> void:
 	for key in keep:
 		app.profile[key] = keep[key]
 	home.let_go_kept("haul_")
+
+
+# --- the shards at home and the stills (docs/SHARDS.md, December 17, 2026) ----------------------------
+
+func _shards_home(app: Control) -> void:
+	## Every sleeper's page with none to three pieces of their stone and with it whole, and every
+	## still (each delver's waking, the gate's) over the workshop. The profile is put back after.
+	var home: Control = app.home
+	var Stills: Script = load("res://view/ui/stills.gd")
+	var keep: Dictionary = {"characters": app.profile.characters.duplicate(true), "shards": app.profile.get("shards", {}).duplicate(true),
+		"shards_whole": app.profile.get("shards_whole", []).duplicate(true)}
+	home._roster_view = "dossier"
+	home._birth_tab = "birthstone"
+	for key in DeepContent.characters_in_unlock_order():
+		var who: String = str(key)
+		if DeepProfile.shard_hall(who).is_empty():
+			continue
+		app.profile.characters[who].unlocked = false
+		app.profile.shards = {}
+		app.profile.shards_whole = []
+		for count in range(4):
+			if count > 0:
+				DeepProfile.grant_shard(app.profile, who, str(DeepProfile.SHARD_SOURCES[count - 1]))
+			home._roster_pick = who
+			home.open("delvers", true)
+			await _fits(screen, "%s asleep with %d of 3 pieces of %s stone" % [who, count, "a whole" if count == 3 else "their"])
+			var word: Node = home.find_child("AsleepTitle", true, false)
+			check(word is Label and (word as Label).text == ("Whole" if count == 3 else "Asleep") and (home.find_child("WakeDelver", true, false) != null) == (count == 3),
+				"%s's page with %d of 3 pieces says %s" % [who, count, "Whole, with Wake" if count == 3 else "Asleep"])
+		app.profile.characters[who].unlocked = true
+	for key in ["characters", "shards", "shards_whole"]:
+		app.profile[key] = keep[key]
+	home._roster_pick = ""
+	## The stills: each waking with its writing up, and the gate's.
+	var specs: Array = [Stills.gate()]
+	for key in DeepContent.characters_in_unlock_order():
+		specs.append(Stills.waking(str(key)))
+	for spec in specs:
+		var named: String = str(spec.get("character", spec.kind)).to_lower()
+		var still = Stills.play([spec], Callable(), app)
+		check(still != null, "the %s still plays" % named)
+		if still == null:
+			continue
+		still.set_process(false)
+		still.advance(Stills.FADE + Stills.WRITE_IN + 0.1)
+		await _fits(still, "the %s still" % named)
+		var writing: Node = still.find_child("Writing", true, false)
+		check(writing is Control and Rect2(Vector2.ZERO, canvas).grow(1.5).encloses((writing as Control).get_global_rect()), "the %s still's writing stands on the screen" % named)
+		still.skip()
+		await process_frame
+
+
+# --- the shards down the mine on the phone (docs/SHARDS.md, December 17, 2026: the run's screens) -------
+
+func _shards_run(app: Control) -> void:
+	## A piece of a sleeper's stone in a run, each screen on the page: the fork's map wearing this
+	## player's sleepers' pips at every fork, a vein with its shard rock cracked and its plate, the
+	## piece's card (two of three, and a stone made whole), and the run's end with pieces of two
+	## stones found on a run given up. The profile is put back after.
+	var Sheet: Script = load("res://view/inspect/conquest_sheet.gd")
+	var keep: Dictionary = {"characters": app.profile.characters.duplicate(true), "shards": app.profile.get("shards", {}).duplicate(true),
+		"shards_whole": app.profile.get("shards_whole", []).duplicate(true)}
+	for key in DeepContent.characters_in_unlock_order():
+		if not DeepProfile.shard_hall(str(key)).is_empty():
+			app.profile.characters[str(key)].unlocked = false
+	app.profile.shards = {"VESPER": ["vein", "elite"], "RUE": ["vein"]}
+	app.profile.shards_whole = []
+	## The fork's map, as the phone lays it (`_conquest_fork`): the pips keep to their plates (a
+	## finger's reach past them allowed) and off their words, and a finger can hold them.
+	var width: float = float(DeepUi.PHONE_CANVAS.x) - DeepUi.safe_left - DeepUi.safe_right
+	var map_size := Vector2(width * 0.44, float(DeepUi.PHONE_CANVAS.y) - DeepUi.safe_bottom - DeepUi.pt(7) - (DeepUi.display_font().get_height(int(DeepUi.pt(24))) + DeepUi.pt(6)) - DeepUi.pt(46) - DeepUi.pt(16))
+	for case in _fork_cases(app.profile):
+		var what: String = "the phone's %s, with the sleepers' pips" % str(case[0])
+		var view: Dictionary = case[1]
+		var holder := Control.new()
+		holder.size = Vector2(DeepUi.PHONE_CANVAS)
+		screen.add_child(holder)
+		var stage := Control.new()
+		stage.position = Vector2(DeepUi.safe_left, DeepUi.pt(44))
+		stage.custom_minimum_size = map_size
+		stage.size = map_size
+		holder.add_child(stage)
+		Sheet.map(stage, view)
+		await _fits(holder, what)
+		var pills: Array = stage.find_children("ShardPips", "Control", true, false)
+		var bad: Array = []
+		for pill in pills:
+			var plate: Control = pill.get_parent()
+			var box: Rect2 = (pill as Control).get_global_rect()
+			var pips: Rect2 = (pill.find_child("Pips", true, false) as Control).get_global_rect()
+			if not plate.get_global_rect().grow(1.0).encloses(pips):
+				bad.append("%s's pips past its plate (%s in %s)" % [plate.name, _rect(pips), _rect(plate.get_global_rect())])
+			if minf(box.size.x, box.size.y) < DeepUi.pt(FINGER) - 0.5:
+				bad.append("%s's pips too small to hold (%s)" % [plate.name, str(box.size)])
+			for word in plate.get_children():
+				if not word is Label or not (word as Label).is_visible_in_tree() or (word as Label).text.is_empty():
+					continue
+				var l: Label = word
+				var ink := Rect2(l.get_global_rect().position, Vector2(minf(l.size.x, l.get_theme_font("font").get_string_size(l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, l.get_theme_font_size("font_size")).x), l.size.y))
+				if ink.intersects((pill.find_child("Pips", true, false) as Control).get_global_rect().grow(-1.0)):
+					bad.append("'%s' under %s's pips" % [l.text, plate.name])
+		check(not pills.is_empty() and bad.is_empty(), "%s: %d halls wear pips, each on its plate and off its words: %s" % [what, pills.size(), "; ".join(bad.slice(0, 4))])
+		holder.free()
+	## A vein in Vesper's hall with the shard rock, cracked.
+	app._depart(9023)
+	await process_frame
+	await process_frame
+	var descent: Control = app.descent
+	var me_id: String = app.session.local_id
+	var room: Dictionary = app.session.run.duplicate(true)
+	room.mines_done = [{"mine": "QUARRY"}]
+	room.mine = "SEEPS"
+	room.phase = "chamber"
+	room.chamber = {"kind": "vein", "depth": int(room.get("depth", 1)), "settled": false}
+	DeepDescent._dig_vein(room, DeepDescent.streams_of(room), false)
+	var at: int = 0
+	for spot in room.chamber.vein.spots:
+		if str(spot.get("kind", "")) != "keystone":
+			at = int(spot.index)
+	room.chamber.vein.spots[at] = {"index": at, "kind": "shard", "glint": "shard", "taken": "", "result": {}, "hardness": 4, "struck": 0,
+		"character": "VESPER", "mine": "SEEPS", "cracked": false}
+	var me: Dictionary = DeepDescent.player(room, me_id)
+	me.shards_wanted = {"SEEPS": {"character": "VESPER", "missing": ["boss"]}}
+	me.strikes = 6
+	descent.show_state(room)
+	await _fits(screen, "a vein with a shard rock")
+	check(DeepDescent.command(room, me_id, {"kind": "strike", "spot": at}).ok, "a swing cracks the shard rock")
+	descent.show_state(room)
+	await _fits(screen, "the shard rock cracked, its line and the vein's legend")
+	var tag: Control = descent.find_child("ShardTag", true, false)
+	check(tag != null and tag.visible and Rect2(Vector2.ZERO, canvas).grow(1.0).encloses(tag.get_global_rect()), "the phone pins the cracked shard rock's bill over it, on the screen")
+	var said := VBoxContainer.new()
+	screen.add_child(said)
+	check(descent._pick_chip(said, "spot:%d" % at), "the cracked shard rock has a plate")
+	await _fits(said, "the cracked shard rock's plate")
+	said.free()
+	## The piece's card: two of three (Rue's, from the Warrens' boss), then Vesper's stone whole.
+	for piece in [{"character": "RUE", "mine": "WARRENS"}, {"character": "VESPER", "mine": "SEEPS"}]:
+		var boss: String = str(DeepContent.mine(str(piece.mine)).get("boss", ""))
+		descent._last_battle = {"enemies": [{"key": boss, "name": str(DeepContent.creature(boss).get("name", "")), "warden": true, "max_hp": 900}]}
+		descent.handle({"kind": "battle", "shards": [{"kind": "shard", "character": str(piece.character), "source": "boss", "mine": str(piece.mine), "to": [me_id], "depth": 22}]})
+		for item in descent._news:
+			item.after = 0
+		await process_frame
+		await process_frame
+		var card: Node = descent.find_child("ShardCard", false, false)
+		var count: int = DeepProfile.shard_count(app.profile, str(piece.character))
+		check(card != null, "%s's piece has its card (%d of 3)" % [str(piece.character), count])
+		await _fits(screen, "a piece's card, %d of 3 of %s's stone" % [count, str(piece.character)])
+		if card != null:
+			(card.find_child("GoOn", true, false) as Button).pressed.emit()
+		await process_frame
+	## The run's end: pieces of two stones, the run given up.
+	var over: Dictionary = room.duplicate(true)
+	over.phase = "over"
+	over.outcome = "fallen"
+	over.abandoned = true
+	over.shards_found = [{"kind": "shard", "character": "VESPER", "source": "boss", "mine": "SEEPS", "to": [me_id]},
+		{"kind": "shard", "character": "RUE", "source": "boss", "mine": "WARRENS", "to": [me_id]},
+		{"kind": "shard", "character": "VESPER", "source": "vein", "mine": "SEEPS", "to": [me_id]}]
+	descent._end_shown = true
+	descent._over_seen = {}
+	descent._over_tab = "run"
+	descent.show_state(over)
+	await _fits(screen, "the run's end with pieces of two stones found, given up")
+	check(descent.find_child("ShardRows", true, false) != null, "the run's end has the pieces' rows")
+	descent._end_shown = false
+	descent._over_seen = {}
+	descent._over_tab = "run"
+	for key in ["characters", "shards", "shards_whole"]:
+		app.profile[key] = keep[key]

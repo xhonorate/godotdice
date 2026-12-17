@@ -68,7 +68,7 @@ static func _dossier(home: Control, current: String, unlocked: Array) -> void:
 	if joined:
 		_panel_open(home, panel, body, key, key == current, worn, tone)
 	else:
-		_panel_locked(home, body, key, worn, tone)
+		_panel_asleep(home, body, key, worn, tone)
 	## The work: the line-up, and the Birthstone read under it.
 	var column := VBoxContainer.new()
 	column.name = "DelverWork"
@@ -91,7 +91,7 @@ static func _dossier(home: Control, current: String, unlocked: Array) -> void:
 			func() -> void:
 				## Not the lift that ends a hold, nor the one that ends a flick across the two tabs.
 				if not Tips.held(row) and not DelversPage.Swipe.flicked():
-					DelversPage._look_at(home, who))
+					DelversPage._look_at(home, who), home.profile)
 		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tile.custom_minimum_size.x = 0
 		DelversPage.hold_to_go(home, tile, who, open, current)
@@ -193,31 +193,45 @@ static func _numbers(home: Control, body: VBoxContainer, key: String, tone: Colo
 	for die in dice:
 		dice_line.add_child(Thumbs.DieThumb.new(die, DeepUi.pt(30)))
 
-static func _panel_locked(home: Control, body: VBoxContainer, key: String, stone: Dictionary, tone: Color) -> void:
-	## Not joined: their silhouette, LOCKED and how they join; their numbers under it.
+static func _panel_asleep(home: Control, body: VBoxContainer, key: String, stone: Dictionary, tone: Color) -> void:
+	## Not woken yet (docs/SHARDS.md, mocks shards_page_p and shards_wake_p): their stone in three
+	## pieces in the frame, ASLEEP and the pieces counted beside it; their numbers under it; and
+	## where each piece is found, a line a source, ticked once it is. Whole, the stone rings in the
+	## frame, WHOLE stands beside it, and Wake <Name> (44 points tall) or a tap on the stone wakes them.
+	var sleep: Dictionary = Roster.shard_state(home.profile, key)
+	var whole: bool = bool(sleep.whole)
+	var named: String = str(DeepContent.character(key).get("name", key))
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", int(DeepUi.pt(10)))
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	body.add_child(top)
-	var frame := Roster.Frame.new(key, stone, true, tone, Vector2(DeepUi.pt(96), DeepUi.pt(124)))
+	var frame := Roster.Frame.new("", {}, true, tone, Vector2(DeepUi.pt(88), DeepUi.pt(112)))
 	frame.name = "DelverFrame"
+	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top.add_child(frame)
-	var column := DeepUi.vbox(top, int(DeepUi.pt(6)))
+	DelversPage.shard_stone(home, frame, key, stone, sleep)
+	var column := DeepUi.vbox(top, int(DeepUi.pt(4)))
+	column.name = "AsleepWord"
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var pad := DelversPage.Padlock.new(Vector2(DeepUi.pt(36), DeepUi.pt(40)))
-	pad.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	column.add_child(pad)
-	DeepUi.facet_name(column, "Locked", 30, DeepUi.PAPER, DeepUi.INK, HORIZONTAL_ALIGNMENT_CENTER).name = "LockedTitle"
-	var progress: String = Roster.unlock_progress(key, home.profile)
-	var plate := DeepUi.plate(column, tone, DeepUi.pt(6), DeepUi.pt(4))
-	var lines := DeepUi.vbox(plate, int(DeepUi.pt(2)))
-	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	DelversPage._semibold(DeepUi.wrap(lines, Roster.unlock_hint(key) + ".", 11, DeepUi.PAPER, HORIZONTAL_ALIGNMENT_CENTER)).name = "UnlockHint"
-	if not progress.is_empty():
-		DeepUi.wrap(lines, progress + ".", 11, DeepUi.MUTED, HORIZONTAL_ALIGNMENT_CENTER).name = "UnlockProgress"
+	DeepUi.facet_name(column, "Whole" if whole else "Asleep", 30, DeepUi.PAPER, DeepUi.INK, HORIZONTAL_ALIGNMENT_CENTER).name = "AsleepTitle"
+	DelversPage.pieces_plate(column, key, sleep, stone, tone)
+	if whole:
+		var wake_key := DeepUi.go_button(column, "spark", "Wake %s" % named, func() -> void: DelversPage.wake(home, key))
+		wake_key.name = "WakeDelver"
+		## A whole key 44 points tall (the mock), kept so as the key fits its words again.
+		var tall := func() -> void: wake_key.custom_minimum_size.y = DeepUi.pt(44)
+		wake_key.get_node("Words").minimum_size_changed.connect(tall)
+		tall.call()
+		var or_stone := DelversPage._semibold(DeepUi.label(column, "or tap %s stone" % Roster.pronoun(key, 2), 11, DeepUi.on_field(tone), HORIZONTAL_ALIGNMENT_CENTER))
+		or_stone.name = "OrStone"
+	else:
+		var how := DelversPage._semibold(DeepUi.label(column, "Three pieces wake %s." % Roster.pronoun(key, 1), 11, DeepUi.on_field(tone), HORIZONTAL_ALIGNMENT_CENTER))
+		how.name = "WakeHow"
 	_numbers(home, body, key, tone, false)
+	if not whole:
+		DelversPage.where_plate(body, home, key, sleep, tone, body.size.x)
 
 static func _birth_panel(home: Control, holder: Control, key: String, joined: bool, width: float) -> void:
 	## The Birthstone read: its head (the stone, its name and standing, and at the right end the two

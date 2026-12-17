@@ -1041,6 +1041,10 @@ func _arches() -> void:
 		var feet: Array = [spot + rot * Vector3(-2.4, 0, 0), spot + rot * Vector3(2.4, 0, 0)]
 		if feet.any(func(f: Vector3) -> bool: return trail_distance(f.x, f.z) < 2.2):
 			continue
+		## (Nor on a landing's furniture or its gatehouse: the Rift's second arch stood a column
+		## inside the lift's cage at every Rift landing.)
+		if _hides_furniture(spot.x, spot.z) or feet.any(func(f: Vector3) -> bool: return _hides_furniture(f.x, f.z)):
+			continue
 		var y := ground(spot.x, spot.z)
 		for side in [-1.0, 1.0]:
 			_place(Lowpoly.column(_rng, stone, 5, 0.55, 5.0), _rock, Transform3D(rot, Vector3(spot.x, y - 0.2, spot.z) + rot * Vector3(side * 2.4, 0, 0)), true)

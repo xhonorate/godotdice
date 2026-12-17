@@ -1319,16 +1319,21 @@ func _test_profile() -> void:
 	check(profile.mines.QUARRY.deepest == 8 and profile.mines.QUARRY.wardens == [8] and profile.records.runs == 1 and profile.records.extractions == 1, "records are written")
 	check(applied.unlocked.is_empty() and not profile.characters.VESPER.unlocked and not profile.mines.SEEPS.unlocked, "the Quarry's Wardens unlock nobody, and its boss still stands: %s" % str(applied.unlocked))
 	## A party that beat the Quarry's boss, pushed on into the Seeps and fell there: the Seeps
-	## opens and Vesper, whose mine it is, joins with the boss's fall, though nobody rode up.
+	## opens, though nobody rode up. A boss kill brings no delver (docs/SHARDS.md): Vesper sleeps
+	## until her stone is whole and she is woken.
 	var pushed: Dictionary = {"run_id": "r2", "mine": "SEEPS", "from_mine": "QUARRY", "outcome": "fallen", "depth": 9, "deepest": 9, "wardens": [8],
 		"mines": [{"mine": "QUARRY", "deepest": 16, "wardens": [8, 12, 16], "boss": true}, {"mine": "SEEPS", "deepest": 9, "wardens": [8], "boss": false}],
 		"players": {"a": {"haul": [], "dice": [], "stats": {}, "rail": []}}}
 	applied = DeepProfile.apply_result(profile, pushed, "a")
-	check(applied.unlocked.size() == 2 and applied.unlocked[0].get("mine", "") == "SEEPS" and applied.unlocked[1].get("character", "") == "VESPER", "the Quarry's boss opens the Seeps and brings Vesper: %s" % str(applied.unlocked))
-	check(profile.mines.QUARRY.boss and profile.mines.QUARRY.wardens == [8, 12, 16] and profile.mines.SEEPS.unlocked and profile.mines.SEEPS.deepest == 9 and profile.characters.VESPER.unlocked,
+	check(applied.unlocked.size() == 1 and applied.unlocked[0].get("mine", "") == "SEEPS" and not profile.characters.VESPER.unlocked, "the Quarry's boss opens the Seeps and brings nobody: %s" % str(applied.unlocked))
+	check(profile.mines.QUARRY.boss and profile.mines.QUARRY.wardens == [8, 12, 16] and profile.mines.SEEPS.unlocked and profile.mines.SEEPS.deepest == 9,
 		"both mines are written down")
-	check(profile.bowl.size() == 11 and profile.records.runs == 2 and profile.records.falls == 1, "Vesper's five dice join the bowl (%d)" % profile.bowl.size())
+	check(profile.bowl.size() == 6 and profile.records.runs == 2 and profile.records.falls == 1, "no new dice in the bowl (%d)" % profile.bowl.size())
 	check(not DeepProfile.unlocked_mines(profile).has("GLASS_VEINS") and DeepProfile.unlocked_mines(profile).has("SEEPS"), "the Glass Veins stay sealed")
+	## Vesper's stone made whole and woken: she joins as a delver always has.
+	for source in DeepProfile.SHARD_SOURCES:
+		DeepProfile.grant_shard(profile, "VESPER", source)
+	check(DeepProfile.wake(profile, "VESPER") and profile.characters.VESPER.unlocked and profile.bowl.size() == 11, "woken, Vesper's five dice join the bowl (%d)" % profile.bowl.size())
 	check(DeepProfile.open_sockets(profile, "VESPER") == 3 and not DeepProfile.fillable_socket(profile, "VESPER", 3),
 		"a deeper mine open changes nothing: a lapidary fills only the sockets they have opened, in any mine")
 	check(DeepProfile.loadout(profile, "VESPER").rail.slice(3).all(func(s: Variant) -> bool: return s == null), "and the rest go down empty")
@@ -1336,8 +1341,8 @@ func _test_profile() -> void:
 	## and says nothing twice.
 	var early: Dictionary = DeepProfile.new_profile("Early")
 	var granted: Array = DeepProfile.grant_conquest(early, "QUARRY", 0)
-	check(granted.size() == 2 and str(granted[0].get("mine", "")) == "SEEPS" and str(granted[1].get("character", "")) == "VESPER" and early.characters.VESPER.unlocked and early.mines.QUARRY.boss,
-		"the Quarry's boss opens the Seeps and brings Vesper the moment it falls: %s" % str(granted))
+	check(granted.size() == 1 and str(granted[0].get("mine", "")) == "SEEPS" and not early.characters.VESPER.unlocked and early.mines.QUARRY.boss,
+		"the Quarry's boss opens the Seeps the moment it falls: %s" % str(granted))
 	check(DeepProfile.grant_conquest(early, "QUARRY", 0).is_empty(), "and only once")
 	var came_home: Dictionary = DeepProfile.apply_result(early, pushed, "a")
 	check(came_home.unlocked.is_empty() and not came_home.purses.is_empty(), "the run coming home grants nothing twice, and still pays the purse: %s" % str(came_home.unlocked))
